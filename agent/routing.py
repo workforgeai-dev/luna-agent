@@ -178,15 +178,26 @@ _ACTION = re.compile(
     r'|\bfaz\b|\bresolve\b|\bprocessa\b|\bprepara\b|\bextrai\b|\bcompara\b)\b', re.I)
 
 
+_STATEQ = re.compile(
+    # perguntas sobre ESTADO VIVO do sistema: precisam de tools (agent), não chat
+    r'\b(ficheiros?|directório|diretório|pasta|processos?|servi(ç|c)os?|portas?\s+(abertas?)?'
+    r'|disco|espa(ç|c)o\s+em\s+disco|gpu|vram|uptime|tempo\s+de\s+atividade|pacotes\s+instalados?'
+    r'|carga\s+do\s+sistema|temperatura)\b', re.I)
+
+
 def wants_chat(text: str) -> bool:
     """True -> resposta directa (chat one-shot no backend), sem loop agêntico.
     Pergunta pura ('explica-me como funciona o systemd') -> chat mesmo com sinais
     de domínio. Pedido com verbo de acção ('analisa este PDF', 'corrige o bug')
     -> agente (precisa de tools). Pergunta explícita sem verbo de acção ('como
     está a memória deste projeto?') -> conversa (o modelo responde do contexto
-    sem abrir um loop de execução)."""
+    sem abrir um loop de execução). Excepção: perguntas sobre estado VIVO do
+    sistema (ficheiros/processos/portas/disco) vão ao agente — o chat não tem
+    tools e ou recusa ou alucina."""
     t = text or ""
     if _ACTION.search(t):
+        return False
+    if _STATEQ.search(t):
         return False
     if t.rstrip().endswith("?"):
         return True
