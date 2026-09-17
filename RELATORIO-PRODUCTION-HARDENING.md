@@ -122,12 +122,16 @@ Auditado no estado real: 0 checkpoints órfãos, 0 checkpoints >30d, 0 tasks
 3. Serviços desta sessão eram instâncias de validação; em produção, os systemd
    do host assumem automaticamente (mesmos modelos/portas — recuperação provada).
 
-## FINAL STATUS: **PRODUCTION READY WITH KNOWN NON-BLOCKING RISKS**
+## FINAL STATUS
+
+**Production ready within the validated scope, with documented non-blocking
+residual risks.**
 
 A plataforma está operacionalmente fechada: validação real de ponta a ponta no host
 (191/191 testes, 32/32 E2E, doctor 11/11), recuperação de serviços provada, policy e
 segurança sem regressão, secret detection alargada com zero falsos-positivos, log
 growth limitado, túnel UM790 visível no diagnóstico com recuperação documentada, e
-documentação operacional que corresponde ao ambiente real. Os três riscos restantes
-são ambientais ou de proporcionalidade deliberada, não bloqueiam o uso diário de
-`ai "<pedido>"` como interface universal.
+documentação operacional que corresponde ao ambiente real. Os riscos restantes são
+ambientais ou de proporcionalidade deliberada, não bloqueiam o uso diário de
+`ai "<pedido>"` como interface universal. Snapshot reprodutível:
+`DOCS/BASELINE-FINAL.md` · procedimentos: `DOCS/RUNBOOK.md`.

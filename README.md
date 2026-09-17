@@ -52,6 +52,9 @@ cd ~/ai && python3 -m pytest tests/ -q     # suite completa (191 testes)
 python3 tests/e2e_cli.py                   # E2E via CLI real (32 cenários)
 ```
 
+Snapshot reprodutível da validação: `DOCS/BASELINE-FINAL.md` ·
+procedimentos operacionais: `DOCS/RUNBOOK.md`.
+
 ## Diagnóstico e recovery
 
 | Problema | Comando |
