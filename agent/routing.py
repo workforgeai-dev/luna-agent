@@ -49,13 +49,14 @@ _SECURITY = re.compile(
     r'\bseguran[çc]a\b|\bsegur\b|\bsecurity\b|hardening|\bxss\b|\bsqli\b|sql\s*inject|\bssrf\b|\bxxe\b|\bcsrf\b|\bprivesc\b|priv[- ]?esc'
     r'|\bfoothold\b|\bexploit|\bvulnerab|\bcves?\b|\bctf\b|\bhashcat\b|\bmetasploit\b'
     r'|\bmsfvenom\b|\bdeauth\b|\bhandshake\b|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack'
+    r'|\bsha-?\d{3}\b|\bmd5\b|\bbcrypt\b'
     r'|\bpcap\b|captura\s+de\s+(rede|tr(á|a)fego)|an[áa]lise\s+de\s+tr[áa]fego', re.I)
 
 _OSINT = re.compile(
     r'\bosint\b|\brecon\b|\bpentest\b|\bred\s?team\b|\bnmap\b|\bmasscan\b|\bsubdom'
     r'|port\s?scan|\bvarredura\b|\bshodan\b|\bcensys\b|\bwhois\b|\bbreach\b|\bleak\b'
     r'|\bvaz(ou|amento)\b|\bdorks?\b|\btakeover\b|\btheharvester\b|\bmaigret\b|\bholehe\b'
-    r'|\bdarkweb\b|\bonion\b|\bbug\s?bounty\b|\bfootprint\b|\bphoneinfoga\b', re.I)
+    r'|\bdarkweb\b|\bonion\b|\bbug\s?bounty\b|\bfootprint\b|\bphoneinfoga\b|\bfuga\b', re.I)
 
 _OFFICE = re.compile(
     r'\bexcel\b|\bxlsx?\b|\bword\b|\bdocx\b|\bpowerpoint\b|\bpptx?\b|\bplanilha\b'
@@ -66,7 +67,7 @@ _DOCUMENTS = re.compile(
     r'|\bocr\b|\bdocling\b|\brelat(ó|o)rio\b|\breport\b|\bcontrato\b', re.I)
 
 _VISION = re.compile(
-    r'\bimagem(s)?\b|\bfoto(s)?\b|\bscreenshot|\bdiagrama\b|\bgr(á|a)fic(os|as)?\b|\bvlm\b'
+    r'\bimagem(s)?\b|\bfoto(s)?\b|\bscreenshot|\bdiagrama\b|\bgr(á|a)fic(?:os|as|o|a)?\b|\bvlm\b'
     r'|vis(ã|a)o\s+computacional|valida(ç|c)(ã|a)o\s+visual|visual\s+qa|inspe(ç|c)(ã|a)o\s+visual', re.I)
 
 _RESEARCH = re.compile(
@@ -80,7 +81,7 @@ _LINUX = re.compile(
     r'|\biptables\b|\bnftables\b|\bufw\b|\bdns\b|\bvpn\b|\bmount\b|\bfilesystem\b|\bfstab\b'
     r'|\bpermiss(õ|o)es\b|\bpermissions?\b|\bprocessos?\b|\bkernel\b|\bdrivers?\b|\bgpu\b'
     r'|\bvulkan\b|\bollama\b|\bmem(ó|m)ria\b|\bstorage\b|\bdisco\b|\bparti(ç|c)(ã|a)o\b'
-    r'|\bservidor\b'
+    r'|\bservidor\b|\bssh\b|\btcp\b|\budp\b|\bcidr\b'
     r'|\bboot\b|\bgrub\b|\bswap\b|\bwifi\b|\bwi-fi\b|\brede\b|\bnetwork\b', re.I)
 
 _CODING = re.compile(
@@ -171,10 +172,17 @@ _EXPLAIN = re.compile(
     r'|define|resumo o que|podes explicar|podes dizer)', re.I)
 
 _ACTION = re.compile(
-    r'\b(corrig|cria|criar|implement|apag|elimin|instal|configur|execut|diagnost'
-    r'|refactor|refator|gera|gerar|constru|otimiz|optimiz|migr|atualiz|rev(ê|e)'
-    r'|escreve|gravar|guarda|renomea|move|converte|compila|testa|corrige|analisa'
-    r'|audita|procura no|encontra no|list(a|ar) os ficheiros|modifica|altera'
+    # formas imperativas COMPLETAS (stem + \b final não casa a meio da palavra:
+    # 'diagnostica'/'configura'/'instala' iam para chat sem tools — bug apanhado
+    # pela bateria de orquestração)
+    r'\b(corrig[aeo]|corrigir|cria|criar|implement[ae]|implementar|apag[ae]|apagar'
+    r'|elimin[ae]|eliminar|instal[ae]|instalar|configur[ae]|configurar'
+    r'|execut[ae]|executar|diagnostic[ae]|diagnosticar|refactor|refator|gera|gerar'
+    r'|constr(?:ó|o)i|construir|construa|otimiz[ae]|otimizar|optimiz[ae]|migr[ae]|migrar'
+    r'|atualiz[ae]|atualizar|rev(?:ê|e)|escreve|gravar|guarda|renome(?:i|e)a|renomear'
+    r'|move|converte|compila|testa|corrige|analisa|audita|procura no|encontra no'
+    r'|revis(?:a|e)|verifica|valida|monitoriza|planeia|planear|limpa|resume'
+    r'|list(?:a|ar) os ficheiros|modifica|altera'
     r'|\bfaz\b|\bresolve\b|\bprocessa\b|\bprepara\b|\bextrai\b|\bcompara\b)\b', re.I)
 
 

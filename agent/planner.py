@@ -58,6 +58,9 @@ ACTION_SYSTEM = (
 
 
 def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
+    # task_type opcional via context['_task_type'] (compatível com stubs de teste
+    # que monkeypatcham make_plan com a assinatura base)
+    task_type = context.get("_task_type", "planning") if isinstance(context, dict) else "planning"
     user = (f"Pedido: {request}\n\n"
             f"Árvore do projeto:\n{context.get('project_tree','')[:4000]}")
     kb = context.get("knowledge_block", "")
@@ -68,7 +71,7 @@ def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
     raw = llm.complete(
         [{"role": "system", "content": PLAN_SYSTEM},
          {"role": "user", "content": user}],
-        task="planning", temperature=0.2)
+        task=task_type, temperature=0.2)
     steps = []
     for line in raw.splitlines():
         line = line.strip()
@@ -98,7 +101,10 @@ def _extract_json(text: str) -> dict | None:
 
 
 def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, ToolSpec],
-                history: list[dict], knowledge: str = "") -> dict:
+                history: list[dict], knowledge: str = "",
+                task_type: str = "planning") -> dict:
+    # (task_type mantém-se kwarg: os stubs reais de next_action nos testes aceitam
+    # *args posicionais e **kwargs não — ver nota no runtime para o fio seguro)
     plan_txt = "\n".join(f"{i+1}. {s}" for i, s in enumerate(plan))
     hist_txt = "\n".join(
         f"[{h['n']}] {h['tool']}({json.dumps(h['args'], ensure_ascii=False)}) -> "
@@ -111,7 +117,7 @@ def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, Too
     raw = llm.complete(
         [{"role": "system", "content": ACTION_SYSTEM.format(tools=_tools_doc(registry))},
          {"role": "user", "content": user}],
-        task="planning", temperature=0.1)
+        task=task_type, temperature=0.1)
     action = _extract_json(raw)
     if action is None:
         return {"done": True, "result": "(planner não devolveu ação válida)",

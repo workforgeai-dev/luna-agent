@@ -80,13 +80,14 @@ class TaskManager:
     # -- CRUD --------------------------------------------------------------
     def create(self, request: str, *, working_directory: str, project: Optional[str] = None,
                autonomy: Autonomy = Autonomy.STANDARD, mode: str = "agent",
-               title: Optional[str] = None) -> Task:
+               title: Optional[str] = None, context: Optional[dict] = None) -> Task:
         wd = Path(working_directory).expanduser().resolve()
         project_id = project or default_project_id(wd)
         self.workspaces.ensure(project_id)
         task = Task(request=request, working_directory=str(wd), project=project_id,
                     workspace_id=project_id, title=title or _title_from(request),
-                    autonomy=autonomy, mode=mode, status=TaskState.QUEUED)
+                    autonomy=autonomy, mode=mode, status=TaskState.QUEUED,
+                    context=dict(context or {}))
         self.store.save(task)
         EventLog(self.config.logs_dir, task.id).emit(
             "task.created", request=request[:200], project=project_id, wd=str(wd),
@@ -157,7 +158,10 @@ class TaskManager:
 
         runtime = AgentRuntime(self.config, confirm, progress,
                                control=self.read_control, on_artifact=on_artifact)
-        task = runtime.run(task)
+        # surface (ai/hack/osint) da task é a MESMA decisão do broker na CLI:
+        # uma fonte só — a decisão mostrada ao utilizador é a que o runtime aplica.
+        surface = task.context.get("surface", "ai") if isinstance(task.context, dict) else "ai"
+        task = runtime.run(task, surface=surface)
         self._finalize_artifacts(task, store)
         self.clear_control(task.id)
         return task

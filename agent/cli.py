@@ -4,6 +4,7 @@ Confirmação interativa antes de ações que a policy marca CONFIRM.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -191,6 +192,8 @@ def main(argv=None) -> int:
     ap.add_argument("--agent", action="store_true", help="forçar execução agêntica (planeia, executa c/ policy, valida)")
     ap.add_argument("--cap", metavar="DOMAIN", choices=[c.lower() for c in CAPABILITIES],
                     default=None, help="forçar capability (coding, security, linux, ...)")
+    ap.add_argument("--fast", action="store_true", help="modo rápido: contexto mínimo, 1 agente, validação leve")
+    ap.add_argument("--deep", action="store_true", help="modo profundo: contexto maior, validação e self-review reforçados")
     ap.add_argument("--resume", metavar="TASK_ID", help="retomar uma task interrompida")
     ap.add_argument("--list", action="store_true", help="listar tasks")
     ap.add_argument("--cwd", default=None, help="diretório de trabalho (default: atual)")
@@ -237,9 +240,23 @@ def main(argv=None) -> int:
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
     _route_line(request, forced=args.cap or "")
 
+    # broker: mode/model/placement/agents decididos UMA vez aqui (fonte única)
+    from .broker import decide
+    from .routing import route as _route_fn
+    forced_cap = (args.cap or "").upper()
+    surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
+    args.surface = surface                    # transportado na task p/ o runtime
+    r = _route_fn(request, forced=forced_cap)
+    force_mode = "fast" if args.fast else ("deep" if args.deep else "")
+    plan = decide(r, general=config.model_general, security=config.model_security,
+                  force_mode=force_mode, text=request, surface=surface)
+    print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · {plan.model}]"))
+
     wd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
     task = tm.create(request, working_directory=str(wd), project=args.project,
-                     autonomy=Autonomy(args.autonomy), mode="agent")
+                     autonomy=Autonomy(args.autonomy), mode="agent",
+                     context={"forced_cap": forced_cap,
+                              "surface": getattr(args, "surface", "ai")})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
     _render_final(task)

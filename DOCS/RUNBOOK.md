@@ -92,12 +92,27 @@ Escrita/bloqueio de paths fora do workspace é recusado pela policy.
 ```bash
 # projectos de teste reais desta missão (fresher em /tmp/wb):
 python3 tests/benchmark_real.py        # 25 cenários, REAL=18 esperado
-python3 -m pytest tests/ -q            # 210 passed
+python3 -m pytest tests/ -q            # 216 passed
+python3 tests/battery_orchestration.py # decisões do orquestrador 116/116
 python3 tests/e2e_cli.py               # 32/32
 
 # projectos A–I: /tmp/wb/{projA..projI,ghproj,sandbox,study}
 # user tests consolidados: /tmp/wb/user_tests_final.json
 ```
+
+### Orquestração — verificação do fio de decisão (missão ORCHESTRATION)
+```bash
+# a decisão da UI tem de ser a MESMA persistida na task:
+ai --agent --cwd <proj> "lê o calc.py e diz qual é o bug"    # nota [exec: ...]
+python3 -c "import json,glob,os; f=max(glob.glob('$HOME/ai/state/tasks/*.json'),key=os.path.getmtime); t=json.load(open(f))['task']; print(t['model'], t['agents'], t['context']['exec_plan'])"
+# superfície hack: cap SECURITY + surface=hack → modelo cy4k, DEEP garantido
+AI_SURFACE=hack ai --agent --cap security --cwd <proj> "audita este projecto"
+# evento auditável da decisão:
+grep plan_decided $HOME/ai/state/logs/<task_id>.jsonl
+```
+- **Netns em sandbox**: os serviços reais (Ollama/Qdrant/TEI) podem correr noutro netns;
+  aceder com `sudo nsenter -t <pid-ollama> -n ...` (ver RELATORIO-ORCHESTRATION-FINAL.md).
+  UM790 inalcançável em sandbox por blackhole 192.168.0.0/16 — topologia, não configuração.
 
 ### Notas operacionais aprendidas nesta missão
 - **OOM no Ollama**: a plataforma envia `num_ctx=8192` por pedido (`AI_NUM_CTX` para

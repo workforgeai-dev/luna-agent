@@ -24,6 +24,12 @@ from .policy import PolicyEngine, PolicyResult
 from .tools import ToolContext, ToolError, build_registry, effective_risk
 from .validation import validate
 
+
+def _llm_task_for(intent: str) -> str:
+    """Mapping capability -> slot do LLM (fio do broker). SECURITY usa o modelo
+    dedicado (cy4k); todo o resto cai no general/planner. Slot vision intocado."""
+    return "security" if intent == "SECURITY" else "planning"
+
 # confirm(step, policy_result) -> True (aprovar) | False (recusar)
 ConfirmFn = Callable[[Step, PolicyResult], bool]
 # progress(event, **fields) para a CLI mostrar em tempo real
@@ -57,10 +63,24 @@ class AgentRuntime:
         self.document_store = build_document_store(config)   # ai_documents (SEPARADO)
 
     # -- API pública --------------------------------------------------------
-    def run(self, task: Task) -> Task:
+    def run(self, task: Task, *, surface: str = "ai") -> Task:
         log = EventLog(self.config.logs_dir, task.id)
         wd = Path(task.working_directory).resolve()
-        task.model = self.config.model_general
+        # modelo por capability (broker): fio no slot `model` da task p/ observabilidade.
+        # A decisão vive em self._exec_route (estado do runtime; 1 task por run).
+        from .routing import route
+        from .broker import decide
+        # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
+        # persistida em context['surface'] para sobreviver a resume
+        surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
+        task.context.setdefault("surface", surface)
+        self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
+        _plan = decide(self._exec_route, general=self.config.model_general,
+                       security=self.config.model_security, text=task.request,
+                       surface=surface)
+        task.model = _plan.model
+        task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
+        task.context["exec_plan"] = _plan.to_dict()
         manager = None
         try:
             # registo combinado local+MCP (best-effort; MCP nunca derruba o local)
@@ -74,9 +94,9 @@ class AgentRuntime:
                 self.registry = self.local_registry
             task.tools = list(self.registry)
             # observabilidade de routing: a rota fica na task + no event log
-            from .routing import route
-            task.context["routed"] = route(task.request).to_dict()
+            task.context["routed"] = self._exec_route.to_dict()
             log.emit("task.routed", **task.context["routed"])
+            log.emit("task.plan_decided", **_plan.to_dict())   # decisão do broker auditável
             log.emit("task.created", request=task.request, wd=task.working_directory,
                      autonomy=task.autonomy.value, mcp=task.mcp)
             self.store.save(task)
@@ -155,10 +175,15 @@ class AgentRuntime:
         if meta.get("n_selected"):
             log.emit("context.sources", n=meta["n_selected"],
                      sources=[s.get("source", "") for s in ctx.get("retrieved_sources", [])])
-        # proveniência guardada na task (sem conteúdo sensível integral)
-        task.context = {"project_tree_len": len(ctx.get("project_tree", "")),
-                        "context": meta, "retrieved_sources": ctx.get("retrieved_sources", [])}
+        # proveniência guardada na task (sem conteúdo sensível integral).
+        # MERGE, não overwrite: exec_plan/routed (decisão do broker) sobrevivem à fase
+        # de contexto — antes, a decisão da UI desaparecia do estado persistido.
+        task.context.update({"project_tree_len": len(ctx.get("project_tree", "")),
+                             "context": meta,
+                             "retrieved_sources": ctx.get("retrieved_sources", [])})
         self.progress("rag", meta=meta, model=task.model)
+        # task_type via contexto (compatível com stubs de teste de make_plan)
+        ctx["_task_type"] = _llm_task_for(self._exec_route.intent)
         task.plan = make_plan(self.llm, task.request, ctx)
         # conhecimento recuperado (memória/RAG/docs) acompanha TODAS as chamadas do
         # executor: sem isto, uma resposta que está no contexto só influencia o plano
@@ -190,9 +215,14 @@ class AgentRuntime:
                 self.store.save(task)
                 return
             knowledge = self._executor_context()
+            # task_type do broker: kwarg só quando difere do default — stubs de teste
+            # (fake_next(llm, req, plan, reg, hist)) mantêm a assinatura base
+            _tt = _llm_task_for(self._exec_route.intent)
+            _kw = {"task_type": _tt} if _tt != "planning" else {}
             action = (next_action(self.llm, task.request, task.plan, self.registry, history,
-                                  knowledge=knowledge) if knowledge else
-                      next_action(self.llm, task.request, task.plan, self.registry, history))
+                                  knowledge=knowledge, **_kw) if knowledge else
+                      next_action(self.llm, task.request, task.plan, self.registry, history,
+                                  **_kw))
             if action.get("done"):
                 task.result = action.get("result", "").strip()
                 break

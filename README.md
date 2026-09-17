@@ -1,7 +1,27 @@
 # AI Workstation — plataforma local universal
 
 Interface principal: `ai "<pedido>"` (symlink `~/.local/bin/ai` → `~/ai/bin/ai`).
-O sistema decide internamente chat vs. task, rota, modelo, ferramentas e policy.
+Superfície de segurança autorizada: `hack "<pedido>"` (mesmo backend, cap SECURITY,
+surface=hack). O sistema decide internamente chat vs. task, rota, modelo, ferramentas e policy.
+
+## Orquestração (broker)
+
+A decisão de execução vive num módulo único (`agent/broker.py`), é determinística e offline:
+
+```
+rota → broker (mode·model·placement·agents) → task → execução → validação
+```
+
+A decisão mostrada no arranque (`[exec: FAST · LOCAL · agentes=1 · modelo]`) é A MESMA que
+fica persistida na task (`task.model`, `task.agents`, `context.exec_plan`) e no event log
+(`task.plan_decided`) — travado por teste (`tests/test_broker.py`).
+
+- FAST: pergunta/tarefa simples (1 agente). DEEP: domínio pesado, rota composta ou
+  multi-passo (validação e self-review reforçados). Override: `--fast` / `--deep`.
+- Modelo por capability: SECURITY → `cy4k` (Q4_K, 100% GPU); resto → `qwen3.6`.
+- Placement: LOCAL por omissão; OSINT/RESEARCH em DEEP ficam REMOTE_CANDIDATE (UM790)
+  e degradam para LOCAL quando o túnel não está saudável.
+- Agentes: o MÍNIMO possível — 2 só em DEEP com ≥3 capabilities (PARALLEL_CANDIDATE).
 
 ## Arrancar (após reboot)
 
@@ -48,7 +68,8 @@ A plataforma funciona sem túnel — degrada, não falha.
 ## Testes
 
 ```bash
-cd ~/ai && python3 -m pytest tests/ -q     # suite completa (191 testes)
+cd ~/ai && python3 -m pytest tests/ -q     # suite completa (216 testes)
+python3 tests/battery_orchestration.py     # decisões do orquestrador (116 cenários)
 python3 tests/e2e_cli.py                   # E2E via CLI real (32 cenários)
 ```
 

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# hack — superfície especializada de SEGURANÇA (autorizada) da AI Workstation.
+# Reutiliza o MESMO backend do `ai` (router/policy/tools/validação) com a
+# capability SECURITY forçada e a nota de superfície hack (broker usa validação
+# reforçada). Operações ofensivas limitadas a: sistemas próprios/autorizados,
+# labs, CTFs, sandboxes — a policy (CONFIRM p/ privileged/destructive/external)
+# NUNCA é relaxada por esta superfície.
+#
+# Uso:
+#   hack "audita este projecto em termos de segurança"
+#   hack --agent "..."     (forçar loop agêntico)
+#   hack doctor            (diagnóstico da plataforma)
+set -euo pipefail
+export AI_STATE="${AI_STATE:-$HOME/ai/state}"
+export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
+export AI_SURFACE=hack                     # broker: validação DEEP p/ domínio GENERAL
+
+ARGS=("$@")
+AGENT_FLAG=()
+if [ "${1:-}" = "--agent" ]; then AGENT_FLAG=(--agent); shift; fi
+
+# subcomandos de gestão passam directos ao backend
+case "${1:-}" in
+  doctor|status|task|mcp|memory|documents)
+    exec python3 -m agent.cli "$@" ;;
+esac
+
+REQ="$*"
+if [ -z "$REQ" ]; then
+  echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\"  |  hack doctor"
+  echo "     operações ofensivas APENAS em sistemas próprios/autorizados, labs, CTFs, sandboxes."
+  exit 2
+fi
+
+# banner de autorização (uma linha; não é gate extra — a policy real é a do backend)
+if [ -t 2 ]; then
+  printf '\033[33m⚠ hack\033[0m — só em sistemas PRÓPRIOS/AUTORIZADOS, labs, CTFs, sandboxes. Policy do backend intacta.\n' >&2
+fi
+
+exec python3 -m agent.cli "${AGENT_FLAG[@]}" --cap security "$REQ"
