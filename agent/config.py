@@ -24,7 +24,7 @@ class AgentConfig:
     model_coding: str = field(default_factory=lambda: os.environ.get("AI_MODEL_CODING", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_planner: str = field(default_factory=lambda: os.environ.get("AI_MODEL_PLANNER", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:8b"))
-    model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "hf.co/huihui-ai/Huihui-CyberStrike-OffSec-35B-abliterated-GGUF:Q6_K"))
+    model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "cy4k:latest"))  # CyberStrike Q4_K: 100% GPU, 61 tok/s @ ctx 8192. Q6_K fica manual-only (OOM-kill no load)
     # "heavy" abstrai o raciocínio pesado; por omissão = geral local. Aponta ao
     # Qwen3-30B do UM790 via AI_MODEL_HEAVY quando a ponte estiver aberta.
     model_heavy: str = field(default_factory=lambda: os.environ.get("AI_MODEL_HEAVY", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))

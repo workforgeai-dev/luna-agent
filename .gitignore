@@ -5,3 +5,4 @@ state/
 testproj/
 *.tar.gz
 .venv/
+.cache/

@@ -11,6 +11,8 @@ omissão — configurar um modelo diferente por tarefa é opcional, não obrigat
 """
 from __future__ import annotations
 
+import re as _re
+
 import json
 import os
 import urllib.request
@@ -83,4 +85,10 @@ class LLM:
         if not isinstance(content, str):
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}")
+        # reasoning/"thinking" nunca é conteúdo: modelos tipo qwen3/cy4k podem
+        # devolver <think>...</think> no campo content (ou aberto quando o stream
+        # é truncado por num_predict). Remove-se sempre — o que chega ao planner,
+        # chat, artifacts e memória é apenas a resposta final.
+        content = _re.sub(r"<think>.*?</think>", "", content, flags=_re.S)
+        content = _re.sub(r"<think>.*\Z", "", content, flags=_re.S)
         return content
