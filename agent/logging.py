@@ -28,12 +28,20 @@ EVENTS = {
 }
 
 
+_LOG_CAP = 2 * 1024 * 1024  # 2 MiB por task — rotação única, crescimento limitado
+
+
 class EventLog:
     def __init__(self, logs_dir: Path, task_id: str):
         logs_dir.mkdir(parents=True, exist_ok=True)
         self.path = logs_dir / f"{valid_task_id(task_id)}.jsonl"
 
     def emit(self, event: str, **fields) -> dict:
+        try:
+            if self.path.stat().st_size > _LOG_CAP:
+                self.path.replace(self.path.with_suffix(".jsonl.old"))
+        except OSError:
+            pass
         record = {"ts": round(time.time(), 3), "event": event, **fields}
         with self.path.open("a") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")

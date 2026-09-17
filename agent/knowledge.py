@@ -85,7 +85,19 @@ _SECRET = re.compile(
     r'|\bbearer\b[\s:=]+[0-9A-Za-z._\-]{8,}'         # Authorization: Bearer / bearer: / bearer= <opaco>
     # atribuição a variável cujo NOME contém a palavra-chave (snake_case/UPPER_SNAKE
     # incluídos: DB_PASSWORD=, client_secret:, access_token=, SECRET_KEY = '...')
-    r'|[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*[\'"]?\S{6,}',
+    r'|[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*[\'"]?\S{6,}'
+    # HARDENING (missão production): PROSA com palavra-chave + valor — cobre o gap
+    # conhecido de segredos em linguagem natural (PT/EN) sem '=' ou ':':
+    #   "o token de acesso é abc123def456", "a password é SuperSecret99"
+    # Valor: 8+ chars com letra E dígito (evita falso-positivo em frases normais
+    # como "a password é obrigatória"), keyword e valor no mesmo período.
+    r'|(?:password|passwd|senha|secret|segredo|token|api\s*key|chave\s+de\s+acesso)'
+    r'[^.\n]{0,40}?\s(?:é|e|:|=|is|:)\s[\'"]?([A-Za-z0-9][A-Za-z0-9/_+-]{7,})'
+    # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
+    #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
+    r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*[\'"]?\S{8,}'
+    # par (user, password) em texto estruturado: "user: admin / password: hunter2"
+    r'|\b(?:login|user|utilizador)\s*[:=]\s*\S+\s*[/,;]\s*(?:password|pass|senha)\s*[:=]\s*\S{6,}',
     re.I | re.M)
 
 

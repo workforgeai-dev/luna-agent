@@ -3,9 +3,10 @@
 Verifica, sem fugir ao local-first:
   LLM        → endpoint OpenAI-compatible acessível? (health)
   EMBED      → bge-m3 local responde?
-  QDRANT     → túnel UM790 aberto? colecções existem?
+  QDRANT     → colecção KB existe? serviços de retrieval?
   SPARSE/RERANK → serviços auxiliares?
-  MCP        → registry válido? servidores arrancam?
+    TUNEL
+    MCP        → registry válido? servidores arrancam?
   CONFIG     → caminhos de estado, permissões de escrita
   WORKSPACE  → workspaces de projeto corrompidos? índices de artefactos legíveis?
   TASKS      → checkpoints/tasks JSON corrompidos?
@@ -45,6 +46,20 @@ class Check:
 def _http(url: str, timeout: float = 3.0) -> dict:
     with urllib.request.urlopen(url, timeout=timeout) as r:
         return json.loads(r.read().decode())
+
+
+def _check_tunel(config) -> Check:
+    """Túnel UM790: componente auxiliar — WARN, nunca FAIL (a plataforma
+    degrada de forma controlada sem ele: denso puro, sem rerank neural)."""
+    url = getattr(config, "qdrant_url", "")
+    if not url:
+        return Check("TUNEL", OK, "sem túnel configurado (KB 100% local)")
+    try:
+        _http(f"{url}/collections", timeout=2)
+        return Check("TUNEL", OK, f"túnel/KB acessível em {url}")
+    except Exception:  # noqa: BLE001
+        return Check("TUNEL", WARN, f"UM790 inalcançável ({url}) — degradação "
+                     "controlada (denso puro). Recuperar: um790 tunnel")
 
 
 def run_checks(config, mcp_fix: bool = False) -> list[Check]:
@@ -175,6 +190,9 @@ def run_checks(config, mcp_fix: bool = False) -> list[Check]:
             checks.append(Check("MCP", WARN, f"registry não carregável: {e}"))
     else:
         checks.append(Check("MCP", WARN, "MCP desligado (AI_MCP=0)"))
+
+    # --- Túnel UM790 ----------------------------------------------------------
+    checks.append(_check_tunel(config))
 
     # --- Workspaces / índices de artefactos ----------------------------------
     bad_idx = []
