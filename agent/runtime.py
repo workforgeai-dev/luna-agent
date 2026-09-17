@@ -138,6 +138,10 @@ class AgentRuntime:
                         "context": meta, "retrieved_sources": ctx.get("retrieved_sources", [])}
         self.progress("rag", meta=meta, model=task.model)
         task.plan = make_plan(self.llm, task.request, ctx)
+        # conhecimento recuperado (memória/RAG/docs) acompanha TODAS as chamadas do
+        # executor: sem isto, uma resposta que está no contexto só influencia o plano
+        # e não a execução (bug de produto: resposta ignorava a memória recuperada).
+        self._knowledge = ctx.get("knowledge_block", "")
         log.emit("task.planned", steps=task.plan)
         self.progress("planned", plan=task.plan)
         self.store.save(task)
@@ -163,7 +167,10 @@ class AgentRuntime:
                 self.progress("paused")
                 self.store.save(task)
                 return
-            action = next_action(self.llm, task.request, task.plan, self.registry, history)
+            knowledge = self._executor_context()
+            action = (next_action(self.llm, task.request, task.plan, self.registry, history,
+                                  knowledge=knowledge) if knowledge else
+                      next_action(self.llm, task.request, task.plan, self.registry, history))
             if action.get("done"):
                 task.result = action.get("result", "").strip()
                 break
@@ -287,6 +294,16 @@ class AgentRuntime:
         task.validation = v.to_dict()
         log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
         self.progress("validated", verdict=v.verdict)
+
+    def _executor_context(self) -> str:
+        """Conhecimento recuperado (MEMÓRIA/DOCUMENTO/RAG), fenced, para injectar no
+        prompt do executor. Vazio se nada foi recuperado."""
+        kb = getattr(self, "_knowledge", "") or ""
+        if not kb.strip():
+            return ""
+        from .context import fence_untrusted
+        return ("\n\nConhecimento do projeto (MEMÓRIA/RAG/DOCUMENTOS — referência de "
+                f"apoio com precedência sobre suposições):\n{fence_untrusted(kb)}")
 
     def _self_review(self, task: Task, log: EventLog) -> None:
         """QUALITY CONTROL (missão §12): PLAN → EXECUTE → VALIDATE → REVIEW.

@@ -92,7 +92,7 @@ def _extract_json(text: str) -> dict | None:
 
 
 def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, ToolSpec],
-                history: list[dict]) -> dict:
+                history: list[dict], knowledge: str = "") -> dict:
     plan_txt = "\n".join(f"{i+1}. {s}" for i, s in enumerate(plan))
     hist_txt = "\n".join(
         f"[{h['n']}] {h['tool']}({json.dumps(h['args'], ensure_ascii=False)}) -> "
@@ -100,6 +100,8 @@ def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, Too
         for h in history[-12:]) or "(ainda nada executado)"
     user = (f"Objetivo: {request}\n\nPlano:\n{plan_txt}\n\n"
             f"Ações já executadas:\n{hist_txt}\n\nPróxima ação (JSON):")
+    if knowledge:
+        user = f"{knowledge}\n\n{user}"
     raw = llm.complete(
         [{"role": "system", "content": ACTION_SYSTEM.format(tools=_tools_doc(registry))},
          {"role": "user", "content": user}],
