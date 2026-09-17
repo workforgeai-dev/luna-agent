@@ -78,6 +78,7 @@ _LINUX = re.compile(
     r'|\biptables\b|\bnftables\b|\bufw\b|\bdns\b|\bvpn\b|\bmount\b|\bfilesystem\b|\bfstab\b'
     r'|\bpermiss(õ|o)es\b|\bpermissions?\b|\bprocessos?\b|\bkernel\b|\bdrivers?\b|\bgpu\b'
     r'|\bvulkan\b|\bollama\b|\bmem(ó|m)ria\b|\bstorage\b|\bdisco\b|\bparti(ç|c)(ã|a)o\b'
+    r'|\bservidor\b'
     r'|\bboot\b|\bgrub\b|\bswap\b|\bwifi\b|\bwi-fi\b|\brede\b|\bnetwork\b', re.I)
 
 _CODING = re.compile(
@@ -101,9 +102,12 @@ _SIGNALS = (
 
 
 def _signals(text: str) -> dict[str, list[str]]:
+    """Texto matched REAL por domínio. finditer+group(0) (findall devolve grupos,
+    não o match completo — com alternâncias multi-grupo tipo mem(ó|m)ria o texto
+    matched perde-se)."""
     hits: dict[str, list[str]] = {}
     for name, rx in _SIGNALS:
-        ms = [m if isinstance(m, str) else m[0] for m in rx.findall(text)]
+        ms = [m.group(0) for m in rx.finditer(text)]
         if ms:
             hits[name] = ms
     return hits
@@ -141,17 +145,22 @@ _ACTION = re.compile(
     r'\b(corrig|cria|criar|implement|apag|elimin|instal|configur|execut|diagnost'
     r'|refactor|refator|gera|gerar|constru|otimiz|optimiz|migr|atualiz|rev(ê|e)'
     r'|escreve|gravar|guarda|renomea|move|converte|compila|testa|corrige|analisa'
-    r'|audita|procura no|encontra no|list(a|ar) os ficheiros|modifica|altera)\b', re.I)
+    r'|audita|procura no|encontra no|list(a|ar) os ficheiros|modifica|altera'
+    r'|\bfaz\b|\bresolve\b|\bprocessa\b|\bprepara\b|\bextrai\b|\bcompara\b)\b', re.I)
 
 
 def wants_chat(text: str) -> bool:
     """True -> resposta directa (chat one-shot no backend), sem loop agêntico.
     Pergunta pura ('explica-me como funciona o systemd') -> chat mesmo com sinais
     de domínio. Pedido com verbo de acção ('analisa este PDF', 'corrige o bug')
-    -> agente (precisa de tools)."""
+    -> agente (precisa de tools). Pergunta explícita sem verbo de acção ('como
+    está a memória deste projeto?') -> conversa (o modelo responde do contexto
+    sem abrir um loop de execução)."""
     t = text or ""
     if _ACTION.search(t):
         return False
+    if t.rstrip().endswith("?"):
+        return True
     if _EXPLAIN.match(t.strip()):
         return True
     # sem sinais de domínio nem acção -> conversa geral -> chat

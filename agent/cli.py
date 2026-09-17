@@ -178,6 +178,9 @@ def main(argv=None) -> int:
     if argv and argv[0] == "task":
         from . import task_cli
         return task_cli.main(argv[1:])
+    if argv and argv[0] in ("doctor", "status"):
+        from . import doctor
+        return doctor.main(argv[1:])
 
     ap = argparse.ArgumentParser(prog="ai", description="AI Workstation local — uma entrada para tudo.")
     ap.add_argument("request", nargs="*", help="pedido em linguagem natural (chat directo; tarefas com efeito usam o agente)")

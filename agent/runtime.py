@@ -73,6 +73,10 @@ class AgentRuntime:
             else:
                 self.registry = self.local_registry
             task.tools = list(self.registry)
+            # observabilidade de routing: a rota fica na task + no event log
+            from .routing import route
+            task.context["routed"] = route(task.request).to_dict()
+            log.emit("task.routed", **task.context["routed"])
             log.emit("task.created", request=task.request, wd=task.working_directory,
                      autonomy=task.autonomy.value, mcp=task.mcp)
             self.store.save(task)
@@ -83,6 +87,7 @@ class AgentRuntime:
             if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
                                    TaskState.CANCELLED, TaskState.FAILED):
                 self._validate(task, log)
+                self._self_review(task, log)      # QUALITY CONTROL: uma ronda de reparação
                 task.status = TaskState.COMPLETED
         except LLMError as e:
             task.status = TaskState.FAILED
@@ -180,7 +185,8 @@ class AgentRuntime:
                 self.store.save(task)
                 continue
 
-            decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory)
+            decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
+                                          task=task)
             step.risk = decision.risk
             step.decision = decision.decision
             step.reason = decision.reason
@@ -281,6 +287,38 @@ class AgentRuntime:
         task.validation = v.to_dict()
         log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
         self.progress("validated", verdict=v.verdict)
+
+    def _self_review(self, task: Task, log: EventLog) -> None:
+        """QUALITY CONTROL (missão §12): PLAN → EXECUTE → VALIDATE → REVIEW.
+        Se a validação detetou falhas E ainda há orçamento de passos, dá ao modelo
+        UMA ronda de reparação (diagnose → fix) e revalida. Limitado por design:
+        sem loops infinitos; o resultado final é sempre honesto (FAIL fica FAIL)."""
+        verdict = (task.validation or {}).get("verdict")
+        if verdict == "PASS":
+            return
+        budget = self.config.max_steps - len(task.steps)
+        if budget < 3:
+            log.emit("review.skipped", reason="sem orçamento de passos para repair",
+                     verdict=verdict)
+            return
+        log.emit("review.started", verdict=verdict, budget=budget)
+        self.progress("review", verdict=verdict)
+        n0 = len(task.steps)
+        self._execute(task, log)              # continua no mesmo orçamento de passos
+        if len(task.steps) > n0:
+            v2 = validate(task, Path(task.working_directory).resolve())
+            merged = {"verdict": v2.verdict, "checks": v2.to_dict()["checks"] +
+                      [{"check": "self-review", "ok": v2.verdict == "PASS",
+                        "detail": f"reparação após {verdict} ({len(task.steps) - n0} passo(s))"}],
+                      "limitations": v2.to_dict()["limitations"]}
+            task.validation = merged
+            log.emit("review.completed", verdict=v2.verdict,
+                     repair_steps=len(task.steps) - n0)
+
+    def resume(self, task: Task) -> Task:
+        log = EventLog(self.config.logs_dir, task.id)
+        log.emit("task.resumed", done_steps=len([s for s in task.steps if s.status == StepStatus.DONE]))
+        return self.run(task)
 
     @staticmethod
     def _hist(step: Step) -> dict:

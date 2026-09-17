@@ -40,6 +40,27 @@ class PolicyEngine:
     def __init__(self, allow_external: bool = False):
         self.allow_external = allow_external
 
+    def _task_created(self, spec: ToolSpec, args: dict, wd: Optional[Path],
+                      task=None) -> bool:
+        """True se o alvo do delete foi CRIADO por write_file nesta mesma task
+        (ficheiro de trabalho da task: reorganizar/apagar é operação normal,
+        não destruição de dados do utilizador)."""
+        if spec.name != "delete" or task is None or not wd:
+            return False
+        try:
+            raw = str(args.get("path", ""))
+            base = wd.resolve()
+            p = (base / raw).resolve() if not raw.startswith("/") else Path(raw).resolve()
+            for s in task.steps:
+                if s.tool == "write_file" and s.ok:
+                    w = str(s.args.get("path", ""))
+                    wp = (base / w).resolve() if not w.startswith("/") else Path(w).resolve()
+                    if wp == p or (p.is_dir() and base in wp.parents):
+                        return True
+        except OSError:
+            return False
+        return False
+
     def _outside_workspace(self, spec: ToolSpec, args: dict, wd: Optional[Path]) -> bool:
         """Escrita para FORA do working_directory da task. A task autorizou trabalho
         DENTRO do projeto; fora dele a alteração deixa de estar coberta pela
@@ -57,7 +78,7 @@ class PolicyEngine:
             return False
 
     def decide(self, spec: ToolSpec, args: dict, autonomy: Autonomy,
-               wd: Optional[Path] = None) -> PolicyResult:
+               wd: Optional[Path] = None, task=None) -> PolicyResult:
         risk = effective_risk(spec, args)
         outside = self._outside_workspace(spec, args, wd)
 
@@ -81,6 +102,10 @@ class PolicyEngine:
             return PolicyResult(Decision.ALLOW, risk,
                                 "escrita local não destrutiva (dentro do workspace)")
         if risk in _CONFIRM_STANDARD:
+            # fricção zero para ficheiros de trabalho criados pela PRÓPRIA task
+            if risk == RiskLevel.DESTRUCTIVE and self._task_created(spec, args, wd, task):
+                return PolicyResult(Decision.ALLOW, risk,
+                                    "apaga ficheiro criado por esta task (operação normal)")
             return PolicyResult(Decision.CONFIRM, risk,
                                 f"{risk.value}: exige confirmação explícita")
         # fallback fail-closed

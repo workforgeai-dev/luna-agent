@@ -169,14 +169,26 @@ class ContextProvider:
         mem_chunks, mem_meta = self._collect(self.memory, query)
         doc_chunks, doc_meta = self._collect(self.documents, query)
         rag_chunks, rag_meta = self._collect(self.rag, query)
+        # dedupe global (não injectar o mesmo chunk duas vezes no orçamento de contexto)
+        seen: set[str] = set()
+        deduped: list[tuple[str, list[Chunk], int]] = []
+        for label, chunks, cap in (("MEMÓRIA", mem_chunks, self.max_memory),
+                                   ("DOCUMENTO", doc_chunks, self.max_documents),
+                                   ("RAG", rag_chunks, self.top_k)):
+            keep = []
+            for c in chunks:
+                key = (c.text or "").strip()[:400]
+                if key and key in seen:
+                    continue
+                seen.add(key)
+                keep.append(c)
+            deduped.append((label, keep, cap))
 
         parts: list[str] = []
         sources: list[dict] = []
         budget = self.max_total_chars
         # ordem = precedência; cada fonte tem o seu sub-limite de chunks
-        for label, chunks, cap in (("MEMÓRIA", mem_chunks, self.max_memory),
-                                   ("DOCUMENTO", doc_chunks, self.max_documents),
-                                   ("RAG", rag_chunks, self.top_k)):
+        for label, chunks, cap in deduped:
             if budget <= 0:
                 break
             if not chunks:
