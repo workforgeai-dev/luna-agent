@@ -48,7 +48,8 @@ class Route:
 _SECURITY = re.compile(
     r'\bseguran[çc]a\b|\bsegur\b|\bsecurity\b|hardening|\bxss\b|\bsqli\b|sql\s*inject|\bssrf\b|\bxxe\b|\bcsrf\b|\bprivesc\b|priv[- ]?esc'
     r'|\bfoothold\b|\bexploit|\bvulnerab|\bcves?\b|\bctf\b|\bhashcat\b|\bmetasploit\b'
-    r'|\bmsfvenom\b|\bdeauth\b|\bhandshake\b|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack', re.I)
+    r'|\bmsfvenom\b|\bdeauth\b|\bhandshake\b|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack'
+    r'|\bpcap\b|captura\s+de\s+(rede|tr(á|a)fego)|an[áa]lise\s+de\s+tr[áa]fego', re.I)
 
 _OSINT = re.compile(
     r'\bosint\b|\brecon\b|\bpentest\b|\bred\s?team\b|\bnmap\b|\bmasscan\b|\bsubdom'
@@ -65,11 +66,11 @@ _DOCUMENTS = re.compile(
     r'|\bocr\b|\bdocling\b|\brelat(ó|o)rio\b|\breport\b|\bcontrato\b', re.I)
 
 _VISION = re.compile(
-    r'\bimagem(s)?\b|\bfoto(s)?\b|\bscreenshot|\bdiagrama\b|\bgr(á|a)fico\b|\bvlm\b'
-    r'|vis(ã|a)o\s+computacional', re.I)
+    r'\bimagem(s)?\b|\bfoto(s)?\b|\bscreenshot|\bdiagrama\b|\bgr(á|a)fic(os|as)?\b|\bvlm\b'
+    r'|vis(ã|a)o\s+computacional|valida(ç|c)(ã|a)o\s+visual|visual\s+qa|inspe(ç|c)(ã|a)o\s+visual', re.I)
 
 _RESEARCH = re.compile(
-    r'\bpesquis(a|ar)\b|\binvestig(a|ar|a(ç|c)(ã|a)o)\b|\bcomparar\b|\bcompara(ç|c)(ã|a)o\b'
+    r'\bpesquis(a|ar)\b|\binvestig(a|ar|a(ç|c)(ã|a)o)\b|\bcompar\w*'
     r'|estado\s+da\s+arte|\bliteratura\b|\bfontes\b|\bdeep\s?dive|an(á|a)lise\s+de\s+mercado'
     r'|\bconcorr(ê|e)ncia\b|plano\s+de\s+investiga(ç|c)(ã|a)o', re.I)
 
@@ -94,12 +95,12 @@ _DATA = re.compile(
     r'\bcsv\b|\bparquet\b|\bduckdb\b|\bpolars\b|\bpandas\b|\bdataframe|\bdataset\b|dados\b'
     r'|\bdata\s?analysis|\bdata\s?science|\bestat(í|i)stica|\bcorrela(ç|c)(ã|a)o\b|\bregress(ã|a)o\b'
     r'|\boutliers?\b|\bz-?score|\bm(é|e)dia\b|\bmediana\b|\bhistograma\b|\bvisualiza(ç|c)(ã|a)o\b'
-    r'|\bforecast|\bprevis(ã|a)o\b|\bE\s?T\s?L\b|\blimpeza de dados|\blarge\s+datasets?', re.I)
+    r'|\bforecast|\bprevis(ã|a)o\b|\bE\s?T\s?L\b|\blimpeza de dados|\blarge\s+datasets?\b|\bvendas?\b', re.I)
 
 _WEB = re.compile(
     r'\bsite\b|\bwebsite\b|\bweb\s?app|\blanding\s?page|\bhtml\b|\bcss\b|\btailwind\b'
     r'|\breact\b|\bvue\b|\bvite\b|\bnext\.?js\b|\bspa\b|\bwireframe|\bmaqueta|mockup'
-    r'|\bresponsiv(o|a)\b|\bscreenshot\b|\bdeploy\b|\bportf(ó|o)lio\b', re.I)
+    r'|\bresponsiv(o|a)\b|\bscreenshot\b|\bdeploy\b|\bportf(ó|o)lio\b|p[áa]ginas?\s+web', re.I)
 
 _STUDY = re.compile(
     r'\bflashcards?\b|\bquiz\b|question(á|a)rio|\bpergunta\s?-?me\b|faz-?me perguntas'
