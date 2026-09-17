@@ -68,6 +68,6 @@ Baseline completa (hashes, versões, resultados): `DOCS/BASELINE-FINAL.md`.
 Verificação rápida de integridade:
 
 ```bash
-cd ~/ai && git rev-parse HEAD          # esperado: 7032660e7a70... (ver baseline)
+cd ~/ai && git rev-parse HEAD          # esperado: 450bfd3... (código funcional = 7032660)
 sha256sum agent/*.py bin/ai            # comparar com tabela da baseline
 ```

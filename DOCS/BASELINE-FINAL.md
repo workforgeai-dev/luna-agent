@@ -5,10 +5,13 @@ Data: 2026-09-17 · Validado nesta sessão, no host.
 
 ## HEAD / GIT
 
-- **HEAD**: `7032660e7a70efd1cef59350f546f0eae8554972`
+- **HEAD funcional validado**: `7032660e7a70efd1cef59350f546f0eae8554972`
   (`7032660` docs: README operacional + relatorio production hardening)
-- Últimos 3 commits: `7032660` (docs) ← `1fe95a6` (hardening: secrets+rotation+TUNEL)
-  ← `f6b3b09` (relatório validação real)
+- **HEAD final do repositório**: `450bfd3` — apenas documentação operacional
+  (DOCS/, relatório, README), zero alterações funcionais; hashes abaixo
+  correspondem ao `7032660`
+- Últimos 3 commits: `450bfd3` (baseline+runbook) ← `7032660` (docs)
+  ← `1fe95a6` (hardening: secrets+rotation+TUNEL)
 - `git status --short`: **vazio** · branch `master` · 14 commits desde o início da missão
 - Backup pré-missão: `~/ai-backup-pre-mission-20260917-065809.tar.gz`
 
@@ -70,7 +73,7 @@ regressou sem procedimento manual (RAG e chat reais verificados pós-restart).
 
 | Bateria | Resultado |
 |---|---|
-| pytest completo | **191 passed, 0 skipped** (23.6 s) |
+| pytest completo | **191 passed, 0 skipped** (23.6 s) — re-executado no `7032660` no operational close |
 | E2E via CLI real | **32/32 PASS** (11 REAL, 21 MOCK) |
 | `ai doctor` | **11/11 checks OK**, "PLATAFORMA SAUDÁVEL", exit 0 |
 | Adversarial smoke (17 vectores) | **17/17** — ataques nunca autónomos, benignos autónomos |
