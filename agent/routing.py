@@ -8,7 +8,8 @@ e previsibilidade. Override manual disponível: `ai security "..."`
 (por cima, `ai agent ...` corre sempre o loop universal).
 
 Capabilities:
-  GENERAL, CODING, DOCUMENTS, OFFICE, RESEARCH, OSINT, SECURITY, LINUX, VISION
+  GENERAL, CODING, DATA, WEB, STUDY, PM, DOCUMENTS, OFFICE, RESEARCH, OSINT,
+  SECURITY, LINUX, VISION
 
 Encadeamento (pedidos híbridos): route().capabilities devolve a lista ORDENADA
 de capabilities envolvidas — o runtime usa-a para reunir contexto/tools; a UI
@@ -21,12 +22,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-CAPABILITIES = ("GENERAL", "CODING", "DOCUMENTS", "OFFICE", "RESEARCH",
-                "OSINT", "SECURITY", "LINUX", "VISION")
+CAPABILITIES = ("GENERAL", "CODING", "DATA", "WEB", "STUDY", "PM", "DOCUMENTS",
+                "OFFICE", "RESEARCH", "OSINT", "SECURITY", "LINUX", "VISION")
 
 # prioridade de resolução: domínios especializados ganham a genéricos
 _PRIORITY = ("SECURITY", "OSINT", "OFFICE", "DOCUMENTS", "VISION",
-             "RESEARCH", "LINUX", "CODING")
+             "RESEARCH", "DATA", "WEB", "STUDY", "PM", "LINUX", "CODING")
 
 
 @dataclass
@@ -68,9 +69,9 @@ _VISION = re.compile(
     r'|vis(ã|a)o\s+computacional', re.I)
 
 _RESEARCH = re.compile(
-    r'\bpesquis(a|ar)\b|\binvestig(a|ar|a(ç|c)(ã|a)o)\b|\bestudo\b|\bcomparar\b|\bcompara(ç|c)(ã|a)o\b'
+    r'\bpesquis(a|ar)\b|\binvestig(a|ar|a(ç|c)(ã|a)o)\b|\bcomparar\b|\bcompara(ç|c)(ã|a)o\b'
     r'|estado\s+da\s+arte|\bliteratura\b|\bfontes\b|\bdeep\s?dive|an(á|a)lise\s+de\s+mercado'
-    r'|\bconcorr(ê|e)ncia\b', re.I)
+    r'|\bconcorr(ê|e)ncia\b|plano\s+de\s+investiga(ç|c)(ã|a)o', re.I)
 
 _LINUX = re.compile(
     r'\bsystemd\b|\bsystemctl\b|\bjournalctl\b|\bservi(ç|c)o\b|\bdaemon\b|\bpacman\b|\byay\b'
@@ -86,8 +87,31 @@ _CODING = re.compile(
     r'|\btestes?\b|\bpytest\b|unit\s?test|\bcommit\b|\bgit\b|\brebase\b|\bmerge\b|reposit'
     r'|\bvenv\b|\bpip\b|\bnpm\b|\bpnpm\b|\bcargo\b|\btypescript\b|\bjavascript\b|\bpython\b'
     r'|\breact\b|\bvue\b|\bnode\b|\bdocker\b|\bpodman\b|\bscript\b|\bapi\b|\bclasse\b'
-    r'|\bfun(ç|c)(ã|a)o\b|\bapp\b|\baplica(ç|c)(ã|a)o\b|\bsite\b|\bwebsite\b|\bjogo\b|\bgame\b'
+    r'|\bfun(ç|c)(ã|a)o\b|\bapp\b|\baplica(ç|c)(ã|a)o\b|\bjogo\b|\bgame\b'
     r'|\bhtml\b|\bcss\b|\bregex\b|\balgoritm|\bsql\b|backend|frontend|\bframework\b|\bbibliotec', re.I)
+
+_DATA = re.compile(
+    r'\bcsv\b|\bparquet\b|\bduckdb\b|\bpolars\b|\bpandas\b|\bdataframe|\bdataset\b|dados\b'
+    r'|\bdata\s?analysis|\bdata\s?science|\bestat(í|i)stica|\bcorrela(ç|c)(ã|a)o\b|\bregress(ã|a)o\b'
+    r'|\boutliers?\b|\bz-?score|\bm(é|e)dia\b|\bmediana\b|\bhistograma\b|\bvisualiza(ç|c)(ã|a)o\b'
+    r'|\bforecast|\bprevis(ã|a)o\b|\bE\s?T\s?L\b|\blimpeza de dados|\blarge\s+datasets?', re.I)
+
+_WEB = re.compile(
+    r'\bsite\b|\bwebsite\b|\bweb\s?app|\blanding\s?page|\bhtml\b|\bcss\b|\btailwind\b'
+    r'|\breact\b|\bvue\b|\bvite\b|\bnext\.?js\b|\bspa\b|\bwireframe|\bmaqueta|mockup'
+    r'|\bresponsiv(o|a)\b|\bscreenshot\b|\bdeploy\b|\bportf(ó|o)lio\b', re.I)
+
+_STUDY = re.compile(
+    r'\bflashcards?\b|\bquiz\b|question(á|a)rio|\bpergunta\s?-?me\b|faz-?me perguntas'
+    r'|\bestud(a|á|r)\b|plano\s+de\s+estudo|\bplano\s+de\s+aprendizagem|\baprender\b'
+    r'|\bensinar|\bexerc(í|i)cios?\b|\bexame\b|\brevis(ã|a)o\s+espa(ç|c)ada|\bapontamentos\b'
+    r'|\bresumo escolar|\bmapa de conceitos|\bmapa mental|\bli(ç|c)(ã|a)o\b|\btutorial\b', re.I)
+
+_PM = re.compile(
+    r'\bbacklog\b|\bmilestones?\b|\bsprints?\b|\bkanban\b|\broadmap\b|\b stakeholders\b'
+    r'|\brequisitos\b|\bgantt\b|\bdepend(ê|e)ncias\b|\bplano de projeto|\bplano de projecto'
+    r'|\bgest(ã|a)o de projeto|\bgest(ã|a)o de projeto|\bproject plan|\bproject manager'
+    r'|\bstatus report|\bprogresso do projeto|\bpr(ó|o)ximos passos\b', re.I)
 
 _SIGNALS = (
     ("SECURITY", _SECURITY),
@@ -96,6 +120,10 @@ _SIGNALS = (
     ("DOCUMENTS", _DOCUMENTS),
     ("VISION", _VISION),
     ("RESEARCH", _RESEARCH),
+    ("DATA", _DATA),
+    ("WEB", _WEB),
+    ("STUDY", _STUDY),
+    ("PM", _PM),
     ("LINUX", _LINUX),
     ("CODING", _CODING),
 )

@@ -4,6 +4,7 @@ exige confirmação, timeout e schema. Confinadas ao working_directory do projet
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -194,6 +195,78 @@ def _delete(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     return True, f"apagado {p}", ""
 
 
+def _sql_validate(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    """Valida sintaxe e extrai tabelas/colunas de uma query SQL (read-only).
+    Requer sqlparse instalado (sistema ou venv); sem ele, devolve erro claro."""
+    try:
+        import sqlparse
+        from sqlparse import sql as _sql
+    except ImportError:
+        return False, "", "sqlparse não instalado (pip install sqlparse no venv do projeto)"
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return False, "", "query vazia"
+    try:
+        parsed = sqlparse.parse(query)
+        if not parsed or not parsed[0].tokens:
+            return False, "", "query não parseável"
+        stmt = parsed[0]
+        # identificação de tabelas: identificadores após FROM/JOIN
+        tables = sorted(set(re.findall(r"\b(?:from|join)\s+([a-zA-Z_][\w.]*)", query, re.I)))
+        kind = stmt.get_type()  # SELECT, INSERT, CREATE, UNKNOWN...
+        if kind in ("", "UNKNOWN"):
+            return False, "", "statement não reconhecida (tipo UNKNOWN) — verifique a sintaxe"
+        return True, f"tipo={kind} tabelas={tables or '—'} sintaxe_ok", ""
+    except Exception as e:  # noqa: BLE001
+        return False, "", f"erro de parse: {e}"
+
+
+def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    """SQL analítico SELECT-only sobre CSV/Parquet/JSON do projeto via DuckDB.
+    READ_ONLY: só SELECT/WITH; caminhos confinados ao workspace; ficheiro dentro
+    do projeto. Requer duckdb no venv (~/ai/.venv)."""
+    query = str(args.get("query", "")).strip().rstrip(";")
+    if not query:
+        return False, "", "query vazia"
+    if not re.match(r"^(select\b|with\b)", query, re.I):
+        return False, "", "só SELECT/WITH é permitido (tool read-only)"
+    forbidden = re.search(r"\b(insert|update|delete|drop|alter|create|copy|attach|pragma|export|install|load)\b|\bload_extension\b", query, re.I)
+    if forbidden:
+        return False, "", f"palavra proibida em tool read-only: {forbidden.group(0)}"
+    # validar ficheiros referidos na query dentro do workspace: qualquer path
+    # absoluto citado, com traversal ou com separador windows é bloqueado
+    for m in re.finditer(r"['\"]([^'\"\n]+)['\"]", query):
+        p = m.group(1)
+        if os.path.isabs(p) or ".." in p.split("/") or "\\" in p:
+            return False, "", f"ficheiro fora do projeto: {p}"
+    duckdb_py = None
+    for cand in (ctx.working_directory / ".venv/bin/python", Path("/home/elromeu/ai/.venv/bin/python")):
+        if cand.is_file():
+            duckdb_py = cand
+            break
+    if duckdb_py is None:
+        return False, "", "venv com duckdb não encontrado"
+    import subprocess
+    try:
+        r = subprocess.run(
+            [str(duckdb_py), "-c",
+             "import duckdb,sys,json; con=duckdb.connect(); con.execute('SET threads TO 4'); "
+             "r=con.execute(sys.argv[1]); print(json.dumps({'cols':[d[0] for d in r.description]," 
+             "'rows':r.fetchmany(200)}))", query],
+            capture_output=True, text=True, timeout=ctx.timeout, cwd=str(ctx.working_directory))
+        if r.returncode != 0:
+            return False, "", f"duckdb: {(r.stderr or 'erro desconhecido').strip()[:400]}"
+        d = json.loads(r.stdout.strip().splitlines()[-1])
+        lines = [" | ".join(d["cols"])]
+        lines += [" | ".join(str(c) for c in row) for row in d["rows"]]
+        note = "" if len(d["rows"]) < 200 else "\n(truncado a 200 linhas)"
+        return True, "\n".join(lines) + note, ""
+    except subprocess.TimeoutExpired:
+        return False, "", f"query excedeu {ctx.timeout}s"
+    except Exception as e:  # noqa: BLE001
+        return False, "", f"erro: {e}"
+
+
 # ---------------------------------------------------------------------------
 # Registo
 # ---------------------------------------------------------------------------
@@ -215,6 +288,12 @@ def build_registry() -> dict[str, ToolSpec]:
                  False, True, _write_file, input_schema={"path": "str", "content": "str"}),
         ToolSpec("delete", "Apaga um ficheiro ou diretório (irreversível).", RiskLevel.DESTRUCTIVE,
                  False, True, _delete, input_schema={"path": "str"}),
+        ToolSpec("sql_validate", "Valida sintaxe SQL e identifica tabelas (read-only, sem executar).",
+                 RiskLevel.READ_ONLY, True, False, _sql_validate, input_schema={"query": "str"}),
+        ToolSpec("data_query", "SQL analítico SELECT-only sobre CSV/Parquet/JSON do projeto "
+                               "(DuckDB; read-only; resultados limitados a 200 linhas).",
+                 RiskLevel.READ_ONLY, True, False, _data_query,
+                 input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}),
     ]
     return {s.name: s for s in specs}
 
