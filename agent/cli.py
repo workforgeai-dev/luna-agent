@@ -163,6 +163,9 @@ def _chat(request: str, config: AgentConfig) -> int:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    # `ai agent ...` == `ai --agent ...` (compatibilidade com a superfície antiga)
+    if argv and argv[0] == "agent":
+        argv[0] = "--agent"
     if argv and argv[0] == "mcp":
         from . import mcp_cli
         return mcp_cli.main(argv[1:])

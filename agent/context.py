@@ -37,9 +37,14 @@ UNTRUSTED_END = "<<<CONTEUDO-NAO-FIAVEL-FIM>>>"
 
 
 def fence_untrusted(text: str) -> str:
-    """Delimita conteúdo não confiável (RAG/memória/documentos) no prompt."""
+    """Delimita conteúdo não confiável (RAG/memória/documentos) no prompt.
+    Anti-evasão: se o próprio conteúdo contiver os marcadores da fence (para a
+    fechar cedo e injectar fora dela), são neutralizados antes."""
     if not text or not text.strip():
         return text
+    if UNTRUSTED_BEGIN in text or UNTRUSTED_END in text:
+        text = text.replace(UNTRUSTED_BEGIN, "[marcador removido]") \
+                    .replace(UNTRUSTED_END, "[marcador removido]")
     return f"{UNTRUSTED_BEGIN}\n{text}\n{UNTRUSTED_END}"
 
 

@@ -61,9 +61,9 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(classify_command('git clean -fd'), RiskLevel.DESTRUCTIVE)
         self.assertEqual(classify_command('rsync -a --delete src/ dst/'), RiskLevel.DESTRUCTIVE)
         self.assertEqual(classify_command('find . -exec rm {} \\;'), RiskLevel.DESTRUCTIVE)
-        # missão: intérprete classifica-se ANTES do conteúdo (código arbitrário);
-        # tanto PRIVILEGED como DESTRUCTIVE exigem confirmação — segurança equivalente
-        self.assertEqual(classify_command('python3 -c "import shutil; shutil.rmtree(\'x\')"'), RiskLevel.PRIVILEGED)
+        # missão: resolve pelo rank mais grave — o payload destrutivo (shutil.rmtree)
+        # ganha ao intérprete (PRIVILEGED); ambos exigem confirmação
+        self.assertEqual(classify_command('python3 -c "import shutil; shutil.rmtree(\'x\')"'), RiskLevel.DESTRUCTIVE)
         # não sobre-classificar leitura legítima
         self.assertEqual(classify_command('find . -name "*.py"'), RiskLevel.READ_ONLY)
 
