@@ -124,9 +124,9 @@ def _chat(request: str, config: AgentConfig) -> int:
     tools. Pode incluir contexto (RAG/memória) quando existe, mas responde
     directamente quando não é necessário agentic execution (não gasta tokens
     nem ferramentas). Chat interativo continua disponível via `ai chat` (aichat)."""
-    from .context import ContextProvider
+    from .context import ContextProvider, fence_untrusted
     from .llm import LLM, LLMError
-    from .knowledge import fence_untrusted, build_knowledge
+    from .knowledge import build_knowledge
     from .memory import build_memory_store
     from .documents import build_document_store
     llm = LLM(config)
