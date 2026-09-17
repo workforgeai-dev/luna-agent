@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .contracts import RiskLevel
+from .documents import Block, DoclingParser, DocParseError
 
 
 class ToolError(Exception):
@@ -161,6 +162,21 @@ def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     cmd = args["command"]
+    # Guard de fiabilidade: `cd` para fora do workspace falha sempre; falhar cedo com
+    # uma mensagem corretiva evita que o executor desperdice passos a repeti-lo.
+    for seg in cmd.split("&&"):  # segmentos de cadeia simples; sh corrigirá o resto
+        m = re.search(r"\bcd\s+(\S+)", seg)
+        if m:
+            target = Path(m.group(1).strip('"\''))
+            inside = False
+            if target.is_absolute():
+                try:
+                    inside = ctx.resolve(str(target)) == ctx.resolve(".")
+                except ToolError:
+                    inside = False
+            if target.is_absolute() and not inside:
+                return False, "", (f"cd {m.group(1)}: fora do projeto — o trabalho decorre "
+                                    f"sempre em {ctx.working_directory}; usa caminhos relativos")
     try:
         r = subprocess.run(cmd, shell=True, cwd=str(ctx.working_directory),
                            capture_output=True, text=True, timeout=ctx.timeout)
@@ -276,6 +292,39 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 # ---------------------------------------------------------------------------
 # Registo
 # ---------------------------------------------------------------------------
+def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    """Extrai conteúdo de documento (PDF/DOCX/XLSX/PPTX/CSV/TXT/MD) via DoclingParser.
+    Para XLSX usa também openpyxl para fórmulas/valores avaliados (caso TOTAL)."""
+    p = ctx.resolve(args["path"])
+    if not p.is_file():
+        return False, "", f"não é ficheiro: {p}"
+    try:
+        blocks, meta = DoclingParser().parse(p)
+    except (DocParseError, OSError) as e:
+        return False, "", str(e)
+    parts = []
+    for b in blocks:
+        tag = f"[{b.kind}{' p' + str(b.page) if b.page else ''}] " if b.kind != "text" else ""
+        parts.append(f"{tag}{b.text}")
+    out = "\n".join(parts)
+    if p.suffix.lower() == ".xlsx":
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(p, data_only=False)
+            fcells = []
+            for ws in wb.worksheets:
+                for row in ws.iter_rows():
+                    for c in row:
+                        if isinstance(c.value, str) and c.value.startswith("="):
+                            fcells.append(f"{ws.title}!{c.coordinate}={c.value}")
+            if fcells:
+                out += "\n[FÓRMULAS XLSX (openpyxl, não avaliadas)]\n" + "\n".join(fcells[:100])
+        except Exception:
+            pass  # openpyxl indisponível -> Docling apenas
+    limit = int(args.get("max_bytes", 20000))
+    return True, out[:limit], ""
+
+
 def build_registry() -> dict[str, ToolSpec]:
     specs = [
         ToolSpec("read_file", "Lê um ficheiro de texto do projeto.", RiskLevel.READ_ONLY,
@@ -296,6 +345,11 @@ def build_registry() -> dict[str, ToolSpec]:
                  False, True, _delete, input_schema={"path": "str"}),
         ToolSpec("sql_validate", "Valida sintaxe SQL e identifica tabelas (read-only, sem executar).",
                  RiskLevel.READ_ONLY, True, False, _sql_validate, input_schema={"query": "str"}),
+        ToolSpec("doc_read", "Lê/extrai conteúdo de documento (PDF/DOCX/XLSX/PPTX/CSV/TXT/MD) "
+                               "com estrutura (headings, tabelas, páginas). XLSX inclui fórmulas "
+                               "via openpyxl. Read-only.",
+                 RiskLevel.READ_ONLY, True, False, _doc_read,
+                 input_schema={"path": "str", "max_bytes": "int?"}),
         ToolSpec("data_query", "SQL analítico SELECT-only sobre CSV/Parquet/JSON do projeto "
                                "(DuckDB; read-only; resultados limitados a 200 linhas).",
                  RiskLevel.READ_ONLY, True, False, _data_query,

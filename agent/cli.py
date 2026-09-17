@@ -10,6 +10,7 @@ from pathlib import Path
 from .config import AgentConfig
 from .contracts import Autonomy, Step, Task, TaskState
 from .policy import PolicyResult
+from .runtime import ConfirmationDeferred
 from .routing import CAPABILITIES, route, wants_chat
 from .taskmanager import TaskManager
 

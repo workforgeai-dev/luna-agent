@@ -47,6 +47,10 @@ ACTION_SYSTEM = (
     '  {{"thought":"...","done":true,"result":"<resumo do que foi feito>"}}  quando terminares\n'
     "Regras: usa caminhos relativos ao projeto; inspeciona antes de alterar; "
     "não repitas uma ação já feita; quando o objetivo estiver cumprido e validável, termina.\n"
+    "O teu diretório de trabalho atual É a raiz do projeto: NUNCA faças `cd` para "
+    "caminhos absolutos (ex.: /home/...) nem inventes caminhos que não viste em "
+    "inspeção prévia; se um caminho falhar, inspeciona (list_dir/find_files) em vez "
+    "de repetir o mesmo comando.\n"
     + _FENCE_RULE
 )
 

@@ -199,6 +199,10 @@ def wants_chat(text: str) -> bool:
         return False
     if _STATEQ.search(t):
         return False
+    # referência a ficheiro concreto => provavelmente precisa de o ler/manipular
+    # (ex.: "organiza as noticias.txt numa tabela") -> tools -> agente
+    if re.search(r"[\w.-]+\.(?:txt|pdf|docx|xlsx|pptx|csv|md|json|py|html|js|ts|yaml|yml)\b", t, re.I):
+        return False
     if t.rstrip().endswith("?"):
         return True
     if _EXPLAIN.match(t.strip()):

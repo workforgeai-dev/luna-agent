@@ -88,7 +88,24 @@ class AgentRuntime:
                                    TaskState.CANCELLED, TaskState.FAILED):
                 self._validate(task, log)
                 self._self_review(task, log)      # QUALITY CONTROL: uma ronda de reparação
-                task.status = TaskState.COMPLETED
+                # FALSO SUCESSO nunca: entregável provadamente quebrado (código escrito
+                # não compila / testes falham) → FAILED, não COMPLETED com FAIL
+                # documentado. Steps-sonda falhados em tasks de análise não contam
+                # (o relatório da falha É o produto).
+                checks = (task.validation or {}).get("checks", [])
+                deliverable_broken = any(
+                    not c.get("ok", True) and c.get("check") in ("pytest", "py_compile")
+                    for c in checks)
+                if ((task.validation or {}).get("verdict") == "FAIL"
+                        and deliverable_broken):
+                    task.status = TaskState.FAILED
+                    task.record_error("validation",
+                                      "entregável quebrado: validação FAIL após execução "
+                                      "e self-review")
+                    log.emit("task.failed", reason="validation FAIL",
+                             deliverable_broken=True)
+                else:
+                    task.status = TaskState.COMPLETED
         except LLMError as e:
             task.status = TaskState.FAILED
             task.record_error("model", str(e))
@@ -339,8 +356,16 @@ class AgentRuntime:
 
     @staticmethod
     def _hist(step: Step) -> dict:
+        obs = (step.output or step.error or "")
+        if step.ok:
+            # sucesso: cabeça+E+cauda (listagens na cabeça, veredictos tipo pytest na cauda)
+            if len(obs) > 900:
+                obs = obs[:450] + "\n[…truncado…]\n" + obs[-450:]
+        else:
+            # falha: o diagnóstico está tipicamente no fim (tracebacks, resumos de testes)
+            obs = obs[-900:]
         return {"n": step.n, "tool": step.tool, "args": step.args, "ok": bool(step.ok),
-                "summary": (step.output or step.error or "")[:200]}
+                "summary": obs}
 
     @staticmethod
     def _safe_args(args: dict) -> dict:

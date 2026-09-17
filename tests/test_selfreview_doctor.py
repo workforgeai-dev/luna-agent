@@ -52,7 +52,9 @@ class TestSelfReview(unittest.TestCase):
             self.assertEqual((task.validation or {}).get("verdict"), "PASS")
 
     def test_self_review_honest_fail(self):
-        """Reparação impossível → veredicto final FAIL (não finge PASS)."""
+        """Reparação impossível → veredicto FAIL e status FAILED (não finge sucesso).
+        Missão maturity §5: 'Se não conseguir reparar: FAIL/PARTIAL e não sucesso
+        artificial.'"""
         with tempfile.TemporaryDirectory() as tmp:
             actions = [
                 {"thought": "escreve quebrado", "tool": "write_file",
@@ -65,7 +67,25 @@ class TestSelfReview(unittest.TestCase):
             runtime, _ = self._runtime(tmp, actions)
             task = Task(request="cria módulo", working_directory=tmp)
             task = runtime.run(task)
-            self.assertEqual(task.status, TaskState.COMPLETED)  # concluiu o ciclo
+            # falha honesta: veredicto FAIL + status FAILED
+            self.assertEqual((task.validation or {}).get("verdict"), "FAIL")
+            self.assertEqual(task.status, TaskState.FAILED)
+            self.assertTrue(task.error_records)  # erro registado com clareza
+
+    def test_failed_probe_step_in_analysis_task_completes(self):
+        """Task de análise cujo produto É a falha (step-sonda): COMPLETED com
+        veredicto FAIL documentado, não FAILED artificial."""
+        with tempfile.TemporaryDirectory() as tmp:
+            actions = [
+                {"thought": "confirma que o teste falha", "tool": "run",
+                 "args": {"command": "pytest test_x.py -q"}},   # step falhado
+                {"done": True, "result": "teste falha como esperado: bug reproduzido"},
+            ]
+            runtime, _ = self._runtime(tmp, actions)
+            (Path(tmp) / "test_x.py").write_text("def test_x():\n    assert 1 == 2\n")
+            task = Task(request="confirma se o bug reproduz", working_directory=tmp)
+            task = runtime.run(task)
+            self.assertEqual(task.status, TaskState.COMPLETED)
             self.assertEqual((task.validation or {}).get("verdict"), "FAIL")
 
     def test_no_self_review_when_pass(self):
