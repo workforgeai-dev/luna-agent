@@ -71,3 +71,18 @@ Verificação rápida de integridade:
 cd ~/ai && git rev-parse HEAD          # esperado: 450bfd3... (código funcional = 7032660)
 sha256sum agent/*.py bin/ai            # comparar com tabela da baseline
 ```
+
+## 8. Benchmark de capacidades (bateria permanente)
+
+```bash
+cd ~/ai && python3 tests/benchmark_real.py    # 25 cenários; esperado: 25/25 PASS
+```
+
+Validação objectiva por cenário (matemática, estado de browser, física, ficheiros
+reais). Marca REAL/MOCK/SKIPPED conforme o ambiente.
+
+## 9. Análise de dados com o `ai`
+
+A tool `data_query` corre SQL SELECT-only sobre CSV/Parquet/JSON do projecto via
+DuckDB (venv `~/ai/.venv`). Ex.: `ai "analisa vendas.csv e calcula receita por produto"`.
+Escrita/bloqueio de paths fora do workspace é recusado pela policy.
