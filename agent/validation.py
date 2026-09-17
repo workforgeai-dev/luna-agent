@@ -36,11 +36,30 @@ def validate(task, working_directory: Path) -> Validation:
             any((working_directory).glob("*.py")) or \
             any((working_directory).rglob("test_*.py"))
 
-    # 1) passos falhados?
-    failed = [s for s in task.steps if s.ok is False and s.status.value == "FAILED"]
+    # 1) passos falhados? Sondas read-only (diagnóstico: pytest de leitura, reads,
+    # queries) não contam para o veredicto quando o entregável verifica verde —
+    # a falha de uma sonda é parte do diagnóstico, não defeito do resultado.
+    # A honestidade fica garantida pelas verificações objectivas (pytest/py_compile).
+    _PROBE_TOOLS = {"read_file", "grep", "list_dir", "find_files", "doc_read",
+                    "data_query", "sql_validate"}
+
+    def _is_probe(s) -> bool:
+        if s.tool in _PROBE_TOOLS:
+            return True
+        if s.tool == "run":
+            cmd = (s.args or {}).get("command", "")
+            return "pytest" in cmd or "py_compile" in cmd
+        return False
+
+    all_failed = [s for s in task.steps if s.ok is False and s.status.value == "FAILED"]
+    failed = [s for s in all_failed if not _is_probe(s)]
+    n_probes = len(all_failed) - len(failed)
+    detail = (f"{len(failed)} passo(s) falhados" if failed else "todos os passos ok")
+    if n_probes:
+        detail += f" (+{n_probes} sonda(s) de diagnóstico ignorada(s))"
     v.checks.append({"check": "passos sem falha",
                      "ok": not failed,
-                     "detail": f"{len(failed)} passo(s) falhados" if failed else "todos os passos ok"})
+                     "detail": detail})
 
     # 2) para código que alterou ficheiros: compilar/testar
     if wrote_files and is_py:

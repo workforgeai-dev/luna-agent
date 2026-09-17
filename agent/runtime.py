@@ -96,8 +96,13 @@ class AgentRuntime:
                 deliverable_broken = any(
                     not c.get("ok", True) and c.get("check") in ("pytest", "py_compile")
                     for c in checks)
+                failed_probe = any(
+                    s.ok is False and s.status.value == "FAILED"
+                    and s.tool in ("run", "read_file", "grep", "list_dir", "find_files",
+                                   "doc_read", "data_query", "sql_validate")
+                    for s in task.steps)
                 if ((task.validation or {}).get("verdict") == "FAIL"
-                        and deliverable_broken):
+                        and deliverable_broken and not failed_probe):
                     task.status = TaskState.FAILED
                     task.record_error("validation",
                                       "entregável quebrado: validação FAIL após execução "

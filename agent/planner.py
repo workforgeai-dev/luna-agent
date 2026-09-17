@@ -46,6 +46,8 @@ ACTION_SYSTEM = (
     '  {{"thought":"...","step":<n>,"tool":"<nome>","args":{{...}}}}  para agir\n'
     '  {{"thought":"...","done":true,"result":"<resumo do que foi feito>"}}  quando terminares\n'
     "Regras: usa caminhos relativos ao projeto; inspeciona antes de alterar; "
+    "prefere a MENOR alteração que corrige o problema — não reescrevas ficheiros "
+    "inteiros nem mudes contratos que os testes já assumem; "
     "não repitas uma ação já feita; quando o objetivo estiver cumprido e validável, termina.\n"
     "O teu diretório de trabalho atual É a raiz do projeto: NUNCA faças `cd` para "
     "caminhos absolutos (ex.: /home/...) nem inventes caminhos que não viste em "

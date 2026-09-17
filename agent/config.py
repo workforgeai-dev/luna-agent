@@ -30,7 +30,7 @@ class AgentConfig:
     model_heavy: str = field(default_factory=lambda: os.environ.get("AI_MODEL_HEAVY", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     # limites
     tool_timeout: int = int(os.environ.get("AI_TOOL_TIMEOUT", "120"))
-    max_steps: int = int(os.environ.get("AI_MAX_STEPS", "24"))
+    max_steps: int = int(os.environ.get("AI_MAX_STEPS", "36"))
     llm_timeout: int = int(os.environ.get("AI_LLM_TIMEOUT", "300"))
     # rede: por omissão o agente é offline-forçado (não consultivo). Só sai para
     # o endpoint LLM local. Tools EXTERNAL são sempre gated por policy.
