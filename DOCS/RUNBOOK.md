@@ -86,3 +86,26 @@ reais). Marca REAL/MOCK/SKIPPED conforme o ambiente.
 A tool `data_query` corre SQL SELECT-only sobre CSV/Parquet/JSON do projecto via
 DuckDB (venv `~/ai/.venv`). Ex.: `ai "analisa vendas.csv e calcula receita por produto"`.
 Escrita/bloqueio de paths fora do workspace é recusado pela policy.
+
+## 9. Workbench (missão universal)
+
+```bash
+# projectos de teste reais desta missão (fresher em /tmp/wb):
+python3 tests/benchmark_real.py        # 25 cenários, REAL=18 esperado
+python3 -m pytest tests/ -q            # 210 passed
+python3 tests/e2e_cli.py               # 32/32
+
+# projectos A–I: /tmp/wb/{projA..projI,ghproj,sandbox,study}
+# user tests consolidados: /tmp/wb/user_tests_final.json
+```
+
+### Notas operacionais aprendidas nesta missão
+- **OOM no Ollama**: a plataforma envia `num_ctx=8192` por pedido (`AI_NUM_CTX` para
+  override). Carregar modelos >24 GB (CyberStrike Q6_K) OOM-kila o serviço neste host.
+- **__pycache__ stale**: ao injectar bugs em testes, limpar `__pycache__` — bytecode
+  antigo pode mascarar a mudança.
+- **Duplicação de instâncias**: se `systemctl restart ollama` não abrir a porta, outra
+  instância (ex.: sessão de validação) detém o 11434 — parar a de sessão primeiro.
+  Instância de sessão com GPU: `OLLAMA_VULKAN=1 OLLAMA_IGPU_ENABLE=1`.
+- **Fence vs HTML**: ler páginas com `textContent` (marcadores crus `<<<>>>` viram tags
+  no parse HTML; a neutralização do fence é a defesa real).
