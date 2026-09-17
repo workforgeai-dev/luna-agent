@@ -12,6 +12,7 @@ omissão — configurar um modelo diferente por tarefa é opcional, não obrigat
 from __future__ import annotations
 
 import json
+import os
 import urllib.request
 import urllib.error
 from typing import Optional
@@ -49,6 +50,11 @@ class LLM:
         }
         if max_tokens:
             body["max_tokens"] = max_tokens
+        # limite de contexto por pedido: sem isto, servidores com default alto
+        # (ex.: vram-based 262k no Ollama 0.34) alocam KV cache enorme e podem
+        # OOM-kilar o serviço. 8192 cobre planner/executor com folga;
+        # AI_NUM_CTX permite override explícito.
+        body["options"] = {"num_ctx": int(os.environ.get("AI_NUM_CTX", "8192"))}
         # desliga o raciocínio (qwen3.x) -> saída limpa e mais rápida no planner.
         if no_think:
             body["reasoning_effort"] = "none"
