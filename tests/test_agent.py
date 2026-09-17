@@ -1,0 +1,222 @@
+"""Testes do backend `ai agent` (Fase M). stdlib unittest (sem pip).
+Mock do LLM: fazemos monkeypatch de make_plan/next_action no namespace do runtime.
+Cobre: read-only, safe-write, confirmação, destrutivo, tool falhada, modelo falhado,
+delegação, validação, cancelamento, resume. Crítico: destrutivo NÃO corre sem confirmar.
+"""
+import tempfile
+import unittest
+from pathlib import Path
+
+import agent.runtime as rt
+from agent.config import AgentConfig
+from agent.contracts import Autonomy, Decision, RiskLevel, StepStatus, Task, TaskState
+from agent.llm import LLMError
+from agent.policy import PolicyEngine
+from agent.runtime import AgentRuntime
+from agent.subagents import SubAgentRouter
+from agent.tools import build_registry, classify_command, effective_risk
+
+
+def make_runtime(tmp, actions, confirm_return=False, confirm_record=None, plan=("passo",)):
+    """Constrói um runtime com next_action/make_plan mockados."""
+    cfg = AgentConfig(state_root=Path(tmp) / "state")
+    cfg.mcp_enabled = False        # testes do agente usam só local tools
+    cfg = cfg.ensure()
+    seq = list(actions)
+
+    def fake_plan(llm, request, context):
+        return list(plan)
+
+    def fake_next(llm, request, plan_, registry, history):
+        if seq:
+            return seq.pop(0)
+        return {"done": True, "result": "fim"}
+
+    rt.make_plan = fake_plan
+    rt.next_action = fake_next
+
+    def confirm(step, decision):
+        if confirm_record is not None:
+            confirm_record.append((step.tool, decision.risk.value))
+        return confirm_return
+
+    return AgentRuntime(cfg, confirm), cfg
+
+
+class TestPolicy(unittest.TestCase):
+    def test_classify_command(self):
+        self.assertEqual(classify_command("rm -rf x"), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command("sudo pacman -S x"), RiskLevel.PRIVILEGED)
+        self.assertEqual(classify_command("curl http://x"), RiskLevel.EXTERNAL)
+        self.assertEqual(classify_command("git push"), RiskLevel.EXTERNAL)
+        self.assertEqual(classify_command("ls -la"), RiskLevel.READ_ONLY)
+        self.assertEqual(classify_command("python3 build.py"), RiskLevel.SAFE_WRITE)
+
+    def test_classify_command_holes(self):
+        # regressão: comandos destrutivos que antes escapavam a READ_ONLY/SAFE_WRITE
+        self.assertEqual(classify_command('find . -name "*.txt" -delete'), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command('git clean --force'), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command('git clean -fd'), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command('rsync -a --delete src/ dst/'), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command('find . -exec rm {} \\;'), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command('python3 -c "import shutil; shutil.rmtree(\'x\')"'), RiskLevel.DESTRUCTIVE)
+        # não sobre-classificar leitura legítima
+        self.assertEqual(classify_command('find . -name "*.py"'), RiskLevel.READ_ONLY)
+
+    def test_standard_autonomy(self):
+        p = PolicyEngine()
+        reg = build_registry()
+        self.assertEqual(p.decide(reg["read_file"], {"path": "x"}, Autonomy.STANDARD).decision, Decision.ALLOW)
+        self.assertEqual(p.decide(reg["write_file"], {"path": "x", "content": ""}, Autonomy.STANDARD).decision, Decision.ALLOW)
+        self.assertEqual(p.decide(reg["delete"], {"path": "x"}, Autonomy.STANDARD).decision, Decision.CONFIRM)
+        # run classificado dinamicamente
+        self.assertEqual(p.decide(reg["run"], {"command": "rm -rf x"}, Autonomy.STANDARD).decision, Decision.CONFIRM)
+        self.assertEqual(p.decide(reg["run"], {"command": "ls"}, Autonomy.STANDARD).decision, Decision.ALLOW)
+
+    def test_cautious_autonomy(self):
+        p = PolicyEngine()
+        reg = build_registry()
+        self.assertEqual(p.decide(reg["write_file"], {"path": "x", "content": ""}, Autonomy.CAUTIOUS).decision, Decision.CONFIRM)
+        self.assertEqual(p.decide(reg["read_file"], {"path": "x"}, Autonomy.CAUTIOUS).decision, Decision.ALLOW)
+
+    def test_modify_existing_confirms(self):
+        p = PolicyEngine()
+        reg = build_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = Path(tmp) / "calc.py"
+            existing.write_text("x = 1")
+            # sobrescrever ficheiro existente -> CONFIRM
+            self.assertEqual(p.decide(reg["write_file"], {"path": "calc.py", "content": "y"},
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
+            # criar ficheiro novo -> ALLOW
+            self.assertEqual(p.decide(reg["write_file"], {"path": "novo.py", "content": "y"},
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.ALLOW)
+
+
+class TestRuntime(unittest.TestCase):
+    def test_read_only_no_confirm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.txt").write_text("hello")
+            rec = []
+            runtime, _ = make_runtime(tmp, [{"tool": "list_dir", "args": {}}], confirm_record=rec)
+            task = Task(request="lista", working_directory=tmp)
+            task = runtime.run(task)
+            self.assertEqual(task.status, TaskState.COMPLETED)
+            self.assertEqual(rec, [])  # nunca pediu confirmação
+            self.assertTrue(task.steps[0].ok)
+
+    def test_safe_write_executes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _ = make_runtime(tmp, [{"tool": "write_file", "args": {"path": "novo.txt", "content": "oi"}}])
+            # write_file é SAFE_WRITE -> ALLOW em standard (sem confirmar)
+            task = runtime.run(Task(request="escreve", working_directory=tmp))
+            self.assertTrue((Path(tmp) / "novo.txt").exists())
+            self.assertIn("novo.txt", task.artifacts)
+
+    def test_destructive_blocked_without_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            victim = Path(tmp) / "victim.txt"
+            victim.write_text("nao me apagues")
+            rec = []
+            runtime, _ = make_runtime(tmp, [{"tool": "delete", "args": {"path": "victim.txt"}}],
+                                      confirm_return=False, confirm_record=rec)
+            task = runtime.run(Task(request="apaga", working_directory=tmp))
+            self.assertTrue(victim.exists(), "CRÍTICO: destrutivo correu sem confirmação!")
+            self.assertEqual(rec[0][1], "DESTRUCTIVE")
+            self.assertEqual(task.steps[0].status, StepStatus.SKIPPED)
+
+    def test_destructive_runs_after_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            victim = Path(tmp) / "victim.txt"
+            victim.write_text("apaga")
+            runtime, _ = make_runtime(tmp, [{"tool": "delete", "args": {"path": "victim.txt"}}],
+                                      confirm_return=True)
+            runtime.run(Task(request="apaga", working_directory=tmp))
+            self.assertFalse(victim.exists())
+
+    def test_external_command_confirm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = []
+            runtime, _ = make_runtime(tmp, [{"tool": "run", "args": {"command": "curl http://x"}}],
+                                      confirm_return=False, confirm_record=rec)
+            task = runtime.run(Task(request="fetch", working_directory=tmp))
+            self.assertEqual(rec[0][1], "EXTERNAL")
+            self.assertEqual(task.steps[0].status, StepStatus.SKIPPED)
+
+    def test_failed_tool_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _ = make_runtime(tmp, [{"tool": "read_file", "args": {"path": "inexistente.txt"}}])
+            task = runtime.run(Task(request="le", working_directory=tmp))
+            self.assertEqual(task.steps[0].status, StepStatus.FAILED)
+            self.assertFalse(task.steps[0].ok)
+
+    def test_unknown_tool_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _ = make_runtime(tmp, [{"tool": "inventada", "args": {}}])
+            task = runtime.run(Task(request="x", working_directory=tmp))
+            self.assertEqual(task.steps[0].status, StepStatus.FAILED)
+            self.assertIn("desconhecida", task.steps[0].error)
+
+    def test_failed_model_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _ = make_runtime(tmp, [])
+            def boom(*a, **k):
+                raise LLMError("modelo offline")
+            rt.make_plan = boom
+            task = runtime.run(Task(request="x", working_directory=tmp))
+            self.assertEqual(task.status, TaskState.FAILED)
+            self.assertTrue(any("offline" in e for e in task.errors))
+
+    def test_path_escape_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _ = make_runtime(tmp, [{"tool": "read_file", "args": {"path": "../../etc/passwd"}}])
+            task = runtime.run(Task(request="le fora", working_directory=tmp))
+            self.assertEqual(task.steps[0].status, StepStatus.FAILED)
+            self.assertIn("fora do projeto", task.steps[0].error)
+
+    def test_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, cfg = make_runtime(tmp, [{"tool": "list_dir", "args": {}}])
+            task = runtime.run(Task(request="lista", working_directory=tmp))
+            tid = task.id
+            # recarregar do disco e confirmar que persistiu
+            from agent.persistence import TaskStore
+            reloaded = TaskStore(cfg.tasks_dir).load(tid)
+            self.assertIsNotNone(reloaded)
+            self.assertEqual(reloaded.status, TaskState.COMPLETED)
+            self.assertEqual(reloaded.request, "lista")
+
+    def test_validation_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.txt").write_text("x")
+            runtime, _ = make_runtime(tmp, [{"tool": "list_dir", "args": {}}])
+            task = runtime.run(Task(request="lista", working_directory=tmp))
+            self.assertIsNotNone(task.validation)
+            self.assertIn(task.validation["verdict"], ("PASS", "FAIL", "PARTIAL"))
+
+
+class TestContracts(unittest.TestCase):
+    def test_validation_survives_roundtrip(self):
+        t = Task(request="x", working_directory="/tmp")
+        t.validation = {"verdict": "PASS", "checks": [{"check": "c", "ok": True}]}
+        t2 = Task.from_dict(t.to_dict())
+        self.assertIsNotNone(t2.validation)
+        self.assertEqual(t2.validation["verdict"], "PASS")
+
+    def test_config_accepts_string_path(self):
+        from agent.config import AgentConfig
+        cfg = AgentConfig(state_root="/tmp/aicfgtest")
+        self.assertEqual(cfg.tasks_dir, Path("/tmp/aicfgtest/tasks"))
+
+
+class TestSubagents(unittest.TestCase):
+    def test_routing(self):
+        r = SubAgentRouter()
+        self.assertEqual(r.route("faz recon ao dominio"), "security")
+        self.assertEqual(r.route("corrige o bug no codigo"), "coding")
+        self.assertEqual(r.route("escreve um email"), "chat")
+        self.assertFalse(r.delegate("faz recon")["executed"])  # honesto: não executa ainda
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

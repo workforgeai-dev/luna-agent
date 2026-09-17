@@ -1,0 +1,307 @@
+"""Orquestrador do agente. Fluxo: PLAN -> EXECUTE (com policy + confirmação) ->
+VALIDATE. Cada passo é auditado (eventos) e o estado é gravado (checkpoint/resume).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+from .config import AgentConfig
+from .context import ContextProvider, default_project_id
+from .contracts import (Autonomy, Decision, Step, StepStatus, Task, TaskState)
+from .knowledge import build_knowledge, redact_secrets
+from .memory import build_memory_store
+from .documents import build_document_store
+from .llm import LLM, LLMError
+from .mcp import McpManager, McpRegistry, build_combined_registry
+from .logging import EventLog
+from .persistence import TaskStore
+from .planner import make_plan, next_action
+from .policy import PolicyEngine, PolicyResult
+from .tools import ToolContext, ToolError, build_registry, effective_risk
+from .validation import validate
+
+# confirm(step, policy_result) -> True (aprovar) | False (recusar)
+ConfirmFn = Callable[[Step, PolicyResult], bool]
+# progress(event, **fields) para a CLI mostrar em tempo real
+ProgressFn = Callable[..., None]
+
+
+class ConfirmationDeferred(Exception):
+    """A confirmação não pode ser dada agora (sem TTY / execução em background):
+    a task fica WAITING_CONFIRMATION e sobrevive ao encerramento da CLI."""
+
+
+class AgentRuntime:
+    def __init__(self, config: AgentConfig, confirm: ConfirmFn,
+                 progress: Optional[ProgressFn] = None,
+                 control: Optional[Callable[[str], Optional[str]]] = None,
+                 on_artifact: Optional[Callable[[str, Task], Optional[str]]] = None):
+        self.config = config.ensure()
+        self.confirm = confirm
+        self.progress = progress or (lambda *a, **k: None)
+        # control(task_id) -> "pause" | "cancel" | None (sinal cooperativo entre passos)
+        self.control = control or (lambda tid: None)
+        # on_artifact(path, task) -> artifact_id (regista o ficheiro produzido no workspace)
+        self.on_artifact = on_artifact
+        self.llm = LLM(config)
+        self.local_registry = build_registry()
+        self.registry = self.local_registry     # combinado (local+MCP) por-task em run()
+        self.policy = PolicyEngine(allow_external=config.allow_external)
+        self.store = TaskStore(config.tasks_dir)
+        self.knowledge = build_knowledge(config)
+        self.memory_store = build_memory_store(config)      # ai_memory (SEPARADO)
+        self.document_store = build_document_store(config)   # ai_documents (SEPARADO)
+
+    # -- API pública --------------------------------------------------------
+    def run(self, task: Task) -> Task:
+        log = EventLog(self.config.logs_dir, task.id)
+        wd = Path(task.working_directory).resolve()
+        task.model = self.config.model_general
+        manager = None
+        try:
+            # registo combinado local+MCP (best-effort; MCP nunca derruba o local)
+            if self.config.mcp_enabled:
+                manager = McpManager(registry=McpRegistry(Path(self.config.mcp_registry_path)),
+                                     event_log=log, working_directory=wd,
+                                     isolate=self.config.mcp_isolate)
+                self.registry = build_combined_registry(self.local_registry, manager)
+                task.mcp = [s.id for s in manager.registry.enabled()]
+            else:
+                self.registry = self.local_registry
+            task.tools = list(self.registry)
+            log.emit("task.created", request=task.request, wd=task.working_directory,
+                     autonomy=task.autonomy.value, mcp=task.mcp)
+            self.store.save(task)
+            if not task.plan:
+                self._plan(task, log)
+            self._execute(task, log)
+            # não valida nem conclui se ficou suspensa/à espera/cancelada
+            if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
+                                   TaskState.CANCELLED, TaskState.FAILED):
+                self._validate(task, log)
+                task.status = TaskState.COMPLETED
+        except LLMError as e:
+            task.status = TaskState.FAILED
+            task.record_error("model", str(e))
+            log.emit("task.failed", error=str(e))
+        finally:
+            if manager:
+                manager.shutdown_all()       # sem processos órfãos
+            task.updated_at = time.time()
+            if task.status.terminal:
+                task.finished_at = time.time()
+            self.store.save(task)
+        log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
+                            TaskState.PAUSED: "paused"}.get(task.status, "failed"
+                            if task.status == TaskState.FAILED else "checkpoint"),
+                 status=task.status.value)
+        return task
+
+    def resume(self, task: Task) -> Task:
+        log = EventLog(self.config.logs_dir, task.id)
+        log.emit("task.resumed", done_steps=len([s for s in task.steps if s.status == StepStatus.DONE]))
+        return self.run(task)
+
+    # -- fases --------------------------------------------------------------
+    def _plan(self, task: Task, log: EventLog) -> None:
+        task.status = TaskState.PLANNING
+        task.started_at = task.started_at or time.time()
+        self.progress("planning")
+        project_id = task.project or default_project_id(Path(task.working_directory))
+        task.project = project_id
+        provider = ContextProvider(
+            Path(task.working_directory), knowledge=self.knowledge, project_id=project_id,
+            max_context_chars=self.config.rag_max_context_chars, top_k=self.config.rag_top_k,
+            memory_store=self.memory_store, document_store=self.document_store,
+            max_memory=self.config.ctx_max_memory, max_documents=self.config.ctx_max_documents,
+            max_total_chars=self.config.ctx_max_total_chars)
+        log.emit("rag.search_started", provider=self.knowledge.name, project_id=project_id)
+        ctx = provider.gather(task.request)
+        meta = ctx.get("context_meta", {})
+        log.emit("context.gathered", project_id=project_id, n_selected=meta.get("n_selected", 0),
+                 memory=meta.get("memory", {}), documents=meta.get("documents", {}),
+                 rag=meta.get("rag", {}))
+        if meta.get("n_selected"):
+            log.emit("context.sources", n=meta["n_selected"],
+                     sources=[s.get("source", "") for s in ctx.get("retrieved_sources", [])])
+        # proveniência guardada na task (sem conteúdo sensível integral)
+        task.context = {"project_tree_len": len(ctx.get("project_tree", "")),
+                        "context": meta, "retrieved_sources": ctx.get("retrieved_sources", [])}
+        self.progress("rag", meta=meta, model=task.model)
+        task.plan = make_plan(self.llm, task.request, ctx)
+        log.emit("task.planned", steps=task.plan)
+        self.progress("planned", plan=task.plan)
+        self.store.save(task)
+
+    def _execute(self, task: Task, log: EventLog) -> None:
+        task.status = TaskState.RUNNING
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
+        history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
+        n = len(task.steps)
+
+        while n < self.config.max_steps:
+            sig = self.control(task.id)
+            if sig == "cancel":
+                task.status = TaskState.CANCELLED
+                log.emit("task.cancelled", after_steps=n)
+                self.progress("cancelled")
+                self.store.save(task)
+                return
+            if sig == "pause":
+                task.status = TaskState.PAUSED
+                task.current_step = n
+                log.emit("task.paused", after_steps=n)
+                self.progress("paused")
+                self.store.save(task)
+                return
+            action = next_action(self.llm, task.request, task.plan, self.registry, history)
+            if action.get("done"):
+                task.result = action.get("result", "").strip()
+                break
+
+            tool_name = action.get("tool", "")
+            args = action.get("args", {}) or {}          # args CRUS para execução/policy
+            safe_args = self._safe_args(args)            # args REDIGIDOS para registo/logs/checkpoint
+            spec = self.registry.get(tool_name)
+            n += 1
+            step = Step(n=n, description=action.get("thought", "")[:200],
+                        tool=tool_name, args=safe_args)
+
+            if spec is None:
+                step.status = StepStatus.FAILED
+                step.ok = False
+                step.error = f"tool desconhecida: {tool_name}"
+                task.steps.append(step)
+                history.append(self._hist(step))
+                self.store.save(task)
+                continue
+
+            decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory)
+            step.risk = decision.risk
+            step.decision = decision.decision
+            step.reason = decision.reason
+            log.emit("tool.requested", n=n, tool=tool_name, args=safe_args,
+                     risk=decision.risk.value, decision=decision.decision.value)
+            self.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                          decision=decision.decision.value, thought=step.description)
+
+            if decision.decision == Decision.DENY:
+                step.status = StepStatus.BLOCKED
+                step.ok = False
+                step.error = "negado pela policy: " + decision.reason
+                log.emit("tool.denied", n=n, reason=decision.reason)
+                if spec.mcp_id:
+                    log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason=decision.reason)
+                task.steps.append(step); history.append(self._hist(step)); self.store.save(task)
+                continue
+
+            if decision.decision == Decision.CONFIRM:
+                task.status = TaskState.WAITING_CONFIRMATION
+                task.pending_confirmation = {
+                    "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                    "reason": decision.reason,
+                    "fingerprint": self._confirm_fingerprint(tctx.working_directory, tool_name, safe_args)}
+                log.emit("tool.confirmation_required", n=n, tool=tool_name, risk=decision.risk.value)
+                self.store.save(task)
+                try:
+                    approved = self.confirm(step, decision)
+                except ConfirmationDeferred:
+                    # sobrevive ao fecho da CLI: fica WAITING_CONFIRMATION com a acção pendente
+                    task.current_step = n - 1
+                    log.emit("task.confirmation_deferred", n=n, tool=tool_name)
+                    self.store.save(task)
+                    return
+                task.pending_confirmation = None
+                task.status = TaskState.RUNNING
+                if not approved:
+                    step.status = StepStatus.SKIPPED
+                    step.ok = False
+                    step.error = "não confirmado pelo utilizador"
+                    log.emit("tool.denied", n=n, reason="utilizador recusou")
+                    if spec.mcp_id:
+                        log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason="utilizador recusou")
+                    task.steps.append(step); history.append(self._hist(step)); self.store.save(task)
+                    continue
+                log.emit("tool.approved", n=n, tool=tool_name)
+                if spec.mcp_id:
+                    log.emit("mcp.tool_confirmed", mcp_id=spec.mcp_id, tool=tool_name)
+            elif spec.mcp_id:
+                log.emit("mcp.tool_allowed", mcp_id=spec.mcp_id, tool=tool_name)
+
+            # executar
+            step.status = StepStatus.RUNNING
+            step.started_at = time.time()
+            try:
+                ok, out, err = spec.run(args, tctx)
+            except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
+                ok, out, err = False, "", f"{type(e).__name__}: {e}"
+            step.finished_at = time.time()
+            step.ok = ok
+            # write_file devolve uma confirmação sintética que ecoa o caminho (pode
+            # conter um segredo no nome); redige-se sem perder conteúdo real de ficheiro.
+            step.output = (redact_secrets(out[:8000]) if tool_name == "write_file" else out[:8000])
+            step.error = err[:2000]
+            step.status = StepStatus.DONE if ok else StepStatus.FAILED
+            if not ok:
+                if err.strip():  # exit!=0 sem stderr (ex.: pytest a reportar falhas) não é erro de tool
+                    task.record_error("tool", f"{tool_name}: {err[:200]}", step=n)
+                log.emit("tool.failed", n=n, tool=tool_name, error=(err or out)[:300])
+            else:
+                log.emit("tool.executed", n=n, tool=tool_name, bytes=len(out))
+                if tool_name == "write_file" and out:
+                    path = args.get("path", "")            # cru: necessário p/ localizar o ficheiro
+                    safe_path = redact_secrets(path)        # redigido: p/ registo/logs/terminal
+                    task.artifacts.append(safe_path)        # legado (nunca em claro)
+                    if self.on_artifact and path:
+                        try:
+                            aid = self.on_artifact(path, task)
+                            if aid:
+                                task.artifact_ids.append(aid)
+                                log.emit("artifact.created", artifact_id=aid, path=safe_path)
+                        except Exception as e:  # noqa: BLE001 - registo de artefacto nunca derruba a task
+                            log.emit("artifact.failed", path=path, error=str(e)[:200])
+            self.progress("result", n=n, ok=ok, summary=(out or err)[:120])
+            task.steps.append(step)
+            task.current_step = len(task.steps)
+            history.append(self._hist(step))
+            self.store.save(task)
+
+        if not task.result:
+            task.result = f"executados {len([s for s in task.steps if s.status==StepStatus.DONE])} passos."
+
+    def _validate(self, task: Task, log: EventLog) -> None:
+        task.status = TaskState.VALIDATING
+        log.emit("validation.started")
+        self.progress("validating")
+        v = validate(task, Path(task.working_directory).resolve())
+        task.validation = v.to_dict()
+        log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
+        self.progress("validated", verdict=v.verdict)
+
+    @staticmethod
+    def _hist(step: Step) -> dict:
+        return {"n": step.n, "tool": step.tool, "args": step.args, "ok": bool(step.ok),
+                "summary": (step.output or step.error or "")[:200]}
+
+    @staticmethod
+    def _safe_args(args: dict) -> dict:
+        """Copia dos argumentos com segredos redigidos, para registo/logs/checkpoint.
+        A execução e a policy usam sempre os argumentos CRUS; só a versão persistida é
+        redigida (um segredo no nome de um ficheiro não fica em claro no estado)."""
+        return {k: (redact_secrets(v) if isinstance(v, str) else v) for k, v in args.items()}
+
+    @staticmethod
+    def _confirm_fingerprint(wd: Path, tool: str, args: dict) -> str:
+        """Impressão do contexto relevante à confirmação: se mudar entre a suspensão
+        e o resume, a confirmação antiga não é assumida válida."""
+        try:
+            listing = sorted(p.name for p in wd.iterdir())[:200]
+        except OSError:
+            listing = []
+        payload = json.dumps({"tool": tool, "args": args, "wd": str(wd), "ls": listing},
+                             sort_keys=True, default=str)
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]

@@ -1,0 +1,102 @@
+"""Planner (Fase C). Duas responsabilidades SEPARADAS:
+  make_plan()   -> decompõe o pedido num plano numerado (NÃO executa)
+  next_action() -> no loop de execução, escolhe a PRÓXIMA ação (uma tool) ou termina
+
+Usa o LLM (camada de modelos) mas o formato de saída é estrito para ser auditável.
+Inspirado no loop de agent.py do fase4b (parse_model), reescrito para JSON simples.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from .llm import LLM
+from .tools import ToolSpec
+
+
+def _tools_doc(registry: dict[str, ToolSpec]) -> str:
+    lines = []
+    for s in registry.values():
+        args = ", ".join(f"{k}" for k in s.input_schema)
+        lines.append(f"- {s.name}({args}) [{s.risk_level.value}] — {s.description}")
+    return "\n".join(lines)
+
+
+PLAN_SYSTEM = (
+    "És o planeador de um agente autónomo local (terminal, offline). Dado um pedido "
+    "e o contexto do projeto, produz um plano curto e EXECUTÁVEL. Regras:\n"
+    "- 3 a 9 passos, um por linha, numerados (1. 2. 3. ...).\n"
+    "- Cada passo é uma ação concreta e verificável, não vaga.\n"
+    "- Começa por inspecionar (read-only) antes de alterar seja o que for.\n"
+    "- NÃO executes nada agora. Responde SÓ com o plano numerado, sem preâmbulo."
+)
+
+ACTION_SYSTEM = (
+    "És o executor de um agente autónomo local. A cada passo escolhes UMA ação.\n"
+    "Ferramentas disponíveis:\n{tools}\n\n"
+    "Responde SÓ com um objeto JSON, sem texto à volta, numa de duas formas:\n"
+    '  {{"thought":"...","step":<n>,"tool":"<nome>","args":{{...}}}}  para agir\n'
+    '  {{"thought":"...","done":true,"result":"<resumo do que foi feito>"}}  quando terminares\n'
+    "Regras: usa caminhos relativos ao projeto; inspeciona antes de alterar; "
+    "não repitas uma ação já feita; quando o objetivo estiver cumprido e validável, termina."
+)
+
+
+def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
+    user = (f"Pedido: {request}\n\n"
+            f"Árvore do projeto:\n{context.get('project_tree','')[:4000]}")
+    kb = context.get("knowledge_block", "")
+    if kb:
+        user += ("\n\nConhecimento recuperado (referência de apoio; pode estar "
+                 "desatualizado — os ficheiros do projeto e o pedido do utilizador "
+                 f"têm precedência):\n{kb[:3000]}")
+    raw = llm.complete(
+        [{"role": "system", "content": PLAN_SYSTEM},
+         {"role": "user", "content": user}],
+        task="planning", temperature=0.2)
+    steps = []
+    for line in raw.splitlines():
+        line = line.strip()
+        m = re.match(r'^\d+[.)]\s*(.+)', line)
+        if m:
+            steps.append(m.group(1).strip())
+    return steps or [request]
+
+
+def _extract_json(text: str) -> dict | None:
+    # tenta o primeiro bloco {...} balanceado
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        for i in range(start, len(text)):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(text[start:i + 1])
+                    except json.JSONDecodeError:
+                        break
+        start = text.find("{", start + 1)
+    return None
+
+
+def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, ToolSpec],
+                history: list[dict]) -> dict:
+    plan_txt = "\n".join(f"{i+1}. {s}" for i, s in enumerate(plan))
+    hist_txt = "\n".join(
+        f"[{h['n']}] {h['tool']}({json.dumps(h['args'], ensure_ascii=False)}) -> "
+        f"{'ok' if h['ok'] else 'FALHOU'}: {h['summary']}"
+        for h in history[-12:]) or "(ainda nada executado)"
+    user = (f"Objetivo: {request}\n\nPlano:\n{plan_txt}\n\n"
+            f"Ações já executadas:\n{hist_txt}\n\nPróxima ação (JSON):")
+    raw = llm.complete(
+        [{"role": "system", "content": ACTION_SYSTEM.format(tools=_tools_doc(registry))},
+         {"role": "user", "content": user}],
+        task="planning", temperature=0.1)
+    action = _extract_json(raw)
+    if action is None:
+        return {"done": True, "result": "(planner não devolveu ação válida)",
+                "_parse_error": raw[:200]}
+    return action

@@ -1,0 +1,184 @@
+"""Contratos estáveis, serializáveis e auditáveis do backend `ai agent`.
+
+Adaptado do núcleo portável do workbench fase4b (contracts.py/autoplanner.py),
+mas reescrito para a plataforma geral: sem OSINT, sem Tails, stdlib-only.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import uuid
+from dataclasses import dataclass, field, asdict
+from enum import Enum
+from typing import Any, Optional
+
+# id de task/artefacto seguro para compor caminhos: sem barras, sem '.'/'..', sem
+# absolutos. Bloqueia `task_id` malicioso (ex.: "/etc/x" ou "../../y") vindo da CLI.
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def valid_task_id(task_id: str) -> str:
+    if not isinstance(task_id, str) or not _ID_RE.match(task_id):
+        raise ValueError(f"id inválido (não pode compor um caminho): {task_id!r}")
+    return task_id
+
+
+def is_valid_task_id(task_id: str) -> bool:
+    return isinstance(task_id, str) and bool(_ID_RE.match(task_id))
+
+
+# ---------------------------------------------------------------------------
+# Enums
+# ---------------------------------------------------------------------------
+class TaskState(str, Enum):
+    QUEUED = "QUEUED"
+    PLANNING = "PLANNING"
+    RUNNING = "RUNNING"
+    WAITING_CONFIRMATION = "WAITING_CONFIRMATION"
+    PAUSED = "PAUSED"                              # suspensa por pedido; retomável
+    VALIDATING = "VALIDATING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+    @property
+    def terminal(self) -> bool:
+        return self in (TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED)
+
+
+class RiskLevel(str, Enum):
+    READ_ONLY = "READ_ONLY"      # não altera nada (ler, listar, procurar)
+    SAFE_WRITE = "SAFE_WRITE"    # escreve dentro do projeto, não destrutivo
+    PRIVILEGED = "PRIVILEGED"    # sudo / root / serviços de sistema
+    DESTRUCTIVE = "DESTRUCTIVE"  # apaga/sobrescreve, irreversível
+    EXTERNAL = "EXTERNAL"        # rede/exfil: envia dados para fora
+
+    @property
+    def rank(self) -> int:
+        return {"READ_ONLY": 0, "SAFE_WRITE": 1, "PRIVILEGED": 2,
+                "DESTRUCTIVE": 3, "EXTERNAL": 3}[self.value]
+
+
+class Decision(str, Enum):
+    ALLOW = "ALLOW"
+    CONFIRM = "CONFIRM"
+    DENY = "DENY"
+
+
+class StepStatus(str, Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+    BLOCKED = "BLOCKED"   # negado por policy
+
+
+class Autonomy(str, Enum):
+    # read-only encadeia; passos locais não-destrutivos correm; intrusivo confirma
+    STANDARD = "standard"
+    # pede confirmação antes de QUALQUER passo com efeito
+    CAUTIOUS = "cautious"
+    # corre tudo sem parar (opt-in explícito por tarefa; alto risco)
+    AUTONOMOUS = "autonomous"
+
+
+# ---------------------------------------------------------------------------
+# Passo do plano
+# ---------------------------------------------------------------------------
+@dataclass
+class Step:
+    n: int
+    description: str
+    tool: Optional[str] = None
+    args: dict[str, Any] = field(default_factory=dict)
+    status: StepStatus = StepStatus.PENDING
+    risk: Optional[RiskLevel] = None
+    decision: Optional[Decision] = None
+    reason: str = ""
+    ok: Optional[bool] = None
+    output: str = ""
+    error: str = ""
+    started_at: Optional[float] = None
+    finished_at: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        for k in ("status", "risk", "decision"):
+            v = getattr(self, k)
+            d[k] = v.value if isinstance(v, Enum) else v
+        return d
+
+
+# ---------------------------------------------------------------------------
+# Task — a unidade de trabalho do agente
+# ---------------------------------------------------------------------------
+@dataclass
+class Task:
+    request: str
+    working_directory: str
+    project: str = ""
+    workspace_id: str = ""                     # workspace do projeto (== project por omissão)
+    title: str = ""                            # título curto legível (derivado do request)
+    mode: str = "agent"                       # agent | chat | code | osint (rota de origem)
+    autonomy: Autonomy = Autonomy.STANDARD
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    status: TaskState = TaskState.QUEUED
+    plan: list[str] = field(default_factory=list)
+    steps: list[Step] = field(default_factory=list)
+    current_step: int = 0                      # nº de passos já materializados (checkpoint)
+    agents: list[str] = field(default_factory=list)
+    model: str = ""
+    tools: list[str] = field(default_factory=list)
+    mcp: list[str] = field(default_factory=list)
+    context: dict[str, Any] = field(default_factory=dict)
+    artifacts: list[str] = field(default_factory=list)      # legado: caminhos escritos
+    artifact_ids: list[str] = field(default_factory=list)   # ids de Artifact (índice separado)
+    events: list[dict] = field(default_factory=list)
+    result: str = ""
+    errors: list[str] = field(default_factory=list)
+    error_records: list[dict] = field(default_factory=list)  # erros estruturados {kind,message,step}
+    pending_confirmation: Optional[dict] = None              # acção suspensa + fingerprint p/ staleness
+    validation: Optional[dict] = None
+    created_at: float = field(default_factory=time.time)
+    started_at: Optional[float] = None
+    updated_at: Optional[float] = None
+    finished_at: Optional[float] = None
+
+    def record_error(self, kind: str, message: str, step: Optional[int] = None) -> None:
+        """Modelo de erro estruturado: tool|model|policy|validation|infrastructure."""
+        self.error_records.append({"kind": kind, "message": message[:500],
+                                   "step": step, "ts": round(time.time(), 3)})
+        self.errors.append(f"[{kind}] {message[:200]}")
+
+    def fingerprint(self) -> str:
+        payload = json.dumps({"request": self.request, "wd": self.working_directory,
+                              "created": self.created_at}, sort_keys=True)
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["autonomy"] = self.autonomy.value
+        d["status"] = self.status.value
+        d["steps"] = [s.to_dict() for s in self.steps]
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Task":
+        d = dict(d)
+        d["autonomy"] = Autonomy(d.get("autonomy", "standard"))
+        d["status"] = TaskState(d.get("status", "QUEUED"))
+        steps = []
+        for s in d.get("steps", []):
+            s = dict(s)
+            s["status"] = StepStatus(s.get("status", "PENDING"))
+            if s.get("risk"):
+                s["risk"] = RiskLevel(s["risk"])
+            if s.get("decision"):
+                s["decision"] = Decision(s["decision"])
+            steps.append(Step(**s))
+        d["steps"] = steps
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in d.items() if k in known})

@@ -1,0 +1,84 @@
+{
+  "_comment": "Overlay ai: metadata de agente para MCPs. command/args dos servidores descobertos vem do OpenCode/Claude; aqui só scope/risk/enabled/overrides. Segredos NUNCA aqui.",
+  "servers": {
+    "echo": {
+      "command": ["python3", "{env:HOME}/ai/mcp/servers/echo_mcp.py"],
+      "description": "MCP de teste local (ping/echo/read_fixture).",
+      "enabled": true,
+      "scope": "PROJECT",
+      "risk_profile": "TRUSTED_LOCAL",
+      "path_confined": true,
+      "env_names": ["ECHO_FIXTURE_DIR"],
+      "tool_overrides": {
+        "ping": {"risk_level": "READ_ONLY"},
+        "echo": {"risk_level": "READ_ONLY"},
+        "read_fixture": {"risk_level": "READ_ONLY"},
+        "write_note": {"risk_level": "SAFE_WRITE"},
+        "delete_note": {"risk_level": "DESTRUCTIVE"}
+      }
+    },
+    "git": {
+      "enabled": false,
+      "scope": "PROJECT",
+      "risk_profile": "PROJECT_SCOPED",
+      "path_confined": true,
+      "tool_overrides": {
+        "git_status": {"risk_level": "READ_ONLY"},
+        "git_log": {"risk_level": "READ_ONLY"},
+        "git_diff": {"risk_level": "READ_ONLY"},
+        "git_show": {"risk_level": "READ_ONLY"},
+        "git_add": {"risk_level": "SAFE_WRITE"},
+        "git_commit": {"risk_level": "SAFE_WRITE"},
+        "git_create_branch": {"risk_level": "SAFE_WRITE"},
+        "git_checkout": {"risk_level": "SAFE_WRITE"},
+        "git_reset": {"risk_level": "DESTRUCTIVE"}
+      }
+    },
+    "filesystem": {
+      "enabled": false,
+      "scope": "PROJECT",
+      "risk_profile": "PROJECT_SCOPED",
+      "path_confined": true,
+      "tool_overrides": {
+        "read_file": {"risk_level": "READ_ONLY"},
+        "read_text_file": {"risk_level": "READ_ONLY"},
+        "list_directory": {"risk_level": "READ_ONLY"},
+        "directory_tree": {"risk_level": "READ_ONLY"},
+        "search_files": {"risk_level": "READ_ONLY"},
+        "get_file_info": {"risk_level": "READ_ONLY"},
+        "write_file": {"risk_level": "SAFE_WRITE"},
+        "edit_file": {"risk_level": "SAFE_WRITE"},
+        "create_directory": {"risk_level": "SAFE_WRITE"},
+        "move_file": {"risk_level": "DESTRUCTIVE"}
+      }
+    },
+    "filesystem-full-home": {
+      "enabled": false,
+      "scope": "PRIVATE",
+      "risk_profile": "SENSITIVE",
+      "path_confined": true
+    },
+    "fetch": {
+      "enabled": false,
+      "scope": "GLOBAL",
+      "risk_profile": "EXTERNAL_CAPABLE"
+    },
+    "playwright": {
+      "enabled": false,
+      "scope": "GLOBAL",
+      "risk_profile": "EXTERNAL_CAPABLE"
+    },
+    "serena": {
+      "enabled": false,
+      "scope": "PROJECT",
+      "risk_profile": "SENSITIVE",
+      "path_confined": true
+    },
+    "docling": {
+      "enabled": false,
+      "scope": "PROJECT",
+      "risk_profile": "PROJECT_SCOPED",
+      "path_confined": true
+    }
+  }
+}

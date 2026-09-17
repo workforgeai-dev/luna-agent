@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Launcher do backend agentic `ai agent`. stdlib-only, corre no python3 do sistema.
+export AI_HOME="${AI_HOME:-$HOME/ai}"
+export PYTHONPATH="$AI_HOME:${PYTHONPATH:-}"
+exec python3 -m agent.cli "$@"

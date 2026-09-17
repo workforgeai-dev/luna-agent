@@ -1,0 +1,135 @@
+"""Subcomando `ai documents`: ingestão e pesquisa documental (Docling -> `ai_documents`).
+  ai documents ingest  [--project P] [--scope S] <path>
+  ai documents list     [--project P]
+  ai documents search   [--project P] <query>
+  ai documents inspect  [--project P] <document_id>
+  ai documents remove   [--project P] <document_id>
+  ai documents reindex  [--project P]
+  ai documents status   [--project P]
+  ai documents health
+
+Sem watchers: ingestão é sempre explícita. Um documento NÃO vira memória.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import AgentConfig
+from .context import default_project_id
+from .documents import DocError, build_document_store
+from .knowledge import KnowledgeUnavailable, Scope
+
+_TTY = sys.stdout.isatty()
+def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
+BOLD = lambda s: _c("1", s); DIM = lambda s: _c("2", s)
+GRN = lambda s: _c("32", s); RED = lambda s: _c("31", s); YEL = lambda s: _c("33", s)
+
+_STCOL = {"READY": GRN, "FAILED": RED, "PARSING": YEL, "INDEXING": YEL, "PARSED": YEL, "DISCOVERED": DIM}
+
+
+def _project(explicit) -> str:
+    return explicit if explicit else default_project_id(Path.cwd())
+
+
+def _store(cfg):
+    st = build_document_store(cfg)
+    if st is None:
+        print(RED("documentos desativados (AI_DOCUMENTS=0)"), file=sys.stderr)
+        raise SystemExit(2)
+    return st
+
+
+def _st(state: str) -> str:
+    return _STCOL.get(state, lambda s: s)(state)
+
+
+def main(argv) -> int:
+    try:
+        return _dispatch(argv)
+    except KnowledgeUnavailable as e:
+        print(RED(f"documentos indisponível (túnel/Qdrant fechado?): {e}"), file=sys.stderr)
+        return 1
+
+
+def _dispatch(argv) -> int:
+    cfg = AgentConfig().ensure()
+    ap = argparse.ArgumentParser(prog="ai documents", add_help=True)
+    ap.add_argument("--project", default=None)
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("ingest"); p.add_argument("path")
+    p.add_argument("--scope", choices=(Scope.PROJECT, Scope.PRIVATE, Scope.GLOBAL), default=Scope.PROJECT)
+    sub.add_parser("list")
+    p = sub.add_parser("search"); p.add_argument("query", nargs="+")
+    p = sub.add_parser("inspect"); p.add_argument("document_id")
+    p = sub.add_parser("remove"); p.add_argument("document_id")
+    sub.add_parser("reindex")
+    sub.add_parser("status")
+    sub.add_parser("health")
+
+    args = ap.parse_args(argv)
+    if not args.cmd:
+        ap.print_help(); return 2
+    pid = _project(args.project)
+
+    if args.cmd == "health":
+        h = _store(cfg).health(); ok = h.get("available")
+        print((GRN("● documentos disponível") if ok else RED("● indisponível")) +
+              DIM(f"  colecção={h.get('collection','ai_documents')} pontos={h.get('points','?')}"
+                  if ok else f"  {h.get('error','')}"))
+        return 0 if ok else 1
+
+    st = _store(cfg)
+    if args.cmd == "ingest":
+        src = Path(args.path).expanduser()
+        try:
+            r = st.ingest(src, project_id=pid, scope=args.scope)
+        except DocError as e:
+            print(RED(f"ingestão falhou: {e}"), file=sys.stderr); return 1
+        if r.get("skipped"):
+            print(DIM(f"inalterado (já indexado): {r['doc_id']}")); return 0
+        print(GRN("indexado ") + f"{r['doc_id']}  {r.get('chunks')} chunks  «{r.get('title','')}»  projeto={pid}")
+        return 0
+    if args.cmd == "list":
+        docs = st.list(pid)
+        if not docs:
+            print(DIM(f"(sem documentos em {pid})")); return 0
+        for e in docs:
+            print(f"  {_st(e.get('state','?')):18} {DIM(e.get('document_id','')[:12]):12} "
+                  f"{e.get('n_chunks',0):>3}ch  {BOLD(e.get('filename',''))}  {DIM(e.get('title',''))}")
+        print(DIM(f"\n{len(docs)} documentos · projeto={pid}"))
+        return 0
+    if args.cmd == "search":
+        chunks = st.search(" ".join(args.query), project_id=pid)
+        if not chunks:
+            print(DIM("(sem resultados)")); return 0
+        for c in chunks:
+            print(f"  {GRN(f'{c.score:.3f}')}  {BOLD(c.content_type):8} {c.text[:80]}")
+            print(DIM(f"        {c.provenance()}"))
+        return 0
+    if args.cmd == "inspect":
+        e = st.inspect(args.document_id, pid)
+        if not e:
+            print(RED(f"documento {args.document_id} não encontrado em {pid}"), file=sys.stderr); return 1
+        for k in ("document_id", "filename", "source_path", "mime_type", "state", "hash",
+                  "version", "scope", "title", "n_blocks", "n_chunks", "error"):
+            if k in e:
+                print(f"  {k:12}: {e.get(k)}")
+        return 0
+    if args.cmd == "remove":
+        ok = st.remove(args.document_id, pid)
+        print(GRN("removido (chunks eliminados)") if ok else RED("não encontrado")); return 0 if ok else 1
+    if args.cmd == "reindex":
+        res = st.reindex(pid)
+        for r in res:
+            print(f"  {_st(r.get('state','?')):18} {DIM(r.get('doc_id','')[:12])}  {r.get('error','')}")
+        print(DIM(f"\n{len(res)} documentos reprocessados · projeto={pid}"))
+        return 0
+    if args.cmd == "status":
+        s = st.status(pid)
+        print(f"projeto={pid}  documentos={s['documents']}  " +
+              "  ".join(f"{_st(k)}={v}" for k, v in s["by_state"].items()))
+        return 0
+    return 2

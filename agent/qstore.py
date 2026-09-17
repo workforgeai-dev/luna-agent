@@ -1,0 +1,90 @@
+"""Escrita/gestão de colecções Qdrant (upsert/delete/scroll/count), reutilizando o
+MESMO Qdrant + o MESMO embed (bge-m3 local) da camada RAG. NÃO é uma 2ª vector DB
+nem uma 2ª stack de embeddings — é o lado de escrita da infra já existente.
+
+Usado por Memory e Documents. stdlib-only.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+import uuid
+
+from .knowledge import KnowledgeUnavailable, _get, _post
+
+_NS = uuid.UUID("a1c3e5f7-0000-4000-8000-000000000000")   # namespace estável p/ ids determinísticos
+
+
+def stable_id(*parts: str) -> str:
+    return str(uuid.uuid5(_NS, "::".join(parts)))
+
+
+class QdrantWriter:
+    def __init__(self, *, qdrant_url: str, embed_endpoint: str, embed_model: str,
+                 timeout: float = 8.0, dim: int = 1024):
+        self.qdrant_url = qdrant_url.rstrip("/")
+        self.embed_endpoint = embed_endpoint
+        self.embed_model = embed_model
+        self.timeout = timeout
+        self.dim = dim
+
+    def embed(self, text: str) -> list[float]:
+        d = _post(self.embed_endpoint, {"model": self.embed_model, "input": text}, self.timeout)
+        return d["embeddings"][0]
+
+    def _req(self, method: str, path: str, body=None):
+        url = f"{self.qdrant_url}{path}"
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode() or "{}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise KnowledgeUnavailable(f"{method} {path}: {e}")
+
+    def exists(self, collection: str) -> bool:
+        try:
+            _get(f"{self.qdrant_url}/collections/{collection}", self.timeout)
+            return True
+        except KnowledgeUnavailable:
+            return False
+
+    def ensure_collection(self, collection: str) -> None:
+        if self.exists(collection):
+            return
+        self._req("PUT", f"/collections/{collection}",
+                  {"vectors": {"size": self.dim, "distance": "Cosine"}})
+        # índices de payload para filtrar por projeto/scope de forma eficiente
+        for field in ("project_id", "scope", "document_id", "type", "status"):
+            try:
+                self._req("PUT", f"/collections/{collection}/index?wait=true",
+                          {"field_name": field, "field_schema": "keyword"})
+            except KnowledgeUnavailable:
+                pass
+
+    def upsert(self, collection: str, points: list[dict]) -> None:
+        if points:
+            self._req("PUT", f"/collections/{collection}/points?wait=true", {"points": points})
+
+    def delete_by_filter(self, collection: str, flt: dict) -> None:
+        self._req("POST", f"/collections/{collection}/points/delete?wait=true", {"filter": flt})
+
+    def scroll(self, collection: str, flt: dict | None = None, limit: int = 256,
+               with_vector: bool = False) -> list[dict]:
+        body = {"limit": limit, "with_payload": True, "with_vector": with_vector}
+        if flt:
+            body["filter"] = flt
+        res = self._req("POST", f"/collections/{collection}/points/scroll", body)
+        return res.get("result", {}).get("points", [])
+
+    def count(self, collection: str, flt: dict | None = None) -> int:
+        body = {"exact": True}
+        if flt:
+            body["filter"] = flt
+        try:
+            res = self._req("POST", f"/collections/{collection}/points/count", body)
+            return res.get("result", {}).get("count", 0)
+        except KnowledgeUnavailable:
+            return 0
