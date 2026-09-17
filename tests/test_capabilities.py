@@ -114,6 +114,17 @@ class TestDataQueryTool(unittest.TestCase):
         ok, out, err = self._run(f"SELECT * FROM '{self.tmp.name}/../v.csv'")
         self.assertFalse(ok)  # '..' traversal mesmo dentro da árvore
 
+    def test_symlink_escape_blocked(self):
+        """Adversarial: symlink dentro do workspace que aponta para fora."""
+        link = Path(self.tmp.name) / "link.csv"
+        try:
+            link.symlink_to("/etc/passwd")
+        except OSError:
+            self.skipTest("symlinks indisponíveis")
+        ok, out, err = self._run("SELECT * FROM 'link.csv'")
+        self.assertFalse(ok, "symlink para fora NÃO foi bloqueado")
+        self.assertNotIn("root:", out)
+
     def test_risk_read_only(self):
         self.assertEqual(effective_risk(self.dq, {"query": "SELECT 1"}).name, "READ_ONLY")
 

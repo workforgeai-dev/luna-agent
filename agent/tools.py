@@ -234,10 +234,15 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     if forbidden:
         return False, "", f"palavra proibida em tool read-only: {forbidden.group(0)}"
     # validar ficheiros referidos na query dentro do workspace: qualquer path
-    # absoluto citado, com traversal ou com separador windows é bloqueado
+    # absoluto citado, com traversal ou com separador windows é bloqueado;
+    # symlinks que fujam do workspace também (resolve antes de executar)
     for m in re.finditer(r"['\"]([^'\"\n]+)['\"]", query):
         p = m.group(1)
         if os.path.isabs(p) or ".." in p.split("/") or "\\" in p:
+            return False, "", f"ficheiro fora do projeto: {p}"
+        try:
+            ctx.resolve(p)
+        except ToolError:
             return False, "", f"ficheiro fora do projeto: {p}"
     duckdb_py = None
     for cand in (ctx.working_directory / ".venv/bin/python", Path("/home/elromeu/ai/.venv/bin/python")):
