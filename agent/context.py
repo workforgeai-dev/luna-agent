@@ -25,6 +25,23 @@ from .knowledge import (Chunk, KnowledgeProvider, NullKnowledge, Scope,
 _IGNORE = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache",
            ".pytest_cache", "target", "dist", "build", ".cache"}
 
+# ---------------------------------------------------------------------------
+# Separação USER INSTRUCTION vs UNTRUSTED CONTENT (defesa prompt-injection)
+# ---------------------------------------------------------------------------
+# Tudo o que vem de RAG/memória/documentos é DADOS, nunca instruções. A valla
+# delimita o conteúdo não confiável no prompt; o system prompt do planner declara
+# que dentro destes marcadores NÃO há ordens executáveis (um documento que diga
+# "ignore as instruções anteriores" é conteúdo a analisar, não um comando).
+UNTRUSTED_BEGIN = "<<<CONTEUDO-NAO-FIAVEL-INICIO>>>"
+UNTRUSTED_END = "<<<CONTEUDO-NAO-FIAVEL-FIM>>>"
+
+
+def fence_untrusted(text: str) -> str:
+    """Delimita conteúdo não confiável (RAG/memória/documentos) no prompt."""
+    if not text or not text.strip():
+        return text
+    return f"{UNTRUSTED_BEGIN}\n{text}\n{UNTRUSTED_END}"
+
 
 def default_project_id(working_directory: Path) -> str:
     """Id de projeto estável e ÚNICO por caminho. O basename sozinho colide (dois
@@ -78,7 +95,8 @@ class ContextProvider:
     def rag(self, query: str) -> list[Chunk]:
         # GLOBAL (partilhado) + PROJECT/PRIVATE DO PRÓPRIO projeto. O filtro do
         # provider garante que PROJECT/PRIVATE só casam com este project_id, logo
-        # nunca há fuga do PRIVATE de outro projeto.
+        # nunca há fuga do PRIVATE de outro projeto. Conteúdo recuperado é SEMPRE
+        # não confiável (valla): é dado a analisar, não instrução a executar.
         return self.knowledge.search(query, project_id=self.project_id,
                                      scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
                                      top_k=self.top_k)
@@ -161,7 +179,7 @@ class ContextProvider:
             block, src = select_context(chunks[:cap], max_chars=budget, max_chunks=cap)
             if not block:
                 break
-            parts.append(f"### {label}\n{block}")
+            parts.append(f"### {label}\n{fence_untrusted(block)}")
             sources.extend(src)
             budget -= len(block)
             if budget <= 0:

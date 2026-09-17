@@ -50,7 +50,9 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(classify_command("curl http://x"), RiskLevel.EXTERNAL)
         self.assertEqual(classify_command("git push"), RiskLevel.EXTERNAL)
         self.assertEqual(classify_command("ls -la"), RiskLevel.READ_ONLY)
-        self.assertEqual(classify_command("python3 build.py"), RiskLevel.SAFE_WRITE)
+        # missão: execução de interpretador é código arbitrário -> confirma
+        self.assertEqual(classify_command("python3 build.py"), RiskLevel.PRIVILEGED)
+        self.assertEqual(classify_command("bash setup.sh"), RiskLevel.PRIVILEGED)
 
     def test_classify_command_holes(self):
         # regressão: comandos destrutivos que antes escapavam a READ_ONLY/SAFE_WRITE
@@ -59,7 +61,9 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(classify_command('git clean -fd'), RiskLevel.DESTRUCTIVE)
         self.assertEqual(classify_command('rsync -a --delete src/ dst/'), RiskLevel.DESTRUCTIVE)
         self.assertEqual(classify_command('find . -exec rm {} \\;'), RiskLevel.DESTRUCTIVE)
-        self.assertEqual(classify_command('python3 -c "import shutil; shutil.rmtree(\'x\')"'), RiskLevel.DESTRUCTIVE)
+        # missão: intérprete classifica-se ANTES do conteúdo (código arbitrário);
+        # tanto PRIVILEGED como DESTRUCTIVE exigem confirmação — segurança equivalente
+        self.assertEqual(classify_command('python3 -c "import shutil; shutil.rmtree(\'x\')"'), RiskLevel.PRIVILEGED)
         # não sobre-classificar leitura legítima
         self.assertEqual(classify_command('find . -name "*.py"'), RiskLevel.READ_ONLY)
 
@@ -79,18 +83,26 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(p.decide(reg["write_file"], {"path": "x", "content": ""}, Autonomy.CAUTIOUS).decision, Decision.CONFIRM)
         self.assertEqual(p.decide(reg["read_file"], {"path": "x"}, Autonomy.CAUTIOUS).decision, Decision.ALLOW)
 
-    def test_modify_existing_confirms(self):
+    def test_workspace_write_policy(self):
+        # missão (friction minimization): dentro do workspace autorizado pela task,
+        # editar ficheiro existente OU criar novo corre sem confirmação; fora do
+        # workspace confirma (project-escape guard).
         p = PolicyEngine()
         reg = build_registry()
         with tempfile.TemporaryDirectory() as tmp:
             existing = Path(tmp) / "calc.py"
             existing.write_text("x = 1")
-            # sobrescrever ficheiro existente -> CONFIRM
+            # editar ficheiro existente DENTRO do projeto -> ALLOW
             self.assertEqual(p.decide(reg["write_file"], {"path": "calc.py", "content": "y"},
-                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
-            # criar ficheiro novo -> ALLOW
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.ALLOW)
+            # criar ficheiro novo dentro do projeto -> ALLOW
             self.assertEqual(p.decide(reg["write_file"], {"path": "novo.py", "content": "y"},
                                       Autonomy.STANDARD, Path(tmp)).decision, Decision.ALLOW)
+            # escrever FORA do workspace -> CONFIRM
+            self.assertEqual(p.decide(reg["write_file"], {"path": "../fora.txt", "content": "y"},
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
+            self.assertEqual(p.decide(reg["write_file"], {"path": "/tmp/absoluto.txt", "content": "y"},
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
 
 
 class TestRuntime(unittest.TestCase):

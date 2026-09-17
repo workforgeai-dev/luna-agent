@@ -57,19 +57,35 @@ class ToolContext:
 # Classificação de risco de um comando shell arbitrário
 # ---------------------------------------------------------------------------
 _DESTRUCTIVE = re.compile(
-    r'\b(rm|rmdir|shred|dd|mkfs\S*|fdisk|wipefs|unlink|truncate)\b'
+    r'\b(rm|rmdir|shred|dd|mkfs\S*|fdisk|wipefs|unlink|truncate|shutil\.rmtree|shutil\.unlink)\b'
     r'|-delete\b|--delete\b'                          # find -delete / rsync --delete
     r'|-exec\s+\S*\b(rm|shred|dd|mv|unlink)\b'         # find -exec rm ...
     r'|git\s+clean\b|git\s+reset\s+--hard|git\s+checkout\s+--\s'
     r'|>\s*/'                                          # redirect a sobrescrever path absoluto
-    r'|shutil\.rmtree|os\.remove|os\.unlink|\.unlink\(',  # apagar via python -c
+    r'|os\.remove|os\.unlink|\.unlink\(',               # apagar via python -c
     re.I)
-_PRIVILEGED = re.compile(r'\b(sudo|doas|su|systemctl|pacman|podman|docker|mount|umount|chown|chmod\s+[0-7]{3,4}\s+/|modprobe|iptables|nft|ip\s+link|useradd|passwd)\b', re.I)
-_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|ssh|telnet|git\s+push|npm\s+publish|pip\s+install|cargo\s+publish|ollama\s+pull)\b', re.I)
-_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk)\b')
+_PRIVILEGED = re.compile(r'\b(sudo|doas|su |systemctl|service\s|pacman|yay|paru|apt|apt-get|dnf|podman|docker|mount|umount|chown|chmod|useradd|usermod|passwd|modprobe|iptables|nft|nftables|ufw|firewall-cmd|ip\s+link|ip\s+addr|ip\s+route|wg|parted|blkid|swapon|swapoff|sysctl|crontab|journalctl\s+--rotate|kill|killall|pkill|pkexec)\b', re.I)
+_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|git\s+push|npm\s+publish|pip\s+install|pip3\s+install|cargo\s+publish|uv\s+publish|ollama\s+pull|helm\s+install)\b', re.I)
+# intérpretes/avaliação arbitrária: qualquer "python <ficheiro>"/"bash <ficheiro>"/
+# "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
+# risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
+# interpreta o corpo). NB: py_compile/mypy/ruff ficam READ_ONLY (auditam, não executam).
+_INTERPRETER = re.compile(
+    r'(?:^|[;&|]\s*|`\s*)'
+    r'(python3?|pypy3?|node|deno|bun|perl|ruby|php|bash|sh|zsh|fish|dash|ksh)\b'
+    r'|\beval\b'
+    r'|(?:bash|sh|zsh|python3?)\s+-[a-zA-Z]*c\b'
+    r'|\b(source|\.)\s+\S+'
+    r'|<<-?\s*\w+',
+    re.I)
+_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
 
 
 def classify_command(cmd: str) -> RiskLevel:
+    # execução arbitrária de código/avaliação: SEMPRE confirmada, independentemente
+    # do payload (pode contornar qualquer classificação estática de risco).
+    if _INTERPRETER.search(cmd):
+        return RiskLevel.PRIVILEGED
     if _DESTRUCTIVE.search(cmd):
         return RiskLevel.DESTRUCTIVE
     if _PRIVILEGED.search(cmd):

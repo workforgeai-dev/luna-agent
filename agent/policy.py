@@ -4,9 +4,16 @@ em função do risco efetivo e do nível de autonomia. Preserva o modelo do fase
 
 Princípio (autonomia STANDARD, default):
   - encadeia READ_ONLY
-  - corre SAFE_WRITE local (não destrutivo)
+  - corre SAFE_WRITE local (ler/editar/criar dentro do projeto) sem parar
   - PARA e confirma antes de: externo, destrutivo, privilegiado, apagar,
     instalar/remover software, mexer em firewall/rede, credenciais/secrets.
+
+Friction minimization (missão AI Workstation): dentro do workspace autorizado
+pela task, EDITAR um ficheiro existente NÃO pede confirmação — a task já
+estabeleceu a autorização ("corrige este projecto" autoriza escrever nele).
+A barreira real de confinamento é: escrever FORA do workspace é CONFIRM
+(project-escape guard). Confirmação contínua de operação por operação dentro
+do projeto é fricção artificial e foi removida.
 """
 from __future__ import annotations
 
@@ -33,21 +40,26 @@ class PolicyEngine:
     def __init__(self, allow_external: bool = False):
         self.allow_external = allow_external
 
-    def _modifies_existing(self, spec: ToolSpec, args: dict, wd: Optional[Path]) -> bool:
-        """Sobrescrever um ficheiro EXISTENTE destrói o conteúdo anterior -> é uma
-        alteração relevante que pede confirmação (ao contrário de criar um novo)."""
+    def _outside_workspace(self, spec: ToolSpec, args: dict, wd: Optional[Path]) -> bool:
+        """Escrita para FORA do working_directory da task. A task autorizou trabalho
+        DENTRO do projeto; fora dele a alteração deixa de estar coberta pela
+        autorização da task -> confirma. Symlinks resolvidos; caminho inexistente
+        (ficheiro novo) é resolvido via parent."""
         if spec.name != "write_file" or not wd:
             return False
         try:
-            target = (wd / args.get("path", "")).resolve()
-            return target.is_file()
+            base = wd.resolve()
+            raw = str(args.get("path", ""))
+            p = (base / raw).resolve() if not raw.startswith("/") else Path(raw).resolve()
+            target = p if p.exists() else p.parent
+            return base != target and base not in target.parents
         except OSError:
             return False
 
     def decide(self, spec: ToolSpec, args: dict, autonomy: Autonomy,
                wd: Optional[Path] = None) -> PolicyResult:
         risk = effective_risk(spec, args)
-        modifies_existing = self._modifies_existing(spec, args, wd)
+        outside = self._outside_workspace(spec, args, wd)
 
         # AUTONOMOUS (opt-in explícito): corre tudo, sem parar.
         if autonomy == Autonomy.AUTONOMOUS:
@@ -63,10 +75,11 @@ class PolicyEngine:
         if risk == RiskLevel.READ_ONLY:
             return PolicyResult(Decision.ALLOW, risk, "read-only")
         if risk == RiskLevel.SAFE_WRITE:
-            if modifies_existing:
+            if outside:
                 return PolicyResult(Decision.CONFIRM, risk,
-                                    "modifica um ficheiro existente (sobrescreve): confirma")
-            return PolicyResult(Decision.ALLOW, risk, "escrita local não destrutiva (ficheiro novo)")
+                                    "escreve fora do workspace do projeto: confirma")
+            return PolicyResult(Decision.ALLOW, risk,
+                                "escrita local não destrutiva (dentro do workspace)")
         if risk in _CONFIRM_STANDARD:
             return PolicyResult(Decision.CONFIRM, risk,
                                 f"{risk.value}: exige confirmação explícita")

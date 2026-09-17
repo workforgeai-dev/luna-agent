@@ -1,8 +1,13 @@
 """Camada LLM: provider OpenAI-compatible (Ollama local) + seleção de modelo por
 tarefa. Adaptado de fase4b/workbench/llm.py::ProviderRouter. stdlib-only.
 
-Não é um segundo router de intenção — é a abstração de SELEÇÃO DE MODELO que a
-Fase H pediu: escolhe o modelo certo (geral/visão/segurança/pesado) por task-type.
+Não é um router de intenção — é a abstração de SELEÇÃO DE MODELO: escolhe o
+modelo certo (geral/coding/visão/segurança/pesado) por task-type. O router de
+INTENÇÃO vive em routing.py.
+
+Aliases por tarefa: AI_MODEL_CODING / AI_MODEL_PLANNER caem no modelo geral por
+omissão — configurar um modelo diferente por tarefa é opcional, não obrigatório
+("um modelo para tudo" continua válido; slots extras quando melhorar o resultado).
 """
 from __future__ import annotations
 
@@ -25,8 +30,8 @@ class LLM:
     def model_for(self, task: str) -> str:
         return {
             "general": self.config.model_general,
-            "planning": self.config.model_general,
-            "coding": self.config.model_general,
+            "planning": self.config.model_planner,
+            "coding": self.config.model_coding,
             "vision": self.config.model_vision,
             "security": self.config.model_security,
             "heavy": self.config.model_heavy,
@@ -59,7 +64,17 @@ class LLM:
         except (json.JSONDecodeError, ValueError) as e:
             raise LLMError(f"resposta LLM inválida: {e}") from e
         try:
-            return payload["choices"][0]["message"]["content"] or ""
+            msg = payload["choices"][0]["message"] or {}
         except (KeyError, IndexError, TypeError) as e:
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}") from e
+        content = msg.get("content")
+        # Ollama pode devolver content=None com tool_calls no mensaje: esse caso
+        # NÃO é erro de transporte — é o modelo a pedir uma tool. Sinaliza-se ao
+        # planner (que decide como reagir) em vez de falhar a task toda.
+        if content is None and msg.get("tool_calls"):
+            return json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
+        if not isinstance(content, str):
+            err = payload.get("error") if isinstance(payload, dict) else payload
+            raise LLMError(f"resposta LLM sem conteúdo: {err}")
+        return content

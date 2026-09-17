@@ -14,13 +14,15 @@ def _env_path(name: str, default: Path) -> Path:
 
 @dataclass
 class AgentConfig:
-    home: Path = field(default_factory=lambda: _env_path("AI_HOME", Path.home() / "ai"))
     # raiz de estado (tasks, logs, checkpoints). NÃO precisa de ser tmpfs.
     state_root: Path = field(default_factory=lambda: _env_path("AI_STATE", Path.home() / "ai" / "state"))
     # endpoint LLM (Ollama OpenAI-compatible, local, estritamente local)
     llm_endpoint: str = field(default_factory=lambda: os.environ.get("AI_LLM_ENDPOINT", "http://127.0.0.1:11434/v1/chat/completions"))
-    # modelos por tarefa (camada de modelos da Fase 1)
+    # modelos por tarefa (camada de modelos da Fase 1). coding/planner caem no
+    # geral por omissão — slots opcionais, não obrigatórios.
     model_general: str = field(default_factory=lambda: os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b"))
+    model_coding: str = field(default_factory=lambda: os.environ.get("AI_MODEL_CODING", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
+    model_planner: str = field(default_factory=lambda: os.environ.get("AI_MODEL_PLANNER", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:8b"))
     model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "hf.co/huihui-ai/Huihui-CyberStrike-OffSec-35B-abliterated-GGUF:Q6_K"))
     # "heavy" abstrai o raciocínio pesado; por omissão = geral local. Aponta ao
@@ -83,7 +85,6 @@ class AgentConfig:
 
     def __post_init__(self):
         # coerção defensiva: aceitar strings nos campos de caminho
-        self.home = Path(self.home).expanduser()
         self.state_root = Path(self.state_root).expanduser()
 
     def ensure(self) -> "AgentConfig":

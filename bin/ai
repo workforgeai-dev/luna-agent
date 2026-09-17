@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# `ai` — entrada principal da AI Workstation local.
+# Backend universal: chat one-shot, agente com policy, e subcomandos de gestão.
+# O routing determinístico vive no backend (agent/routing.py); a shell só despacha.
+export AI_STATE="${AI_STATE:-$HOME/ai/state}"
+export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
+exec python3 -m agent.cli "$@"
