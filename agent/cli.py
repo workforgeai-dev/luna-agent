@@ -112,9 +112,10 @@ def _render_final(task: Task):
             print(f"  {e}")
 
 
-def _route_line(request: str) -> None:
-    """Mostra o encadeamento de capabilities do pedido (transparência de routing)."""
-    r = route(request)
+def _route_line(request: str, forced: str = "") -> None:
+    """Mostra o encadeamento de capabilities do pedido (transparência de routing).
+    Com capability forçada (--cap), a rota mostrada É a forçada."""
+    r = route(request, forced=forced)
     caps = " + ".join(r.capabilities)
     print(DIM(f"[rota: {caps}]"))
 
@@ -231,7 +232,7 @@ def main(argv=None) -> int:
             return _chat(request, config)
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
-    _route_line(request)
+    _route_line(request, forced=args.cap or "")
 
     wd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
     task = tm.create(request, working_directory=str(wd), project=args.project,
