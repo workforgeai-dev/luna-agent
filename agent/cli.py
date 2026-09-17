@@ -25,21 +25,23 @@ YEL = lambda s: _c("33", s)
 
 
 def _make_confirm(assume_yes: bool):
+    """Interativo num TTY; sem TTY (e sem --yes) DIFERE (task fica
+    WAITING_CONFIRMATION e sobrevive ao fecho da CLI) — alinhado com task_cli.py.
+    Recusar cegamente fazia o executor repetir a ação gated em loop."""
     def confirm(step: Step, decision: PolicyResult) -> bool:
-        print()
-        print(YEL("Confirmação necessária:"))
-        print(f"  [{decision.risk.value}] {step.tool}({_fmt_args(step.args)})")
-        print(f"  {DIM(decision.reason)}")
         if assume_yes:
             print(f"  {DIM('--yes: aprovado automaticamente')}")
             return True
         if not sys.stdin.isatty():
-            print(f"  {RED('sem TTY: recusado por segurança')}")
-            return False
+            raise ConfirmationDeferred()
+        print()
+        print(YEL("Confirmação necessária:"))
+        print(f"  [{decision.risk.value}] {step.tool}({_fmt_args(step.args)})")
+        print(f"  {DIM(decision.reason)}")
         try:
             ans = input("  Aprovar? [s/N] ").strip().lower()
         except (EOFError, KeyboardInterrupt):
-            return False
+            raise ConfirmationDeferred()
         return ans in ("s", "sim", "y", "yes")
     return confirm
 
