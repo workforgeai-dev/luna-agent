@@ -58,15 +58,18 @@ def validate(task, working_directory: Path) -> Validation:
     elif wrote_files:
         v.limitations.append("ficheiros alterados mas projeto não-Python: validação de testes não aplicada")
 
-    # veredito
+    # veredito — fail-biased: verificação automática falhada (ex.: py_compile,
+    # pytest) é FAIL objectivo, não "parcial". PARTIAL fica reservado para tasks
+    # sem verificações aplicáveis (nada provado nem refutado).
     oks = [c["ok"] for c in v.checks]
     if oks and all(oks):
         v.verdict = "PASS"
     elif oks and not any(oks):
         v.verdict = "FAIL"
-    elif not oks:
-        v.verdict = "PARTIAL"
-        v.limitations.append("sem verificações automáticas aplicáveis a esta tarefa")
+    elif oks and any(not ok for ok in oks):
+        # falha de verificação automática → FAIL (a evidência negativa é real)
+        v.verdict = "FAIL"
     else:
         v.verdict = "PARTIAL"
+        v.limitations.append("sem verificações automáticas aplicáveis a esta tarefa")
     return v
