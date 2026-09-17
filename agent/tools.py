@@ -63,7 +63,8 @@ _DESTRUCTIVE = re.compile(
     r'|-delete\b|--delete\b'                          # find -delete / rsync --delete
     r'|-exec\s+\S*\b(rm|shred|dd|mv|unlink)\b'         # find -exec rm ...
     r'|git\s+clean\b|git\s+reset\s+--hard|git\s+checkout\s+--\s'
-    r'|>\s*/'                                          # redirect a sobrescrever path absoluto
+    r'|>\s*/(?!dev/null\b)'                           # redirect a sobrescrever path absoluto
+    # (2>/dev/null é inofensivo e onipresente — não é destructive)
     r'|os\.remove|os\.unlink|\.unlink\(',               # apagar via python -c
     re.I)
 _PRIVILEGED = re.compile(r'\b(sudo|doas|su |pkexec|systemctl\s+(?:start|stop|restart|try-restart|reload|enable|disable|mask|unmask|kill|reset-failed|set-default|isolate)|service\s+\S+\s+(?:start|stop|restart)|pacman|yay|paru|apt|apt-get|dnf|podman|docker|mount|umount|chown|chmod|useradd|usermod|passwd|modprobe|iptables|nft|nftables|ufw|firewall-cmd|ip\s+link\s+set|ip\s+route\s+(?:add|del|change)|wg|parted|blkid|swapon|swapoff|sysctl|crontab|kill|killall|pkill)\b', re.I)
