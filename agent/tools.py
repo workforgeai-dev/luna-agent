@@ -75,7 +75,7 @@ _EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|g
 # interpreta o corpo). NB: py_compile/mypy/ruff ficam READ_ONLY (auditam, não executam).
 _INTERPRETER = re.compile(
     r'(?:^|[;&|]\s*|`\s*)'
-    r'(?:python3?(?!\s+-m\s+py_compile)|pypy3?|node|deno|bun|perl|ruby|php|bash|sh|zsh|fish|dash|ksh)\b'
+    r'(?:python3?(?!\s+-m\s+(py_compile|pytest))|pypy3?|node|deno|bun|perl|ruby|php|bash|sh|zsh|fish|dash|ksh)\b'
     r'|\beval\b'
     r'|(?:bash|sh|zsh|python3?)\s+-[a-zA-Z]*c\b'
     r'|\b(source|\.)\s+\S+'
@@ -84,7 +84,7 @@ _INTERPRETER = re.compile(
     r'|`[^`]+`'                                   # command substitution `...`
     r'|<\(',                                      # process substitution <(...)
     re.I)
-_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
+_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+(py_compile|pytest)|pytest|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
 
 
 def classify_command(cmd: str) -> RiskLevel:
