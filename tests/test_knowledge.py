@@ -23,6 +23,9 @@ QDRANT = os.environ.get("AI_QDRANT_URL", "http://127.0.0.1:6333")
 EMBED = os.environ.get("AI_EMBED_ENDPOINT", "http://127.0.0.1:11434/api/embed")
 
 
+from _env import RAG_UP, RAG_WHY  # noqa: E402
+
+
 def _reachable(url: str, timeout: float = 3.0) -> bool:
     try:
         urllib.request.urlopen(url, timeout=timeout).read()
@@ -228,8 +231,7 @@ class TestProjectIdentity(unittest.TestCase):
             self.assertEqual(default_project_id(Path(tmp)), "acme-backend")
 
 
-@unittest.skipUnless(_reachable(f"{QDRANT}/collections") and _reachable(EMBED.replace("/api/embed", "/api/tags")),
-                     "Qdrant/Ollama local indisponível (abrir túnel: um790 tunnel)")
+@unittest.skipUnless(RAG_UP, RAG_WHY)
 class TestQdrantIntegration(unittest.TestCase):
     """Integração real: colecção efémera com project_id/scope, prova isolamento em Qdrant."""
 

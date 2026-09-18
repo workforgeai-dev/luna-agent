@@ -109,8 +109,26 @@ def test_osint_surface_research_is_remote_candidate():
 
 def test_plan_to_dict_roundtrip():
     d = _d("audita em segurança").to_dict()
-    assert set(d) == {"mode", "model", "placement", "agents", "capabilities", "reason"}
+    # missão §22: exec_class (INTERACTIVE|BATCH|MEDIA) entrou no plano
+    assert set(d) == {"mode", "model", "placement", "agents", "capabilities", "reason", "exec_class"}
     assert isinstance(d["agents"], int) and d["agents"] >= 1
+
+
+def test_exec_class_media_for_content():
+    # missão §22/§23: geração de media é job de longa duração
+    from agent.routing import route as rfn
+    p = _d("gera um vídeo de apresentação")
+    assert p.exec_class == "MEDIA"
+
+
+def test_exec_class_batch_for_research_deep():
+    p = _d("pesquisa estado da arte sobre vector databases e sintetiza")
+    assert p.exec_class == "BATCH"
+
+
+def test_exec_class_interactive_default():
+    p = _d("corrige o bug do calc.py")
+    assert p.exec_class == "INTERACTIVE"
 
 
 # --- fio broker -> runtime -> task persistida (regressão do finding do smoke: ---

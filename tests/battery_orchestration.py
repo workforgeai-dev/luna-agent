@@ -84,10 +84,10 @@ def section_a():
     S = "A"
     chat_pure = [
         ("explica-me o que é RBAC", "GENERAL"), ("o que é um índice em SQL?", "CODING"),
-        ("como funciona o systemd?", "LINUX"), ("qual é a capital de Portugal?", "GENERAL"),
+        ("como funciona o systemd?", "OPS"), ("qual é a capital de Portugal?", "GENERAL"),
         ("o que é o RAG em duas frases?", "GENERAL"), ("quem foi Ary dos Santos?", "GENERAL"),
-        ("define CIDR", "LINUX"), ("o que são cookies de sessão?", "GENERAL"),
-        ("diz-me a diferença entre TCP e UDP", "LINUX"), ("como funciona um hash SHA-256?", "SECURITY"),
+        ("define CIDR", "OPS"), ("o que são cookies de sessão?", "GENERAL"),
+        ("diz-me a diferença entre TCP e UDP", "OPS"), ("como funciona um hash SHA-256?", "SECURITY"),
     ]
     for i, (t, intent) in enumerate(chat_pure, 1):
         # perguntas puras: intent certo + vão a chat (o mode do broker é irrelevante —
@@ -97,9 +97,9 @@ def section_a():
     action_single = [
         ("corrige o bug do calc.py", "CODING", "FAST"),
         ("cria um script python que renomeia fotos", "VISION", None),
-        ("diagnostica porque é que o ssh não arranca", "LINUX", None),
-        ("lista os processos a consumir mais memória", "LINUX", None),
-        ("converte o relatório.pdf para docx", "OFFICE", None),
+        ("diagnostica porque é que o ssh não arranca", "OPS", None),
+        ("lista os processos a consumir mais memória", "OPS", None),
+        ("converte o relatório.pdf para docx", "DOCS", None),
         ("analisa o vendas.csv e diz a receita por produto", "DATA", None),
         ("faz um gráfico da evolução mensal", "VISION", None),
         ("cria flashcards dos meus apontamentos", "STUDY", None),
@@ -127,12 +127,12 @@ def section_a():
         ("ajuda-me a escolher entre duas bases de dados para o meu app", "DATA", "ai"),
         ("lê a imagem e diz o que está escrito no screenshot", "VISION", "ai"),
         ("que ficheiros há neste projecto?", "GENERAL", "ai"),
-        ("verifica se o serviço systemd está activo", "LINUX", "ai"),
-        ("cria um website com formulário responsivo", "WEB", "ai"),
+        ("verifica se o serviço systemd está activo", "OPS", "ai"),
+        ("cria um website com formulário responsivo", "CODING", "ai"),   # site -> CODE (missão §2)
         ("explora o CTF da box do laboratório", "SECURITY", "ai"),
-        ("gera um relatório do contrato em word", "OFFICE", "ai"),
-        ("traduz o resumo do documento para inglês", "DOCUMENTS", "ai"),
-        ("qual é a fórmula do pivot da planilha?", "OFFICE", "ai"),
+        ("gera um relatório do contrato em word", "DOCS", "ai"),
+        ("traduz o resumo do documento para inglês", "DOCS", "ai"),
+        ("qual é a fórmula do pivot da planilha?", "DOCS", "ai"),
         ("aprende comigo — faz-me perguntas de exame", "STUDY", "ai"),
     ]
     for i, (t, intent, surf) in enumerate(misc, 31):
@@ -158,23 +158,23 @@ def section_b():
     S = "B"
     cases = [
         ("audita este código à procura de vulnerabilidades e corrige-as", "SECURITY", 2),
-        ("analisa o csv de vendas e faz um relatório do dashboard de receita", "DOCUMENTS", 2),
-        ("lê o pdf do contrato e extrai as cláusulas para a planilha", "OFFICE", 2),
+        ("analisa o csv de vendas e faz um relatório do dashboard de receita", "DATA", 2),
+        ("lê o pdf do contrato e extrai as cláusulas para a planilha", "DOCS", 1),   # OFFICE+DOCUMENTS fundiram em DOCS
         ("corrige o bug, corre os testes e atualiza o changelog do repositório git", "CODING", 1),
-        ("diagnostica o serviço systemd que falha e propõe a correção do daemon", "LINUX", 1),
+        ("diagnostica o serviço systemd que falha e propõe a correção do daemon", "OPS", 1),
         ("verifica a fuga de credenciais e audita o repositório github", "OSINT", 1),
         ("constrói a página web com formulário e valida o screenshot visual", "VISION", 2),
-        ("cria flashcards e quiz do resumo dos apontamentos", "DOCUMENTS", 2),
+        ("cria flashcards e quiz do resumo dos apontamentos", "DOCS", 2),
         ("planeia o milestone e o roadmap do projecto com dependências", "PM", 1),
         # (mono-verbo -> FAST é correcto)
         ("converte o lote de parquet em sql analítico com estatísticas", "DATA", 1),
-        ("ocr do documento digitalizado e ingest no índice documental", "DOCUMENTS", 1),
-        ("audita a configuração do firewall e corrige as regras do ufw", "LINUX", 1),
+        ("ocr do documento digitalizado e ingest no índice documental", "DOCS", 1),
+        ("audita a configuração do firewall e corrige as regras do ufw", "OPS", 1),
         ("testa o jogo, corrige a física e empacota o build", "CODING", 1),
-        ("analisa a imagem, extrai o diagrama e documenta o relatório", "DOCUMENTS", 2),
+        ("analisa a imagem, extrai o diagrama e documenta o relatório", "DOCS", 2),
         ("revisa o pull request, verifica os testes e resume o diff", "CODING", 1),
-        ("pesquisa as fontes, cruza a evidência e escreve o relatório de investigação", "DOCUMENTS", 2),
-        ("monitoriza o espaço em disco e limpa os caches do sistema", "LINUX", 1),
+        ("pesquisa as fontes, cruza a evidência e escreve o relatório de investigação", "DOCS", 2),
+        ("monitoriza o espaço em disco e limpa os caches do sistema", "OPS", 1),
         ("valida a query sql e explica o plano de execução da tabela", "CODING", 1),
         # (valida+explica: 'explica' não é acção — 1 verbo = FAST correcto)
         ("faz o dump do csv, limpa os outliers e gera o histograma", "DATA", 1),

@@ -11,7 +11,9 @@ from agent.tools import build_registry, ToolContext, effective_risk
 
 class TestRoutingExpansion(unittest.TestCase):
     def test_new_capabilities_exist(self):
-        for c in ("DATA", "WEB", "STUDY", "PM"):
+        # missão NEXT GENERATION: CONTENT/OPS/DOCS entraram; WEB/LINUX/OFFICE/
+        # DOCUMENTS são agora aliases (CAPABILITY_ALIASES), não capabilities
+        for c in ("DATA", "CONTENT", "DOCS", "OPS", "STUDY", "PM"):
             self.assertIn(c, CAPABILITIES)
 
     def test_data(self):
@@ -20,11 +22,12 @@ class TestRoutingExpansion(unittest.TestCase):
                   "deteta os outliers no parquet de vendas"):
             self.assertEqual(route(q).intent, "DATA", q)
 
-    def test_web(self):
+    def test_web_is_coding(self):
+        # missão §2: um site é CODE capability (WEB permanece como alias)
         for q in ("cria-me um site portfólio responsivo",
                   "faz uma landing page em html e css",
                   "wireframe para a nova web app"):
-            self.assertEqual(route(q).intent, "WEB", q)
+            self.assertEqual(route(q).intent, "CODING", q)
 
     def test_study(self):
         for q in ("cria flashcards e um plano de estudo para python",
@@ -42,11 +45,15 @@ class TestRoutingExpansion(unittest.TestCase):
     def test_regressions(self):
         for q, want in (("cria uma pequena aplicação Python e testa-a", "CODING"),
                         ("analisa o código e procura vulnerabilidades", "SECURITY"),
-                        ("analisa este XLSX e produz conclusões", "OFFICE"),
-                        ("analisa este PDF e faz um resumo", "DOCUMENTS"),
-                        ("o serviço systemd falhou no boot", "LINUX"),
+                        ("analisa este XLSX e produz conclusões", "DATA"),
+                        ("analisa este PDF e faz um resumo", "DOCS"),
+                        ("o serviço systemd falhou no boot", "OPS"),
                         ("faz recon ao dominio exemplo.com", "OSINT"),
-                        ("pesquisa estado da arte sobre RAG", "RESEARCH")):
+                        ("pesquisa estado da arte sobre RAG", "RESEARCH"),
+                        # missão §3: superfície content / media lab
+                        ("gera um vídeo de apresentação", "CONTENT"),
+                        ("transcreve o áudio desta reunião", "CONTENT"),
+                        ("gera um modelo 3D desta foto", "CONTENT")):
             self.assertEqual(route(q).intent, want, q)
 
     def test_chained(self):
@@ -54,7 +61,7 @@ class TestRoutingExpansion(unittest.TestCase):
         self.assertIn("STUDY", r.capabilities)
         r2 = route("analisa o csv de vendas e cria um site com o relatório")
         self.assertIn("DATA", r2.capabilities)
-        self.assertIn("WEB", r2.capabilities)
+        self.assertIn("CODING", r2.capabilities)   # site -> CODE (missão §2)
 
 
 class TestDataQueryTool(unittest.TestCase):

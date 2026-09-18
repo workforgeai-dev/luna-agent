@@ -17,6 +17,9 @@ QDRANT = os.environ.get("AI_QDRANT_URL", "http://127.0.0.1:6333")
 EMBED = os.environ.get("AI_EMBED_ENDPOINT", "http://127.0.0.1:11434/api/embed")
 
 
+from _env import RAG_UP, RAG_WHY  # noqa: E402
+
+
 def _reachable(url: str, timeout: float = 3.0) -> bool:
     try:
         urllib.request.urlopen(url, timeout=timeout).read()
@@ -70,8 +73,7 @@ class TestOffline(unittest.TestCase):
                         "a cláusula de negação/isolamento foi apagada por extra_must")
 
 
-@unittest.skipUnless(_reachable(f"{QDRANT}/collections") and _reachable(EMBED.replace("/api/embed", "/api/tags")),
-                     "Qdrant/Ollama indisponível (abrir túnel: um790 tunnel)")
+@unittest.skipUnless(RAG_UP, RAG_WHY)
 class TestMemoryIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

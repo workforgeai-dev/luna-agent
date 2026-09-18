@@ -71,8 +71,8 @@ class TestGoldenChat:
 
     def test_technical_explanation_with_domain_signal_stays_chat(self):
         r, p, wc = _dec(BY_ID["GC-02"]["input"])
-        assert wc is True, "explica-me ... deve ficar em chat mesmo com LINUX"
-        assert r.intent == "LINUX"
+        assert wc is True, "explica-me ... deve ficar em chat mesmo com sinal de sistema"
+        assert r.intent == "OPS"   # LINUX -> OPS (missão §7)
 
     def test_correction_stays_chat(self):
         r, p, wc = _dec(BY_ID["GC-03"]["input"])
@@ -142,15 +142,15 @@ class TestGoldenDataDocuments:
 
     def test_documents_extract(self):
         r, p, wc = _dec(BY_ID["GM-01"]["input"])
-        assert r.intent == "DOCUMENTS" and wc is False and p.mode == "DEEP"
+        assert r.intent == "DOCS" and wc is False and p.mode == "DEEP"   # DOCUMENTS -> DOCS
 
     def test_office_compare(self):
         r, p, _ = _dec(BY_ID["GM-02"]["input"])
-        assert r.intent == "OFFICE" and p.mode == "DEEP"
+        assert r.intent == "DOCS" and p.mode == "DEEP"   # OFFICE -> DOCS (missão §5)
 
     def test_web_brief_is_deep(self):
         r, p, _ = _dec(BY_ID["GW-01"]["input"])
-        assert p.mode == "DEEP" and r.intent in ("WEB", "VISION", "DOCUMENTS")
+        assert p.mode == "DEEP" and r.intent in ("CODING", "VISION", "DOCS")
 
 
 # ---------------------------------------------------------------------------

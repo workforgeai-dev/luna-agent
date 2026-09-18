@@ -204,7 +204,12 @@ class TestRuntime(unittest.TestCase):
             runtime, _ = make_runtime(tmp, [{"tool": "list_dir", "args": {}}])
             task = runtime.run(Task(request="lista", working_directory=tmp))
             self.assertIsNotNone(task.validation)
-            self.assertIn(task.validation["verdict"], ("PASS", "FAIL", "PARTIAL"))
+            self.assertIn(task.validation["verdict"],
+                          ("PASS", "EXECUTED", "FAIL", "PARTIAL"))
+            # listar ficheiros não produz nada verificável: EXECUTED, nunca PASS
+            self.assertEqual(task.validation["verdict"], "EXECUTED")
+            self.assertTrue(any("conteúdo NÃO verificado" in l
+                                for l in task.validation.get("limitations", [])))
 
 
 class TestContracts(unittest.TestCase):

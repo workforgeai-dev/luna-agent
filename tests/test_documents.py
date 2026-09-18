@@ -33,8 +33,10 @@ def _reachable(url: str, timeout: float = 3.0) -> bool:
         return False
 
 
-_QDRANT_UP = _reachable(f"{QDRANT}/collections") and _reachable(EMBED.replace("/api/embed", "/api/tags"))
-_DOCLING_UP = shutil.which("uvx") is not None
+from _env import RAG_UP as _QDRANT_UP, RAG_WHY as _RAG_WHY, have_bin  # noqa: E402
+
+_DOCLING_UP = have_bin("uvx")
+_DOCLING_WHY = "NOT AVAILABLE: uvx (docling) — pacote de conversão de documentos"
 
 
 class TestOffline(unittest.TestCase):
@@ -80,7 +82,7 @@ class TestOffline(unittest.TestCase):
                 st.ingest(bad, project_id="p")
 
 
-@unittest.skipUnless(_QDRANT_UP, "Qdrant/Ollama indisponível (abrir túnel: um790 tunnel)")
+@unittest.skipUnless(_QDRANT_UP, _RAG_WHY)
 class TestTextIngestion(unittest.TestCase):
     """Ingestão real de texto (sem docling): retrieval, isolamento, dedup, ghosts."""
 
@@ -177,7 +179,8 @@ class TestTextIngestion(unittest.TestCase):
         self.assertTrue(any("hipopótamo" in c.text for c in self.st.search("hipopótamo", project_id="rec")))
 
 
-@unittest.skipUnless(_QDRANT_UP and _DOCLING_UP, "Qdrant/Ollama/uvx(docling) indisponível")
+@unittest.skipUnless(_QDRANT_UP and _DOCLING_UP,
+                     "; ".join(x for x in (_RAG_WHY, "" if _DOCLING_UP else _DOCLING_WHY) if x))
 class TestRealOfficeIngestion(unittest.TestCase):
     """PDF/DOCX/XLSX REAIS via Docling: parsing, metadata, retrieval, tabela."""
 

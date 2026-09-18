@@ -23,16 +23,19 @@ class TestRouter(unittest.TestCase):
         self.assertEqual(r.intent, "OSINT")
 
     def test_documents_pdf(self):
+        # missão §5: superfície documental unificada (OFFICE/DOCUMENTS -> DOCS)
         r = route("analisa este PDF e faz um resumo")
-        self.assertEqual(r.intent, "DOCUMENTS")
+        self.assertEqual(r.intent, "DOCS")
 
-    def test_excel_is_office(self):
-        r = route("analisa este XLSX e produz conclusões")
-        self.assertEqual(r.intent, "OFFICE")
+    def test_excel_analysis_is_data(self):
+        # missão §4: Excel é amígdalo — análise é DATA, documento/formatação é DOCS
+        self.assertEqual(route("analisa este XLSX e produz conclusões").intent, "DATA")
+        self.assertEqual(route("cria um Excel com a formatação da fatura").intent, "DOCS")
 
     def test_linux_systemd(self):
+        # missão §7: LINUX -> OPS (mesma semântica de sistema, alias mantido)
         r = route("o serviço systemd x falhou no boot, diagnostica")
-        self.assertEqual(r.intent, "LINUX")
+        self.assertEqual(r.intent, "OPS")
 
     def test_coding_basic(self):
         r = route("cria uma pequena aplicação Python e testa-a")
@@ -46,7 +49,7 @@ class TestRouter(unittest.TestCase):
     def test_forced_capability(self):
         r = route("qualquer coisa", forced="linux")
         self.assertTrue(r.forced)
-        self.assertEqual(r.intent, "LINUX")
+        self.assertEqual(r.intent, "OPS")   # alias LINUX -> OPS
 
     def test_forced_invalid_raises(self):
         with self.assertRaises(ValueError):
@@ -57,9 +60,15 @@ class TestRouter(unittest.TestCase):
         self.assertIn("RESEARCH", caps)
 
     def test_all_capabilities_known(self):
-        for c in ("GENERAL", "CODING", "DOCUMENTS", "OFFICE", "RESEARCH",
-                  "OSINT", "SECURITY", "LINUX", "VISION"):
+        for c in ("GENERAL", "CODING", "DATA", "CONTENT", "DOCS", "RESEARCH",
+                  "OPS", "OSINT", "SECURITY", "STUDY", "PM", "VISION"):
             self.assertIn(c, CAPABILITIES)
+        # aliases legados preservados (compatibilidade de datasets/superfícies antigas)
+        from agent.routing import CAPABILITY_ALIASES
+        self.assertEqual(CAPABILITY_ALIASES["WEB"], "CODING")
+        self.assertEqual(CAPABILITY_ALIASES["LINUX"], "OPS")
+        self.assertEqual(CAPABILITY_ALIASES["OFFICE"], "DOCS")
+        self.assertEqual(CAPABILITY_ALIASES["DOCUMENTS"], "DOCS")
 
 
 class TestChatGate(unittest.TestCase):

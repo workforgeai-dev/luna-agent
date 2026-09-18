@@ -147,7 +147,7 @@ def e2e_linux(base):
                    {"AI_LLM_ENDPOINT": m.endpoint, "AI_RAG": "0"})
         record("systemctl status correu (READ_ONLY autónomo)", "REAL",
                "passo 1" in r.stdout or "✓" in r.stdout, r.stdout[-300:])
-        record("rota LINUX mostrada", "MOCK", "[rota: LINUX]" in r.stdout, r.stdout[:200])
+        record("rota OPS mostrada (LINUX->OPS)", "MOCK", "[rota: OPS]" in r.stdout, r.stdout[:200])
     finally:
         m.stop()
 
@@ -165,7 +165,7 @@ def e2e_document(base):
                    {"AI_LLM_ENDPOINT": m.endpoint, "AI_RAG": "0"})
         record("documento lido e resumido (txt como proxy)", "MOCK",
                "12%" in r.stdout, r.stdout[-300:])
-        record("rota DOCUMENTS", "MOCK", "[rota: DOCUMENTS]" in r.stdout)
+        record("rota DOCS (DOCUMENTS->DOCS)", "MOCK", "[rota: DOCS]" in r.stdout)
     finally:
         m.stop()
     print("  [INFO] Docling+Qdrant (PDF real) inacessível no sandbox → validação no host: ai documents ingest <pdf>")

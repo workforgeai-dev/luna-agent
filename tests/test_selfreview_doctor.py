@@ -86,9 +86,10 @@ class TestSelfReview(unittest.TestCase):
             task = Task(request="confirma se o bug reproduz", working_directory=tmp)
             task = runtime.run(task)
             self.assertEqual(task.status, TaskState.COMPLETED)
-            # sonda pytest read-only ignorada (diagnóstico, não defeito) → PASS;
-            # o achado (bug reproduzido) vive no result, não no veredicto
-            self.assertEqual((task.validation or {}).get("verdict"), "PASS")
+            # sonda pytest read-only ignorada (diagnóstico, não defeito): a task
+            # não falha. Mas nada de conteúdo foi verificado, logo EXECUTED e não
+            # PASS — o achado (bug reproduzido) vive no result, não no veredicto.
+            self.assertEqual((task.validation or {}).get("verdict"), "EXECUTED")
 
     def test_no_self_review_when_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
