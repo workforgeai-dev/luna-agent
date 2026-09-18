@@ -1,8 +1,9 @@
 # AI Workstation — plataforma local universal
 
-Interface principal: `ai "<pedido>"` (symlink `~/.local/bin/ai` → `~/ai/bin/ai`).
-Superfície de segurança autorizada: `hack "<pedido>"` (mesmo backend, cap SECURITY,
-surface=hack). O sistema decide internamente chat vs. task, rota, modelo, ferramentas e policy.
+Interfaces: `ai "<pedido>"` (universal), `hack "<pedido>"` (cap SECURITY, surface=hack),
+`osint "<pedido>"` (cap OSINT, surface=osint). Todas partilham o MESMO backend
+(router/policy/tools/validação/TaskManager); só a capability e a superfície mudam
+(partilhar infrastructure, separar capability boundaries).
 
 ## Orquestração (broker)
 

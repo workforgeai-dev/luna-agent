@@ -148,11 +148,6 @@ class AgentRuntime:
                  status=task.status.value)
         return task
 
-    def resume(self, task: Task) -> Task:
-        log = EventLog(self.config.logs_dir, task.id)
-        log.emit("task.resumed", done_steps=len([s for s in task.steps if s.status == StepStatus.DONE]))
-        return self.run(task)
-
     # -- fases --------------------------------------------------------------
     def _plan(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.PLANNING

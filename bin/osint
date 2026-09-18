@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# osint — superfície especializada de INVESTIGAÇÃO/OSINT da AI Workstation.
+# Reutiliza o MESMO backend do `ai` (router/policy/tools/validação) com a
+# capability OSINT forçada e a nota de superfície osint (broker: validação
+# reforçada, placement REMOTE_CANDIDATE em DEEP quando o túnel UM790 está
+# saudável). Opera APENAS dentro do scope autorizado (osint-guard / osint-scope).
+# A policy (CONFIRM p/ privileged/destructive/external) NUNCA é relaxada por
+# esta superfície.
+#
+# Uso:
+#   osint "investiga este domínio e cruza fontes públicas"
+#   osint --agent "..."     (forçar loop agêntico)
+#   osint doctor            (diagnóstico da plataforma)
+set -euo pipefail
+export AI_STATE="${AI_STATE:-$HOME/ai/state}"
+export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
+export AI_SURFACE=osint                   # broker: DEEP para GENERAL + REMOTE_CANDIDATE para RESEARCH/OSINT
+
+ARGS=("$@")
+AGENT_FLAG=()
+if [ "${1:-}" = "--agent" ]; then AGENT_FLAG=(--agent); shift; fi
+
+# subcomandos de gestão passam directos ao backend
+case "${1:-}" in
+  doctor|status|task|mcp|memory|documents)
+    exec python3 -m agent.cli "$@" ;;
+esac
+
+REQ="$*"
+if [ -z "$REQ" ]; then
+  echo "uso: osint \"<pedido de investigação autorizado>\"  |  osint --agent \"...\"  |  osint doctor"
+  echo "     investigação APENAS dentro do scope autorizado (osint-scope / osint-guard)."
+  exit 2
+fi
+
+# banner de scope (uma linha; não é gate extra — o guard real é osint-guard + policy do backend)
+if [ -t 2 ]; then
+  printf '\033[34m⬡ osint\033[0m — só dentro do scope autorizado (osint-scope). Policy do backend intacta.\n' >&2
+fi
+
+exec python3 -m agent.cli "${AGENT_FLAG[@]}" --cap osint "$REQ"
