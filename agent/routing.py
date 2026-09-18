@@ -193,6 +193,20 @@ _STATEQ = re.compile(
     r'|carga\s+do\s+sistema|temperatura)\b', re.I)
 
 
+# conversação que corrige/esclarece ou pensa em voz alta — mesmo com sinais de
+# domínio ("na verdade queria dizer UDP") continua a ser chat, não task
+_CONVERSATIONAL = re.compile(
+    r'^\s*(na verdade|na realidade|ops|desculpa|perdão|queria dizer|na verdade queria'
+    r'|estou a pensar|estava a pensar|estou a considerar|gostava de|talvez deva|e se)', re.I)
+
+# cowork / continuação de projecto — precisa inspeccionar o projecto (tools), não
+# é chat mesmo que pareça pergunta curta ("o que falta?")
+_COWORK = re.compile(
+    r'(v[eê] onde fic|s onde (fic|est)|o que falta|continua\b|encontra problemas?'
+    r'|melhora (isto|isso)|mostra-me onde|onde estamos|estado do pro[jy]ecto'
+    r'|pr[óo]ximos passos)', re.I)
+
+
 def wants_chat(text: str) -> bool:
     """True -> resposta directa (chat one-shot no backend), sem loop agêntico.
     Pergunta pura ('explica-me como funciona o systemd') -> chat mesmo com sinais
@@ -203,6 +217,12 @@ def wants_chat(text: str) -> bool:
     sistema (ficheiros/processos/portas/disco) vão ao agente — o chat não tem
     tools e ou recusa ou alucina."""
     t = text or ""
+    # correcção / thinking aloud -> chat mesmo com sinais ("na verdade era UDP")
+    if _CONVERSATIONAL.match(t.strip()):
+        return True
+    # cowork / continuação -> agent mesmo que pareça chat curto ("o que falta?")
+    if _COWORK.search(t):
+        return False
     if _ACTION.search(t):
         return False
     if _STATEQ.search(t):
