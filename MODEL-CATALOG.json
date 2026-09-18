@@ -1,0 +1,264 @@
+{
+ "version": 2,
+ "updated": "2026-09-18",
+ "notes": [
+  "Fonte única do broker para seleção por capability (agent/catalog.py).",
+  "Env/AgentConfig explícitos têm SEMPRE precedência sobre este catálogo.",
+  "source: BENCH = medido localmente (com data/comando); PROSPECT = candidato",
+  "de pesquisa, precisa benchmark em ~/ai/experiments antes de PRIMARY.",
+  "Status: PRIMARY|SECONDARY|SPECIALIST|EXPERIMENTAL|RETIRED (missão §38).",
+  "2026-09-18: latências e qualidade medidas no laptop (experiments/bench_model.sh + tests/next_generation_benchmark/run.py).",
+  "PRIMARY exige BENCH no host; candidato PROSPECT sem medição nunca é PRIMARY.",
+  "Geração de imagem/vídeo/3D permanece EXPERIMENTAL por ausência de backend, não por rejeição técnica."
+ ],
+ "models": [
+  {
+   "id": "qwen3.6:35b-a3b",
+   "version": "3.6",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "GENERAL",
+    "CODING",
+    "DATA",
+    "DOCS",
+    "OPS",
+    "RESEARCH",
+    "PLANNING"
+   ],
+   "latency": "cold 14.6s/256 tok · warm 3.5s · 78.9 tok/s gen frio, 75.5 quente · prompt 469 tok/s",
+   "quality": "bateria next-gen: facto verificável PASS, JSON estruturado PASS; planner/executor de jobs reais PASS",
+   "memory_gb": 22,
+   "tools": [
+    "planner",
+    "executor",
+    "chat"
+   ],
+   "use": "modelo geral da plataforma: reasoning, coding, data, docs, ops",
+   "status": "PRIMARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "cy4k:latest",
+   "version": "cyberstrike",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "SECURITY"
+   ],
+   "latency": "cold TTFT 15.4s (load 30GB) · warm TTFT 0.67s · 57.3 tok/s gen",
+   "quality": "triagem de log com SQLi identificada correctamente (bateria next-gen, REAL)",
+   "memory_gb": 29,
+   "tools": [
+    "security-qa",
+    "audit"
+   ],
+   "use": "segurança: triagem, análise de log/payload. Arranque a frio caro (15s) — manter quente em sessões de segurança",
+   "status": "PRIMARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "qwen3-vl:8b",
+   "version": "3",
+   "quantization": "Q4/Q8",
+   "node": "LAPTOP",
+   "capabilities": [
+    "VISION"
+   ],
+   "latency": "cold 10.1s · warm 6.4s · 41.3 tok/s gen · descrição de frame 640x360 em 6-12s",
+   "quality": "lê texto em imagem: 3/3 frames de vídeo e 1/1 imagem isolada, sem erro",
+   "memory_gb": 7,
+   "tools": [
+    "vision"
+   ],
+   "use": "visão: frames, screenshots, diagramas; base da compreensão de vídeo (tool image_describe)",
+   "status": "PRIMARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "bge-m3",
+   "version": "1",
+   "quantization": "fp16",
+   "node": "LAPTOP(embed)+UM790(Qdrant/sparse/rerank)",
+   "capabilities": [
+    "RAG",
+    "MEMORY",
+    "DOCUMENTS-INDEX"
+   ],
+   "latency": "embed local; Qdrant/rerank via túnel UM790",
+   "quality": "híbrido denso+sparse+rerank validado (doctor 11 checks)",
+   "memory_gb": 3,
+   "tools": [
+    "embed",
+    "rerank"
+   ],
+   "use": "ONE RAG / ONE MEMORY (§10) — nenhuma segunda vector DB",
+   "status": "PRIMARY",
+   "source": "BENCH: DOCS/BASELINE-FINAL.md"
+  },
+  {
+   "id": "qwen3-coder-next:80b-a3b",
+   "version": "coder-next",
+   "quantization": "Q4_K",
+   "node": "UM790",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "por medir no UM790 (não instalar no laptop: ~48GB disco/~51GB RAM)",
+   "quality": "SWE-rebench jan-2026: líder open-weight (40.0%); MoE 80B-A3B, ctx 256K",
+   "memory_gb": 48,
+   "tools": [
+    "coding-agentic"
+   ],
+   "use": "CANDIDATO coding no UM790: só passa a PRIMARY depois de bench_model.sh",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT: SWE-rebench 2026-01 + unsloth.ai/docs/models/qwen3-coder-next | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+  },
+  {
+   "id": "qwen-image-edit-2511-gguf-q4",
+   "version": "2511",
+   "quantization": "Q4_K_M GGUF",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-IMAGE",
+    "IMAGE-EDIT"
+   ],
+   "latency": "por medir (ComfyUI API mode no MEDIA WORKER)",
+   "quality": "referência local de image edit com texto; ~14GB por comunidades",
+   "memory_gb": 14,
+   "tools": [
+    "comfyui-api"
+   ],
+   "use": "CANDIDATO image gen/edit: Qwen-Image-2.0 é API-only (sem open weights)",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT: localaimaster.com 2026-08 + reddit r/StableDiffusion guias | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+  },
+  {
+   "id": "ltx-2",
+   "version": "2.x",
+   "quantization": "fp8/gguf",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-VIDEO",
+    "AUDIO-SYNC"
+   ],
+   "latency": "por medir; classe 16GB referida para variantes",
+   "quality": "áudio+vídeo sincronizados num passe; integração ComfyUI oficial",
+   "memory_gb": 16,
+   "tools": [
+    "comfyui-api"
+   ],
+   "use": "CANDIDATO vídeo: medir primeiro (Wan2.2 14B ~65-80GB descartado p/ consumer)",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT: ltx.io/blog open-source-video 2026-07 + docs.comfy.org | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+  },
+  {
+   "id": "faster-whisper",
+   "version": "ctranslate2",
+   "quantization": "int8",
+   "node": "LAPTOP",
+   "capabilities": [
+    "CONTENT-STT",
+    "TRANSCRIBE"
+   ],
+   "latency": "tiny 1.0s · base 1.2s · small 2.0s para 7.3s de áudio (CPU int8) — small = 0.28x tempo-real",
+   "quality": "small: frase completa correcta; base/tiny erram palavras ('lazy dog'->'laser dog'); tom puro devolve 0 segmentos (não alucina)",
+   "memory_gb": 1,
+   "tools": [
+    "media_transcribe (já integrada na plataforma)"
+   ],
+   "use": "STT local (media_transcribe). Default small; tiny/base só quando a velocidade importa mais que a exactidão",
+   "status": "PRIMARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "kokoro-82m",
+   "version": "1.x",
+   "quantization": "fp32/fp16",
+   "node": "LAPTOP",
+   "capabilities": [
+    "CONTENT-TTS"
+   ],
+   "latency": "tempo real em CPU (82M params)",
+   "quality": "TTS leve multi-voz 20+ línguas; pt-Br disponível (pt-PT verificar)",
+   "memory_gb": 1,
+   "tools": [
+    "tts-worker"
+   ],
+   "use": "CANDIDATO TTS local; CosyVoice fica WATCH (pesado p/ utilidade actual)",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT: r/LocalLLaMA Best Audio Models 2026-02 | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+  },
+  {
+   "id": "hunyuan3d-2",
+   "version": "2.1",
+   "quantization": "fp16",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-3D"
+   ],
+   "latency": "por medir; shape generation + texturing",
+   "quality": "image->3D com Blender addon/API; integração ComfyUI workflow",
+   "memory_gb": 16,
+   "tools": [
+    "comfyui-api",
+    "blender-headless"
+   ],
+   "use": "CANDIDATO 3D (§18): experimentar em ~/ai/experiments antes de promover",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT: github.com/Tencent-Hunyuan/Hunyuan3D-2 + comfy.org workflows | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+  },
+  {
+   "id": "qwen3-coder:30b",
+   "version": "3",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "cold TTFT 6.2s · warm TTFT 0.02s · 77.2 tok/s gen (o mais rápido a quente)",
+   "quality": "escreveu slugify() e corrigiu bug off-by-one; ambos verificados por asserts executados",
+   "memory_gb": 19,
+   "tools": [
+    "executor"
+   ],
+   "use": "alternativa de coding; NÃO promovido: o geral passou os mesmos testes ao mesmo custo e serve também planner (um modelo quente em vez de dois)",
+   "status": "SECONDARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "qwen3:4b",
+   "version": "3",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "GENERAL"
+   ],
+   "latency": "cold 5.7s · warm 3.6s · 72.5 tok/s gen",
+   "quality": "não testado em tarefas agénticas; 2.5GB de RAM",
+   "memory_gb": 3,
+   "tools": [
+    "chat"
+   ],
+   "use": "fallback leve para máquina carregada ou chat trivial",
+   "status": "SECONDARY",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "espeak-ng",
+   "version": "sistema",
+   "quantization": "n/a",
+   "node": "LAPTOP",
+   "capabilities": [
+    "SPEECH_TTS"
+   ],
+   "latency": "<0.1s por frase (formant synthesis, CPU)",
+   "quality": "EN: round-trip TTS->STT recupera o texto exacto. PT-PT: falha o round-trip (ininteligível para o whisper) — gap real de TTS em português",
+   "memory_gb": 0,
+   "tools": [],
+   "use": "áudio de teste determinístico nas baterias; não serve para entregáveis",
+   "status": "EXPERIMENTAL",
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  }
+ ]
+}

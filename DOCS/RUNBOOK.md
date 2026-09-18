@@ -124,3 +124,47 @@ grep plan_decided $HOME/ai/state/logs/<task_id>.jsonl
   Instância de sessão com GPU: `OLLAMA_VULKAN=1 OLLAMA_IGPU_ENABLE=1`.
 - **Fence vs HTML**: ler páginas com `textContent` (marcadores crus `<<<>>>` viram tags
   no parse HTML; a neutralização do fence é a defesa real).
+
+### Media e compreensão de vídeo (activação no host, 2026-09-18)
+```bash
+# inspeccionar / converter / amostrar frames / ler frames / transcrever
+ai --agent --cwd <proj> "descreve o que acontece neste vídeo aula.mp4"
+# as tools por trás (registo aditivo, agent/mediatools.py):
+#   media_probe  media_convert  media_frames  image_describe  media_transcribe
+```
+- `media_transcribe` usa `small` por omissão: medido a 0.28x tempo-real e o único
+  modelo que acertou a frase completa. `tiny`/`base` são mais rápidos e erram palavras.
+- `image_describe` usa o slot vision (`qwen3-vl:8b`) e envia a imagem para
+  `AI_LLM_ENDPOINT`. Enquanto for local, nada sai da máquina.
+- Geração de imagem/vídeo/3D continua sem backend: ComfyUI não instalado e sem ROCm.
+
+### Jobs em background — ciclo completo
+```bash
+content "converte o clipe.mp4 para mp3"      # devolve JOB <id>, o chat fica livre
+ai job list | show <id> | logs <id>
+ai job pause <id>
+ai job resume <id>     # relança o worker; entra pelo TaskManager.resume()
+ai job approve <id>    # job parado em WAITING_CONFIRMATION
+ai job cancel <id>
+```
+
+### Bateria next-generation (o que o host faz HOJE)
+```bash
+./.venv/bin/python tests/next_generation_benchmark/run.py            # tudo
+./.venv/bin/python tests/next_generation_benchmark/run.py video data # por domínio
+```
+Cada caso imprime REAL / MOCK / SKIPPED / FAIL e guarda
+`state/next_generation_benchmark.json`. SKIPPED diz sempre o porquê.
+
+### Quality gates: o que "sucesso" quer dizer
+```bash
+python3 tests/baseline.py             # baseline reproduzível (pytest + 3 baterias)
+python3 tests/baseline.py --sem-llm   # sem a bateria que carrega modelos
+```
+- `PASS` só existe quando houve verificação de **conteúdo** (testes que correm, media
+  que decodifica, transcrição comparada com referência).
+- `EXECUTED` é o veredicto honesto de "correu bem, ninguém provou o conteúdo".
+- Para provar uma transcrição, dar a referência:
+  `media_transcribe path=aula.mp4 expect="frase conhecida"` falha se não bater.
+- Skips têm categoria obrigatória (NOT AVAILABLE, NOT APPLICABLE, INTENTIONALLY
+  SKIPPED, ENVIRONMENT-DEPENDENT, BROKEN TEST). As sondas vivem em `tests/_env.py`.

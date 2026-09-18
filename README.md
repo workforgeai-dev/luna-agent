@@ -1,9 +1,36 @@
 # AI Workstation — plataforma local universal
 
-Interfaces: `ai "<pedido>"` (universal), `hack "<pedido>"` (cap SECURITY, surface=hack),
-`osint "<pedido>"` (cap OSINT, surface=osint). Todas partilham o MESMO backend
-(router/policy/tools/validação/TaskManager); só a capability e a superfície mudam
-(partilhar infrastructure, separar capability boundaries).
+Nove superfícies sobre UM só backend (missão NEXT GENERATION 2026-09-18):
+
+```bash
+ai "..."        # universal: auto-routing entre todas as capabilities
+code "..."      # software engineering (sites são CODE)
+content "..."   # image/video/audio/speech/3D — jobs de longa duração
+data "..."      # CSV/Parquet/SQL/análise ("analisa este Excel" -> data)
+docs "..."      # PDF/DOCX/PPTX/OCR/formatação de documentos
+research "..."  # investigação geral e estudo
+ops "..."       # Linux/systemd/containers/rede/diagnóstico
+osint "..."     # investigação de fontes públicas (scope autorizado)
+hack "..."      # security autorizado (labs/CTFs)
+```
+
+Todas partilham o MESMO router/policy/tools/validação/TaskManager; só a
+capability e a superfície mudam. Aliases legados (web/linux/office/documents)
+continuam aceites em `--cap`.
+
+## Background jobs (media/batch)
+
+```bash
+ai job submit "gera um vídeo de apresentação"   # devolve JOB id; chat continua livre
+ai job list | ai job show <id> | ai job logs <id>
+ai job cancel <id> | ai job approve <id>        # aprovação de confirmações pendentes
+```
+
+Um job É uma Task do sistema único (mesma policy/validação), executada por
+worker desanexado; media pesada vai para o MEDIA WORKER no UM790
+(`experiments/MEDIA-WORKER-UM790.md`). Catálogo de modelos: `MODEL-CATALOG.md`
+(+ `MODEL-CATALOG.json`, fonte do broker). Candidatos testam-se em
+`experiments/` antes de entrarem em produção.
 
 ## Orquestração (broker)
 

@@ -58,3 +58,43 @@ Com o túnel down, o `ai` mantém chat/coding/documents/data locais (Ollama loca
 | Ollama remoto | `um790 models` | Qwen3-30B… |
 | Túnel | `um790 tunnel` + `ai doctor` | TUNEL ✓ |
 | Fallback | túnel down + `ai "pergunta"` | resposta local |
+
+---
+
+## EXECUÇÃO NA LAN REAL — 2026-09-18
+
+Checklist corrida no portátil ligado a 192.168.1.0/24 (não em sandbox).
+**Resultado: o UM790 não está na rede.** A ponte continua correcta e intacta.
+
+| Sonda | Resultado |
+|---|---|
+| `ssh -p 2222 erico@192.168.1.199` | Connection refused |
+| `ping 192.168.1.199` | responde (2.2ms) |
+| `nmap -Pn -p- 192.168.1.199` | 0 portas abertas em 65535 |
+| MAC de `.199` | `d8:e3:5e:70:d4:94` → LG Innotek (não é o UM790) |
+| varrimento `22,2222,11434,6333,8188` na /24 | só `.151` e `.214` (Altice Labs) e o router `.254` |
+| fingerprint SSH conhecido do `.199:2222` | não corresponde a nenhum host vivo |
+
+Não é o kill-switch: `/etc/nftables-kswbase.nft` aceita `192.168.0.0/16` (só faz drop
+a DNS para a LAN) e o router responde em 80/443.
+
+Interpretação: o servidor está desligado ou noutra rede, e o IP foi reatribuído por
+DHCP. Ao voltar, refazer esta checklist do topo antes de confiar em qualquer número.
+
+## Quando o servidor voltar: descobrir o endereço novo
+
+`192.168.1.199` já não é do UM790 (o IP foi reatribuído por DHCP). Não confiar no
+endereço antigo nem editar a ponte antes de confirmar:
+
+```bash
+# 1. hosts vivos com SSH na LAN
+nmap -n -T4 -p 22,2222 192.168.1.0/24 --open
+# 2. confirmar que é MESMO o servidor (a chave tem de bater com a conhecida)
+ssh-keyscan -p 2222 <ip-candidato> | ssh-keygen -lf -
+grep '\[192.168.1.199\]:2222' ~/.ssh/known_hosts | ssh-keygen -lf /dev/stdin
+# 3. só depois: UM790_SSH=erico@<ip-novo> ~/osint/bin/um790 status
+```
+
+A ponte lê `UM790_SSH` e `UM790_PORT` do ambiente, por isso testa-se o endereço novo
+sem editar o script. Confirmado o acesso, fixar o IP no DHCP do router e só então
+actualizar os defaults. Não instalar Tailscale nem criar segunda ponte para isto.
