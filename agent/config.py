@@ -25,6 +25,11 @@ class AgentConfig:
     model_planner: str = field(default_factory=lambda: os.environ.get("AI_MODEL_PLANNER", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:8b"))
     model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "cy4k:latest"))  # CyberStrike Q4_K: 100% GPU, 61 tok/s @ ctx 8192. Q6_K fica manual-only (OOM-kill no load)
+    # slot MEDIA (missão §21/§38): endpoint/modelo para geração de media (image/
+    # video/audio). Por omissão vazio — media generation não tem modelo local
+    # instalado por defeito; o catalog (agent/catalog.py) decide. Pode apontar
+    # para um backend ComfyUI no UM790 (ex.: http://um790:8188) sem tocar no core.
+    model_media: str = field(default_factory=lambda: os.environ.get("AI_MODEL_MEDIA", ""))
     # "heavy" abstrai o raciocínio pesado; por omissão = geral local. Aponta ao
     # Qwen3-30B do UM790 via AI_MODEL_HEAVY quando a ponte estiver aberta.
     model_heavy: str = field(default_factory=lambda: os.environ.get("AI_MODEL_HEAVY", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))

@@ -1,8 +1,26 @@
-"""Validação (Fase I). Um agente não diz "feito" sem verificar. Resultado:
-PASS / FAIL / PARTIAL. Reutiliza as tools read-only para confirmar o estado final.
+"""Validação. Um agente não diz "feito" sem verificar — e não diz "certo" quando só
+verificou que correu.
+
+Dois níveis, porque são coisas diferentes:
+
+  execution — o processo terminou bem, o ficheiro existe, o formato é válido.
+  content   — o RESULTADO foi verificado contra algo independente: testes que
+              correm, ficheiro que decodifica com as propriedades esperadas,
+              transcrição comparada com referência conhecida.
+
+Veredictos:
+  PASS      todos os checks ok E pelo menos um é de conteúdo.
+  EXECUTED  todos os checks ok mas só de execução: correu, o conteúdo não está
+            provado. É o estado honesto para a maioria das tarefas de media.
+  FAIL      algum check falhou.
+  PARTIAL   nada aplicável (nem provado nem refutado).
+
+Não existe "qualidade universal": um resumo ou uma descrição não têm verificação
+objectiva e ficam em EXECUTED, com a limitação escrita.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,13 +28,33 @@ from pathlib import Path
 
 @dataclass
 class Validation:
-    verdict: str = "PARTIAL"          # PASS | FAIL | PARTIAL
+    verdict: str = "PARTIAL"          # PASS | EXECUTED | FAIL | PARTIAL
     checks: list[dict] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"verdict": self.verdict, "checks": self.checks,
                 "limitations": self.limitations}
+
+
+PROBE_TOOLS = {"read_file", "grep", "list_dir", "find_files", "doc_read",
+               "data_query", "sql_validate"}
+
+
+def is_probe_step(step) -> bool:
+    """Sonda de diagnóstico: ler, procurar, correr testes de leitura. Uma sonda
+    falhada é informação, não defeito do entregável.
+
+    Definição ÚNICA. Estava duplicada no runtime numa versão mais frouxa, que
+    tratava QUALQUER `run` falhado como sonda — e por isso um comando falhado
+    qualquer bastava para uma task com conteúdo quebrado acabar COMPLETED.
+    """
+    if step.tool in PROBE_TOOLS:
+        return True
+    if step.tool == "run":
+        cmd = (step.args or {}).get("command", "")
+        return "pytest" in cmd or "py_compile" in cmd
+    return False
 
 
 def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
@@ -40,24 +78,13 @@ def validate(task, working_directory: Path) -> Validation:
     # queries) não contam para o veredicto quando o entregável verifica verde —
     # a falha de uma sonda é parte do diagnóstico, não defeito do resultado.
     # A honestidade fica garantida pelas verificações objectivas (pytest/py_compile).
-    _PROBE_TOOLS = {"read_file", "grep", "list_dir", "find_files", "doc_read",
-                    "data_query", "sql_validate"}
-
-    def _is_probe(s) -> bool:
-        if s.tool in _PROBE_TOOLS:
-            return True
-        if s.tool == "run":
-            cmd = (s.args or {}).get("command", "")
-            return "pytest" in cmd or "py_compile" in cmd
-        return False
-
     all_failed = [s for s in task.steps if s.ok is False and s.status.value == "FAILED"]
-    failed = [s for s in all_failed if not _is_probe(s)]
+    failed = [s for s in all_failed if not is_probe_step(s)]
     n_probes = len(all_failed) - len(failed)
     detail = (f"{len(failed)} passo(s) falhados" if failed else "todos os passos ok")
     if n_probes:
         detail += f" (+{n_probes} sonda(s) de diagnóstico ignorada(s))"
-    v.checks.append({"check": "passos sem falha",
+    v.checks.append({"check": "passos sem falha", "level": "execution",
                      "ok": not failed,
                      "detail": detail})
 
@@ -66,29 +93,180 @@ def validate(task, working_directory: Path) -> Validation:
         rc, out = _run(["python3", "-m", "py_compile",
                         *[str(p) for p in working_directory.rglob("*.py")][:50]],
                        working_directory)
-        v.checks.append({"check": "py_compile", "ok": rc == 0, "detail": out[:400]})
+        v.checks.append({"check": "py_compile", "level": "content",
+                         "ok": rc == 0, "detail": out[:400]})
         # testes se existirem
         if any(working_directory.rglob("test_*.py")):
             rc, out = _run(["python3", "-m", "pytest", "-q", "--no-header"], working_directory, 180)
             if rc == -1:
                 v.limitations.append("pytest indisponível; testes não corridos")
             else:
-                v.checks.append({"check": "pytest", "ok": rc == 0, "detail": out[-600:]})
+                v.checks.append({"check": "pytest", "level": "content",
+                                 "ok": rc == 0, "detail": out[-600:]})
     elif wrote_files:
         v.limitations.append("ficheiros alterados mas projeto não-Python: validação de testes não aplicada")
+
+    # 3) media produzido nesta task: um ficheiro existir não prova nada. Decode +
+    # propriedades esperadas é o que dá para verificar objectivamente (§4).
+    v.checks.extend(media_content_checks(task, working_directory))
 
     # veredito — fail-biased: verificação automática falhada (ex.: py_compile,
     # pytest) é FAIL objectivo, não "parcial". PARTIAL fica reservado para tasks
     # sem verificações aplicáveis (nada provado nem refutado).
     oks = [c["ok"] for c in v.checks]
-    if oks and all(oks):
-        v.verdict = "PASS"
-    elif oks and not any(oks):
-        v.verdict = "FAIL"
-    elif oks and any(not ok for ok in oks):
-        # falha de verificação automática → FAIL (a evidência negativa é real)
-        v.verdict = "FAIL"
-    else:
+    tem_conteudo = any(c.get("level") == "content" for c in v.checks)
+    if not oks:
         v.verdict = "PARTIAL"
         v.limitations.append("sem verificações automáticas aplicáveis a esta tarefa")
+    elif not all(oks):
+        # falha de verificação automática → FAIL (a evidência negativa é real)
+        v.verdict = "FAIL"
+    elif tem_conteudo:
+        v.verdict = "PASS"
+    else:
+        # o passo crítico desta missão: execução limpa NÃO é conteúdo correcto.
+        v.verdict = "EXECUTED"
+        v.limitations.append(
+            "execução validada; conteúdo NÃO verificado independentemente "
+            "(nenhuma verificação objectiva aplicável ao que foi produzido)")
     return v
+
+
+# ---------------------------------------------------------------------------
+# Verificação de conteúdo para media (§4: só onde é tecnicamente possível)
+# ---------------------------------------------------------------------------
+_MEDIA_KIND = {".mp4": "video", ".mkv": "video", ".webm": "video", ".gif": "video",
+               ".mp3": "audio", ".wav": "audio", ".flac": "audio", ".ogg": "audio",
+               ".m4a": "audio", ".png": "image", ".jpg": "image", ".jpeg": "image"}
+
+
+def _ffprobe(path: Path) -> dict | None:
+    """ffprobe em JSON. NÃO usa _run: essa função trunca a saída aos últimos 2000
+    caracteres (bom para logs, fatal para JSON) e isso marcava como 'não decodifica'
+    qualquer ficheiro cujos metadados passassem desse tamanho."""
+    import json as _json
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json",
+                            "-show_format", "-show_streams", str(path)],
+                           capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        return _json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def media_content_checks(task, working_directory: Path) -> list[dict]:
+    """Ficheiros de media produzidos nesta task decodificam e têm o que devem ter?
+
+    Isto é verificação de CONTEÚDO no sentido em que é possível para media: o
+    ficheiro abre, tem streams, tem duração. Não diz se o vídeo mostra o que o
+    utilizador queria — isso não é mensurável e não se finge que é.
+    """
+    base = working_directory.resolve()
+
+    def _dentro(raw: str) -> Path | None:
+        """Mesma regra do ToolContext.resolve: nada fora do workspace. A validação
+        não pode ser um caminho mais fraco do que a execução."""
+        try:
+            p = (base / raw).resolve() if not os.path.isabs(raw) else Path(raw).resolve()
+        except OSError:
+            return None
+        return p if p == base or base in p.parents else None
+
+    alvos: list[Path] = []
+
+    # O agente pode produzir media pela tool OU por `run` com ffmpeg directo (foi o
+    # que fez num job real). Verificar só o primeiro caso seria verificar o caminho
+    # bem comportado e deixar passar o outro.
+    usou_media = any(
+        (s.tool or "").startswith(("media_", "image_")) or
+        ("ffmpeg" in str((s.args or {}).get("command", "")) and s.tool == "run")
+        for s in task.steps)
+
+    for s in task.steps:
+        if not s.ok or not s.tool:
+            continue
+        args = s.args or {}
+        if s.tool == "media_convert" and args.get("out"):
+            p = _dentro(str(args["out"]))
+            if p:
+                alvos.append(p)
+        elif s.tool == "media_frames":
+            d = _dentro(str(args.get("outdir", "frames")))
+            if d and d.is_dir():
+                alvos.extend(sorted(d.glob("frame_*.png"))[:8])
+    if usou_media:
+        # ficheiros de media tocados DEPOIS do início da task, produzidos por
+        # qualquer via. Limitado em número e a directórios de trabalho normais.
+        ignorar = {".git", "node_modules", ".venv", "__pycache__", ".cache"}
+        try:
+            for f in sorted(base.rglob("*")):
+                if len(alvos) >= 12:
+                    break
+                if f.suffix.lower() not in _MEDIA_KIND or not f.is_file():
+                    continue
+                if ignorar & set(f.parts):
+                    continue
+                try:
+                    if f.stat().st_mtime + 1 >= task.created_at and f not in alvos:
+                        alvos.append(f)
+                except OSError:
+                    continue
+        except OSError:
+            pass
+
+    checks = []
+    for p in alvos[:12]:
+        nome = p.name
+        if not p.is_file():
+            checks.append({"check": f"media produzido: {nome}", "level": "content",
+                           "ok": False, "detail": "ficheiro não existe"})
+            continue
+        info = _ffprobe(p)
+        if not info or not info.get("streams"):
+            checks.append({"check": f"media decodifica: {nome}", "level": "content",
+                           "ok": False, "detail": "não decodifica ou sem streams"})
+            continue
+        kind = _MEDIA_KIND.get(p.suffix.lower(), "")
+        tipos = {st.get("codec_type") for st in info["streams"]}
+        ok = True
+        detalhe = f"streams={','.join(sorted(t for t in tipos if t))}"
+        if kind == "audio" and "audio" not in tipos:
+            ok, detalhe = False, "esperado áudio, não há stream de áudio"
+        elif kind == "video" and "video" not in tipos:
+            ok, detalhe = False, "esperado vídeo, não há stream de vídeo"
+        elif kind == "image":
+            st = info["streams"][0]
+            if not (st.get("width") and st.get("height")):
+                ok, detalhe = False, "imagem sem dimensões"
+            else:
+                detalhe = f"{st['width']}x{st['height']}"
+        if ok and kind in ("audio", "video"):
+            try:
+                dur = float(info.get("format", {}).get("duration", 0))
+            except (TypeError, ValueError):
+                dur = 0.0
+            if dur <= 0:
+                ok, detalhe = False, "duração nula"
+            else:
+                detalhe += f" duração={dur:.2f}s"
+        checks.append({"check": f"media decodifica: {nome}", "level": "content",
+                       "ok": ok, "detail": detalhe})
+
+    # transcrição comparada com referência conhecida: prova objectiva de conteúdo.
+    # A referência tem de ser a MESMA que a tool aceitou como válida — senão isto
+    # seria um check de conteúdo que não verificou nada.
+    from .mediatools import _norm_words
+    for s in task.steps:
+        if s.tool != "media_transcribe" or not s.ok:
+            continue
+        ref = str((s.args or {}).get("expect", "") or "").strip()
+        if len(_norm_words(ref)) >= 3:
+            checks.append({"check": "transcrição bate com a referência dada",
+                           "level": "content", "ok": True,
+                           "detail": f"referência: {ref[:60]}"})
+    return checks

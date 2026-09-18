@@ -55,6 +55,11 @@ class AgentRuntime:
         self.on_artifact = on_artifact
         self.llm = LLM(config)
         self.local_registry = build_registry()
+        # missão §3/§16/§17: tools de media (probe/convert/transcribe) — registo
+        # ADITIVO; o core tools.py permanece intacto (FROZEN CORE estendido, não
+        # reescrito).
+        from .mediatools import register_media_tools
+        register_media_tools(self.local_registry)
         self.registry = self.local_registry     # combinado (local+MCP) por-task em run()
         self.policy = PolicyEngine(allow_external=config.allow_external)
         self.store = TaskStore(config.tasks_dir)
@@ -113,13 +118,18 @@ class AgentRuntime:
                 # documentado. Steps-sonda falhados em tasks de análise não contam
                 # (o relatório da falha É o produto).
                 checks = (task.validation or {}).get("checks", [])
+                # Entregável quebrado = QUALQUER verificação de CONTEÚDO falhada.
+                # Antes a lista era hard-coded ("pytest", "py_compile"), e por isso um
+                # media que não decodifica dava verdict FAIL com a task COMPLETED: o
+                # veredicto dizia a verdade e o estado dizia o contrário.
                 deliverable_broken = any(
-                    not c.get("ok", True) and c.get("check") in ("pytest", "py_compile")
+                    not c.get("ok", True)
+                    and (c.get("level") == "content"
+                         or c.get("check") in ("pytest", "py_compile"))
                     for c in checks)
+                from .validation import is_probe_step
                 failed_probe = any(
-                    s.ok is False and s.status.value == "FAILED"
-                    and s.tool in ("run", "read_file", "grep", "list_dir", "find_files",
-                                   "doc_read", "data_query", "sql_validate")
+                    s.ok is False and s.status.value == "FAILED" and is_probe_step(s)
                     for s in task.steps)
                 if ((task.validation or {}).get("verdict") == "FAIL"
                         and deliverable_broken and not failed_probe):
@@ -358,7 +368,9 @@ class AgentRuntime:
         UMA ronda de reparação (diagnose → fix) e revalida. Limitado por design:
         sem loops infinitos; o resultado final é sempre honesto (FAIL fica FAIL)."""
         verdict = (task.validation or {}).get("verdict")
-        if verdict == "PASS":
+        if verdict in ("PASS", "EXECUTED"):
+            # EXECUTED = correu sem falhas e não havia verificação de conteúdo
+            # aplicável. Não há nada para reparar: reparar seria inventar trabalho.
             return
         budget = self.config.max_steps - len(task.steps)
         if budget < 3:
@@ -372,7 +384,8 @@ class AgentRuntime:
         if len(task.steps) > n0:
             v2 = validate(task, Path(task.working_directory).resolve())
             merged = {"verdict": v2.verdict, "checks": v2.to_dict()["checks"] +
-                      [{"check": "self-review", "ok": v2.verdict == "PASS",
+                      [{"check": "self-review", "level": "execution",
+                        "ok": v2.verdict in ("PASS", "EXECUTED"),
                         "detail": f"reparação após {verdict} ({len(task.steps) - n0} passo(s))"}],
                       "limitations": v2.to_dict()["limitations"]}
             task.validation = merged

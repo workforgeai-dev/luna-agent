@@ -8,8 +8,22 @@ e previsibilidade. Override manual disponível: `ai security "..."`
 (por cima, `ai agent ...` corre sempre o loop universal).
 
 Capabilities:
-  GENERAL, CODING, DATA, WEB, STUDY, PM, DOCUMENTS, OFFICE, RESEARCH, OSINT,
-  SECURITY, LINUX, VISION
+  GENERAL, CODING, DATA, CONTENT, DOCS, RESEARCH, OPS, OSINT,
+  SECURITY, STUDY, PM, VISION
+
+Superfícies (missão NEXT GENERATION): `code`->CODING, `content`->CONTENT,
+`data`->DATA, `docs`->DOCS, `research`->RESEARCH, `ops`->OPS, `hack`->SECURITY,
+`osint`->OSINT — todas sobre o MESMO backend. `ai` mantém o encaminhamento
+automático entre todas (auto-routing híbrido §11/§27).
+
+Evolução de semântica (contratos antigos preservados como aliases):
+  - site/website/landing page/web app -> CODING (um site é CODE, missão §2);
+    WEB permanece como alias de CODING para tarefas antigas.
+  - Excel/XLSX é amígdalo: DOCUMENT generation ("cria um Excel", "formata uma
+    folha") -> DOCS; DATA analysis ("analisa", "calcula", "agrega") -> DATA
+    (o sinal concreto de análise ganha à menção de formato, missão §4).
+  - LINUX -> OPS (mesma semântica de sistema; alias mantido).
+  - OFFICE -> DOCS (alias mantido).
 
 Encadeamento (pedidos híbridos): route().capabilities devolve a lista ORDENADA
 de capabilities envolvidas — o runtime usa-a para reunir contexto/tools; a UI
@@ -22,12 +36,21 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-CAPABILITIES = ("GENERAL", "CODING", "DATA", "WEB", "STUDY", "PM", "DOCUMENTS",
-                "OFFICE", "RESEARCH", "OSINT", "SECURITY", "LINUX", "VISION")
+CAPABILITIES = ("GENERAL", "CODING", "DATA", "CONTENT", "DOCS", "RESEARCH", "OPS",
+                "OSINT", "SECURITY", "STUDY", "PM", "VISION")
 
-# prioridade de resolução: domínios especializados ganham a genéricos
-_PRIORITY = ("SECURITY", "OSINT", "OFFICE", "DOCUMENTS", "VISION",
-             "RESEARCH", "DATA", "WEB", "STUDY", "PM", "LINUX", "CODING")
+# aliases de compatibilidade: routing antigo -> capability actual. Aceites em
+# route(forced=...) e resolvidos em capabilities por sinais; nunca removidos sem
+# migrar testes/datasets que os referenciem.
+CAPABILITY_ALIASES = {"WEB": "CODING", "LINUX": "OPS", "OFFICE": "DOCS",
+                      "DOCUMENTS": "DOCS"}
+
+# prioridade de resolução: domínios especializados ganham a genéricos.
+# DOCS antes de DATA: a menção de formato (xlsx) sem verbo de análise é
+# documental; sinais ANALÍTICOS (agregação/estatística/ETL) empurram para DATA
+# via _DATA_ANALYTIC no desempate do route().
+_PRIORITY = ("SECURITY", "OSINT", "CONTENT", "OPS", "DOCS", "VISION",
+             "RESEARCH", "DATA", "STUDY", "PM", "CODING")
 
 
 @dataclass
@@ -58,13 +81,50 @@ _OSINT = re.compile(
     r'|\bvaz(ou|amento)\b|\bdorks?\b|\btakeover\b|\btheharvester\b|\bmaigret\b|\bholehe\b'
     r'|\bdarkweb\b|\bonion\b|\bbug\s?bounty\b|\bfootprint\b|\bphoneinfoga\b|\bfuga\b', re.I)
 
-_OFFICE = re.compile(
-    r'\bexcel\b|\bxlsx?\b|\bword\b|\bdocx\b|\bpowerpoint\b|\bpptx?\b|\bplanilha\b'
-    r'|folha\s+de\s+c(á|a)lculo|\bf(ó|o)rmula|\bpivot\b|\bopenpyxl\b|\bpandas\b|\bfatura\b', re.I)
+_CONTENT = re.compile(
+    r'\bimagens?\s+(?:de\s+)?(?:gera|cria|edit|modif|desen)\w*'
+    r'|gera(?:r|ç|c)(?:[ãa]o)?\s+(?:de\s+)?(?:imagens?|v[íi]deos?|audio|[áa]udio)'
+    r'|\btext-?to-?image\b|\btext-?to-?video\b|\bimg2img\b|\btxt2vid\b'
+    r'|\bthumbnail\b|\bsubt[íi]tulos?\b|\blegendas?\b|\bdublagem\b|\blocução\b|\blocu[çc][ãa]o\b'
+    r'|\btts\b|\bstt\b|\btext-?to-?speech\b|\bspeech-?to-?text\b|\bvoice-?over\b'
+    r'|\btranscrev|\btranscri(?:[çc][ãa]o)\s+(?:de|do|da)?\s*(?:[áa]udio|v[íi]deo|reuni[ãa]o)'
+    r'|\bdesenhos?\b|\bilustra(?:[çc][ãa]o|ções|r|dor)\b|\blogo\b|\bbanners?\b'
+    r'|\bmockups?\b|\brender(?:iza|izar|iza[çc][ãa]o)\b|\b3d\b|\bmesh\b|\btextura\b'
+    r'|\bmodelo\s+3d\b|\bblender\b|\bcomfyui\b|\bstable\s?diffusion\b|\bmidjourney\b'
+    r'|\bflux\b|\bqwen-?image\b|\bwan\b|\bltx\b|\bhunyuan\b|\bcosyvoice\b|\bwhisper\b'
+    r'|\bmontagem\s+de\s+v[íi]deo|\bedi[çc][ãa]o\s+de\s+v[íi]deo|\btrim(?:ar|ming)\b'
+    r'|\bcompress(?:[ãa]o|ar)\s+(?:o\s+)?v[íi]deo|\bconvert(?:er|er)?\s+(?:o\s+)?v[íi]deo'
+    r'|\bextrair\s+(?:frames?|imagens?|audio|[áa]udio)\s+(?:de\s+)?(?:v[íi]deo|filme)'
+    r'|\bremove\s+(?:o\s+)?fundo\b|\bupscal(?:e|ing|ar)\b|\bfiltro\b|\bcoloriza(?:[çc][ãa]o)?\b'
+    r'|\bpodcast\b|\bvoice\s?clone|\bm[úu]sica\b|\bsonoplastia\b|\befeitos\s+sonoros\b'
+    # verbo + artigo opcional + SUBSTANTIVO de media (preciso: não apanha
+    # "cria uma aplicação" — só verbos de criação seguidos de media noun)
+    r'|\b(?:gera|gerar|cria|criar|edita|editar|desenha|desenhar|modifica|modificar)'
+    r'\s+(?:uma?|os?|as?)?\s*(?:imag(?:em|ens)|fotos?|v[íi]deos?|desenhos?|thumbnails?|logos?|paisag(?:em|ens)|retratos?)\b'
+    r'|\b(?:faz|fazer)\s+(?:um|uma)?\s*(?:v[íi]deo|logo|thumbnail|desenho)\b'
+    # menção nua a vídeo -> CONTENT (§3 video understanding, §17: "analisa este
+    # vídeo"); imagem/foto ficam na VISION (compreensão visual de ficheiros)
+    r'|\bv[íi]deos?\b', re.I)
+
+_OPS = re.compile(
+    r'\bsystemd\b|\bsystemctl\b|\bjournalctl\b|\bservi(ç|c)o\b|\bdaemon\b|\bpacman\b|\byay\b'
+    r'|\bapt\b|\bdnf\b|\bpacotes?\b|\bpackages?\b|\binstala(r|(ç|c)(ã|a)o)\b|\bfirewall\b'
+    r'|\biptables\b|\bnftables\b|\bufw\b|\bdns\b|\bvpn\b|\bmount\b|\bfilesystem\b|\bfstab\b'
+    r'|\bpermiss(õ|o)es\b|\bpermissions?\b|\bprocessos?\b|\bkernel\b|\bdrivers?\b|\bgpu\b'
+    r'|\bvulkan\b|\bollama\b|\bmem(ó|m)ria\b|\bstorage\b|\bdisco\b|\bparti(ç|c)(ã|a)o\b'
+    r'|\bservidor\b|\bssh\b|\btcp\b|\budp\b|\bcidr\b'
+    r'|\bboot\b|\bgrub\b|\bswap\b|\bwifi\b|\bwi-fi\b|\brede\b|\bnetwork\b'
+    r'|\bcontainers?\b|\bpodman\b|\bdocker\s+(?:ps|logs|run|compose)\b|\bk8s\b|\bkubernetes\b'
+    r'|\bportas?\s+(?:abertas?|em\s+escuta|tcp|udp)\b|\bdevops\b|\bdeploy\b'
+    r'|\buptime\b|\bload\s+average\b|\btemperatura\b|\btroubleshoot\b|\bdiagn[óo]stico\b', re.I)
 
 _DOCUMENTS = re.compile(
     r'\bpdf\b|\bdocx?\b|\bpptx?\b|\bdocumentos?\b|\bcv\b|curriculum|\bresumo\b|\bsummar'
-    r'|\bocr\b|\bdocling\b|\brelat(ó|o)rio\b|\breport\b|\bcontrato\b', re.I)
+    r'|\bocr\b|\bdocling\b|\brelat(ó|o)rio\b|\breport\b|\bcontrato\b'
+    r'|\bapresenta(ç|c)(ã|a)o\b|\bpowerpoint\b|\bpresenta\w*\s+(?:em\s+)?pptx?\b'
+    r'|\bformat(?:a|ar|a[çc][ãa]o)\s+(?:de\s+)?(?:documento|folha|planilha|xlsx?|excel)\b'
+    r'|\bplanilha\b|\bfolha\s+de\s+c(á|a)lculo|\bf(ó|o)rmula\b|\bopenpyxl\b'
+    r'|\bexcel\b|\bxlsx?\b|\bword\b', re.I)
 
 _VISION = re.compile(
     r'\bimagem(s)?\b|\bfoto(s)?\b|\bscreenshot|\bdiagrama\b|\bgr(á|a)fic(?:os|as|o|a)?\b|\bvlm\b'
@@ -73,16 +133,8 @@ _VISION = re.compile(
 _RESEARCH = re.compile(
     r'\bpesquis(a|ar)\b|\binvestig(a|ar|a(ç|c)(ã|a)o)\b|\bcompar\w*'
     r'|estado\s+da\s+arte|\bliteratura\b|\bfontes\b|\bdeep\s?dive|an(á|a)lise\s+de\s+mercado'
-    r'|\bconcorr(ê|e)ncia\b|plano\s+de\s+investiga(ç|c)(ã|a)o', re.I)
-
-_LINUX = re.compile(
-    r'\bsystemd\b|\bsystemctl\b|\bjournalctl\b|\bservi(ç|c)o\b|\bdaemon\b|\bpacman\b|\byay\b'
-    r'|\bapt\b|\bdnf\b|\bpacotes?\b|\bpackages?\b|\binstala(r|(ç|c)(ã|a)o)\b|\bfirewall\b'
-    r'|\biptables\b|\bnftables\b|\bufw\b|\bdns\b|\bvpn\b|\bmount\b|\bfilesystem\b|\bfstab\b'
-    r'|\bpermiss(õ|o)es\b|\bpermissions?\b|\bprocessos?\b|\bkernel\b|\bdrivers?\b|\bgpu\b'
-    r'|\bvulkan\b|\bollama\b|\bmem(ó|m)ria\b|\bstorage\b|\bdisco\b|\bparti(ç|c)(ã|a)o\b'
-    r'|\bservidor\b|\bssh\b|\btcp\b|\budp\b|\bcidr\b'
-    r'|\bboot\b|\bgrub\b|\bswap\b|\bwifi\b|\bwi-fi\b|\brede\b|\bnetwork\b', re.I)
+    r'|\bconcorr(ê|e)ncia\b|plano\s+de\s+investiga(ç|c)(ã|a)o|\bfact.?check|fact-?checking'
+    r'|\bs[íi]ntese\b|\baprend(er|izagem)\s+sobre|\bestudo\s+(?:de\s+|sobre)\w*', re.I)
 
 _CODING = re.compile(
     r'\bcode\b|c(ó|o)digo|\bbugs?\b|\bdebug|depur|\brefactor|\brefator|\bcompil|\bbuild\b'
@@ -90,18 +142,20 @@ _CODING = re.compile(
     r'|\bvenv\b|\bpip\b|\bnpm\b|\bpnpm\b|\bcargo\b|\btypescript\b|\bjavascript\b|\bpython\b'
     r'|\breact\b|\bvue\b|\bnode\b|\bdocker\b|\bpodman\b|\bscript\b|\bapi\b|\bclasse\b'
     r'|\bfun(ç|c)(ã|a)o\b|\bapp\b|\baplica(ç|c)(ã|a)o\b|\bjogo\b|\bgame\b'
-    r'|\bhtml\b|\bcss\b|\bregex\b|\balgoritm|\bsql\b|backend|frontend|\bframework\b|\bbibliotec', re.I)
+    r'|\bhtml\b|\bcss\b|\bregex\b|\balgoritm|\bsql\b|backend|frontend|\bframework\b|\bbibliotec'
+    # superfícies WEB debruçadas em software engineering (missão §2: um site é CODE)
+    r'|\bsite\b|\bwebsite\b|\bweb\s?app|\blanding\s?page|\btailwind\b'
+    r'|\bvite\b|\bnext\.?js\b|\bspa\b|\bwireframe|\bmaqueta|mockup'
+    r'|\bresponsiv(o|a)\b|\bportf(ó|o)lio\b|p[áa]ginas?\s+web', re.I)
 
 _DATA = re.compile(
     r'\bcsv\b|\bparquet\b|\bduckdb\b|\bpolars\b|\bpandas\b|\bdataframe|\bdataset\b|dados\b'
     r'|\bdata\s?analysis|\bdata\s?science|\bestat(í|i)stica|\bcorrela(ç|c)(ã|a)o\b|\bregress(ã|a)o\b'
     r'|\boutliers?\b|\bz-?score|\bm(é|e)dia\b|\bmediana\b|\bhistograma\b|\bvisualiza(ç|c)(ã|a)o\b'
-    r'|\bforecast|\bprevis(ã|a)o\b|\bE\s?T\s?L\b|\blimpeza de dados|\blarge\s+datasets?\b|\bvendas?\b', re.I)
-
-_WEB = re.compile(
-    r'\bsite\b|\bwebsite\b|\bweb\s?app|\blanding\s?page|\bhtml\b|\bcss\b|\btailwind\b'
-    r'|\breact\b|\bvue\b|\bvite\b|\bnext\.?js\b|\bspa\b|\bwireframe|\bmaqueta|mockup'
-    r'|\bresponsiv(o|a)\b|\bscreenshot\b|\bdeploy\b|\bportf(ó|o)lio\b|p[áa]ginas?\s+web', re.I)
+    r'|\bforecast|\bprevis(ã|a)o\b|\bE\s?T\s?L\b|\blimpeza de dados|\blarge\s+datasets?\b|\bvendas?\b'
+    r'|\bagrega(ç|c)(ã|a)o|\bagregar|\bgroup\s?by\b|\bpivot\b|\btabela\s+din(â|a)mica\b'
+    r'|\ban(?:á|a)lis(?:e|a|ar)\s+(?:o|a|os|as|este|esta|estes|estas)?\s*(?:excel|xlsx?|csv|planilha|folha)\b'
+    r'|\bexcel\s+(?:com\s+)?(?:dados|an(á|a)lise|estat|f[óo]rmulas?\s+complex)', re.I)
 
 _STUDY = re.compile(
     r'\bflashcards?\b|\bquiz\b|question(á|a)rio|\bpergunta\s?-?me\b|faz-?me perguntas'
@@ -118,17 +172,24 @@ _PM = re.compile(
 _SIGNALS = (
     ("SECURITY", _SECURITY),
     ("OSINT", _OSINT),
-    ("OFFICE", _OFFICE),
-    ("DOCUMENTS", _DOCUMENTS),
+    ("CONTENT", _CONTENT),
+    ("OPS", _OPS),
+    ("DOCS", _DOCUMENTS),
     ("VISION", _VISION),
     ("RESEARCH", _RESEARCH),
     ("DATA", _DATA),
-    ("WEB", _WEB),
     ("STUDY", _STUDY),
     ("PM", _PM),
-    ("LINUX", _LINUX),
     ("CODING", _CODING),
 )
+
+# sinais ANALÍTICOS que decidem Excel/planilha entre DOCS (formato/documento) e
+# DATA (análise de dados real, missão §4). Acima de qualquer menção de formato.
+_DATA_ANALYTIC = re.compile(
+    r'\ban(?:á|a)lis(?:e|a|ar)|\bcalcula|\bc(ó|o)mpila|\bastat[íi]stica|\bagrega'
+    r'|\bcorrela|\boutliers?|\bforecast|\bprevis(ã|a)o|\btotais?|\bsum([áa]rio)?\s+(?:por|de)'
+    r'|\bgr[áa]fico|\bgroup\s?by\b|\bfiltra|\borden(?:a|ar)\s+por|\bquer(?:y|ies)\b'
+    r'|\bquant(?:os|as|idade)|\bm(é|e)dia\b|\bmediana\b|\bdesvio|\bdashboard', re.I)
 
 
 def _signals(text: str) -> dict[str, list[str]]:
@@ -143,15 +204,32 @@ def _signals(text: str) -> dict[str, list[str]]:
     return hits
 
 
+def aliases(cap: str) -> str:
+    """Resolve alias legado -> capability actual (WEB->CODING, LINUX->OPS,
+    OFFICE/DOCUMENTS->DOCS). Identidade quando não é alias."""
+    return CAPABILITY_ALIASES.get(cap, cap)
+
+
 def route(text: str, *, forced: str = "") -> Route:
-    """Roteia um pedido. `forced` (ex.: `ai security "..."`) salta a classificação."""
+    """Roteia um pedido. `forced` (ex.: `ai security "..."`) salta a classificação
+    (aliases aceites: forced="web" == forced="coding").
+
+    Disambiguation Excel/planilha (missão §4): quando DOCS e DATA disparam em
+    simultâneo e há sinal ANALÍTICO (_DATA_ANALYTIC), a rota primária passa a
+    DATA e DOCS fica no encadeamento — 'analisa este Excel' é dados; 'formata
+    este Excel' é documento."""
     if forced:
-        f = forced.strip().upper()
+        f = aliases(forced.strip().upper())
         if f not in CAPABILITIES:
             raise ValueError(f"capability desconhecida: {forced!r} (válidas: {', '.join(CAPABILITIES)})")
         return Route(intent=f, capabilities=[f], matched=[], forced=True)
     hits = _signals(text or "")
     caps = [d for d in _PRIORITY if d in hits]
+    # desempate DOCS vs DATA por sinais analíticos (concreto > formato)
+    if ("DOCS" in caps and "DATA" in caps and "DATA" in hits
+            and _DATA_ANALYTIC.search(text or "")):
+        caps.remove("DATA")
+        caps.insert(0, "DATA")
     matched = [ms[0] for ms in (hits[d] for d in caps) if ms]
     return Route(intent=(caps[0] if caps else "GENERAL"),
                  capabilities=caps or ["GENERAL"], matched=matched[:8], forced=False)

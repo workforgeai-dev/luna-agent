@@ -92,8 +92,13 @@ def _make_progress(verbose: bool):
 def _render_final(task: Task):
     print()
     status = task.status.value
-    col = GRN if status == "COMPLETED" else RED
-    print(col(f"● {status}") + DIM(f"  (task {task.id})"))
+    v = (task.validation or {}).get("verdict", "")
+    # COMPLETED com validação FAIL não pode aparecer a verde: o estado seria um
+    # sinal mais forte do que a evidência.
+    col = GRN if (status == "COMPLETED" and v != "FAIL") else \
+        (YEL if status == "COMPLETED" else RED)
+    marca = f"● {status}" + (" (validação FAIL)" if v == "FAIL" else "")
+    print(col(marca) + DIM(f"  (task {task.id})"))
     if task.result:
         print(task.result)
     if task.artifacts:
@@ -103,11 +108,16 @@ def _render_final(task: Task):
             print(f"  {redact_secrets(a)}")
     if task.validation:
         v = task.validation["verdict"]
-        vc = {"PASS": GRN, "FAIL": RED, "PARTIAL": YEL}.get(v, DIM)
-        print(BOLD("\nValidação: ") + vc(v))
+        vc = {"PASS": GRN, "EXECUTED": YEL, "FAIL": RED, "PARTIAL": YEL}.get(v, DIM)
+        nota = {"PASS": " (conteúdo verificado)",
+                "EXECUTED": " (correu sem erros; conteúdo não verificado)",
+                "FAIL": " (verificação falhou: o resultado está errado)",
+                "PARTIAL": " (sem verificações aplicáveis)"}.get(v, "")
+        print(BOLD("\nValidação: ") + vc(v) + DIM(nota))
         for c in task.validation.get("checks", []):
             m = GRN("✓") if c["ok"] else RED("✗")
-            print(f"  {m} {c['check']}")
+            lvl = DIM(f" [{c.get('level', 'execution')}]")
+            print(f"  {m} {c['check']}{lvl}")
         for lim in task.validation.get("limitations", []):
             print(DIM(f"  ! {lim}"))
     if task.errors:
@@ -183,6 +193,9 @@ def main(argv=None) -> int:
     if argv and argv[0] == "task":
         from . import task_cli
         return task_cli.main(argv[1:])
+    if argv and argv[0] == "job":
+        from . import jobs
+        return jobs.main(argv[1:])
     if argv and argv[0] in ("doctor", "status"):
         from . import doctor
         return doctor.main(argv[1:])
@@ -190,9 +203,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ai", description="AI Workstation local — uma entrada para tudo.")
     ap.add_argument("request", nargs="*", help="pedido em linguagem natural (chat directo; tarefas com efeito usam o agente)")
     ap.add_argument("--agent", action="store_true", help="forçar execução agêntica (planeia, executa c/ policy, valida)")
-    ap.add_argument("--cap", metavar="DOMAIN", choices=[c.lower() for c in CAPABILITIES],
-                    default=None, help="forçar capability (coding, security, linux, ...)")
+    from .routing import CAPABILITY_ALIASES
+    ap.add_argument("--cap", metavar="DOMAIN",
+                    choices=sorted({c.lower() for c in CAPABILITIES} |
+                                   {a.lower() for a in CAPABILITY_ALIASES}),
+                    default=None, help="forçar capability (coding, content, data, docs, "
+                                       "ops, security, ...; aliases: web/linux/office/documents)")
     ap.add_argument("--fast", action="store_true", help="modo rápido: contexto mínimo, 1 agente, validação leve")
+    ap.add_argument("--sync", action="store_true", help="superfície content: correr inline em vez de background job (§23)")
     ap.add_argument("--deep", action="store_true", help="modo profundo: contexto maior, validação e self-review reforçados")
     ap.add_argument("--resume", metavar="TASK_ID", help="retomar uma task interrompida")
     ap.add_argument("--list", action="store_true", help="listar tasks")
@@ -250,9 +268,23 @@ def main(argv=None) -> int:
     force_mode = "fast" if args.fast else ("deep" if args.deep else "")
     plan = decide(r, general=config.model_general, security=config.model_security,
                   force_mode=force_mode, text=request, surface=surface)
-    print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · {plan.model}]"))
+    print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · "
+              f"{plan.model} · {plan.exec_class}]"))
 
     wd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+
+    # missão §4/§23 (HOST ACTIVATION): superfície content com exec_class MEDIA
+    # auto-submete BACKGROUND JOB (job_id + status + progress + artifact) e o
+    # chat continua utilizável. --sync força execução inline.
+    if (surface == "content" and plan.exec_class == "MEDIA"
+            and not getattr(args, "sync", False)):
+        from .jobs import JobManager
+        jm = JobManager(config)
+        job = jm.submit(request, working_directory=str(wd), project=args.project,
+                        surface=surface, autonomy=args.autonomy)
+        print(BOLD(f"JOB {job.id}") + DIM(" (background) — o chat continua utilizável"))
+        print(DIM(f"  estado: ai job show {job.id} | logs: ai job logs {job.id}"))
+        return 0
     task = tm.create(request, working_directory=str(wd), project=args.project,
                      autonomy=Autonomy(args.autonomy), mode="agent",
                      context={"forced_cap": forced_cap,
