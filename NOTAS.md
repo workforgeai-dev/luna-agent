@@ -89,6 +89,52 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - `image_describe` só envia imagens para endpoint LLM local (`AI_ALLOW_EXTERNAL=1` para
   abrir), e o texto lido de imagens entra marcado como DADOS, não instruções.
 
+## OVERNIGHT R&D — 2026-09-19 (media/backend real, TTS PT-PT, worker prototype)
+
+- **Backend de imagem real medido pela primeira vez**: `stable-diffusion.cpp` +
+  Vulkan no UM790. SD1.5 512x512: 28s. SDXL 1024x1024: 195s. Edição (img2img):
+  fundo muda bem a strength≥0.75; **cor de objeto só muda de forma fiável a
+  strength≥0.85** (a 0.5 falhou — ficou azul, não vermelho); texto sobreposto
+  sobrevive a strength≤0.25, destruído a ≥0.75. Achado de failure recovery:
+  **`sd-cli` devolve exit code 0 mesmo quando falha completamente** (modelo
+  inexistente) — nunca confiar no exit code de um backend de geração, só na
+  validação do artefacto (PIL.verify + conteúdo). Ver `experiments/README.md`
+  e `MODEL-CATALOG.json` (entradas `sd1.5-sdcpp-vulkan`/`sdxl-base-1.0-sdcpp-vulkan`).
+- **TTS PT-PT deixa de ser GAP total**: Piper com a voz `pt_PT-tugão-medium`
+  (dataset de treino PT-PT genuíno, CC0) produz fala real e inteligível —
+  ciclo TTS→STT fechado com whisper a confirmar idioma pt(0.997) e 100% de
+  correspondência de palavras numa frase. `espeak-ng` continua confirmado
+  inútil para PT-PT (reproduz o achado antigo). Licença da voz é MIT, mas o
+  motor novo (`piper1-gpl`) é GPL-3.0 — avaliar antes de produção.
+- **Vídeo understanding validado com vídeo de teste sintético e verdade
+  conhecida** (3 cenas, 15s): `media_probe`+`media_frames`+`media_transcribe`
+  (100% das palavras contra referência)+`image_describe` (6/6 frames correctos)
+  + síntese por LLM com timestamps citados correctamente. Corre 100% local no
+  portátil, não precisa do UM790.
+- **Protótipo de Media Worker (NÃO produção)**: `content→dispatch→UM790
+  (sd.cpp)→artifact→laptop` provado end-to-end (24s round-trip), com defesa
+  real contra injecção de shell (prompt hostil testado, não executou no
+  remoto). Ver `experiments/media-worker-um790/README.md` para o desenho, a
+  prova, e o que falta (ciclo de vida remoto, GC de jobs) antes de integrar
+  no `agent/jobs.py` a sério.
+- **Correcção real em `agent/mediatools.py`**: só `image_describe` tinha limite
+  de tamanho; `media_convert`/`media_transcribe` confiavam só no timeout.
+  Adicionado `MEDIA_MAX_BYTES` (2GB) com teste de regressão.
+- **`tests/next_generation_benchmark/run.py`**: o default de `UM790_HOST` tinha
+  ficado vazio desde o falso alarme de "IP reatribuído" (mission UM790
+  RECOVERY já tinha provado que nunca foi reatribuído). Corrigido para
+  `192.168.1.199` — o caso `distributed` deixa de ficar SKIPPED por omissão.
+- **Modelos de coding/gerais pesquisados e rejeitados com evidência**:
+  Qwen3-Coder-30B-A3B (benchmark comunitário pior que qwen3.6), GLM-4.6/4.7/
+  5.2 e Kimi K3 (não cabem no hardware). Nenhuma troca justificada — qwen3.6
+  mantém-se.
+- **Vídeo/3D geração continuam GAP para este hardware** (CUDA-only quase
+  total), mas com candidatos WATCH concretos e verificados por pesquisa:
+  Wan2.2-5B GGUF (vídeo, licença limpa, Vulkan não confirmado em gfx1103
+  especificamente) e `trellis.cpp` (3D, mesma ressalva).
+- Relatório completo com todas as secções pedidas pela missão (benchmarks,
+  segurança, privacidade, gaps, recomendações): `RELATORIO-OVERNIGHT-RD.md`.
+
 ## Becos e armadilhas
 - `espeak-ng` serve para gerar áudio de teste em **inglês**; em PT-PT o whisper não o
   entende. Não usar como TTS de entregável.
