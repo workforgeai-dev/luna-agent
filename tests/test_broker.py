@@ -200,6 +200,75 @@ def test_runtime_uses_forced_cap_from_context():
         rt_mod.make_plan, rt_mod.next_action = orig
 
 
+# --- catalog -> broker (fecho de dívida técnica: catalog.py deixou de ser só ---
+# --- fixture de teste, tem de influenciar de facto o modelo da task real) -----
+def test_catalog_drives_model_in_real_runtime():
+    """Prova end-to-end (não só decide() isolado): um catálogo com PRIMARY
+    GENERAL diferente do default muda o modelo persistido na task real.
+    Regressão do Finding 1 (verifier 2026-09-18): model_overrides_from_catalog()
+    existia mas nada em runtime.py/cli.py o chamava — este teste falha se essa
+    chamada for removida outra vez."""
+    import json
+    import os
+    import tempfile
+    from unittest import mock
+    from agent.config import AgentConfig
+    from agent.taskmanager import TaskManager
+    import agent.runtime as rt_mod
+
+    orig_plan, orig_next = rt_mod.make_plan, rt_mod.next_action
+    rt_mod.make_plan = lambda llm, request, context: ["p"]
+    rt_mod.next_action = lambda llm, request, plan, registry, history, **kw: \
+        {"thought": "fim", "done": True, "result": "ok"}
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            catalog_path = Path(td) / "catalog.json"
+            catalog_path.write_text(json.dumps({"version": 1, "updated": "test", "models": [
+                {"id": "catalog-runtime-proof:1b", "version": "1", "quantization": "Q4_K",
+                 "node": "LAPTOP", "capabilities": ["GENERAL"], "latency": "n/a",
+                 "quality": "n/a", "memory_gb": 1, "status": "PRIMARY", "source": "test fixture"},
+            ]}))
+            env = dict(os.environ)
+            env.pop("AI_MODEL_GENERAL", None)     # sem override explícito a mascarar o catálogo
+            env["AI_MODEL_CATALOG"] = str(catalog_path)
+            with mock.patch.dict(os.environ, env, clear=True):
+                cfg = AgentConfig(state_root=Path(td) / "state")
+                cfg.mcp_enabled = False
+                cfg.rag_enabled = False
+                tm = TaskManager(cfg)
+                task = tm.create("qual é a capital de Portugal?", working_directory=td)
+                done = tm.run(task, confirm=lambda step, decision: True)
+                assert done.model == "catalog-runtime-proof:1b", (
+                    f"catalog desligado do broker: esperava modelo do catálogo, veio {done.model!r}")
+                assert done.context["exec_plan"]["model"] == "catalog-runtime-proof:1b"
+    finally:
+        rt_mod.make_plan, rt_mod.next_action = orig_plan, orig_next
+
+
+def test_catalog_never_overrides_explicit_model_override():
+    """AI_MODEL_GENERAL explícito continua a vencer o catálogo (mission §6:
+    catalog informa o broker, não substitui override do utilizador)."""
+    import json
+    import os
+    import tempfile
+    from unittest import mock
+    from agent.config import AgentConfig
+    from agent.catalog import resolve_models
+
+    with tempfile.TemporaryDirectory() as td:
+        catalog_path = Path(td) / "catalog.json"
+        catalog_path.write_text(json.dumps({"version": 1, "updated": "test", "models": [
+            {"id": "catalog-should-not-win:1b", "version": "1", "quantization": "Q4_K",
+             "node": "LAPTOP", "capabilities": ["GENERAL"], "latency": "n/a",
+             "quality": "n/a", "memory_gb": 1, "status": "PRIMARY", "source": "test fixture"},
+        ]}))
+        with mock.patch.dict(os.environ, {"AI_MODEL_CATALOG": str(catalog_path),
+                                           "AI_MODEL_GENERAL": "utilizador-mandou:1b"}):
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            general_m, _ = resolve_models(cfg)
+            assert general_m == "utilizador-mandou:1b"
+
+
 def test_no_remote_for_simple_chat():
     # regra §7: remote nunca por defeito numa mensagem interactiva.
     # NB: "que é o DuckDB?" menciona um domínio de dados -> DATA/DEEP é correcto

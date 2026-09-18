@@ -23,6 +23,11 @@ DEFAULT_CATALOG_PATH = Path(__file__).resolve().parent.parent / "MODEL-CATALOG.j
 VALID_STATUS = ("PRIMARY", "SECONDARY", "SPECIALIST", "EXPERIMENTAL", "RETIRED")
 REQUIRED_FIELDS = ("id", "version", "quantization", "node", "capabilities",
                    "latency", "quality", "memory_gb", "status", "source")
+# kind de conteúdo -> capability real do catálogo. Não existe "CONTENT" nu:
+# cada kind é um backend diferente (faster-whisper/ComfyUI/kokoro), nunca um
+# modelo de chat único (ao contrário de general/security).
+CONTENT_KINDS = {"stt": "CONTENT-STT", "image": "CONTENT-IMAGE",
+                 "video": "CONTENT-VIDEO", "tts": "CONTENT-TTS", "3d": "CONTENT-3D"}
 
 
 class ModelCatalog:
@@ -78,6 +83,18 @@ class ModelCatalog:
         m = self.for_capability(capability)
         return m["id"] if m else None
 
+    def model_name_for_content(self, kind: str) -> Optional[str]:
+        """Resolve um kind de conteúdo (stt/image/video/tts/3d) para o modelo
+        PRIMARY/SECONDARY do catálogo, ou None se só houver EXPERIMENTAL (sem
+        backend real hoje). Não existe capability 'CONTENT' genérica: cada kind
+        usa um backend próprio (faster-whisper != ComfyUI != kokoro), por isso
+        um kind desconhecido é erro explícito — nunca fallback silencioso."""
+        cap = CONTENT_KINDS.get(kind.lower())
+        if not cap:
+            raise ValueError(f"kind de conteúdo desconhecido: {kind!r} "
+                              f"(esperado: {sorted(CONTENT_KINDS)})")
+        return self.model_name_for(cap)
+
     def to_matrix(self) -> list[dict]:
         """Matriz factual (§21): CAPABILITY MODEL NODE QUANT LATENCY MEMORY QUALITY
         RECOMMENDED USE."""
@@ -91,23 +108,40 @@ class ModelCatalog:
         return rows
 
 
+_SLOT_CAP = {"general": "GENERAL", "security": "SECURITY"}
+_SLOT_ENV_DEFAULT = {"general": "qwen3.6:35b-a3b", "security": "cy4k:latest"}
+
+
 def model_overrides_from_catalog(config) -> dict[str, str]:
     """Modelos do catálogo que podem sobrepor os defaults do AgentConfig.
-    ENV/Config explícitos têm SEMPRE precedência (o catálogo é default, não ordem)."""
+    ENV/Config explícitos têm SEMPRE precedência (o catálogo é default, não ordem).
+
+    Só general/security: são os únicos slots servidos por UM modelo de chat
+    Ollama (broker.model_for). 'media'/CONTENT não entra aqui de propósito —
+    cobre backends distintos por kind (STT/IMAGE/VIDEO/TTS/3D), resolvidos
+    individualmente por ModelCatalog.model_name_for_content()."""
     cat = ModelCatalog()
     if not cat.models:
         return {}
     overrides = {}
-    slot_cap = {"general": "GENERAL", "security": "SECURITY", "media": "CONTENT"}
-    for slot, cap in slot_cap.items():
+    for slot, cap in _SLOT_CAP.items():
         env_name = f"AI_MODEL_{slot.upper()}"
-        env_default = {"general": "qwen3.6:35b-a3b", "security": "cy4k:latest",
-                       "media": ""}[slot]
         env_set = os.environ.get(env_name) is not None
-        config_set = getattr(config, f"model_{slot}", "") != env_default
+        config_set = getattr(config, f"model_{slot}", "") != _SLOT_ENV_DEFAULT[slot]
         if env_set or config_set:
             continue                      # utilizador mandou — catálogo não passa a frente
         name = cat.model_name_for(cap)
         if name:
             overrides[slot] = name
     return overrides
+
+
+def resolve_models(config) -> tuple[str, str]:
+    """(general, security) finais para o broker.decide(): overrides do catálogo
+    aplicados sobre os defaults do AgentConfig quando o utilizador não forçou
+    nada. Ponto único de fio routing/config -> catalog -> broker (chamar isto
+    ANTES de broker.decide(), nos dois call sites: cli.py e runtime.py) — o
+    broker fica puro/offline (0 I/O), o catalog fica a única fonte de modelos."""
+    overrides = model_overrides_from_catalog(config)
+    return (overrides.get("general", config.model_general),
+            overrides.get("security", config.model_security))

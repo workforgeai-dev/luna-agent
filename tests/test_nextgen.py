@@ -445,6 +445,62 @@ class TestCatalog(unittest.TestCase):
                   "quality", "use", "status", "source"):
             self.assertIn(k, row)
 
+    # -- fecho de dívida técnica (verifier 2026-09-18, Finding 2): CONTENT vs
+    # CONTENT-STT/IMAGE/VIDEO/TTS/3D. Nenhum fallback silencioso para "CONTENT". --
+    def test_content_kind_resolves_stt_to_real_model(self):
+        from agent.catalog import ModelCatalog
+        self.assertEqual(ModelCatalog().model_name_for_content("stt"), "faster-whisper")
+
+    def test_content_kind_experimental_returns_none_not_wrong_guess(self):
+        # image/video/tts/3d são hoje EXPERIMENTAL (sem backend) -- None é o
+        # estado honesto, não um bug a esconder.
+        from agent.catalog import ModelCatalog
+        cat = ModelCatalog()
+        for kind in ("image", "video", "tts", "3d"):
+            self.assertIsNone(cat.model_name_for_content(kind), f"kind={kind}")
+
+    def test_content_kind_unknown_raises_not_silent(self):
+        from agent.catalog import ModelCatalog
+        with self.assertRaises(ValueError):
+            ModelCatalog().model_name_for_content("holograma")
+
+    def test_no_bare_content_capability_in_real_catalog(self):
+        # regressão: "CONTENT" nu nunca é uma capability válida de um modelo --
+        # se voltar a aparecer, o slot media do model_overrides_from_catalog
+        # (agora removido) fazia sentido de novo por engano.
+        from agent.catalog import ModelCatalog
+        for m in ModelCatalog().models:
+            caps_upper = [c.upper() for c in m["capabilities"]]
+            self.assertNotIn("CONTENT", caps_upper, f"{m['id']} tem capability CONTENT nua")
+
+    # -- fecho de dívida técnica (Finding 1): catalog -> broker realmente ligado. --
+    def _env_sem_overrides_de_modelo(self):
+        env = dict(os.environ)
+        env.pop("AI_MODEL_GENERAL", None)
+        env.pop("AI_MODEL_SECURITY", None)
+        return env
+
+    def test_model_overrides_from_catalog_matches_real_primaries(self):
+        from agent.catalog import model_overrides_from_catalog
+        from agent.config import AgentConfig
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, self._env_sem_overrides_de_modelo(), clear=True):
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            overrides = model_overrides_from_catalog(cfg)
+        self.assertEqual(overrides.get("general"), "qwen3.6:35b-a3b")
+        self.assertEqual(overrides.get("security"), "cy4k:latest")
+        self.assertNotIn("media", overrides)  # CONTENT não é um slot único (Finding 2)
+
+    def test_resolve_models_applies_catalog_overrides(self):
+        from agent.catalog import resolve_models
+        from agent.config import AgentConfig
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, self._env_sem_overrides_de_modelo(), clear=True):
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            general_m, security_m = resolve_models(cfg)
+        self.assertEqual(general_m, "qwen3.6:35b-a3b")
+        self.assertEqual(security_m, "cy4k:latest")
+
 
 # ---------------------------------------------------------------------------
 # Superfícies (missão §10: superfícies, não sistemas) — bin/ existe e despacha

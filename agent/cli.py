@@ -260,13 +260,15 @@ def main(argv=None) -> int:
 
     # broker: mode/model/placement/agents decididos UMA vez aqui (fonte única)
     from .broker import decide
+    from .catalog import resolve_models
     from .routing import route as _route_fn
     forced_cap = (args.cap or "").upper()
     surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
     args.surface = surface                    # transportado na task p/ o runtime
     r = _route_fn(request, forced=forced_cap)
     force_mode = "fast" if args.fast else ("deep" if args.deep else "")
-    plan = decide(r, general=config.model_general, security=config.model_security,
+    general_m, security_m = resolve_models(config)   # catalog -> broker
+    plan = decide(r, general=general_m, security=security_m,
                   force_mode=force_mode, text=request, surface=surface)
     print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · "
               f"{plan.model} · {plan.exec_class}]"))

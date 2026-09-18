@@ -36,7 +36,7 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 
 ## Estado em 2026-09-18 (activação no host real)
 - Suites: pytest 296 · orquestração 116/116 · E2E 32/32 · bateria next-gen
-  13 REAL / 3 MOCK / 5 SKIPPED / 0 FAIL.
+  14 REAL / 5 MOCK / 5 SKIPPED / 0 FAIL.
 - **UM790 fora da rede** (prova em `DOCS/UM790-CHECKLIST.md`): o IP 192.168.1.199 foi
   reatribuído a um dispositivo LG. Bloqueia media worker, modelos grandes e todo o
   eixo distribuído. A ponte `~/osint/bin/um790` está correcta — não a "arranjar".

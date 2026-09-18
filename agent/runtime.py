@@ -75,14 +75,15 @@ class AgentRuntime:
         # A decisão vive em self._exec_route (estado do runtime; 1 task por run).
         from .routing import route
         from .broker import decide
+        from .catalog import resolve_models
         # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
         # persistida em context['surface'] para sobreviver a resume
         surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
         task.context.setdefault("surface", surface)
         self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
-        _plan = decide(self._exec_route, general=self.config.model_general,
-                       security=self.config.model_security, text=task.request,
-                       surface=surface)
+        general_m, security_m = resolve_models(self.config)   # catalog -> broker
+        _plan = decide(self._exec_route, general=general_m, security=security_m,
+                       text=task.request, surface=surface)
         task.model = _plan.model
         task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
         task.context["exec_plan"] = _plan.to_dict()

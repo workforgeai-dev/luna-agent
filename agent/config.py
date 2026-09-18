@@ -27,7 +27,9 @@ class AgentConfig:
     model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "cy4k:latest"))  # CyberStrike Q4_K: 100% GPU, 61 tok/s @ ctx 8192. Q6_K fica manual-only (OOM-kill no load)
     # slot MEDIA (missão §21/§38): endpoint/modelo para geração de media (image/
     # video/audio). Por omissão vazio — media generation não tem modelo local
-    # instalado por defeito; o catalog (agent/catalog.py) decide. Pode apontar
+    # instalado por defeito. CONTENT não tem um único slot de catálogo: cada kind
+    # (STT/IMAGE/VIDEO/TTS/3D) usa um backend próprio, ver
+    # ModelCatalog.model_name_for_content() em agent/catalog.py. Pode apontar
     # para um backend ComfyUI no UM790 (ex.: http://um790:8188) sem tocar no core.
     model_media: str = field(default_factory=lambda: os.environ.get("AI_MODEL_MEDIA", ""))
     # "heavy" abstrai o raciocínio pesado; por omissão = geral local. Aponta ao
