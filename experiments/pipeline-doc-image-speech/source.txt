@@ -1,0 +1,5 @@
+Relatorio breve: A equipa testou esta noite um novo motor de geracao de imagem
+baseado em Vulkan, correndo diretamente na GPU integrada de um servidor AMD.
+Os resultados confirmam que imagens de alta qualidade podem ser produzidas em
+menos de meio minuto, sem depender de hardware NVIDIA. O proximo passo e
+validar modelos maiores mantendo a mesma velocidade.
