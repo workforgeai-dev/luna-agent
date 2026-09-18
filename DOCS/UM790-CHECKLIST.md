@@ -98,3 +98,51 @@ grep '\[192.168.1.199\]:2222' ~/.ssh/known_hosts | ssh-keygen -lf /dev/stdin
 A ponte lê `UM790_SSH` e `UM790_PORT` do ambiente, por isso testa-se o endereço novo
 sem editar o script. Confirmado o acesso, fixar o IP no DHCP do router e só então
 actualizar os defaults. Não instalar Tailscale nem criar segunda ponte para isto.
+
+## RE-VERIFICAÇÃO — 2026-09-18 19:13 (missão UM790 RECOVERY)
+
+Portátil na LAN real (`192.168.1.193/24`, rota para `.0/24` via `wlan0`, não via VPN
+surfshark nem veth de container). Procedimento documentado acima repetido do zero.
+
+| Sonda | Resultado |
+|---|---|
+| `ip neigh` (cache ARP) | `.199` presente, MAC `d8:e3:5e:70:d4:94` (LG Innotek — confirma outra vez que não é o UM790) |
+| `nmap -n -T4 -p 22,2222 192.168.1.0/24 --open` | 4 hosts: `.97`, `.151`, `.214`, `.254` (router). Nenhum na porta 2222. |
+| `.97:22` | banner `SSH-2.0-dropbear_2012.55` — dispositivo embutido (router/IoT), não Ubuntu/OpenSSH |
+| `.151:22` fingerprint | `SHA256:NjOysiyl4uU2gOkq1UaN9ZD2RxO1tT11Gkfe15N/m4I` (RSA) — não bate com o UM790 |
+| `.214:22` fingerprint | `SHA256:C2z146uF6Y6YWzs3Rq+XfV4uDdvWuLd9+nRZse5+AY4` (RSA) — não bate com o UM790 |
+| `avahi-browse -a` (mDNS, 6s) | nenhum serviço anunciado |
+| `um790.local` | não resolve |
+
+Fingerprints reais do UM790 (referência, de `known_hosts` para `[192.168.1.199]:2222`):
+`ED25519 SHA256:DXkKcVtXtzkmHB3MQ0i7BZgKGiu5TEhHJvA7OA5vbd4` ·
+`RSA SHA256:js91VHN6LX/C5tXaQqHVgrfN432utiJl4SqrMXUJlBk` ·
+`ECDSA SHA256:xjn8zo3Jt0Gq9E7wkBN/f3fOCn/CZjoSa5DKDJZRH0w`.
+
+**Conclusão desta ronda: o UM790 continua fora desta rede** (estava genuinamente
+desligado — corte de energia no quadro eléctrico, confirmado pelo utilizador).
+
+## RECUPERADO — 2026-09-18 20:50
+
+Utilizador ligou a máquina manualmente. **Armadilha de metodologia identificada**: os
+scans `nmap -n -T4 -p 22,2222 ...` (sem `-Pn`) andaram ~20 minutos a dar falso negativo
+em `.199` porque o nmap faz primeiro uma sonda de descoberta de host (ICMP + portas
+comuns) e, sem privilégio de raw socket (sem CAP_NET_RAW/root neste sistema), essa
+sonda falhava para o UM790 (ICMP desligado ou lento a responder no boot) — o host era
+marcado "down" e as portas 22/2222 nunca chegavam a ser testadas, mesmo já com o SSH
+a subir. Corrigido com `-Pn` (ignora a descoberta, testa a porta directamente):
+
+```bash
+nmap -Pn -n -T4 -p 22,2222,80,443,11434,6333,8188 192.168.1.0/24 --open
+# 192.168.1.199 -> 2222/tcp open
+ssh-keyscan -T5 -p 2222 192.168.1.199 | ssh-keygen -lf -
+# ED25519/RSA/ECDSA — bate 100% com ~/.ssh/known_hosts
+```
+
+Identidade confirmada por SSH real: `hostname` = `DESKTOP-8T01J14`, CPU = AMD Ryzen 9
+7940HS (16 threads), RAM = 60GiB livre de 64GB, `Ubuntu 24.04.4 LTS`.
+
+**Lição para a próxima vez que o UM790 parecer "não estar na rede"**: usar sempre
+`-Pn` nos scans de descoberta deste homelab — o host discovery por defeito do nmap
+não é fiável sem privilégios de raw socket. Não assumir IP reatribuído sem confirmar
+primeiro com `-Pn` + fingerprint.

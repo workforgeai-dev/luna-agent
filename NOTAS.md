@@ -34,6 +34,40 @@ baixa (fala real 0.87-0.94; áudio mau 0.30-0.57), `avg_logprob < -1.0`,
 Sinal que NÃO detecta: palavra trocada com confiança normal (medido: "jumps" lido
 como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 
+## UM790 RECOVERY — 2026-09-18 21:00 (missão distributed/media)
+
+- **UM790 recuperado**: corte de energia no quadro eléctrico desligou a máquina; nunca
+  mudou de IP (continua `192.168.1.199:2222`). Confirmado por fingerprint SSH
+  (ED25519/RSA/ECDSA batem 100% com `known_hosts`) e por dentro: `DESKTOP-8T01J14`,
+  Ryzen 9 7940HS, 60GiB RAM livre, Ubuntu 24.04.4 LTS. Ver `DOCS/UM790-CHECKLIST.md`
+  secção "RECUPERADO — 2026-09-18 20:50" para o procedimento completo.
+- **Armadilha de discovery**: `nmap -p 22,2222 ... --open` SEM `-Pn` deu falso negativo
+  ~20 minutos seguidos (host discovery do nmap falha sem CAP_NET_RAW/root neste
+  sistema). Usar sempre `-Pn` para varrer este homelab.
+- **Bug real corrigido em `agent/doctor.py`**: `rag-rerank`/`rag-sparse` (servidores
+  próprios do UM790, não literalmente "TEI") respondem texto simples `"ok"`, não
+  JSON. `_http()` fazia `json.loads()` e dava falso WARN com o serviço saudável.
+  Novo `_http_ok()` só confirma HTTP 2xx. Teste de regressão em
+  `tests/test_selfreview_doctor.py::test_sparse_rerank_plain_text_ok_not_warn`.
+- **Serviços reais confirmados no UM790**: `ollama.service` (2 modelos: Qwen3-30B-A3B-
+  Instruct Q4_K 18GB, bge-m3), `rag-rerank.service` (fastembed jina-v2-multilingual),
+  `rag-sparse.service` (BM25), Docker (`qdrant` com 6 colecções incl. `kb_hybrid` com
+  25703 pontos, `prism-review`, `zap`, `mobsf`). **Não há IntelOwl a correr**, apesar
+  do comentário na ponte `~/osint/bin/um790` — dívida de documentação da ponte, não
+  investigada a fundo (fora do âmbito desta missão).
+- **GPU do UM790**: Radeon 780M (gfx1103), `rocminfo` reconhece — ao contrário do
+  portátil (Strix Halo, sem ROCm), o UM790 TEM ROCm instalado. Relevante para
+  ComfyUI/media backend nas próximas fases, ainda não avaliado a fundo.
+- **RAG round-trip real provado** (não só TCP): `build_knowledge(cfg).search(...)`
+  com túnel aberto devolveu 6 chunks reais de `kb_hybrid` com sparse+rerank activos.
+  Com túnel morto, `KnowledgeUnavailable` é apanhado em `agent/context.py` — a task
+  nunca crasha, degrada para RAG vazio (`available=False`), comportamento já correcto
+  antes desta missão.
+- **1º benchmark LLM (amostra pequena, 2 runs/prompt curto — não promove nada)**:
+  laptop `qwen3.6:35b-a3b` ~17-18.5s; UM790 `Qwen3-30B-A3B` via túnel: frio 47.4s
+  (carga do modelo), quente 8.3s — mais rápido que o laptop já carregado. Sinal a
+  confirmar com bateria maior antes de qualquer mudança ao broker.
+
 ## Estado em 2026-09-18 (activação no host real)
 - Suites: pytest 296 · orquestração 116/116 · E2E 32/32 · bateria next-gen
   14 REAL / 5 MOCK / 5 SKIPPED / 0 FAIL.

@@ -48,6 +48,14 @@ def _http(url: str, timeout: float = 3.0) -> dict:
         return json.loads(r.read().decode())
 
 
+def _http_ok(url: str, timeout: float = 3.0) -> bool:
+    """Verifica só HTTP 200, sem exigir corpo JSON — rag-rerank/rag-sparse
+    respondem texto simples 'ok', não JSON (json.loads() rebentava e dava
+    falso WARN com o serviço saudável)."""
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return 200 <= r.status < 300
+
+
 def _check_tunel(config) -> Check:
     """Túnel UM790: componente auxiliar — WARN, nunca FAIL (a plataforma
     degrada de forma controlada sem ele: denso puro, sem rerank neural)."""
@@ -110,7 +118,7 @@ def run_checks(config, mcp_fix: bool = False) -> list[Check]:
                             f"(abrir túnel: um790 tunnel)"))
     for label, url in (("SPARSE", config.sparse_url), ("RERANK", config.rerank_url)):
         try:
-            _http(url, timeout=2)
+            _http_ok(url, timeout=2)
             checks.append(Check(label, OK, url))
         except Exception:  # noqa: BLE001
             if rag_up:

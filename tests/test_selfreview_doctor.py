@@ -145,6 +145,41 @@ class TestDoctor(unittest.TestCase):
             self.assertEqual(mcp.state, "WARN")
             self.assertIn("broken", mcp.detail)
 
+    def test_sparse_rerank_plain_text_ok_not_warn(self):
+        # missão UM790 RECOVERY (2026-09-18): rag-rerank/rag-sparse (servidores
+        # reais no UM790, /home/erico/rag-rerank e rag-sparse) respondem texto
+        # simples "ok" (HTTP 200), não JSON. doctor.py fazia json.loads() e dava
+        # falso WARN com o serviço saudável -- confirmado ao vivo com o túnel
+        # aberto (curl real devolvia "ok"/200, ai doctor dizia "indisponível").
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg = self._cfg(tmp)
+                url = f"http://127.0.0.1:{srv.server_port}/"
+                cfg.sparse_url = url
+                cfg.rerank_url = url
+                from agent.doctor import run_checks
+                checks = run_checks(cfg)
+                for name in ("SPARSE", "RERANK"):
+                    c = [x for x in checks if x.name == name][0]
+                    self.assertEqual(c.state, "OK", f"{name}: {c.detail}")
+                    self.assertNotIn("indisponível", c.detail)
+        finally:
+            srv.shutdown()
+
     def test_state_writable_ok(self):
         with tempfile.TemporaryDirectory() as tmp:
             from agent.doctor import run_checks
