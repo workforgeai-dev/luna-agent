@@ -257,6 +257,39 @@ class TestMediaConvertConteudo(unittest.TestCase):
         self.assertTrue(ok, err)
         self.assertNotIn("truncada", out)
 
+    def test_ficheiro_demasiado_grande_e_recusado(self):
+        """Achado da sec-review (missão overnight R&D 2026-09-19): só image_describe
+        tinha limite de tamanho; media_convert/media_transcribe confiavam só no
+        timeout, o que permite saturar CPU/RAM/disco com um ficheiro enorme sem sair
+        do workspace. MEDIA_MAX_BYTES fecha essa lacuna."""
+        from unittest import mock
+        import agent.mediatools as mt
+        with mock.patch.object(mt, "MEDIA_MAX_BYTES", 100):
+            ok, _, err = self.reg["media_convert"].run({"path": "a.wav", "out": "a.mp3"}, self.ctx)
+        self.assertFalse(ok)
+        self.assertIn("demasiado grande", err)
+
+
+class TestTranscricaoRecusaFicheiroGrande(unittest.TestCase):
+    """Mesma lacuna que TestMediaConvertConteudo.test_ficheiro_demasiado_grande_e_recusado,
+    mas em media_transcribe. Não depende de faster-whisper: o guard de tamanho corre
+    ANTES do subprocesso do venv ser sequer localizado."""
+
+    def test_ficheiro_demasiado_grande_e_recusado(self):
+        from unittest import mock
+        import agent.mediatools as mt
+        with tempfile.TemporaryDirectory() as tmp:
+            wd = Path(tmp)
+            reg = build_registry()
+            register_media_tools(reg)
+            ctx = ToolContext(wd, timeout=30)
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                            "-i", "sine=frequency=440:duration=1", str(wd / "a.wav")], check=True)
+            with mock.patch.object(mt, "MEDIA_MAX_BYTES", 100):
+                ok, _, err = reg["media_transcribe"].run({"path": "a.wav"}, ctx)
+        self.assertFalse(ok)
+        self.assertIn("demasiado grande", err)
+
 
 @unittest.skipUnless(_tem("espeak-ng"), "NOT AVAILABLE: espeak-ng (fonte de fala determinística)")
 class TestTranscricaoConteudo(unittest.TestCase):

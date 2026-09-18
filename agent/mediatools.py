@@ -28,6 +28,10 @@ from .contracts import RiskLevel
 MEDIA_IN_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".mp3", ".wav", ".flac",
                 ".m4a", ".ogg", ".opus", ".aac", ".mpg", ".mpeg", ".ts", ".gif"}
 MEDIA_OUT_FMT = {"mp4", "mkv", "webm", "mp3", "wav", "flac", "ogg", "gif", "m4a"}
+# só o timeout (até 1800s em media_transcribe) limitava recursos até aqui: um
+# vídeo/áudio de dezenas de GB satura CPU/RAM/disco pelo tempo todo do timeout
+# mesmo sem sair do workspace (achado da sec-review, missão overnight R&D).
+MEDIA_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
 
 def _require_bin(name: str) -> str:
@@ -131,6 +135,9 @@ def _media_convert(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", str(e)
     if not src.is_file():
         return False, "", f"não é ficheiro: {src}"
+    size = src.stat().st_size
+    if size > MEDIA_MAX_BYTES:
+        return False, "", f"ficheiro demasiado grande ({size} bytes > {MEDIA_MAX_BYTES})"
     out_raw = str(args.get("out", ""))
     if not out_raw:
         return False, "", "falta 'out' (caminho relativo no workspace)"
@@ -270,6 +277,9 @@ def _media_transcribe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", str(e)
     if not src.is_file():
         return False, "", f"não é ficheiro: {src}"
+    size = src.stat().st_size
+    if size > MEDIA_MAX_BYTES:
+        return False, "", f"ficheiro demasiado grande ({size} bytes > {MEDIA_MAX_BYTES})"
     for py in (ctx.working_directory / ".venv/bin/python", Path("/home/elromeu/ai/.venv/bin/python")):
         if py.is_file():
             break
