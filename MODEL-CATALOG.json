@@ -1,6 +1,6 @@
 {
- "version": 2,
- "updated": "2026-09-18",
+ "version": 3,
+ "updated": "2026-09-19",
  "notes": [
   "Fonte única do broker para seleção por capability (agent/catalog.py).",
   "Env/AgentConfig explícitos têm SEMPRE precedência sobre este catálogo.",
@@ -9,7 +9,10 @@
   "Status: PRIMARY|SECONDARY|SPECIALIST|EXPERIMENTAL|RETIRED (missão §38).",
   "2026-09-18: latências e qualidade medidas no laptop (experiments/bench_model.sh + tests/next_generation_benchmark/run.py).",
   "PRIMARY exige BENCH no host; candidato PROSPECT sem medição nunca é PRIMARY.",
-  "Geração de imagem/vídeo/3D permanece EXPERIMENTAL por ausência de backend, não por rejeição técnica."
+  "2026-09-19 (missão overnight R&D): UM790 recuperado, backend de imagem real",
+  "(stable-diffusion.cpp + Vulkan) medido pela primeira vez — as entradas",
+  "CONTENT-IMAGE deixam de ser 'sem backend'. TTS PT-PT deixa de ser GAP total",
+  "(Piper voz tugão). Ver ~/ai/RELATORIO-OVERNIGHT-RD.md para o detalhe."
  ],
  "models": [
   {
@@ -115,6 +118,42 @@
    "source": "PROSPECT: SWE-rebench 2026-01 + unsloth.ai/docs/models/qwen3-coder-next | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
   },
   {
+   "id": "sd1.5-sdcpp-vulkan",
+   "version": "v1-5-pruned-emaonly-fp16",
+   "quantization": "fp16",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-IMAGE"
+   ],
+   "latency": "512x512/20 steps: 28s (GPU Vulkan 90-98% confirmado por gpu_busy_percent) · img2img strength 0.5: 18s · strength 0.85: 27s",
+   "quality": "PNG válido, reprodutível bit-a-bit (mesma seed). Edição: fundo muda bem a strength>=0.75 mantendo objeto; mudança de atributo único (cor) só funciona a partir de strength~0.85; texto sobreposto sobrevive a strength<=0.25, é destruído a strength>=0.75",
+   "memory_gb": 2,
+   "tools": [
+    "stable-diffusion.cpp (build isolado ~/media/sd.cpp, -DSD_VULKAN=ON)"
+   ],
+   "use": "backend de imagem real, mais leve, boa relação velocidade/qualidade para smoke tests e edições (img2img)",
+   "status": "EXPERIMENTAL",
+   "source": "BENCH 2026-09-18/19 (host real, UM790 Radeon 780M gfx1103, backend vulkan0, Mesa RADV) — ver experiments/README.md e experiments/image-edit-smoke/"
+  },
+  {
+   "id": "sdxl-base-1.0-sdcpp-vulkan",
+   "version": "1.0",
+   "quantization": "fp16 + vae fp16fix",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-IMAGE"
+   ],
+   "latency": "1024x1024/20 steps: 195s total (144s sampling + 49s decode VAE), GPU Vulkan 97-99% sustentado, RSS ~5GB — ~7x mais lento que SD1.5 para 4x os pixels (escala como esperado)",
+   "quality": "PNG 1024x1024 válido (PIL.verify ok, stdev RGB 54, conteúdo coerente com o prompt). AVISO cosmético 'Failed to allocate pinned memory' na VAE — cai para fallback, não afecta o resultado",
+   "memory_gb": 7,
+   "tools": [
+    "stable-diffusion.cpp (build isolado ~/media/sd.cpp, -DSD_VULKAN=ON)"
+   ],
+   "use": "backend de imagem de maior qualidade/resolução; mais lento — usar quando 512x512 não chega",
+   "status": "EXPERIMENTAL",
+   "source": "BENCH 2026-09-18 (host real, UM790 Radeon 780M gfx1103, backend vulkan0) — ver experiments/README.md"
+  },
+  {
    "id": "qwen-image-edit-2511-gguf-q4",
    "version": "2511",
    "quantization": "Q4_K_M GGUF",
@@ -123,15 +162,70 @@
     "CONTENT-IMAGE",
     "IMAGE-EDIT"
    ],
-   "latency": "por medir (ComfyUI API mode no MEDIA WORKER)",
+   "latency": "por medir",
    "quality": "referência local de image edit com texto; ~14GB por comunidades",
    "memory_gb": 14,
    "tools": [
-    "comfyui-api"
+    "stable-diffusion.cpp (suporte confirmado PR#877, doc qwen_image_edit.md)"
    ],
-   "use": "CANDIDATO image gen/edit: Qwen-Image-2.0 é API-only (sem open weights)",
+   "use": "CANDIDATO image edit pesado — testar só depois de Z-Image-Turbo e FLUX.1-Kontext-dev (mais leves, watch abaixo)",
    "status": "EXPERIMENTAL",
-   "source": "PROSPECT: localaimaster.com 2026-08 + reddit r/StableDiffusion guias | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+   "source": "PROSPECT 2026-09-19: suporte sd.cpp confirmado (PR#851/#877); encoder Qwen2.5-VL-7B obrigatório eleva footprint (Q4+Q4 ~15-18GB) — NÃO testado nesta sessão (gestão de tempo)"
+  },
+  {
+   "id": "z-image-turbo",
+   "version": "1.x",
+   "quantization": "GGUF (bf16..Q2_K)",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-IMAGE"
+   ],
+   "latency": "não medido",
+   "quality": "não medido — doc oficial do sd.cpp (z_image.md) reporta viável em GPUs de 4GB VRAM",
+   "memory_gb": 10,
+   "tools": [
+    "stable-diffusion.cpp (suporte confirmado PR#1020, doc z_image.md)"
+   ],
+   "use": "PRÓXIMO CANDIDATO RECOMENDADO: melhor rácio qualidade/memória/velocidade encontrado na pesquisa (6B, encoder Qwen3-4B leve, VAE FLUX.1-schnell já disponível). NÃO testado nesta sessão",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT 2026-09-19: github.com/Tongyi-MAI/Z-Image + docs sd.cpp (PR#1020) — licença não confirmada [não verificado]"
+  },
+  {
+   "id": "flux.1-kontext-dev",
+   "version": "1.x",
+   "quantization": "GGUF Q3_K/Q4_K",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-IMAGE",
+    "IMAGE-EDIT"
+   ],
+   "latency": "não medido",
+   "quality": "não medido — candidato mais leve confirmado no sd.cpp especificamente para edição por instrução",
+   "memory_gb": 14,
+   "tools": [
+    "stable-diffusion.cpp"
+   ],
+   "use": "CANDIDATO edição por instrução mais leve que Qwen-Image-Edit — licença BFL não-comercial, NÃO testado nesta sessão",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT 2026-09-19: docs/kontext.md sd.cpp + docs/flux.md"
+  },
+  {
+   "id": "wan2.2-5b-ti2v-gguf",
+   "version": "2.2-5b",
+   "quantization": "GGUF (Apache 2.0)",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-VIDEO"
+   ],
+   "latency": "não medido",
+   "quality": "não medido — único candidato de vídeo com licença limpa (Apache 2.0) + suporte Vulkan nativo confirmado no código do sd.cpp; combinação real 'Vulkan+vídeo' em gfx1103 NÃO confirmada por terceiros [não verificado]",
+   "memory_gb": 20,
+   "tools": [
+    "stable-diffusion.cpp"
+   ],
+   "use": "CANDIDATO vídeo a testar com cautela e budget curto (§21 da missão) — plano B: AnimateDiff+ComfyUI --cpu (mais lento, só CPU, mas com relato real de utilizador em hardware sem CUDA)",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — ComfyUI issue #12672 (perf em ROCm datacenter, não iGPU)"
   },
   {
    "id": "ltx-2",
@@ -142,15 +236,13 @@
     "CONTENT-VIDEO",
     "AUDIO-SYNC"
    ],
-   "latency": "por medir; classe 16GB referida para variantes",
-   "quality": "áudio+vídeo sincronizados num passe; integração ComfyUI oficial",
+   "latency": "não medido",
+   "quality": "áudio+vídeo sincronizados num passe — mas licença 'LTX-2 Community' cobra acima de $10M receita (risco legal) e suporte AMD/Vulkan real não confirmado por terceiros, só coexistência no código sd.cpp",
    "memory_gb": 16,
-   "tools": [
-    "comfyui-api"
-   ],
-   "use": "CANDIDATO vídeo: medir primeiro (Wan2.2 14B ~65-80GB descartado p/ consumer)",
-   "status": "EXPERIMENTAL",
-   "source": "PROSPECT: ltx.io/blog open-source-video 2026-07 + docs.comfy.org | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+   "tools": [],
+   "use": "REJEITADO por agora: Wan2.2-5B tem licença mais limpa (Apache 2.0) e é o candidato preferencial de vídeo",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — risco de licença + suporte AMD não confirmado"
   },
   {
    "id": "faster-whisper",
@@ -180,14 +272,30 @@
     "CONTENT-TTS"
    ],
    "latency": "tempo real em CPU (82M params)",
-   "quality": "TTS leve multi-voz 20+ línguas; pt-Br disponível (pt-PT verificar)",
+   "quality": "verificado 2026-09-19: VOICES.md oficial só lista vozes pt-BR (3 vozes) — SEM pt-PT",
+   "memory_gb": 1,
+   "tools": [],
+   "use": "REJEITADO para PT-PT (requisito explícito da missão): usar Piper voz tugão abaixo",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19: huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md"
+  },
+  {
+   "id": "piper-pt_PT-tugao-medium",
+   "version": "medium",
+   "quantization": "onnx",
+   "node": "LAPTOP",
+   "capabilities": [
+    "CONTENT-TTS"
+   ],
+   "latency": "RTF~0.26 (5.7s de áudio sintetizado em 1.5s, 572% CPU multi-thread) — mais rápido que tempo real, CPU-only, sem GPU",
+   "quality": "ÚNICA voz com dataset de treino PT-PT genuíno confirmado (Mozilla Data Collective 'Tugão 1.0', CC0). Ciclo TTS->STT fechado: media_transcribe devolveu idioma pt(0.997) e 100% de correspondência de palavras numa frase, 60% noutra (troca de palavras, não ruído — sinal de voz real e inteligível, ao contrário do espeak-ng)",
    "memory_gb": 1,
    "tools": [
-    "tts-worker"
+    "piper-tts (venv isolado /tmp/piper-venv, pip install piper-tts)"
    ],
-   "use": "CANDIDATO TTS local; CosyVoice fica WATCH (pesado p/ utilidade actual)",
+   "use": "CANDIDATO PRIMARY de TTS PT-PT — falta decidir sobre a licença (voz MIT, mas o motor piper novo é GPL-3.0 em OHF-Voice/piper1-gpl) antes de promover a produção",
    "status": "EXPERIMENTAL",
-   "source": "PROSPECT: r/LocalLLaMA Best Audio Models 2026-02 | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+   "source": "BENCH 2026-09-19 (host real, laptop, venv isolado) — ver experiments/tts-pt-pt/"
   },
   {
    "id": "hunyuan3d-2",
@@ -197,16 +305,45 @@
    "capabilities": [
     "CONTENT-3D"
    ],
-   "latency": "por medir; shape generation + texturing",
-   "quality": "image->3D com Blender addon/API; integração ComfyUI workflow",
-   "memory_gb": 16,
-   "tools": [
-    "comfyui-api",
-    "blender-headless"
+   "latency": "n/a — CUDA obrigatório, sem fallback CPU/Vulkan",
+   "quality": "ecossistema 3D-gen (Hunyuan3D/TRELLIS/TripoSR) é esmagadoramente CUDA-only; forks ROCm da comunidade visam GPUs discretas RDNA3 dedicadas (16-24GB VRAM), não uma iGPU com RAM partilhada, e mesmo esses relatam texturas corrompidas",
+   "memory_gb": 29,
+   "tools": [],
+   "use": "REJEITADO — GAP confirmado para este hardware. Único candidato com Vulkan nativo relatado é trellis.cpp (jovem, gfx1103 não confirmado especificamente) — fica WATCH",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — github.com/tencent-hunyuan/hunyuan3d-2.1, ROCm/ROCm#5981, ROCm/ROCm#4557"
+  },
+  {
+   "id": "trellis.cpp",
+   "version": "pwilkin fork",
+   "quantization": "GGUF",
+   "node": "UM790",
+   "capabilities": [
+    "CONTENT-3D"
    ],
-   "use": "CANDIDATO 3D (§18): experimentar em ~/ai/experiments antes de promover",
-   "status": "EXPERIMENTAL",
-   "source": "PROSPECT: github.com/Tencent-Hunyuan/Hunyuan3D-2 + comfy.org workflows | 2026-09-18: NÃO avaliado — sem backend no host (ComfyUI ausente, sem torch/ROCm) e UM790 fora da rede"
+   "latency": "não medido",
+   "quality": "não medido — único candidato 3D com suporte Vulkan nativo relatado em hardware Strix-Halo-like; gfx1103 especificamente NÃO confirmado [não verificado]; licença exacta não confirmada",
+   "memory_gb": 8,
+   "tools": [],
+   "use": "WATCH — vale a pena testar mas sem garantia; é a única alternativa não-GAP encontrada para 3D",
+   "source": "PROSPECT 2026-09-19: github.com/pwilkin/trellis.cpp",
+   "status": "EXPERIMENTAL"
+  },
+  {
+   "id": "qwen3-coder-30b-a3b-instruct",
+   "version": "30b-a3b",
+   "quantization": "Q4_K_M",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "não medido localmente",
+   "quality": "benchmark comunitário ~50-52% SWE-bench Verified (scaffold OpenHands, contestado) — PIOR que o baseline qwen3.6 (73.4% oficial) no mesmo footprint (~19GB Q4_K_M)",
+   "memory_gb": 19,
+   "tools": [],
+   "use": "REJEITADO — não vale a pena trocar, o nome sugere upgrade mas o benchmark é inferior ao já usado",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — github.com/QwenLM/Qwen3-Coder/issues/469"
   },
   {
    "id": "qwen3-coder:30b",
