@@ -46,10 +46,11 @@ def _font() -> str:
 
 
 FONT = _font()
-# O IP antigo (192.168.1.199) já não é do servidor: foi reatribuído por DHCP. Sem
-# UM790_HOST definido, o caso distribuído fica SKIPPED em vez de sondar um endereço
-# que hoje pertence a outro aparelho.
-UM790 = (os.environ.get("UM790_HOST", ""), int(os.environ.get("UM790_PORT", "2222")))
+# 2026-09-18: UM790 recuperado (estava só desligado, corte de energia) e
+# confirmado por fingerprint SSH em 192.168.1.199:2222 — o mesmo endereço de
+# sempre, nunca foi reatribuído (ver DOCS/UM790-CHECKLIST.md "RECUPERADO").
+# UM790_HOST continua configurável (a máquina pode voltar a mudar de rede).
+UM790 = (os.environ.get("UM790_HOST", "192.168.1.199"), int(os.environ.get("UM790_PORT", "2222")))
 
 
 # --------------------------------------------------------------------------- sondas
