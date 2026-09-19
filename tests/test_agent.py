@@ -78,6 +78,63 @@ class TestPolicy(unittest.TestCase):
         # não sobre-classificar leitura legítima
         self.assertEqual(classify_command('find . -name "*.py"'), RiskLevel.READ_ONLY)
 
+    def test_classify_command_write_side_effects(self):
+        """Regressão da missão LUNA M3: classify_command só olhava ao primeiro
+        token ("cat"/"echo" -> READ_ONLY), ignorando redirect/tee mais à frente
+        no mesmo comando. Matriz comando -> classificação esperada -> razão."""
+        matrix = [
+            ("echo x > file", RiskLevel.SAFE_WRITE, "redirect relativo ignorado antes"),
+            ("echo x >> file", RiskLevel.SAFE_WRITE, "append relativo ignorado antes"),
+            ("printf x > file", RiskLevel.SAFE_WRITE, "já correcto (printf não está em READONLY)"),
+            ("cat file > file2", RiskLevel.SAFE_WRITE, "cat com redirect não é leitura"),
+            ("tee file", RiskLevel.SAFE_WRITE, "já correcto (tee não está em READONLY)"),
+            ("cat file | tee file2", RiskLevel.SAFE_WRITE, "pipeline herda o side effect de tee"),
+            ("cp file1 file2", RiskLevel.SAFE_WRITE, "já correcto"),
+            ("mv file1 file2", RiskLevel.SAFE_WRITE, "já correcto"),
+            ("mkdir dir", RiskLevel.SAFE_WRITE, "já correcto"),
+            ("touch file", RiskLevel.SAFE_WRITE, "já correcto"),
+            ("rm file", RiskLevel.DESTRUCTIVE, "já correcto"),
+            ("chmod +x file", RiskLevel.PRIVILEGED, "já correcto (system change)"),
+            ("cat file | grep pattern", RiskLevel.READ_ONLY, "pipeline sem write continua leitura"),
+            ("grep pattern file", RiskLevel.READ_ONLY, "já correcto"),
+            ("echo x 2>/dev/null", RiskLevel.READ_ONLY, "/dev/null não persiste nada"),
+            ("echo x >&1", RiskLevel.READ_ONLY, "duplicação de fd, não escreve ficheiro"),
+            ("echo x 2>&1", RiskLevel.READ_ONLY, "idem, stderr->stdout"),
+            ("echo x 2>file.log", RiskLevel.SAFE_WRITE, "stderr para ficheiro real é escrita"),
+            ("find . -name *.txt", RiskLevel.READ_ONLY, "já correcto"),
+        ]
+        for cmd, expected, reason in matrix:
+            self.assertEqual(classify_command(cmd), expected, f"{cmd!r}: {reason}")
+
+    def test_classify_command_write_side_effects_absolute_and_wrappers(self):
+        """Paths absolutos e wrappers sh -c/bash -c: já eram (e continuam a ser)
+        classificados ACIMA de SAFE_WRITE por mecanismos pré-existentes
+        (_DESTRUCTIVE para redirect absoluto, _INTERPRETER para -c) — este
+        teste prova que a correcção do M3 não os degradou."""
+        self.assertEqual(classify_command("echo x > /etc/foo"), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command("echo x >> /etc/foo"), RiskLevel.DESTRUCTIVE)
+        self.assertEqual(classify_command("sh -c 'echo x > file'"), RiskLevel.PRIVILEGED)
+        self.assertEqual(classify_command("bash -c 'echo x > file'"), RiskLevel.PRIVILEGED)
+        self.assertEqual(classify_command("cat <<EOF > file\nhello\nEOF"), RiskLevel.PRIVILEGED)
+        # wrapper sem -c reconhecido (env/command): não regride para READ_ONLY,
+        # mesmo sem sinal de redirect explícito (achado aceite pela missão:
+        # sobre-classificar um wrapper não reconhecido é seguro, não é bug).
+        self.assertEqual(classify_command("env FOO=bar cat file"), RiskLevel.SAFE_WRITE)
+
+    def test_classify_command_chained_write_after_readonly_token(self):
+        """Segunda instância do MESMO bug (revisão adversarial, não pedida
+        explicitamente pela missão): "cat f; cp secreto dest" também começava
+        por um token READ_ONLY e escondia cp/mv/mkdir/touch/ln/sed -i atrás de
+        ';'/'&&' — _WRITE_COMMAND fecha por .search() (não ancorado), como
+        _WRITE_REDIRECT já fazia para '>'/'tee'."""
+        for cmd in ("echo start; cp secret.txt dest.txt",
+                    "echo start; mv a b",
+                    "echo start && mkdir newdir",
+                    "echo start; touch newfile",
+                    "ls; cp a b",
+                    "echo start; sed -i s/a/b/ file"):
+            self.assertEqual(classify_command(cmd), RiskLevel.SAFE_WRITE, cmd)
+
     def test_standard_autonomy(self):
         p = PolicyEngine()
         reg = build_registry()

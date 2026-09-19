@@ -87,12 +87,23 @@ _INTERPRETER = re.compile(
     r'|<\(',                                      # process substitution <(...)
     re.I)
 _READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+(py_compile|pytest)|pytest|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
-# escreve para um ficheiro via shell (redirect/tee) — independente do token inicial
-# (ex.: "echo ... > f" fica READ_ONLY em classify_command por começar por "echo").
-# Usado só pelo guard de segredos em _run(), não por classify_command (mudar o
-# risco geral de comandos com redirect é um achado à parte, fora do âmbito desta
-# missão — ver DOCS/LUNA-ARCHITECTURE-BASELINE.md).
-_WRITE_REDIRECT = re.compile(r'>{1,2}\s*(?!&\d|\s*/dev/null\b)\S|\btee\b', re.I)
+# side-effect de escrita via shell — redirect (>, >>, 2>, 2>>, &>; exclui >&N e
+# /dev/null, que não persistem nada) ou `tee`. Procura no comando INTEIRO, não
+# ancorado ao início — por isso continua a apanhar o caso depois de `cat`/`echo`/
+# `| tee`, e sobrevive a wrappers como `env ...`/`command ...` (o token à frente
+# não muda a posição do `>`/`tee` no texto). Usado em dois sítios com
+# responsabilidades diferentes (missão M3 §"SECRET/CONTENT BOUNDARY"):
+#   classify_command() -> side effect real do comando (WRITE vs READ_ONLY)
+#   _run()             -> guard de segredo no PRÓPRIO texto do comando (M2)
+# Nenhum dos dois lê ficheiros para decidir; separado de looks_secret()/RAG.
+_WRITE_REDIRECT = re.compile(r'>{1,2}\s*(?!&\d\b|\s*/dev/null\b)\S|\btee\b', re.I)
+# comandos cujo PROPÓSITO é mutar o filesystem, mas que não aparecem em nenhum
+# outro regex (cp/mv/mkdir/touch/ln/install; sed -i — perl -i já cai em
+# _INTERPRETER). .search() em vez de .match(): apanha o mesmo bug do redirect
+# quando o comando vem encadeado atrás de um token "read-only-looking"
+# (ex.: "echo start; cp secret.txt dest.txt" começava por "echo" -> READ_ONLY,
+# a escrita do cp ficava invisível ao classificador).
+_WRITE_COMMAND = re.compile(r'\b(cp|mv|mkdir|touch|ln|install)\b|\bsed\s+-i\b', re.I)
 
 
 def classify_command(cmd: str) -> RiskLevel:
@@ -112,11 +123,17 @@ def classify_command(cmd: str) -> RiskLevel:
         levels.append(RiskLevel.PRIVILEGED)
     if _PRIVILEGED.search(probe):
         levels.append(RiskLevel.PRIVILEGED)
-    if not levels:
-        if _READONLY.match(cmd.strip()):
-            return RiskLevel.READ_ONLY
+    if levels:
+        return max(levels, key=lambda r: r.rank)
+    # sem vector de alto risco: side effect de escrita (redirect/tee) vence um
+    # token inicial "read-only-looking" — "cat f > f2"/"echo x >> f"/
+    # "cat f | tee f2" não são leitura só por começarem por cat/echo (achado
+    # da missão LUNA M3: classify_command só olhava ao primeiro token).
+    if _WRITE_REDIRECT.search(probe) or _WRITE_COMMAND.search(probe):
         return RiskLevel.SAFE_WRITE
-    return max(levels, key=lambda r: r.rank)
+    if _READONLY.match(cmd.strip()):
+        return RiskLevel.READ_ONLY
+    return RiskLevel.SAFE_WRITE
 
 
 # ---------------------------------------------------------------------------
