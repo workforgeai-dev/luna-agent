@@ -342,8 +342,21 @@ arquitectura, não por falta de teste.
 ## 13. Model Refresh
 
 Pesquisa dedicada, resultados na secção 14 (catálogo). Resumo: **nenhuma
-troca justificada** em CODING ou GENERAL. VISION/SECURITY não reavaliados
-(sem sinal de que precisassem).
+troca justificada** em CODING ou GENERAL — mas dois candidatos GENERAL
+ficaram em WATCH com justificação real:
+
+| Candidato | Ganho reportado | Cabe no hardware | Decisão |
+|---|---|---|---|
+| **gpt-oss:20b** | paper independente (arxiv 2508.16700): +31.8% throughput, -25.8% energia/1k tokens vs Qwen3-32B; Apache-2.0; harmony format nativo p/ tool-use | sim, ambas as máquinas (14GB) | **WATCH — candidato mais sólido**, testar antes de qualquer outro |
+| qwen3-next:80b | sucessor directo da família Qwen3.6; sem número isolado confirmado vs baseline [não verificado] | só UM790 (50GB) | WATCH marginal — mesma família, não traz contraste independente |
+
+Rejeitados com motivo: Gemma 3 27B (já perde ao Qwen3 em benchmarks
+próprios), DeepSeek-V3/R1 nativo (671B, não cabe), GLM-4.6 (357B, não
+cabe), MiniMax-M2 (230B, não cabe + licença M2.7 mudou para não-comercial),
+gpt-oss:120b (65GB, não cabe no UM790 com margem). GLM-4.5-Air fica WATCH
+marginal, só viável em Q2_K (degradação não quantificada).
+
+VISION/SECURITY não reavaliados (sem sinal de que precisassem).
 
 ---
 
@@ -519,8 +532,9 @@ Nenhum nesta categoria antes ou depois desta sessão.
 Novos: `sd1.5-sdcpp-vulkan`, `sdxl-base-1.0-sdcpp-vulkan`,
 `piper-pt_PT-tugão-medium`, `z-image-turbo` (WATCH, não testado),
 `flux.1-kontext-dev` (WATCH), `wan2.2-5b-ti2v-gguf` (WATCH),
-`trellis.cpp` (WATCH). Mantidos: `qwen-image-edit-2511-gguf-q4`,
-`qwen3-coder-next:80b-a3b`, `espeak-ng`.
+`trellis.cpp` (WATCH), `gpt-oss:20b` (WATCH — candidato GENERAL mais sólido
+da pesquisa), `qwen3-next:80b` (WATCH marginal, só UM790). Mantidos:
+`qwen-image-edit-2511-gguf-q4`, `qwen3-coder-next:80b-a3b`, `espeak-ng`.
 
 ---
 
@@ -533,7 +547,10 @@ descartados por pesquisa sem entrada dedicada no catálogo: Qwen-Image-2.0
 (API-only), HunyuanVideo-1.5 (sem confirmação AMD), CosyVoice(2) (sem
 português), XTTS-v2 base (viés PT-BR + licença sem via comercial),
 TRELLIS/TripoSR (CUDA-only), GLM-4.6/4.7/5.2 e Kimi K3 (não cabem no
-hardware).
+hardware), Gemma 3 27B (perde ao Qwen3 em benchmarks próprios, sem
+vantagem de MoE), DeepSeek-V3/R1 nativo (671B), MiniMax-M2 (230B + licença
+M2.7 mudou para não-comercial), gpt-oss:120b (65GB, não cabe no UM790 com
+margem para contexto).
 
 ---
 
@@ -551,9 +568,6 @@ hardware).
   não descarregados/testados.
 - **3 das 5 content pipelines** da missão não tentadas (dados→apresentação,
   brief→website→QA, ideia→jogo).
-- **Modelos gerais (Qwen/Gemma/DeepSeek/GLM/MiniMax/gpt-oss)**: pesquisa
-  dedicada lançada em background nesta sessão — se ainda não tiver
-  resultado ao ler este relatório, ver task pendente / próxima sessão.
 - **Media Worker**: protótipo provado, não integrado — decisão de
   integração fica para o utilizador (secção 28).
 
@@ -575,8 +589,13 @@ hardware).
    confirmado por ninguém.
 5. **Avaliar a licença GPL-3.0 do motor `piper1-gpl`** antes de promover o
    TTS PT-PT a produção (a voz em si é MIT, o motor mudou de licença).
-6. **Não mudar qwen3.6 nem por coding nem por uso geral** — nenhuma
-   pesquisa desta sessão encontrou justificação.
+6. **Não mudar qwen3.6 por coding** — nenhuma pesquisa encontrou candidato
+   melhor no footprint disponível.
+7. **Testar `gpt-oss:20b`** (14GB, Apache-2.0, MoE 3.6B activos) como
+   segunda opinião de uso geral — não para substituir qwen3.6 sem bench,
+   mas porque é o único candidato com ganho de eficiência medido por
+   terceiros (paper independente) e footprint confortável em ambas as
+   máquinas.
 
 ---
 
@@ -656,7 +675,8 @@ WHAT RUNS IN PARALLEL
 
 WHAT MODELS SHOULD BE USED
   - Mantém-se: qwen3.6 (geral/coding), cy4k (security), qwen3-vl (visão), faster-whisper (STT), bge-m3 (RAG)
-  - Novo: sd1.5/sdxl-sdcpp-vulkan (imagem), piper-tugão (TTS PT-PT)
+  - Novo (EXPERIMENTAL): sd1.5/sdxl-sdcpp-vulkan (imagem), piper-tugão (TTS PT-PT)
+  - Novo (WATCH, testar mas não trocar sem bench): gpt-oss:20b (geral), qwen3-next:80b (geral, só UM790)
 
 WHAT MODELS SHOULD NOT BE USED
   - Qwen3-Coder-30B-A3B (pior que o baseline), Kokoro-82m (sem PT-PT), LTX-2 (risco de licença), Hunyuan3D/TRELLIS/TripoSR (CUDA-only)

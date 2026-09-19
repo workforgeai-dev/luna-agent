@@ -330,6 +330,38 @@
    "status": "EXPERIMENTAL"
   },
   {
+   "id": "gpt-oss:20b",
+   "version": "20b",
+   "quantization": "MXFP4 (nativo Apache-2.0)",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "GENERAL"
+   ],
+   "latency": "não medido localmente",
+   "quality": "MoE 21B total/3.6B activos — paper independente (arxiv 2508.16700) reporta +31.8% throughput e -25.8% energia/1k tokens vs Qwen3-32B, com Artificial Analysis Intelligence Index 9 vs 7 (reasoning). Harmony format nativo, bom para tool-use",
+   "memory_gb": 14,
+   "tools": [],
+   "use": "CANDIDATO GENERAL mais sólido da pesquisa: cabe em ambas as máquinas, licença limpa, lineage independente (OpenAI vs Alibaba) — vale a pena testar, não vale a pena promover sem bench local",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — huggingface.co/openai/gpt-oss-20b, arxiv.org/html/2508.16700v1"
+  },
+  {
+   "id": "qwen3-next:80b",
+   "version": "next-80b",
+   "quantization": "~50GB (quant não confirmada) [não verificado]",
+   "node": "UM790",
+   "capabilities": [
+    "GENERAL"
+   ],
+   "latency": "não medido",
+   "quality": "sucessor directo da família Qwen3 (hybrid attention Gated DeltaNet+Gated Attention); sem número isolado vs Qwen3.6 confirmado — ollama descreve ganho em eficiência/velocidade sem valor concreto [não verificado]",
+   "memory_gb": 50,
+   "tools": [],
+   "use": "candidato só para o UM790 (não cabe nos ~32GB do portátil); mesma família do baseline, não traz contraste independente — testar só se sobrar tempo/budget",
+   "status": "EXPERIMENTAL",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — ollama.com/library/qwen3-next"
+  },
+  {
    "id": "qwen3-coder-30b-a3b-instruct",
    "version": "30b-a3b",
    "quantization": "Q4_K_M",
