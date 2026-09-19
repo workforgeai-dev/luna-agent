@@ -13,12 +13,22 @@ Design:
     (`ai job _run <task_id>` via setsid) — nenhuma lógica de execução duplicada.
   - Estado = o próprio ficheiro JSON da task (zero segunda fonte de verdade);
     progress = nº de passos DONE/max_steps; logs = event log existente.
-  - Cancel usa o sinal cooperativo do TaskManager (cancel entre passos).
+  - Cancel usa o sinal cooperativo do TaskManager (cancel entre passos) QUANDO
+    o worker está vivo; se já morreu (crash/kill -9/timeout), cancel resolve
+    directamente para FAILED(worker_lost) — missão M7, ver
+    JobManager._resolve_if_worker_lost.
   - Confirmações de policy: em job desanexado não há TTY -> ConfirmationDeferred
     -> task fica WAITING_CONFIRMATION e sobrevive (mecanismo existente);
     `ai job approve <id>` retoma com --yes (aprovada explicitamente pelo dono).
   - Sem secrets por defeito: herda a redacção/segredos do runtime; o worker
     corre como o MESMO utilizador, sem env adicional além do AI_STATE.
+  - Worker identity (missão M7 §3): o lock `<task_id>.worker` guarda
+    `PID:starttime` (não só PID, que o SO recicla). list/show/cancel/resume/
+    approve resolvem automaticamente um lock cujo dono já não está vivo —
+    nunca fica RUNNING para sempre nem finge sucesso. Sem heartbeat activo:
+    o próprio `store.save()` (já chamado a cada passo) É o heartbeat — `job
+    show` usa a mtime da task para avisar de falta de progresso (sem agir
+    sozinho: só reporta).
 stdlib-only.
 """
 from __future__ import annotations
@@ -39,25 +49,78 @@ from .taskmanager import TaskManager
 JOB_STATUSES = ("QUEUED", "PLANNING", "RUNNING", "WAITING_CONFIRMATION",
                 "PAUSED", "VALIDATING", "COMPLETED", "FAILED", "CANCELLED")
 
+# tempo sem `store.save()` (mtime da task) a partir do qual um RUNNING com
+# worker CONFIRMADO vivo é sinalizado como "sem progresso" em `job show` —
+# nunca falha a task sozinho (heurística informativa, não gatilho de acção).
+# Generoso de propósito: RAG+LLM DEEP observados a demorar 7-30s por passo em
+# smoke tests reais; um passo pesado isolado pode legitimamente levar minutos.
+STALE_PROGRESS_WARN_S = 600
+
+
+def _proc_start_identity(pid: int) -> Optional[str]:
+    """Identidade do processo ALÉM do PID (que o SO recicla): starttime do
+    kernel — campo 22 de /proc/<pid>/stat, ticks desde o boot; estável enquanto
+    o processo existir, nunca repetido por outro processo com o mesmo PID.
+    Linux-only (plataforma alvo, missão M7 §3); sem /proc ou campo ilegível,
+    devolve None e quem chama cai no comportamento anterior (só PID)."""
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    try:
+        # comm (campo 2) pode conter espaços/parênteses — corta no último ')'.
+        # A partir daí os campos são 3..N; starttime é o campo 22 => índice 19.
+        return raw.rsplit(")", 1)[1].split()[19]
+    except (IndexError, ValueError):
+        return None
+
+
+def _read_lock(lock: Path) -> tuple[int, Optional[str]]:
+    """Lê `PID` ou `PID:starttime` (locks antigos, pré-M7, só têm PID)."""
+    try:
+        raw = lock.read_text().strip()
+    except OSError:
+        return 0, None
+    pid_s, _, identity = raw.partition(":")
+    try:
+        return int(pid_s or "0"), (identity or None)
+    except ValueError:
+        return 0, None
+
+
+def _worker_alive(pid: int, identity: Optional[str]) -> bool:
+    """Fail-safe SEMPRE para o lado de 'vivo': qualquer incerteza (sem
+    permissão para sondar, sem /proc, identidade não confirmável) nunca conclui
+    morto — um falso-morto duplicaria a execução do job (missão M7 §17); um
+    falso-vivo só atrasa a recuperação (degradação segura)."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False                          # processo definitivamente ausente
+    except PermissionError:
+        return True                           # existe mas não é nosso: trata como vivo
+    if identity is None:
+        return True                           # lock sem identidade (antigo/sem /proc): só PID, como antes
+    now = _proc_start_identity(pid)
+    if now is None:
+        return True                           # não conseguimos confirmar: não arriscar reclamar
+    return now == identity                    # PID igual mas processo DIFERENTE (reciclado) -> False
+
 
 def _acquire_worker_lock(lock: Path) -> bool:
-    """Um worker por job. Guarda o PID: se o dono do lock já morreu (crash,
-    reboot), o lock é reclamado — nunca deixa um job preso para sempre."""
+    """Um worker por job. Guarda `PID:starttime`: se o dono do lock já morreu
+    (crash, kill -9, reboot) OU o PID foi reciclado por outro processo, o lock
+    é reclamado — nunca deixa um job preso para sempre nem duplica execução."""
+    my_identity = _proc_start_identity(os.getpid()) or ""
+    payload = f"{os.getpid()}:{my_identity}".encode()
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        try:
-            pid = int((lock.read_text().strip() or "0"))
-        except (OSError, ValueError):
-            pid = 0
-        if pid > 0:
-            try:
-                os.kill(pid, 0)
-                return False                  # worker vivo: não duplicar
-            except PermissionError:
-                return False
-            except ProcessLookupError:
-                pass
+        pid, identity = _read_lock(lock)
+        if _worker_alive(pid, identity):
+            return False                      # worker vivo: não duplicar
         try:
             lock.unlink()
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -65,7 +128,7 @@ def _acquire_worker_lock(lock: Path) -> bool:
             return False
     except OSError:
         return True                           # sem lock possível: não bloquear o job
-    os.write(fd, str(os.getpid()).encode())
+    os.write(fd, payload)
     os.close(fd)
     return True
 
@@ -106,11 +169,42 @@ class JobManager:
         """Desanexa o worker (setsid): sobrevive ao fecho da CLI do chat."""
         self._spawn_worker_env(task_id, env_extra or {})
 
+    # -- lifecycle / recuperação (missão M7) --------------------------------
+    def _resolve_if_worker_lost(self, task: Task) -> Task:
+        """Invariante: um `.worker` lock só deve existir enquanto o processo que
+        o criou está vivo. Se a task não é terminal mas o lock aponta para um
+        dono morto (ou reciclado — PID+starttime não bate certo), a execução
+        foi interrompida sem passar pelo `finally` do worker (kill -9, OOM,
+        timeout externo): marca FAILED com causa distinguível (`worker_lost`,
+        nunca CANCELLED — não foi um cancel que a operação observou) e liberta
+        o lock. Chamada em list/show/cancel/resume/approve: nenhum caminho de
+        leitura ou controlo depende de um processo externo para recuperar."""
+        if task.status.terminal:
+            return task
+        lock = self.config.tasks_dir / f"{task.id}.worker"
+        if not lock.is_file():
+            return task
+        pid, identity = _read_lock(lock)
+        if _worker_alive(pid, identity):
+            return task
+        task.record_error("infrastructure",
+                          f"worker_lost: processo {pid or '?'} do worker já não "
+                          "existe (crash/kill -9/timeout); task marcada FAILED e "
+                          "lock libertado. Efeitos parciais desconhecidos — não "
+                          "retomar automaticamente; reveja e resubmeta se for seguro.")
+        task.status = TaskState.FAILED
+        task.finished_at = task.updated_at = time.time()
+        self.tm.store.save(task)
+        lock.unlink(missing_ok=True)
+        EventLog(self.config.logs_dir, task.id).emit("job.worker_lost", pid=pid)
+        return task
+
     # -- observação ----------------------------------------------------------
     def list(self, *, status: Optional[str] = None) -> list[Task]:
         out = []
         for t in self.tm.list():
             if isinstance(t.context, dict) and t.context.get("job"):
+                t = self._resolve_if_worker_lost(t)
                 if status and t.status.value != status:
                     continue
                 out.append(t)
@@ -120,7 +214,16 @@ class JobManager:
         t = self.tm.get(job_id)
         if not t or not (isinstance(t.context, dict) and t.context.get("job")):
             return None
+        t = self._resolve_if_worker_lost(t)
         done = len([s for s in t.steps if s.status.value == "DONE"])
+        worker_lost = any("worker_lost:" in e for e in t.errors)
+        stale_s = None
+        if t.status.value in ("RUNNING", "PLANNING") and not worker_lost:
+            task_path = self.config.tasks_dir / f"{t.id}.json"
+            if task_path.is_file():
+                age = time.time() - task_path.stat().st_mtime
+                if age > STALE_PROGRESS_WARN_S:
+                    stale_s = int(age)
         return {"job_id": t.id, "status": t.status.value,
                 "progress": f"{done}/{max(1, self.config.max_steps)} passos",
                 "steps_done": done, "title": t.title,
@@ -129,13 +232,20 @@ class JobManager:
                 "artifacts": list(t.artifacts), "artifact_ids": list(t.artifact_ids),
                 "result": t.result, "errors": t.errors[:3],
                 "validation": (t.validation or {}).get("verdict", ""),
-                "pending": t.pending_confirmation}
+                "pending": t.pending_confirmation,
+                "worker_lost": worker_lost, "stale_seconds": stale_s}
 
     def logs(self, job_id: str, *, tail: int = 40) -> list[dict]:
         return self.tm.events(job_id)[-tail:]
 
     # -- controlo ------------------------------------------------------------
     def cancel(self, job_id: str) -> Optional[Task]:
+        t = self.tm.get(job_id)
+        if t is None:
+            return None
+        t = self._resolve_if_worker_lost(t)
+        if t.status.terminal:
+            return t                          # worker_lost já resolveu; não é um CANCELLED
         return self.tm.cancel(job_id)
 
     def pause(self, job_id: str) -> Optional[Task]:
@@ -146,7 +256,10 @@ class JobManager:
         passa pelo TaskManager.resume() existente (limpa o sinal de pausa e revalida
         a confirmação pendente). Sem lógica de retoma nova."""
         t = self.tm.get(job_id)
-        if t is None or t.status != TaskState.PAUSED:
+        if t is None:
+            return None
+        t = self._resolve_if_worker_lost(t)
+        if t.status != TaskState.PAUSED:
             return t
         self._spawn_worker(job_id)
         EventLog(self.config.logs_dir, job_id).emit("job.resumed", job_id=job_id)
@@ -158,7 +271,10 @@ class JobManager:
         worker aprova então UMA vez, com o fingerprint revalidado pelo resume
         existente do TaskManager (staleness guard intacto)."""
         t = self.tm.get(job_id)
-        if not t or t.status != TaskState.WAITING_CONFIRMATION:
+        if t is None:
+            return None
+        t = self._resolve_if_worker_lost(t)
+        if t.status != TaskState.WAITING_CONFIRMATION:
             return t
         env_extra = {"AI_JOB_APPROVE": "1"}
         self._spawn_worker_env(job_id, env_extra)
@@ -261,8 +377,14 @@ _STEP_MARK = {"DONE": "✓", "FAILED": "✗", "RUNNING": "…", "SKIPPED": "(ski
 
 def _render(job: dict) -> str:
     mark = {"COMPLETED": "✓", "FAILED": "✗", "CANCELLED": "⨯"}.get(job["status"], "…")
-    lines = [f"{mark} {job['status']}  {job['job_id']}  {job.get('title','')}",
+    status_line = job["status"]
+    if job.get("worker_lost"):
+        status_line += "  (WORKER LOST — processo do worker morreu sem terminar a task)"
+    lines = [f"{mark} {status_line}  {job['job_id']}  {job.get('title','')}",
              f"  progresso: {job.get('progress','')}"]
+    if job.get("stale_seconds"):
+        lines.append(f"  ⚠ sem progresso há {job['stale_seconds']//60}min "
+                     "(worker confirmado vivo — pode ser um passo legitimamente longo)")
     steps = job.get("steps") or []
     if steps:
         total = len(steps)
