@@ -182,11 +182,151 @@ class TestDecideTeam(unittest.TestCase):
         specialist_caps = {m["capability"] for m in team if m["role"] == "SPECIALIST"}
         self.assertEqual(specialist_caps, {"DATA", "DOCS"})
 
-    def test_verifier_only_added_when_deterministic_or_large_team(self):
+    def test_verifier_absent_without_deterministic_capability(self):
         route = Route(intent="OPS", capabilities=["OPS"], matched=[], forced=False)
         plan = Plan(mode="FAST", model="m", placement="LOCAL", agents=1, capabilities=["OPS"])
         team = decide_team(route, plan)
         self.assertNotIn("VERIFIER", [m["role"] for m in team])
+
+    # -- M9 Fase 2: regressão dos 2 bugs encontrados na auditoria M8 -----------
+    def test_no_duplicate_role_for_same_capability(self):
+        # bug M8: OSINT/RESEARCH produzia SPECIALIST(cap) *e* RESEARCHER(cap) —
+        # dois papéis de EXECUÇÃO (não PLANNER/CRITIC/SYNTHESIZER, que herdam a
+        # capability primária só como etiqueta) a cobrir a MESMA capability.
+        route = Route(intent="RESEARCH", capabilities=["RESEARCH"], matched=[], forced=False)
+        plan = Plan(mode="DEEP", model="m", placement="LOCAL", agents=1, capabilities=["RESEARCH"])
+        team = decide_team(route, plan)
+        execution_roles = [m for m in team if m["role"] in ("SPECIALIST", "RESEARCHER", "OPERATOR")]
+        caps_covered = [m["capability"] for m in execution_roles]
+        self.assertEqual(len(caps_covered), len(set(caps_covered)),
+                         f"capability coberta por mais de um papel de execução: {execution_roles}")
+        self.assertEqual(execution_roles, [{"role": "RESEARCHER", "capability": "RESEARCH"}])
+
+    def test_verifier_never_added_by_team_size_alone(self):
+        # bug M8: "len(team) >= 4" bastava para justificar o VERIFIER mesmo sem
+        # nenhuma capability com verificação determinística disponível — isto
+        # explicava reasoning->6 e osint->7 no benchmark M8. Reproduz esse
+        # cenário exacto (OSINT+RESEARCH, DEEP) e confirma que já NÃO acontece.
+        route = Route(intent="OSINT", capabilities=["OSINT", "RESEARCH"], matched=[], forced=False)
+        plan = Plan(mode="DEEP", model="m", placement="LOCAL", agents=1,
+                    capabilities=["OSINT", "RESEARCH"])
+        team = decide_team(route, plan)
+        self.assertNotIn("VERIFIER", [m["role"] for m in team])
+        self.assertLessEqual(len(team), 5, "complex sem verificação determinística fica em 3-5")
+
+    def test_verifier_capability_is_always_a_deterministic_one(self):
+        # bug M8 secundário: has_deterministic_check só olhava para caps[0];
+        # "SECURITY, CODING" ignorava que CODING (2ª capability) tem pytest real.
+        route = Route(intent="SECURITY", capabilities=["SECURITY", "CODING"], matched=[], forced=False)
+        plan = Plan(mode="DEEP", model="m", placement="LOCAL", agents=1,
+                    capabilities=["SECURITY", "CODING"])
+        team = decide_team(route, plan)
+        verifiers = [m for m in team if m["role"] == "VERIFIER"]
+        self.assertEqual(len(verifiers), 1)
+        self.assertEqual(verifiers[0]["capability"], "CODING")
+
+    def test_six_plus_only_with_measurable_deterministic_benefit(self):
+        # o único caso com >=6 papéis tem de ter uma razão mensurável — nunca
+        # "a equipa já é grande" like no M8.
+        route = Route(intent="SECURITY", capabilities=["SECURITY", "CODING"], matched=[], forced=False)
+        plan = Plan(mode="DEEP", model="m", placement="LOCAL", agents=1,
+                    capabilities=["SECURITY", "CODING"])
+        team = decide_team(route, plan)
+        if len(team) >= 6:
+            self.assertIn("VERIFIER", [m["role"] for m in team],
+                          "equipa >=6 sem VERIFIER não tem justificação mensurável")
+
+    # -- M9 Fase 11: pedidos triviais usam equipa leve (3 papéis, com SPECIALIST) --
+    def test_trivial_request_collapses_to_lightweight_team_without_critic(self):
+        # "olá"/"quanto é 20*30?": routing não encontra NENHUM sinal de domínio
+        # (matched=[]), cai em GENERAL, FAST — não precisa de critic/verifier,
+        # mas MANTÉM o SPECIALIST: "matched=[]" não significa "sem tools"
+        # (achado real do benchmark M9 Fase 7 — ver docstring de decide_team).
+        route = Route(intent="GENERAL", capabilities=["GENERAL"], matched=[], forced=False)
+        plan = Plan(mode="FAST", model="m", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+        team = decide_team(route, plan)
+        self.assertEqual([m["role"] for m in team], ["PLANNER", "SPECIALIST", "SYNTHESIZER"])
+
+    def test_general_request_with_matched_signal_is_not_trivial(self):
+        # GENERAL só é "trivial" quando NADA foi detectado — um sinal
+        # correspondido (mesmo que a capability caia em GENERAL) é um pedido
+        # real, não um cumprimento; não deve colapsar.
+        route = Route(intent="GENERAL", capabilities=["GENERAL"], matched=["explica"], forced=False)
+        plan = Plan(mode="FAST", model="m", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+        team = decide_team(route, plan)
+        self.assertIn("CRITIC", [m["role"] for m in team])
+
+    def test_deep_mode_never_collapses_to_trivial_team(self):
+        route = Route(intent="GENERAL", capabilities=["GENERAL"], matched=[], forced=False)
+        plan = Plan(mode="DEEP", model="m", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+        team = decide_team(route, plan)
+        self.assertIn("CRITIC", [m["role"] for m in team])
+
+    # -- M9 Fase 10: force=True (--team/`team_force`) nunca colapsa -----------
+    def test_force_true_never_collapses_to_trivial_team(self):
+        route = Route(intent="GENERAL", capabilities=["GENERAL"], matched=[], forced=False)
+        plan = Plan(mode="FAST", model="m", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+        team = decide_team(route, plan, force=True)
+        self.assertIn("CRITIC", [m["role"] for m in team])
+        self.assertGreaterEqual(len(team), 4)
+
+    def test_force_false_is_the_default(self):
+        route = Route(intent="GENERAL", capabilities=["GENERAL"], matched=[], forced=False)
+        plan = Plan(mode="FAST", model="m", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+        self.assertEqual(decide_team(route, plan), decide_team(route, plan, force=False))
+
+
+# ---------------------------------------------------------------------------
+# missão M9 Fase 8: TEAM WORTH IT? — decisão determinística, sem LLM a julgar
+# ---------------------------------------------------------------------------
+class TestTeamWorthIt(unittest.TestCase):
+    def test_clear_quality_and_verification_gain_outweighs_latency_cost(self):
+        d = team_mod.team_worth_it(quality_gain=1.0, verification_gain=0.4,
+                                   completeness_gain=0.5, latency_penalty_s=5.0, resource_cost=1.0)
+        self.assertTrue(d["worth_it"])
+        self.assertGreater(d["benefit"], d["cost"])
+
+    def test_no_gain_and_latency_penalty_is_not_worth_it(self):
+        d = team_mod.team_worth_it(quality_gain=0.0, verification_gain=0.0,
+                                   completeness_gain=0.0, latency_penalty_s=20.0, resource_cost=2.0)
+        self.assertFalse(d["worth_it"])
+
+    def test_team_worse_than_single_is_never_worth_it_even_if_faster(self):
+        # equipa PIOR mas mais rápida: nunca "worth it" só por ser mais rápida —
+        # o ganho de qualidade tem de existir, não só ausência de penalização.
+        d = team_mod.team_worth_it(quality_gain=-1.0, verification_gain=-0.3,
+                                   completeness_gain=-0.5, latency_penalty_s=-3.0, resource_cost=1.0)
+        self.assertFalse(d["worth_it"])
+
+    def test_zero_resource_cost_and_zero_latency_is_worth_it_with_any_positive_gain(self):
+        d = team_mod.team_worth_it(quality_gain=0.1, verification_gain=0.0,
+                                   completeness_gain=0.0, latency_penalty_s=0.0, resource_cost=0.0)
+        self.assertTrue(d["worth_it"])
+
+    def test_from_runs_computes_deltas_from_benchmark_shaped_dicts(self):
+        single = {"correct": False, "completeness": 0.5, "verification_verdict": "PARTIAL",
+                  "latency_s": 10.0, "team_size": 1}
+        team = {"correct": True, "completeness": 1.0, "verification_verdict": "PASS",
+               "latency_s": 25.0, "team_size": 4}
+        d = team_mod.team_worth_it_from_runs(single, team)
+        self.assertAlmostEqual(d["quality_gain"], 1.0)
+        self.assertAlmostEqual(d["completeness_gain"], 0.5)
+        self.assertAlmostEqual(d["verification_gain"], 0.7)   # PASS(1.0) - PARTIAL(0.3)
+        self.assertAlmostEqual(d["latency_penalty_s"], 15.0)
+        self.assertEqual(d["resource_cost"], 3)                # 4 - 1 agentes extra
+        # benefit=2.2 (1.0+0.7+0.5) < cost=4.5 (15/10 + 3 agentes extra): mesmo
+        # com ganho real de qualidade, uma equipa de 4 custa mais do que compensa
+        # aqui — ilustra "não presumir que mais agentes = melhor" (missão M9 Fase 8).
+        self.assertFalse(d["worth_it"])
+
+    def test_from_runs_single_agent_baseline_has_zero_resource_cost(self):
+        same = {"correct": True, "completeness": 1.0, "verification_verdict": "PASS",
+               "latency_s": 5.0, "team_size": 1}
+        d = team_mod.team_worth_it_from_runs(same, same)
+        self.assertEqual(d["resource_cost"], 0)
+        self.assertEqual(d["benefit"], 0.0)
+        self.assertEqual(d["latency_penalty_s"], 0.0)
+        self.assertFalse(d["worth_it"])                        # empate nunca é "vale a pena"
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +530,64 @@ class TestTeamRounds(unittest.TestCase):
         self.assertEqual(specialist_steps[0].status, StepStatus.FAILED)
         self.assertEqual(specialist_steps[1].status, StepStatus.DONE)
 
+    # -- M9 Fase 11: run() com equipa leve nunca chama o CRITIC ----------------
+    def test_run_skips_critic_round_for_trivial_lightweight_team(self):
+        rt, cfg, _ = make_team_runtime(self.td.name, capabilities=("GENERAL",), mode="FAST")
+        calls = []
+        orig_complete = rt.llm.complete
+
+        def spy_complete(messages, **kw):
+            calls.append(messages[0]["content"] if messages else "")
+            return orig_complete(messages, **kw)
+
+        rt.llm.complete = spy_complete
+        task = make_task(self.td.name, request="olá")
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        self.assertNotIn(team_mod._CRITIC_SYSTEM, calls, "CRITIC não devia correr para uma equipa sem CRITIC")
+        self.assertEqual([m["role"] for m in task.context["team"]["agents"]],
+                         ["PLANNER", "SPECIALIST", "SYNTHESIZER"])
+
+    # -- regressão real (benchmark M9 Fase 7, domínio "documents"): um pedido
+    # trivial-routed ("matched=[]") que PRECISA de ler um ficheiro não pode
+    # perder o acesso a tools só por cair no ramo leve — sem isto o
+    # SYNTHESIZER respondia às cegas e alucinava (equipa PLANNER+SYNTHESIZER
+    # sem SPECIALIST, achado real, não hipotético).
+    def test_trivial_team_still_reads_files_via_specialist_not_blind_synthesizer(self):
+        actions = {"SPECIALIST": [{"tool": "read_file", "args": {"path": "dossier.txt"},
+                                   "thought": "lê o ficheiro pedido"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions,
+                                       capabilities=("GENERAL",), mode="FAST")
+        task = make_task(self.td.name, request="lê dossier.txt e diz-me a referência do caso")
+        Path(self.td.name, "dossier.txt").write_text("Referência do caso: CASE-58231\n")
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        findings = [m for m in task.context["team"]["messages"] if m["message_type"] == "FINDING"]
+        self.assertEqual(len(findings), 1, "SPECIALIST tem de correr e publicar achado mesmo em equipa leve")
+        self.assertIn("SPECIALIST", [m["role"] for m in findings])
+        specialist_steps = [s for s in task.steps if s.tool == "read_file"]
+        self.assertEqual(len(specialist_steps), 1)
+        self.assertTrue(task.result)
+        self.assertEqual(task.context["team"]["conflicts"], [])
+
+    # -- M9 Fase 10: task.context["team_force"] chega ao decide_team() em run() --
+    def test_run_honours_team_force_from_task_context(self):
+        rt, cfg, _ = make_team_runtime(self.td.name, capabilities=("GENERAL",), mode="FAST")
+        task = make_task(self.td.name, request="olá")
+        task.context["team_force"] = 1
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        roles = [m["role"] for m in task.context["team"]["agents"]]
+        self.assertIn("CRITIC", roles, "team_force=1 tem de produzir equipa completa, não a leve")
+
+    def test_run_defaults_to_lightweight_team_without_team_force(self):
+        rt, cfg, _ = make_team_runtime(self.td.name, capabilities=("GENERAL",), mode="FAST")
+        task = make_task(self.td.name, request="olá")   # sem team_force no context
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        roles = [m["role"] for m in task.context["team"]["agents"]]
+        self.assertNotIn("CRITIC", roles)
+
     # -- 16: cancellation (semântica cooperativa M7, sem novo mecanismo) -------
     def test_cancellation_stops_round_and_marks_task_cancelled(self):
         rt, cfg, _ = make_team_runtime(self.td.name)
@@ -561,6 +759,367 @@ class TestTeamRounds(unittest.TestCase):
         allowed_keys = {"agent_id", "role", "ts", "message_type", "content", "confidence", "evidence_refs"}
         for m in task.context["team"]["messages"]:
             self.assertEqual(set(m.keys()), allowed_keys)
+            self.assertNotIn("raciocínio interno privado", m["content"])
+
+    # -- missão M9 Fase 12: a ronda de deliberação (nova na M9) também não pode
+    # vazar o thought privado do papel re-invocado, só o resultado publicado.
+    def test_deliberation_round_never_leaks_private_thought(self):
+        actions = {
+            "SPECIALIST": [{"tool": "list_dir", "args": {"path": "."},
+                            "thought": "pensamento privado da primeira ronda"}],
+        }
+        critic_json = ('[{"message_type":"QUESTION","content":"falta evidência",'
+                       '"target_role":"SPECIALIST","confidence":0.5}]')
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions, critic_json=critic_json)
+
+        def fake_deliberation_action(llm, request, plan_, registry, history, knowledge="", task_type="planning"):
+            if history:
+                return {"done": True, "result": "fim"}
+            return {"tool": "list_dir", "args": {"path": "."},
+                    "thought": "pensamento privado da ronda de deliberação"}
+
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "CRITIC", "capability": "CODING"}]
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        coord._round_critic(task)
+        team_mod.next_action = fake_deliberation_action
+        coord._round_deliberation(task, log, team)
+        allowed_keys = {"agent_id", "role", "ts", "message_type", "content", "confidence", "evidence_refs"}
+        for m in task.context["team"]["messages"]:
+            self.assertEqual(set(m.keys()), allowed_keys)
+            self.assertNotIn("pensamento privado", m["content"])
+
+
+# ---------------------------------------------------------------------------
+# Missão M9 Fase 3/5/6: comunicação estruturada completa (10 tipos), cross-
+# review real do Critic (QUESTION com alvo), deliberação multi-ronda bounded.
+# ---------------------------------------------------------------------------
+class TestCollaborationAndDeliberation(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+
+    def test_critic_question_with_target_role_creates_deliberation_target(self):
+        critic_json = ('[{"message_type":"QUESTION","content":"qual foi a fonte usada?",'
+                       '"target_role":"SPECIALIST","confidence":0.5}]')
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_critic(task)
+        questions = [m for m in task.context["team"]["messages"] if m["message_type"] == "QUESTION"]
+        self.assertEqual(len(questions), 1)
+        self.assertIn("target:SPECIALIST", questions[0]["evidence_refs"])
+
+    def test_deliberation_round_reinvokes_targeted_role(self):
+        critic_json = ('[{"message_type":"QUESTION","content":"confirma o resultado com outra fonte",'
+                       '"target_role":"SPECIALIST","confidence":0.5}]')
+        actions = {"SPECIALIST": [{"done": True, "result": "confirmado via segunda fonte"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json, worker_actions=actions)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "CRITIC", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        coord._round_critic(task)
+        cancelled = coord._round_deliberation(task, log, team)
+        self.assertFalse(cancelled)
+        messages = task.context["team"]["messages"]
+        req_review = [m for m in messages if m["message_type"] == "REQUEST_REVIEW"]
+        evidence_r2 = [m for m in messages if m["message_type"] == "EVIDENCE" and "ronda 2" in m["content"]]
+        self.assertEqual(len(req_review), 1)
+        self.assertEqual(len(evidence_r2), 1)
+        self.assertEqual(evidence_r2[0]["role"], "SPECIALIST")
+
+    def test_deliberation_skipped_when_no_actionable_target(self):
+        # sem QUESTION/CONTRADICTION com target_role -> não há nada para deliberar,
+        # a ronda salta (não gasta latência sem motivo, missão M9 §PERFORMANCE)
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json="[]")
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = decide_team(rt._exec_route, rt._broker_plan)
+        coord._round_planner(task, log, team)
+        coord._round_critic(task)
+        cancelled = coord._round_deliberation(task, log, team)
+        self.assertFalse(cancelled)
+        self.assertEqual([m for m in task.context["team"]["messages"]
+                          if m["message_type"] == "REQUEST_REVIEW"], [])
+
+    def test_deliberation_bounded_to_two_targets(self):
+        # 3 QUESTIONs accionáveis -> só as 2 primeiras geram deliberação (bounded,
+        # nunca cresce sem limite mesmo com muitas críticas em aberto).
+        critic_json = ('[{"message_type":"QUESTION","content":"q1","target_role":"SPECIALIST",'
+                       '"confidence":0.5}]')
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "CRITIC", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_critic(task)
+        # simula 3 QUESTIONs manualmente no estado partilhado (3 rondas de crítica)
+        state = task.context["team"]
+        for i in range(2):
+            state["messages"].append(AgentMessage(
+                role="CRITIC", message_type="QUESTION", content=f"extra-{i}",
+                evidence_refs=["target:SPECIALIST"]).to_dict())
+        coord._round_deliberation(task, log, team)
+        evidence_r2 = [m for m in task.context["team"]["messages"]
+                       if m["message_type"] == "EVIDENCE" and "ronda 2" in m["content"]]
+        self.assertLessEqual(len(evidence_r2), 2)
+
+    def test_worker_publishes_request_tool_when_budget_exhausted(self):
+        # 6 acções que nunca dizem "done" -> orçamento esgota -> REQUEST_TOOL
+        # honesto, nunca finge que terminou (missão M9 Fase 3).
+        actions = {"SPECIALIST": [{"tool": "list_dir", "args": {"path": "."}, "thought": f"passo {i}"}
+                                  for i in range(6)]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions)
+        task = make_task(self.td.name, request="lista o directório")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        req_tool = [m for m in task.context["team"]["messages"] if m["message_type"] == "REQUEST_TOOL"]
+        self.assertEqual(len(req_tool), 1)
+        self.assertEqual(req_tool[0]["role"], "SPECIALIST")
+
+    def test_worker_no_request_tool_when_completes_naturally(self):
+        actions = {"SPECIALIST": [{"done": True, "result": "ok"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        req_tool = [m for m in task.context["team"]["messages"] if m["message_type"] == "REQUEST_TOOL"]
+        self.assertEqual(req_tool, [])
+
+    def test_verifier_publishes_evidence_distinct_from_validation(self):
+        rt, cfg, _ = make_team_runtime(self.td.name)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "VERIFIER", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        with mock.patch("agent.team.validate") as fake_validate:
+            fake_validate.return_value = mock.Mock(
+                verdict="PASS", checks=[{"check": "pytest", "ok": True}], limitations=[],
+                to_dict=lambda: {"verdict": "PASS",
+                                 "checks": [{"check": "pytest", "ok": True}], "limitations": []})
+            coord._round_verifier(task, log)
+        messages = task.context["team"]["messages"]
+        validation = [m for m in messages if m["message_type"] == "VALIDATION"]
+        evidence = [m for m in messages if m["message_type"] == "EVIDENCE" and m["role"] == "VERIFIER"]
+        self.assertEqual(len(validation), 1)
+        self.assertEqual(len(evidence), 1)
+        self.assertIn("pytest=ok", evidence[0]["content"])
+
+    def test_coordinator_publishes_decision_per_resolved_conflict(self):
+        critic_json = '[{"message_type":"CONTRADICTION","content":"X vs Y","confidence":0.5}]'
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_critic(task)
+        team = task.context["team"]
+        team["agents"] = [{"role": "VERIFIER", "capability": "CODING"}]
+        with mock.patch("agent.team.validate") as fake_validate:
+            fake_validate.return_value = mock.Mock(
+                verdict="PASS", checks=[], limitations=[],
+                to_dict=lambda: {"verdict": "PASS", "checks": [], "limitations": []})
+            coord._round_verifier(task, log)
+        decisions = [m for m in team["messages"]
+                    if m["message_type"] == "DECISION" and m["role"] == "COORDINATOR"]
+        self.assertEqual(len(decisions), 1)
+        self.assertIn("RESOLVED", decisions[0]["content"])
+
+    def test_all_ten_message_types_are_reachable_in_one_real_flow(self):
+        # missão M9 Fase 3: "cada agente deve poder publicar" os 10 tipos —
+        # confirma que a infra suporta todos, não só os 5 do M8.
+        actions = {"SPECIALIST": [{"tool": "list_dir", "args": {"path": "."}, "thought": f"p{i}"}
+                                  for i in range(6)]}
+        critic_json = ('[{"message_type":"QUESTION","content":"precisa de mais evidência",'
+                       '"target_role":"SPECIALIST","confidence":0.4},'
+                       '{"message_type":"CONTRADICTION","content":"A vs B","confidence":0.5}]')
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions, critic_json=critic_json)
+        task = make_task(self.td.name, request="lista o directório")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "CRITIC", "capability": "CODING"},
+               {"role": "VERIFIER", "capability": "CODING"},
+               {"role": "SYNTHESIZER", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        coord._round_critic(task)
+        coord._round_deliberation(task, log, team)
+        coord._round_verifier(task, log)
+        coord._round_synthesizer(task, log)
+        seen_types = {m["message_type"] for m in task.context["team"]["messages"]}
+        expected = {"STATUS", "FINDING", "REQUEST_TOOL", "QUESTION", "CONTRADICTION",
+                   "REQUEST_REVIEW", "EVIDENCE", "VALIDATION", "DECISION"}
+        missing = expected - seen_types
+        self.assertEqual(missing, set(), f"tipos nunca alcançados neste fluxo real: {missing}")
+
+
+# ---------------------------------------------------------------------------
+# missão M9 Fase 4: paralelismo real para papéis independentes
+# ---------------------------------------------------------------------------
+class TestParallelWorkers(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+
+    def _team3(self):
+        return [{"role": "SPECIALIST", "capability": "CODING"},
+                {"role": "RESEARCHER", "capability": "RESEARCH"},
+                {"role": "OPERATOR", "capability": "OPS"}]
+
+    def test_independent_roles_run_concurrently_not_sequentially(self):
+        sleep_s = 0.25
+
+        def slow_next_action(llm, request, plan_, registry, history, knowledge="", task_type="planning"):
+            time.sleep(sleep_s)
+            return {"done": True, "result": "ok"}
+
+        rt, cfg, _ = make_team_runtime(self.td.name)
+        team_mod.next_action = slow_next_action
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = self._team3()
+        coord._round_planner(task, log, team)
+        t0 = time.monotonic()
+        coord._round_workers(task, log, team)
+        elapsed = time.monotonic() - t0
+        # sequencial seria >= 3 * sleep_s; em paralelo fica perto de 1 * sleep_s
+        self.assertLess(elapsed, 2 * sleep_s, "3 papéis independentes não correram em paralelo")
+
+    def test_concurrency_cap_limits_parallel_workers(self):
+        sleep_s = 0.2
+
+        def slow_next_action(llm, request, plan_, registry, history, knowledge="", task_type="planning"):
+            time.sleep(sleep_s)
+            return {"done": True, "result": "ok"}
+
+        rt, cfg, _ = make_team_runtime(self.td.name)
+        team_mod.next_action = slow_next_action
+        rt.config.team_parallel_workers = 1        # AI_TEAM_PARALLEL=1: degrada a sequencial
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = self._team3()
+        coord._round_planner(task, log, team)
+        t0 = time.monotonic()
+        coord._round_workers(task, log, team)
+        elapsed = time.monotonic() - t0
+        self.assertGreaterEqual(elapsed, 3 * sleep_s * 0.8, "cap=1 devia serializar os 3 papéis")
+
+    def test_parallel_roles_produce_no_duplicate_or_out_of_order_step_numbers(self):
+        actions = {
+            "SPECIALIST": [{"tool": "list_dir", "args": {"path": "."}, "thought": f"s{i}"} for i in range(4)],
+            "RESEARCHER": [{"tool": "list_dir", "args": {"path": "."}, "thought": f"r{i}"} for i in range(4)],
+            "OPERATOR": [{"tool": "list_dir", "args": {"path": "."}, "thought": f"o{i}"} for i in range(4)],
+        }
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = self._team3()
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        step_numbers = [s.n for s in task.steps]
+        self.assertEqual(len(step_numbers), 12)                     # 3 papéis x 4 passos reais cada
+        self.assertEqual(len(step_numbers), len(set(step_numbers)), "número de passo duplicado sob paralelismo")
+        self.assertEqual(step_numbers, sorted(step_numbers), "reserva do slot não foi atómica")
+        # cada thread só vê o SEU próprio passo na history (independência preservada)
+        findings = [m for m in task.context["team"]["messages"] if m["message_type"] == "FINDING"]
+        self.assertEqual({m["role"] for m in findings}, {"SPECIALIST", "RESEARCHER", "OPERATOR"})
+
+    def test_solo_independent_role_needs_no_thread_pool_overhead(self):
+        # 1 papel independente é o caso mais comum (pedido normal, 1 capability)
+        # — confirma que o caminho paralelo continua correcto com N=1.
+        rt, cfg, _ = make_team_runtime(self.td.name)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "SPECIALIST", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        findings = [m for m in task.context["team"]["messages"] if m["message_type"] == "FINDING"]
+        self.assertEqual(len(findings), 1)
+
+    def test_completed_role_finding_survives_when_sibling_waits_for_confirmation(self):
+        """Achado do `verifier` (missão M9, Fase 4): quando um papel fica
+        WAITING_CONFIRMATION a meio da ronda paralela, o achado de um IRMÃO já
+        terminado tem de ser publicado à mesma — não se perde só porque outro
+        papel ficou pendente."""
+        wd = self.td.name
+        Path(wd, "alvo.txt").write_text("conteudo")
+        actions = {"SPECIALIST": [{"tool": "delete", "args": {"path": "alvo.txt"},
+                                   "thought": "apaga"}]}
+        rt, cfg, _ = make_team_runtime(wd, worker_actions=actions,
+                                       confirm_side_effect=ConfirmationDeferred())
+        task = make_task(wd, request="limpa ficheiros temporários")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "RESEARCHER", "capability": "RESEARCH"}]
+        coord._round_planner(task, log, team)
+        # atrasa deliberadamente o SPECIALIST — sem isto, um RESEARCHER sem
+        # acções (1 chamada instantânea) e um SPECIALIST a pedir confirmação
+        # correm numa corrida genuína entre threads (o próprio comportamento
+        # documentado como "accepted limitation"); o atraso torna o teste
+        # determinístico sem mudar o que está a ser provado (achado do
+        # `verifier` sobrevive quando o irmão termina PRIMEIRO).
+        base_next_action = team_mod.next_action
+
+        def delayed_next_action(llm, request, plan_, registry, history, knowledge="", task_type="planning"):
+            if _role_of(request) == "SPECIALIST":
+                time.sleep(0.15)
+            return base_next_action(llm, request, plan_, registry, history,
+                                    knowledge=knowledge, task_type=task_type)
+        team_mod.next_action = delayed_next_action
+        coord._round_workers(task, log, team)
+        self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
+        findings = [m for m in task.context["team"]["messages"] if m["message_type"] == "FINDING"]
+        self.assertEqual({m["role"] for m in findings}, {"RESEARCHER"})   # SPECIALIST fica pendente, sem FINDING
+
+    def test_resume_does_not_rerun_role_that_already_reported(self):
+        """Achado do `verifier`: numa retoma pós-confirmação, um papel cujo
+        FINDING já foi publicado não deve voltar a correr (evita reexecutar
+        tools não-idempotentes já concluídas com sucesso)."""
+        rt, cfg, calls = make_team_runtime(self.td.name)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "SPECIALIST", "capability": "CODING"},
+               {"role": "RESEARCHER", "capability": "RESEARCH"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        first_call_count = len(calls)
+        self.assertGreater(first_call_count, 0)
+        coord._round_workers(task, log, team)               # "retoma": mesma equipa, mesma task
+        self.assertEqual(len(calls), first_call_count, "papel já reportado voltou a correr")
 
 
 # ---------------------------------------------------------------------------
@@ -604,17 +1163,62 @@ class TestBackgroundJobIntegration(unittest.TestCase):
         captured = {}
 
         def fake_submit(self_, request, *, working_directory, project=None,
-                        surface="ai", autonomy="standard", forced_cap="", team_mode=False):
-            captured.update(forced_cap=forced_cap, team_mode=team_mode, request=request)
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False,
+                        team_force=False):
+            captured.update(forced_cap=forced_cap, team_mode=team_mode,
+                           team_force=team_force, request=request)
             return Task(request=request, working_directory=working_directory)
 
         with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state2")}), \
              mock.patch("agent.jobs.JobManager.submit", fake_submit):
             rc = main(["submit", "--team", "--cap", "security", "audita", "isto"])
         self.assertEqual(rc, 0)
-        self.assertTrue(captured["team_mode"])
+        self.assertTrue(captured["team_mode"])         # AUTO já vem True por omissão (M9 Fase 9)
+        self.assertTrue(captured["team_force"])         # --team força equipa completa (M9 Fase 10)
         self.assertEqual(captured["forced_cap"], "SECURITY")
         self.assertEqual(captured["request"], "audita isto")
+
+    def test_jobs_cli_submit_default_is_auto_team_mode(self):
+        # missão M9 Fase 9: sem --team nem --single, team_mode já vem True
+        # (AUTO) — decide_team() é quem decide o tamanho real da equipa.
+        from agent.jobs import main
+        captured = {}
+
+        def fake_submit(self_, request, *, working_directory, project=None,
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False,
+                        team_force=False):
+            captured.update(team_mode=team_mode, team_force=team_force)
+            return Task(request=request, working_directory=working_directory)
+
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state3")}), \
+             mock.patch("agent.jobs.JobManager.submit", fake_submit):
+            rc = main(["submit", "pedido", "sem", "flags"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(captured["team_mode"])
+        self.assertFalse(captured["team_force"])
+
+    def test_jobs_cli_submit_single_disables_team_mode(self):
+        from agent.jobs import main
+        captured = {}
+
+        def fake_submit(self_, request, *, working_directory, project=None,
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False,
+                        team_force=False):
+            captured.update(team_mode=team_mode, team_force=team_force)
+            return Task(request=request, working_directory=working_directory)
+
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state4")}), \
+             mock.patch("agent.jobs.JobManager.submit", fake_submit):
+            rc = main(["submit", "--single", "pedido"])
+        self.assertEqual(rc, 0)
+        self.assertFalse(captured["team_mode"])
+        self.assertFalse(captured["team_force"])
+
+    def test_jobs_cli_submit_team_and_single_are_mutually_exclusive(self):
+        from agent.jobs import main
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state5")}):
+            rc = main(["submit", "--team", "--single", "pedido"])
+        self.assertEqual(rc, 2)
 
     # -- 17: worker loss — reusa a MESMA recuperação M7, sem 2º mecanismo -----
     def test_team_job_worker_loss_resolves_via_existing_m7_recovery(self):
@@ -655,6 +1259,70 @@ class TestBackgroundJobIntegration(unittest.TestCase):
                 os.waitpid(pid, 0)
             except ChildProcessError:
                 pass
+
+
+# ---------------------------------------------------------------------------
+# missão M9 Fase 9/10: `ai` CLI — AUTO por omissão, --team FORÇA, --single bypass
+# ---------------------------------------------------------------------------
+class TestCliTeamModeFlags(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+
+    def test_team_and_single_together_is_rejected_before_any_task_work(self):
+        from agent.cli import main
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state")}):
+            rc = main(["--team", "--single", "pedido", "qualquer"])
+        self.assertEqual(rc, 2)
+
+    def test_default_cli_context_is_auto_team_mode_without_force(self):
+        # sem --team nem --single: team_mode=1 (AUTO), team_force=0 — verifica
+        # via decide_team() directamente (o mesmo par route/plan que a CLI usa),
+        # sem depender de correr uma task real contra o Ollama.
+        import agent.cli as cli_mod
+        captured = {}
+        orig_create = TaskManager.create
+
+        def spy_create(self_, request, **kw):
+            captured.update(kw.get("context", {}))
+            raise SystemExit(0)   # corta antes de correr a task de verdade
+
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state2")}), \
+             mock.patch.object(TaskManager, "create", spy_create):
+            with self.assertRaises(SystemExit):
+                cli_mod.main(["--agent", "--no-rag", "--cwd", self.td.name, "pedido de teste"])
+        self.assertEqual(captured.get("team_mode"), 1)
+        self.assertEqual(captured.get("team_force"), 0)
+
+    def test_team_flag_sets_team_force_in_cli_context(self):
+        import agent.cli as cli_mod
+        captured = {}
+
+        def spy_create(self_, request, **kw):
+            captured.update(kw.get("context", {}))
+            raise SystemExit(0)
+
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state3")}), \
+             mock.patch.object(TaskManager, "create", spy_create):
+            with self.assertRaises(SystemExit):
+                cli_mod.main(["--agent", "--team", "--no-rag", "--cwd", self.td.name, "pedido de teste"])
+        self.assertEqual(captured.get("team_mode"), 1)
+        self.assertEqual(captured.get("team_force"), 1)
+
+    def test_single_flag_disables_team_mode_in_cli_context(self):
+        import agent.cli as cli_mod
+        captured = {}
+
+        def spy_create(self_, request, **kw):
+            captured.update(kw.get("context", {}))
+            raise SystemExit(0)
+
+        with mock.patch.dict(os.environ, {"AI_STATE": str(Path(self.td.name) / "state4")}), \
+             mock.patch.object(TaskManager, "create", spy_create):
+            with self.assertRaises(SystemExit):
+                cli_mod.main(["--agent", "--single", "--no-rag", "--cwd", self.td.name, "pedido de teste"])
+        self.assertEqual(captured.get("team_mode"), 0)
+        self.assertEqual(captured.get("team_force"), 0)
 
 
 @unittest.skipUnless(_OLLAMA_UP, _OLLAMA_WHY)

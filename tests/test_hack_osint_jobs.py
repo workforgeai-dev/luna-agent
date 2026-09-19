@@ -73,7 +73,8 @@ class TestJobSubmitCli(unittest.TestCase):
         captured = {}
 
         def fake_submit(self_, request, *, working_directory, project=None,
-                        surface="ai", autonomy="standard", forced_cap="", team_mode=False):
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False,
+                        team_force=False):
             captured.update(request=request, surface=surface, forced_cap=forced_cap)
             from agent.contracts import Task
             return Task(request=request, working_directory=working_directory)
@@ -91,7 +92,8 @@ class TestJobSubmitCli(unittest.TestCase):
         captured = {}
 
         def fake_submit(self_, request, *, working_directory, project=None,
-                        surface="ai", autonomy="standard", forced_cap="", team_mode=False):
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False,
+                        team_force=False):
             captured.update(surface=surface, forced_cap=forced_cap)
             from agent.contracts import Task
             return Task(request=request, working_directory=working_directory)
@@ -197,6 +199,19 @@ class TestSurfaceScriptWiring(unittest.TestCase):
             src = (BIN / name).read_text()
             self.assertNotIn("JobManager", src)   # é tudo Python/backend, não bash
             self.assertNotIn("class ", src)
+
+    def test_team_flag_accumulates_instead_of_overwriting(self):
+        """Achado do `verifier` (missão M9): TEAM_FLAG=(--team)/(--single) usava
+        `=` (overwrite) em vez de `+=` (accumulate) — `hack --team --single "..."`
+        só reencaminhava a ÚLTIMA flag para agent.cli, nunca disparando o erro
+        de mutual-exclusividade de agent/cli.py::main(). Corrigido para `+=` nos
+        3 scripts; esta prova evita a regressão silenciosa voltar."""
+        for name in ("hack", "osint", "_surface.sh"):
+            src = (BIN / name).read_text()
+            self.assertIn("TEAM_FLAG+=(--team)", src)
+            self.assertIn("TEAM_FLAG+=(--single)", src)
+            self.assertNotIn("TEAM_FLAG=(--team)", src)
+            self.assertNotIn("TEAM_FLAG=(--single)", src)
 
 
 # ---------------------------------------------------------------------------

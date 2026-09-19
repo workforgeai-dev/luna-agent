@@ -21,6 +21,7 @@ objectiva e ficam em EXECUTED, com a limitação escrita.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +66,23 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
         return -1, str(e)
 
 
+def _arg_tokens(args) -> set[str]:
+    text = " ".join(str(v) for v in (args or {}).values())
+    return set(re.findall(r"[A-Za-z0-9_./-]{3,}", text.lower()))
+
+
+def _same_intent(a_args, b_args) -> bool:
+    """Duas chamadas à mesma tool só contam como "a mesma tentativa, retried"
+    se os argumentos partilharem tokens suficientes — caso contrário um
+    sucesso não relacionado (mesma tool, alvo diferente) mascararia uma
+    falha genuína (missão M9, achado do verifier)."""
+    ta, tb = _arg_tokens(a_args), _arg_tokens(b_args)
+    if not ta or not tb:
+        return False
+    shared = ta & tb
+    return len(shared) >= 2 and len(shared) / min(len(ta), len(tb)) >= 0.5
+
+
 def validate(task, working_directory: Path) -> Validation:
     """Valida uma task concluída. Para tarefas de código corre testes/lint/compile
     quando disponíveis; caso contrário valida que os passos previstos correram."""
@@ -81,11 +99,28 @@ def validate(task, working_directory: Path) -> Validation:
     all_failed = [s for s in task.steps if s.ok is False and s.status.value == "FAILED"]
     failed = [s for s in all_failed if not is_probe_step(s)]
     n_probes = len(all_failed) - len(failed)
-    detail = (f"{len(failed)} passo(s) falhados" if failed else "todos os passos ok")
+    # auto-correcção DENTRO da mesma task: um passo que falhou e cuja MESMA
+    # tool teve sucesso num passo POSTERIOR não bloqueia sozinho o veredicto —
+    # falhar e corrigir dentro do próprio loop ReAct é sinal de que o agente
+    # detectou e resolveu o próprio erro, não o mesmo que nunca o detectar.
+    # Continua VISÍVEL (detail/limitations) — nunca escondido, só não força
+    # FAIL isolado; qualquer verificação de conteúdo continua a aplicar-se à
+    # mesma (achado real, missão M9 §investigação data workload).
+    recovered = [s for s in failed
+                if any(s2.tool == s.tool and s2.ok and s2.n > s.n and _same_intent(s.args, s2.args)
+                       for s2 in task.steps)]
+    unrecovered = [s for s in failed if s not in recovered]
+    detail = (f"{len(unrecovered)} passo(s) falhados sem correcção" if unrecovered
+             else "todos os passos ok")
+    if recovered:
+        detail += f" (+{len(recovered)} falha(s) corrigida(s) num passo posterior)"
+        v.limitations.append(
+            f"{len(recovered)} passo(s) falharam e foram corrigidos dentro da mesma task "
+            "(mesma tool teve sucesso depois) — visível no ledger, não afecta o veredicto sozinho")
     if n_probes:
         detail += f" (+{n_probes} sonda(s) de diagnóstico ignorada(s))"
     v.checks.append({"check": "passos sem falha", "level": "execution",
-                     "ok": not failed,
+                     "ok": not unrecovered,
                      "detail": detail})
 
     # 2) para código que alterou ficheiros: compilar/testar

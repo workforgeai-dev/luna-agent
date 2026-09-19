@@ -163,6 +163,61 @@ class TestSondaNaoDesculpaConteudo(unittest.TestCase):
         self.assertTrue(is_probe_step(_step(1, "run", {"command": "pytest -q"}, ok=False)))
         self.assertTrue(is_probe_step(_step(1, "grep", {"pattern": "x"}, ok=False)))
 
+    # -- missão M9: achado real do benchmark de qualidade (Fase 7) — o Specialist
+    # de uma equipa tentou pandas 2x (1x errado, 1x certo) para o mesmo cálculo;
+    # a 1ª tentativa falhou mas a 2ª (MESMA tool) teve sucesso — o veredicto não
+    # se pode distinguir de "nunca detectou o erro" (isso seria esconder que a
+    # correcção aconteceu), nem pode deixar de registar que a falha existiu.
+    def test_passo_falhado_e_corrigido_pela_mesma_tool_nao_forca_fail_sozinho(self):
+        with tempfile.TemporaryDirectory() as td:
+            wd = Path(td)
+            t = Task(request="x", working_directory=str(wd))
+            t.steps = [
+                _step(1, "read_file", {"path": "numeros.csv"}),
+                _step(2, "run", {"command": "python3 calcula_media.py numeros.csv"}, ok=False),
+                _step(3, "run", {"command": "python3 calcula_media.py numeros.csv --skip-header"}),
+            ]
+            v = validate(t, wd)
+        self.assertEqual(v.verdict, "EXECUTED")   # sem check de conteúdo aplicável, mas não FAIL
+        check = next(c for c in v.checks if c["check"] == "passos sem falha")
+        self.assertTrue(check["ok"])
+        self.assertIn("corrigida", check["detail"])
+        self.assertTrue(any("corrigidos" in l for l in v.limitations),
+                        "a falha corrigida tem de continuar visível, nunca escondida")
+
+    def test_passo_falhado_sem_correcao_posterior_continua_fail(self):
+        # a MESMA tool nunca volta a ter sucesso -> continua sem correcção real,
+        # continua FAIL (nada de "recovered" por defeito/optimismo).
+        with tempfile.TemporaryDirectory() as td:
+            wd = Path(td)
+            t = Task(request="x", working_directory=str(wd))
+            t.steps = [
+                _step(1, "read_file", {"path": "numeros.csv"}),
+                _step(2, "run", {"command": "python3 -c 'quebra'"}, ok=False),
+            ]
+            v = validate(t, wd)
+        self.assertEqual(v.verdict, "FAIL")
+        check = next(c for c in v.checks if c["check"] == "passos sem falha")
+        self.assertFalse(check["ok"])
+
+    def test_sucesso_da_mesma_tool_com_alvo_nao_relacionado_nao_mascara_falha(self):
+        """Achado do `verifier` (missão M9): a correspondência de "recovered"
+        era só por nome de tool, sem olhar aos args — um sucesso NÃO relacionado
+        (mesma tool, alvo diferente) mascarava uma falha genuína. Agora exige
+        sobreposição de tokens entre os args da falha e do sucesso posterior."""
+        with tempfile.TemporaryDirectory() as td:
+            wd = Path(td)
+            t = Task(request="x", working_directory=str(wd))
+            t.steps = [
+                _step(1, "run", {"command": "python3 processa_relatorio.py"}, ok=False),
+                _step(2, "run", {"command": "python3 lista_ficheiros_temp.py"}),   # alvo diferente
+            ]
+            v = validate(t, wd)
+        self.assertEqual(v.verdict, "FAIL")
+        check = next(c for c in v.checks if c["check"] == "passos sem falha")
+        self.assertFalse(check["ok"])
+        self.assertFalse(v.limitations, "sucesso não relacionado não pode ser tratado como correcção")
+
     def test_task_falha_mesmo_com_run_falhado_a_meio(self):
         import agent.runtime as rt_mod
         from unittest import mock

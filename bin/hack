@@ -24,7 +24,8 @@ TEAM_FLAG=()
 while true; do
   case "${1:-}" in
     --agent) AGENT_FLAG=(--agent); shift ;;
-    --team) TEAM_FLAG=(--team); shift ;;
+    --team) TEAM_FLAG+=(--team); shift ;;
+    --single) TEAM_FLAG+=(--single); shift ;;
     *) break ;;
   esac
 done
@@ -44,7 +45,7 @@ esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\"  |  hack --team \"...\""
+  echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\"  |  hack --team \"...\"  |  hack --single \"...\""
   echo "     hack --background \"...\"  |  hack job submit|list|show|logs|cancel <id>"
   echo "     hack doctor"
   echo "     operações ofensivas APENAS em sistemas próprios/autorizados, labs, CTFs, sandboxes."

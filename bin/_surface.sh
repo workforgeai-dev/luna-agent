@@ -27,7 +27,8 @@ TEAM_FLAG=()
 while true; do
   case "${1:-}" in
     --agent) AGENT_FLAG=(--agent); shift ;;
-    --team) TEAM_FLAG=(--team); shift ;;
+    --team) TEAM_FLAG+=(--team); shift ;;
+    --single) TEAM_FLAG+=(--single); shift ;;
     *) break ;;
   esac
 done
@@ -47,7 +48,7 @@ esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: $SURFACE \"<pedido>\"  |  $SURFACE --agent \"...\"  |  $SURFACE --team \"...\"  |  $SURFACE --background \"...\"  |  $SURFACE job submit|list|show|logs|cancel <id>  |  $SURFACE doctor"
+  echo "uso: $SURFACE \"<pedido>\"  |  $SURFACE --agent \"...\"  |  $SURFACE --team \"...\"  |  $SURFACE --single \"...\"  |  $SURFACE --background \"...\"  |  $SURFACE job submit|list|show|logs|cancel <id>  |  $SURFACE doctor"
   exit 2
 fi
 

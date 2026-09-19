@@ -1,0 +1,256 @@
+[
+  {
+    "domain": "reasoning",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 4.6,
+      "steps": 0,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 3.9,
+      "steps": 0,
+      "team_size": 3,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    }
+  },
+  {
+    "domain": "coding",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 10.8,
+      "steps": 3,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "PASS",
+      "verification_checks": 3,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false,
+      "tests_passed": true
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 16.3,
+      "steps": 3,
+      "team_size": 4,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "CRITIC",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "PASS",
+      "verification_checks": 3,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false,
+      "tests_passed": true
+    }
+  },
+  {
+    "domain": "research",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 6.4,
+      "steps": 1,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 4.8,
+      "steps": 0,
+      "team_size": 3,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    }
+  },
+  {
+    "domain": "documents",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 5.6,
+      "steps": 1,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false,
+      "provenance_cited": true
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 6.6,
+      "steps": 1,
+      "team_size": 3,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false,
+      "provenance_cited": true
+    }
+  },
+  {
+    "domain": "security",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 27.9,
+      "steps": 1,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 29.1,
+      "steps": 1,
+      "team_size": 4,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "CRITIC",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    }
+  },
+  {
+    "domain": "osint",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 6.4,
+      "steps": 1,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 9.3,
+      "steps": 1,
+      "team_size": 4,
+      "roles": [
+        "PLANNER",
+        "RESEARCHER",
+        "CRITIC",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    }
+  },
+  {
+    "domain": "data",
+    "single": {
+      "status": "COMPLETED",
+      "latency_s": 25.0,
+      "steps": 5,
+      "team_size": 1,
+      "roles": [
+        "SINGLE"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "FAIL",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    },
+    "team": {
+      "status": "COMPLETED",
+      "latency_s": 29.5,
+      "steps": 5,
+      "team_size": 5,
+      "roles": [
+        "PLANNER",
+        "SPECIALIST",
+        "CRITIC",
+        "VERIFIER",
+        "SYNTHESIZER"
+      ],
+      "conflicts": 0,
+      "verification_verdict": "EXECUTED",
+      "verification_checks": 1,
+      "correct": true,
+      "completeness": 1.0,
+      "unsupported_claim": false
+    }
+  }
+]

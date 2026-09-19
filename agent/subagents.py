@@ -6,6 +6,13 @@ este módulo só mantém o contrato de delegação usado pelos testes e pela CLI
 
 Honesto para o MVP: define o contrato + routing; a execução síncrona dentro do
 loop autónomo fica para a fase de subagentes (as superfícies são interativas).
+
+COMPATIBILITY SCAFFOLDING (missão M9 Fase 1 Q10): `SubAgentRouter` nunca
+executa nada (`.route()`/`.delegate()` só devolvem metadados de routing,
+`"executed": False`) — o kernel de execução multi-agente REAL é
+`agent/team.py::TeamCoordinator`. Este módulo fica retido por compatibilidade
+com quem já o importa/testa, sem chamadas funcionais fora dos seus próprios
+testes; não é o caminho de execução de nenhuma superfície.
 """
 from __future__ import annotations
 

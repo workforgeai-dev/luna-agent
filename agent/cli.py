@@ -59,8 +59,8 @@ def _fmt_args(args: dict) -> str:
 
 
 _TEAM_ROUND_LABEL = {"planning": "Planning", "specialists": "Specialist analysis",
-                     "critic": "Independent review", "verification": "Verification",
-                     "synthesis": "Synthesis"}
+                     "critic": "Independent review", "deliberation": "Deliberation",
+                     "verification": "Verification", "synthesis": "Synthesis"}
 
 
 def _make_progress(verbose: bool, verbose_team: bool = False):
@@ -232,10 +232,13 @@ def main(argv=None) -> int:
                                        "ops, security, ...; aliases: web/linux/office/documents)")
     ap.add_argument("--fast", action="store_true", help="modo rápido: contexto mínimo, 1 agente, validação leve")
     ap.add_argument("--team", action="store_true",
-                    help="LUNA TEAM KERNEL (missão M8): equipa de papéis "
-                         "(Planner/Specialist/Critic/Verifier/Synthesizer) em vez de agente único")
+                    help="FORÇA equipa completa (Planner/Specialist/Critic/[Verifier]/Synthesizer) "
+                         "mesmo em pedidos triviais — o LUNA TEAM KERNEL já corre por omissão em modo "
+                         "AUTO (missão M9 Fase 9/10); usa isto para debug/teste da colaboração")
+    ap.add_argument("--single", action="store_true",
+                    help="FORÇA agente único, sem Team Kernel — bypass total (debug/comparação)")
     ap.add_argument("--verbose-team", action="store_true",
-                    help="com --team: mostra o progresso por papel (sem chain-of-thought)")
+                    help="com equipa (AUTO ou --team): mostra o progresso por papel (sem chain-of-thought)")
     ap.add_argument("--sync", action="store_true", help="superfície content: correr inline em vez de background job (§23)")
     ap.add_argument("--deep", action="store_true", help="modo profundo: contexto maior, validação e self-review reforçados")
     ap.add_argument("--resume", metavar="TASK_ID", help="retomar uma task interrompida")
@@ -247,6 +250,15 @@ def main(argv=None) -> int:
     ap.add_argument("--yes", action="store_true", help="aprovar automaticamente (perigoso)")
     ap.add_argument("--verbose", "-v", action="store_true")
     args = ap.parse_args(argv)
+    if args.team and args.single:
+        print(RED("--team e --single são mutuamente exclusivos"), file=sys.stderr)
+        return 2
+    # missão M9 Fase 9/10: AUTO por omissão (Team Kernel decide internamente o
+    # tamanho da equipa via decide_team()); --single faz bypass total (agente
+    # único, caminho pré-M8); --team FORÇA equipa completa mesmo em pedidos
+    # triviais (debug/teste da colaboração).
+    team_mode = 0 if args.single else 1
+    team_force = 1 if args.team else 0
 
     config = AgentConfig()
     if args.no_rag:
@@ -330,7 +342,8 @@ def main(argv=None) -> int:
         from .jobs import JobManager
         jm = JobManager(config)
         job = jm.submit(request, working_directory=str(wd), project=args.project,
-                        surface=surface, autonomy=args.autonomy, team_mode=args.team)
+                        surface=surface, autonomy=args.autonomy,
+                        team_mode=bool(team_mode), team_force=bool(team_force))
         print(BOLD(f"JOB {job.id}") + DIM(" (background) — o chat continua utilizável"))
         print(DIM(f"  estado: ai job show {job.id} | logs: ai job logs {job.id}"))
         return 0
@@ -338,7 +351,7 @@ def main(argv=None) -> int:
                      autonomy=Autonomy(args.autonomy), mode="agent",
                      context={"forced_cap": forced_cap,
                               "surface": getattr(args, "surface", "ai"),
-                              "team_mode": 1 if args.team else 0})
+                              "team_mode": team_mode, "team_force": team_force})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
     _render_final(task)

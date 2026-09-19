@@ -148,7 +148,7 @@ class JobManager:
     def submit(self, request: str, *, working_directory: str,
                project: Optional[str] = None, surface: str = "ai",
                autonomy: str = "standard", forced_cap: str = "",
-               team_mode: bool = False) -> Task:
+               team_mode: bool = False, team_force: bool = False) -> Task:
         """Cria a task com execução DEFERIDA e lança o worker desanexado.
         Devolve imediatamente (job_id = task.id) — o chat continua livre.
         `forced_cap` é a MESMA chave de contexto que o caminho síncrono da CLI
@@ -157,18 +157,22 @@ class JobManager:
         osint->OSINT) perderia essa força ao ir para background.
         `team_mode` (missão M8): mesma chave `context['team_mode']` que activa
         o TeamCoordinator no caminho síncrono — um job de equipa é só um Job
-        normal cuja task tem team_mode=1, sem segunda infraestrutura."""
+        normal cuja task tem team_mode=1, sem segunda infraestrutura.
+        `team_force` (missão M9 Fase 10): AUTO por omissão (`team_mode=True,
+        team_force=False`) deixa decide_team() decidir o tamanho; `team_force`
+        pede equipa completa mesmo em pedidos triviais."""
         from .contracts import Autonomy
         task = self.tm.create(request, working_directory=working_directory,
                               project=project, autonomy=Autonomy(autonomy),
                               mode="agent",
                               context={"surface": surface, "job": 1,
                                       "forced_cap": forced_cap,
-                                      "team_mode": 1 if team_mode else 0})
+                                      "team_mode": 1 if team_mode else 0,
+                                      "team_force": 1 if team_force else 0})
         self._spawn_worker(task.id)
         EventLog(self.config.logs_dir, task.id).emit(
             "job.submitted", job_id=task.id, surface=surface, forced_cap=forced_cap,
-            team_mode=1 if team_mode else 0)
+            team_mode=1 if team_mode else 0, team_force=1 if team_force else 0)
         return task
 
     def _spawn_worker(self, task_id: str, env_extra: Optional[dict] = None) -> None:
@@ -417,7 +421,7 @@ def _render(job: dict) -> str:
 def main(argv: list[str]) -> int:
     """CLI `ai job ...` — fina; toda a lógica vive aqui e no TaskManager."""
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print("uso: ai job submit [--cap DOMAIN] [--team] \"<pedido>\" | list | show <id> | logs <id> "
+        print("uso: ai job submit [--cap DOMAIN] [--team|--single] \"<pedido>\" | list | show <id> | logs <id> "
               "| cancel <id> | pause <id> | resume <id> | approve <id> | _run <id>")
         return 2
     config = AgentConfig().ensure()
@@ -425,8 +429,9 @@ def main(argv: list[str]) -> int:
     cmd, rest = argv[0], argv[1:]
     if cmd == "submit":
         cap = ""
-        team = False
-        while rest[:1] == ["--cap"] or rest[:1] == ["--team"]:
+        team_force = False
+        single = False
+        while rest[:1] == ["--cap"] or rest[:1] == ["--team"] or rest[:1] == ["--single"]:
             if rest[0] == "--cap":
                 if len(rest) < 2:
                     print("uso: ai job submit --cap DOMAIN \"<pedido>\"", file=sys.stderr)
@@ -438,15 +443,23 @@ def main(argv: list[str]) -> int:
                     print(f"--cap desconhecido: {cap!r} (válidos: {', '.join(sorted(valid))})",
                           file=sys.stderr)
                     return 2
+            elif rest[0] == "--team":
+                team_force, rest = True, rest[1:]
             else:
-                team, rest = True, rest[1:]
+                single, rest = True, rest[1:]
+        if team_force and single:
+            print("--team e --single são mutuamente exclusivos", file=sys.stderr)
+            return 2
         req = " ".join(rest).strip()
         if not req:
             print("uso: ai job submit \"<pedido>\"", file=sys.stderr)
             return 2
         surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
+        # missão M9 Fase 9/10: AUTO por omissão (team_mode=True, decide_team()
+        # decide o tamanho); --single desliga o Team Kernel; --team força
+        # equipa completa mesmo em pedidos triviais.
         t = jm.submit(req, working_directory=os.getcwd(), surface=surface,
-                     forced_cap=cap.upper(), team_mode=team)
+                     forced_cap=cap.upper(), team_mode=not single, team_force=team_force)
         print(f"JOB {t.id} submetido (background) — o chat continua utilizável.")
         print(f"  estado: ai job show {t.id}")
         return 0

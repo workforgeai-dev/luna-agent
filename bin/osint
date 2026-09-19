@@ -32,7 +32,8 @@ TEAM_FLAG=()
 while true; do
   case "${1:-}" in
     --agent) AGENT_FLAG=(--agent); shift ;;
-    --team) TEAM_FLAG=(--team); shift ;;
+    --team) TEAM_FLAG+=(--team); shift ;;
+    --single) TEAM_FLAG+=(--single); shift ;;
     *) break ;;
   esac
 done
@@ -52,7 +53,7 @@ esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: osint \"<pedido de investigação autorizado>\"  |  osint --agent \"...\"  |  osint --team \"...\""
+  echo "uso: osint \"<pedido de investigação autorizado>\"  |  osint --agent \"...\"  |  osint --team \"...\"  |  osint --single \"...\""
   echo "     osint --background \"...\"  |  osint job submit|list|show|logs|cancel <id>"
   echo "     osint doctor"
   echo "     investigação APENAS dentro do scope autorizado; ver comentário ONLINE/OFFLINE no topo do script."

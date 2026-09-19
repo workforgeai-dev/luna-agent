@@ -46,8 +46,11 @@ def test_cli_main_nao_propaga_excecao_inesperada_de_next_action(monkeypatch, tmp
     monkeypatch.setattr(runtime_mod, "make_plan", lambda llm, req, ctx: ["passo único"])
     monkeypatch.setattr(runtime_mod, "next_action", _boom)
 
-    # --agent força o caminho agêntico (não depende da heurística de wants_chat)
-    rc = cli.main(["--agent", "--no-rag", "--cwd", str(wd), "cria um ficheiro de teste"])
+    # --agent força o caminho agêntico (não depende da heurística de wants_chat);
+    # --single isola o caminho single-agent (M9 Fase 9 tornou o Team Kernel
+    # AUTO por omissão — este teste valida especificamente a robustez do
+    # runtime.next_action monkeypatched, não do team.py::next_action).
+    rc = cli.main(["--agent", "--single", "--no-rag", "--cwd", str(wd), "cria um ficheiro de teste"])
 
     assert isinstance(rc, int)   # main() devolveu normalmente: a excepção NUNCA saiu daqui
     assert rc == 1               # task não completou -> FAILED
@@ -70,13 +73,15 @@ def test_cli_main_processa_task_seguinte_normalmente_depois_do_crash(monkeypatch
     monkeypatch.setattr(runtime_mod, "make_plan", lambda llm, req, ctx: ["passo único"])
     monkeypatch.setattr(runtime_mod, "next_action", _boom)
 
-    rc1 = cli.main(["--agent", "--no-rag", "--cwd", str(wd), "primeira tarefa"])
+    # --single isola o caminho single-agent (M9 Fase 9 tornou o Team Kernel
+    # AUTO por omissão) — este teste valida runtime.next_action, não team.py.
+    rc1 = cli.main(["--agent", "--single", "--no-rag", "--cwd", str(wd), "primeira tarefa"])
     assert rc1 == 1
 
     # restaura um next_action funcional: a task seguinte tem de completar bem
     monkeypatch.setattr(runtime_mod, "next_action",
                         lambda llm, req, plan, reg, hist, **kw: {"done": True, "result": "ok"})
-    rc2 = cli.main(["--agent", "--no-rag", "--cwd", str(wd), "segunda tarefa"])
+    rc2 = cli.main(["--agent", "--single", "--no-rag", "--cwd", str(wd), "segunda tarefa"])
     assert rc2 == 0
 
     cfg = AgentConfig()

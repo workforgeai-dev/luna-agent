@@ -22,8 +22,10 @@ proveniência (nada disto é escrito em LONG_TERM memory).
 from __future__ import annotations
 
 import json
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -47,6 +49,11 @@ MESSAGE_TYPES = ("FINDING", "EVIDENCE", "QUESTION", "WARNING", "CONTRADICTION",
 # orçamento de passos de ferramentas por papel especialista/pesquisador — a
 # equipa tem de caber no max_steps da task partilhada (é o MESMO Task.steps).
 _ROLE_STEP_BUDGET = 6
+
+# orçamento da ronda de deliberação (missão M9 Fase 6) — mais curto que o
+# normal: é uma resposta FOCADA a uma questão/contradição concreta, não um
+# reinício do trabalho do papel.
+_DELIBERATION_BUDGET = 3
 
 # capability (routing.py) -> papel humano-legível para o SPECIALIST
 _CAP_LABEL = {"CODING": "Engenharia de Código", "DATA": "Análise de Dados",
@@ -78,29 +85,115 @@ class AgentMessage:
                 "confidence": self.confidence, "evidence_refs": list(self.evidence_refs)}
 
 
-def decide_team(route, plan) -> list[dict]:
-    """Composição da equipa — DETERMINÍSTICA (sem LLM), a partir da MESMA Route/
-    Plan que o Broker já decidiu (missão M8 §TEAM SIZE). Devolve
-    [{"role","capability"}], sempre PLANNER primeiro e SYNTHESIZER último.
+# capabilities com verificação DETERMINÍSTICA disponível em validation.validate()
+# (pytest/py_compile/media checks) — a ÚNICA justificação aceite para o VERIFIER
+# entrar na equipa (missão M9 Fase 2: "6+ só com benefício mensurável", nunca
+# "a equipa já é grande").
+_DETERMINISTIC_CAPS = ("CODING", "DATA", "CONTENT")
 
-    Regra: mínimo 2 agentes para uma task real; 2-3 NORMAL; 3-5 COMPLEX
-    (>=2 capabilities OU DEEP); VERIFIER só entra quando há benefício mensurável
-    (domínio com verificação determinística disponível, ou equipa >=4)."""
+# capabilities cujo trabalho é fundamentalmente evidência/investigação (RAG,
+# fontes, tools de recon) — usam o papel RESEARCHER em vez de SPECIALIST. Nunca
+# os dois papéis para a MESMA capability (isso era cobertura duplicada, não
+# trabalho complementar: achado da auditoria M9 Fase 1, benchmark M8
+# reasoning/osint a 6-7 agentes sem benefício real).
+_RESEARCH_LIKE_CAPS = ("RESEARCH", "OSINT")
+
+
+def decide_team(route, plan, *, force: bool = False) -> list[dict]:
+    """Composição da equipa — DETERMINÍSTICA (sem LLM), a partir da MESMA Route/
+    Plan que o Broker já decidiu (missão M8 §TEAM SIZE, corrigida na M9 Fase 2).
+    Devolve [{"role","capability"}], sempre PLANNER primeiro e SYNTHESIZER
+    último.
+
+    `force=True` (missão M9 Fase 10, `--team`/`team_force`): pede uma equipa
+    "a sério" mesmo quando o pedido cairia no ramo trivial — nunca colapsa
+    para 3 papéis; útil para debug/teste da colaboração num pedido qualquer.
+    AUTO (`force=False`, omissão desde a Fase 9) deixa o routing decidir.
+
+    Regra: mínimo 2 agentes para uma task real; 2-3 NORMAL; 3-5 COMPLEX (>=2
+    capabilities OU DEEP); VERIFIER só entra quando ALGUMA capability da
+    equipa (não só a primária) tem verificação determinística disponível —
+    nunca só porque a equipa já atingiu um certo tamanho (esse era o bug: o
+    tamanho é CONSEQUÊNCIA da complexidade, não justificação por si só).
+
+    Pedidos TRIVIAIS (missão M9 Fase 11 — "olá", "quanto é 20*30?": nenhum
+    sinal de domínio detectado pelo routing, FAST) colapsam para 3 papéis
+    leves (PLANNER + SPECIALIST + SYNTHESIZER, sem CRITIC/VERIFIER) — nunca
+    para 2 sem SPECIALIST: "route.matched vazio" só significa que nenhuma
+    palavra-chave de domínio bateu, NÃO significa "não precisa de tools" —
+    um pedido como "lê ficheiro.txt e diz-me X" também cai em GENERAL/[] mas
+    exige o loop de ferramentas do SPECIALIST para ler o ficheiro; sem ele o
+    SYNTHESIZER (só LLM, sem tools) responderia às cegas a partir do texto da
+    missão — alucinação por construção (achado real do benchmark M9 Fase 7:
+    o pedido "documents" caiu neste ramo e o par PLANNER+SYNTHESIZER errou
+    porque nunca leu o ficheiro). Team-first não é maximum-agents-always,
+    mas também nunca é "menos trabalho do que o pedido precisa"."""
     caps = list(dict.fromkeys(route.capabilities or ["GENERAL"]))   # ordem preservada, sem duplicados
+    if not force and plan.mode == "FAST" and route.intent == "GENERAL" and not route.matched:
+        return [{"role": "PLANNER", "capability": caps[0]},
+                {"role": "SPECIALIST", "capability": caps[0]},
+                {"role": "SYNTHESIZER", "capability": caps[0]}]
     complex_ = plan.mode == "DEEP" or len(caps) >= 2
     team = [{"role": "PLANNER", "capability": caps[0]}]
-    for cap in caps[:3]:                       # nunca mais de 3 specialists distintos por capability
-        team.append({"role": "SPECIALIST", "capability": cap})
-    if "OSINT" in caps or "RESEARCH" in caps:
-        team.append({"role": "RESEARCHER", "capability": "RESEARCH" if "RESEARCH" in caps else "OSINT"})
+    for cap in caps[:3]:                       # nunca mais de 3 papéis de execução distintos
+        role = "RESEARCHER" if cap in _RESEARCH_LIKE_CAPS else "SPECIALIST"
+        team.append({"role": role, "capability": cap})
     team.append({"role": "CRITIC", "capability": caps[0]})
-    has_deterministic_check = caps[0] in ("CODING", "DATA", "CONTENT")
-    if complex_ and (has_deterministic_check or len(team) >= 4):
-        team.append({"role": "VERIFIER", "capability": caps[0]})
+    deterministic_cap = next((c for c in caps if c in _DETERMINISTIC_CAPS), "")
+    if complex_ and deterministic_cap:
+        team.append({"role": "VERIFIER", "capability": deterministic_cap})
     team.append({"role": "SYNTHESIZER", "capability": caps[0]})
     if len(team) < 2:                          # invariante: nunca menos de 2 para uma task real
         team.append({"role": "CRITIC", "capability": caps[0]})
     return team
+
+
+# -- TEAM WORTH IT? (missão M9 Fase 8) --------------------------------------
+# ranking determinístico dos veredictos de validation.validate() — MESMA escala
+# usada em _round_verifier() para confidence, reutilizada aqui para computar um
+# "verification_gain" comparável entre single-agent e equipa.
+_VERDICT_RANK = {"PASS": 1.0, "EXECUTED": 0.6, "PARTIAL": 0.3, "FAIL": 0.0, "": 0.0}
+
+
+def team_worth_it(*, quality_gain: float, verification_gain: float, completeness_gain: float,
+                   latency_penalty_s: float, resource_cost: float = 0.0) -> dict:
+    """Decisão determinística "TEAM WORTH IT?" (missão M9 Fase 8) — nunca
+    assume que mais agentes = melhor; só compara ganho medido contra custo
+    medido. Fórmula simples e DELIBERADAMENTE explícita (não escondida):
+
+        benefit = quality_gain + verification_gain + completeness_gain
+        cost    = (latency_penalty_s / 10.0) + resource_cost
+        worth_it = benefit > cost
+
+    Cada `*_gain` é uma diferença (equipa - single-agent) numa escala [-1, 1]
+    (ex.: correctness 0/1, verdict rank 0-1, completeness 0-1) — quem chama
+    calcula os deltas a partir de execuções reais (ver
+    `team_worth_it_from_runs`), nunca este função a inventar números.
+    `resource_cost` é tipicamente `team_size - 1` (agentes extra face a
+    single-agent) — proxy directo do custo de RAM/CPU/model-load adicional,
+    não medido aqui porque esta função é pura/sem I/O."""
+    benefit = quality_gain + verification_gain + completeness_gain
+    cost = (latency_penalty_s / 10.0) + resource_cost
+    return {"worth_it": benefit > cost, "benefit": round(benefit, 3), "cost": round(cost, 3),
+            "quality_gain": quality_gain, "verification_gain": verification_gain,
+            "completeness_gain": completeness_gain, "latency_penalty_s": latency_penalty_s,
+            "resource_cost": resource_cost}
+
+
+def team_worth_it_from_runs(single: dict, team: dict) -> dict:
+    """Wrapper de `team_worth_it()` a partir de dois resumos de execução real
+    (mesma forma que `tests/benchmark_quality.py::run_once` devolve:
+    `correct`/`completeness`/`verification_verdict`/`latency_s`/`team_size`) —
+    computa os deltas em vez de exigir que quem chama o faça à mão."""
+    quality_gain = float(team.get("correct", False)) - float(single.get("correct", False))
+    verification_gain = (_VERDICT_RANK.get(team.get("verification_verdict", ""), 0.0)
+                         - _VERDICT_RANK.get(single.get("verification_verdict", ""), 0.0))
+    completeness_gain = float(team.get("completeness", 0.0)) - float(single.get("completeness", 0.0))
+    latency_penalty_s = float(team.get("latency_s", 0.0)) - float(single.get("latency_s", 0.0))
+    resource_cost = max(0, team.get("team_size", 1) - 1)
+    return team_worth_it(quality_gain=quality_gain, verification_gain=verification_gain,
+                         completeness_gain=completeness_gain, latency_penalty_s=latency_penalty_s,
+                         resource_cost=resource_cost)
 
 
 _CRITIC_SYSTEM = (
@@ -110,9 +203,14 @@ _CRITIC_SYSTEM = (
     "concordes por defeito — se não encontrares problemas reais, di-lo "
     "explicitamente em vez de inventar um.\n"
     "Responde SÓ com um array JSON de objectos "
-    '{"message_type":"WARNING"|"CONTRADICTION","content":"...","confidence":0-1}. '
-    "Usa CONTRADICTION só quando dois achados se contradizem de facto "
-    "(inclui os dois lados no content). Array vazio [] se não houver problemas.")
+    '{"message_type":"WARNING"|"CONTRADICTION"|"QUESTION","content":"...",'
+    '"target_role":"SPECIALIST"|"RESEARCHER"|"OPERATOR"|null,"confidence":0-1}. '
+    "Usa CONTRADICTION só quando dois achados se contradizem de facto (inclui "
+    "os dois lados no content, e define target_role com o papel que pode "
+    "resolver). Usa QUESTION quando falta evidência concreta que um papel "
+    "específico poderia fornecer (define target_role) — isso pode abrir uma "
+    "nova ronda de trabalho focada nesse papel, não é retórico. Array vazio "
+    "[] se não houver problemas.")
 
 _SYNTH_SYSTEM = (
     "És o SINTETIZADOR de uma equipa de agentes locais. Produz UMA resposta "
@@ -145,6 +243,11 @@ class TeamCoordinator:
     def __init__(self, runtime, log):
         self.rt = runtime                      # AgentRuntime — reuso, não recriação
         self.log = log
+        # protege o ÚNICO ledger partilhado (task.steps/task.status/store.save)
+        # quando papéis independentes correm em paralelo (missão M9 Fase 4) —
+        # a chamada LENTA (next_action/spec.run) fica FORA do lock, só a
+        # reserva/confirmação/gravação do passo fica dentro.
+        self._lock = threading.Lock()
 
     # -- estado partilhado ----------------------------------------------------
     def _team_state(self, task: Task) -> dict:
@@ -187,92 +290,116 @@ class TeamCoordinator:
 
     # -- papel: loop de ferramentas partilhado (reusa next_action/policy) -----
     def _run_role(self, task: Task, log, *, role: str, capability: str,
-                  focus: str, history: list[dict], budget: int) -> tuple[list[dict], bool]:
+                  focus: str, history: list[dict], budget: int) -> tuple[list[dict], bool, bool]:
         """Um papel corre até `budget` passos do MESMO loop de ferramentas do
         caminho single-agent (next_action + PolicyEngine.decide + spec.run),
         contra o MESMO Task.steps partilhado — não um ledger paralelo. History
         é PRIVADA ao papel até este publicar um FINDING (independência entre
-        papéis: B não vê o raciocínio de A, só o resultado final publicado)."""
+        papéis: B não vê o raciocínio de A, só o resultado final publicado).
+        Devolve (history, cancelled, completed) — `completed=False` quando o
+        orçamento esgotou sem o papel dizer "done" (o chamador pode publicar
+        REQUEST_TOOL em vez de fingir que terminou, missão M9 Fase 3).
+
+        Pode correr em paralelo com outros papéis independentes (missão M9
+        Fase 4, `_round_workers`): a chamada LENTA (`next_action`/`spec.run`,
+        I/O de LLM/tool) corre FORA do `self._lock`; só a reserva do número
+        de passo, a decisão CONFIRM e a gravação em `task.steps`/`store.save`
+        ficam dentro — é aí que está o ÚNICO estado mutável partilhado entre
+        threads. Se outro papel já estiver `WAITING_CONFIRMATION`, este papel
+        recua no início da iteração seguinte em vez de arriscar sobrepor
+        `task.pending_confirmation` (só cabe UM pedido de confirmação de
+        cada vez; um segundo fica para a ronda seguinte)."""
         request = f"[PAPEL: {role} — foco: {focus}] {task.request}"
         wd = Path(task.working_directory).resolve()
-        n0 = len(task.steps)
+        completed = False
         for _ in range(budget):
-            if self._cancelled(task):
-                return history, True
+            with self._lock:
+                if self._cancelled(task):
+                    return history, True, False
+                if task.status == TaskState.WAITING_CONFIRMATION:
+                    return history, False, False
             action = next_action(self.rt.llm, request, task.plan, self.rt.registry,
                                  history, knowledge=self.rt._executor_context(),
                                  task_type=("security" if capability == "SECURITY" else "planning"))
             if action.get("done"):
+                completed = True
                 break
             tool_name = action.get("tool", "")
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
-            n = len(task.steps) + 1
-            step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
-                       tool=tool_name, args=safe_args)
-            if spec is None:
-                step.status = StepStatus.FAILED
-                step.ok = False
-                step.error = f"tool desconhecida: {tool_name}"
-                task.steps.append(step)
-                history.append(self.rt._hist(step))
-                self.rt.store.save(task)
-                continue
-            decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
-            step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
-            log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
-                     decision=decision.decision.value, team_role=role)
-            self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
-                             decision=decision.decision.value, thought=step.description,
-                             team_role=role)
-            if decision.decision == Decision.DENY:
-                step.status, step.ok = StepStatus.BLOCKED, False
-                step.error = "negado pela policy: " + decision.reason
-                task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
-                continue
-            if decision.decision == Decision.CONFIRM:
-                # MESMA semântica do caminho single-agent (_execute()): sem TTY/
-                # background, ConfirmationDeferred é apanhada AQUI (não propaga
-                # para fora do papel) — a task fica WAITING_CONFIRMATION e
-                # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
-                task.status = TaskState.WAITING_CONFIRMATION
-                task.pending_confirmation = {
-                    "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                    "reason": decision.reason,
-                    "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
-                self.rt.store.save(task)
-                try:
-                    approved = self.rt.confirm(step, decision)
-                except ConfirmationDeferred:
-                    task.current_step = n - 1
-                    log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
+            with self._lock:
+                n = len(task.steps) + 1
+                step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
+                           tool=tool_name, args=safe_args)
+                if spec is None:
+                    step.status = StepStatus.FAILED
+                    step.ok = False
+                    step.error = f"tool desconhecida: {tool_name}"
+                    task.steps.append(step)
+                    history.append(self.rt._hist(step))
                     self.rt.store.save(task)
-                    return history, False       # não é cancel; o chamador vê status WAITING_CONFIRMATION
-                task.pending_confirmation = None
-                task.status = TaskState.RUNNING
-                if not approved:
-                    step.status, step.ok = StepStatus.SKIPPED, False
-                    step.error = "não confirmado pelo utilizador"
+                    continue
+                decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
+                step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
+                log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
+                         decision=decision.decision.value, team_role=role)
+                self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                                 decision=decision.decision.value, thought=step.description,
+                                 team_role=role)
+                if decision.decision == Decision.DENY:
+                    step.status, step.ok = StepStatus.BLOCKED, False
+                    step.error = "negado pela policy: " + decision.reason
                     task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
                     continue
-            step.status = StepStatus.RUNNING
-            step.started_at = time.time()
+                if decision.decision == Decision.CONFIRM:
+                    # MESMA semântica do caminho single-agent (_execute()): sem TTY/
+                    # background, ConfirmationDeferred é apanhada AQUI (não propaga
+                    # para fora do papel) — a task fica WAITING_CONFIRMATION e
+                    # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
+                    # A chamada a self.rt.confirm() bloqueia DENTRO do lock — serializa
+                    # de propósito outros papéis a pedir confirmação ao mesmo tempo
+                    # (evita prompts intercalados no mesmo terminal).
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.pending_confirmation = {
+                        "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                        "reason": decision.reason,
+                        "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
+                    self.rt.store.save(task)
+                    try:
+                        approved = self.rt.confirm(step, decision)
+                    except ConfirmationDeferred:
+                        task.current_step = n - 1
+                        log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
+                        self.rt.store.save(task)
+                        return history, False, False   # não é cancel; o chamador vê status WAITING_CONFIRMATION
+                    task.pending_confirmation = None
+                    task.status = TaskState.RUNNING
+                    if not approved:
+                        step.status, step.ok = StepStatus.SKIPPED, False
+                        step.error = "não confirmado pelo utilizador"
+                        task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
+                        continue
+                # reserva o slot ANTES de largar o lock: nenhum outro papel pode
+                # reutilizar este `n` enquanto a tool (potencialmente lenta) corre.
+                step.status = StepStatus.RUNNING
+                step.started_at = time.time()
+                task.steps.append(step)
             try:
                 ok, out, err = spec.run(args, ToolContext(wd, self.rt.config.tool_timeout))
             except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
                 ok, out, err = False, "", f"{type(e).__name__}: {e}"
-            step.finished_at = time.time()
-            step.ok = ok
-            step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
-            step.status = StepStatus.DONE if ok else StepStatus.FAILED
-            task.steps.append(step)
-            task.current_step = len(task.steps)
-            history.append(self.rt._hist(step))
-            self.rt.store.save(task)
+            with self._lock:
+                step.finished_at = time.time()
+                step.ok = ok
+                step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
+                step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                task.current_step = len(task.steps)
+                history.append(self.rt._hist(step))
+                self.rt.store.save(task)
             self.rt.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120],
                              team_role=role)
-        return history, False
+        return history, False, completed
 
     # -- rondas -----------------------------------------------------------------
     def _round_planner(self, task: Task, log, team: list[dict]) -> None:
@@ -291,19 +418,69 @@ class TeamCoordinator:
 
     def _round_workers(self, task: Task, log, team: list[dict]) -> bool:
         """SPECIALIST/RESEARCHER/OPERATOR: cada um com history PRIVADA (não
-        contamina os outros) — publica UM FINDING no fim (independência, §M8)."""
-        for member in team:
-            if member["role"] not in ("SPECIALIST", "RESEARCHER", "OPERATOR"):
-                continue
-            cap = member["capability"]
-            focus = _CAP_LABEL.get(cap, cap)
-            history, cancelled = self._run_role(
-                task, log, role=member["role"], capability=cap, focus=focus,
-                history=[], budget=_ROLE_STEP_BUDGET)
-            if cancelled:
-                return True
-            if task.status == TaskState.WAITING_CONFIRMATION:
-                return False                   # pára a ronda; run() vê o status e devolve
+        contamina os outros) — publica UM FINDING no fim (independência, §M8).
+        Se o orçamento esgotar sem o papel terminar, publica também um
+        REQUEST_TOOL honesto (nunca finge que concluiu, missão M9 Fase 3).
+
+        Papéis independentes correm em PARALELO (missão M9 Fase 4) via
+        `ThreadPoolExecutor` DENTRO deste processo — não é um segundo
+        scheduler, é o MESMO Task/worker já em execução (interactive ou
+        JobManager) a usar threads para trabalho I/O-bound (chamadas LLM/
+        tool). O número de threads simultâneas é limitado por
+        `AgentConfig.team_parallel_workers` (RAM/CPU/UM790). Os FINDINGs só
+        são publicados depois de TODOS terminarem, para preservar a
+        independência (nenhum papel vê o achado de outro a meio do trabalho).
+
+        Se um papel pedir confirmação a meio da ronda paralela, os OUTROS
+        podem já ter terminado com sucesso — o achado deles é sempre
+        publicado (não se perde só porque outro papel ficou pendente,
+        achado real do `verifier` sobre a Fase 4). Numa retoma pós-
+        -confirmação, papéis cujo papel+capability já têm um FINDING
+        publicado NÃO voltam a correr — evita reexecutar tools não-
+        idempotentes (scans, writes) que já tinham terminado com sucesso."""
+        independent = [m for m in team if m["role"] in ("SPECIALIST", "RESEARCHER", "OPERATOR")]
+        if not independent:
+            return False
+        state = self._team_state(task)
+
+        def _focus_of(m):
+            return _CAP_LABEL.get(m["capability"], m["capability"])
+
+        def _already_reported(role, focus):
+            prefix = f"[{focus}]"
+            return any(msg["message_type"] == "FINDING" and msg["role"] == role
+                      and msg["content"].startswith(prefix) for msg in state["messages"])
+
+        pending = [m for m in independent if not _already_reported(m["role"], _focus_of(m))]
+        if not pending:
+            return False                       # retoma: todos os papéis independentes já reportaram
+        max_workers = max(1, min(len(pending), self.rt.config.team_parallel_workers))
+        results: dict[int, tuple[list[dict], bool, bool]] = {}
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {}
+            for idx, member in enumerate(pending):
+                cap = member["capability"]
+                focus = _CAP_LABEL.get(cap, cap)
+                fut = pool.submit(self._run_role, task, log, role=member["role"],
+                                  capability=cap, focus=focus, history=[], budget=_ROLE_STEP_BUDGET)
+                futures[fut] = idx
+            for fut in as_completed(futures):
+                idx = futures[fut]
+                try:
+                    results[idx] = fut.result()
+                except Exception as e:  # noqa: BLE001 - falha de infraestrutura do papel nunca finge sucesso
+                    log.emit("team.role_failed", role=pending[idx]["role"], error=str(e))
+                    results[idx] = ([], False, False)
+        if any(cancelled for _, cancelled, _ in results.values()):
+            return True
+        # publica o achado de TODOS os papéis que terminaram, mesmo que outro
+        # tenha ficado WAITING_CONFIRMATION — só o papel pendente fica sem
+        # FINDING (o seu REQUEST_TOOL/estado incompleto é honesto por si só).
+        for idx, member in enumerate(pending):
+            history, _, completed = results.get(idx, ([], False, False))
+            if not history and not completed:
+                continue                       # este é o papel que ficou à espera de confirmação
+            focus = _CAP_LABEL.get(member["capability"], member["capability"])
             summary = history[-1]["summary"][:600] if history else "(sem acções de ferramenta necessárias)"
             ok_count = sum(1 for h in history if h["ok"])
             self._publish(task, AgentMessage(
@@ -311,6 +488,13 @@ class TeamCoordinator:
                 content=f"[{focus}] {summary}",
                 confidence=0.7 if history and ok_count == len(history) else 0.4,
                 evidence_refs=[f"step:{h['n']}" for h in history if h["ok"]]))
+            if not completed and history:
+                self._publish(task, AgentMessage(
+                    role=member["role"], message_type="REQUEST_TOOL",
+                    content=f"orçamento de {_ROLE_STEP_BUDGET} passos esgotado antes de concluir "
+                            f"[{focus}] — pode precisar de mais passos ou de outro especialista."))
+        if task.status == TaskState.WAITING_CONFIRMATION:
+            return False                       # pára a ronda; run() vê o status e devolve
         self.rt.progress("team_round", round="specialists", status="done")
         return False
 
@@ -322,17 +506,85 @@ class TeamCoordinator:
             task="planning", temperature=0.2)
         for item in _extract_json_array(raw):
             mtype = item.get("message_type")
-            if mtype not in ("WARNING", "CONTRADICTION"):
+            if mtype not in ("WARNING", "CONTRADICTION", "QUESTION"):
                 continue
+            target = item.get("target_role") or ""
+            if target not in ("SPECIALIST", "RESEARCHER", "OPERATOR"):
+                target = ""
             msg = AgentMessage(role="CRITIC", message_type=mtype,
                                content=str(item.get("content", ""))[:1000],
-                               confidence=item.get("confidence"))
+                               confidence=item.get("confidence"),
+                               evidence_refs=[f"target:{target}"] if target else [])
             self._publish(task, msg)
             if mtype == "CONTRADICTION":
                 team = self._team_state(task)
                 team["conflicts"].append({"id": msg.agent_id, "claim": msg.content,
-                                          "status": "OPEN", "resolution": ""})
+                                          "status": "OPEN", "resolution": "", "target_role": target})
         self.rt.progress("team_round", round="critic", status="done")
+
+    # -- deliberação (missão M9 Fase 6): nova ronda quando o Critic levanta uma
+    # QUESTION/CONTRADICTION accionável — nunca resolve por votação; bounded a
+    # UMA ronda extra e a 2 alvos, para não crescer sem limite.
+    def _round_deliberation(self, task: Task, log, team: list[dict]) -> bool:
+        team_state = self._team_state(task)
+        targets: list[tuple[str, str]] = []
+        for m in team_state["messages"]:
+            if m["message_type"] != "QUESTION":
+                continue
+            role = next((r.split(":", 1)[1] for r in m["evidence_refs"] if r.startswith("target:")), "")
+            if role:
+                targets.append((role, m["content"]))
+        for c in team_state["conflicts"]:
+            if c["status"] == "OPEN" and c.get("target_role"):
+                targets.append((c["target_role"], c["claim"]))
+        if not targets:
+            self.rt.progress("team_round", round="deliberation", status="skipped")
+            return False
+        targets = targets[:2]                      # latência previsível: no máx. 2 alvos por ronda
+        self._publish(task, AgentMessage(
+            role="COORDINATOR", message_type="REQUEST_REVIEW",
+            content=f"a pedir revisão adicional a {len(targets)} papel(éis) com base em "
+                    "questões/conflitos em aberto da ronda de crítica"))
+        cap_by_role = {m["role"]: m["capability"] for m in team
+                      if m["role"] in ("SPECIALIST", "RESEARCHER", "OPERATOR")}
+        targets = [(role, question) for role, question in targets if cap_by_role.get(role)]
+        if not targets:
+            self.rt.progress("team_round", round="deliberation", status="skipped")
+            return False
+        # os alvos são independentes entre si (papéis distintos ou perguntas
+        # distintas) — corre em paralelo pela MESMA razão da Fase 4.
+        results: list[tuple[list[dict], bool, bool]] = [None] * len(targets)
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            futures = {}
+            for idx, (role, question) in enumerate(targets):
+                fut = pool.submit(self._run_role, task, log, role=role, capability=cap_by_role[role],
+                                  focus=f"responde a esta questão da revisão: {question}",
+                                  history=[], budget=_DELIBERATION_BUDGET)
+                futures[fut] = idx
+            for fut in as_completed(futures):
+                idx = futures[fut]
+                try:
+                    results[idx] = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    log.emit("team.role_failed", role=targets[idx][0], error=str(e))
+                    results[idx] = ([], False, False)
+        if any(cancelled for _, cancelled, _ in results):
+            return True
+        # publica a EVIDENCE de todos os alvos que terminaram, mesmo que outro
+        # tenha ficado WAITING_CONFIRMATION — mesma razão do _round_workers.
+        for (role, question), (history, _, completed) in zip(targets, results):
+            if not history and not completed:
+                continue                       # este é o alvo que ficou à espera de confirmação
+            summary = history[-1]["summary"][:600] if history else "(sem nova evidência obtida)"
+            self._publish(task, AgentMessage(
+                role=role, message_type="EVIDENCE",
+                content=f"[ronda 2 — em resposta a: {question[:120]}] {summary}",
+                confidence=0.6 if history else 0.3,
+                evidence_refs=[f"step:{h['n']}" for h in history if h["ok"]]))
+        if task.status == TaskState.WAITING_CONFIRMATION:
+            return False
+        self.rt.progress("team_round", round="deliberation", status="done")
+        return False
 
     def _round_verifier(self, task: Task, log) -> None:
         team = self._team_state(task)
@@ -350,7 +602,17 @@ class TeamCoordinator:
             content=f"verificação determinística: {v.verdict} "
                     f"({len(v.checks)} check(s); {'; '.join(v.limitations) or 'sem limitações'})",
             confidence={"PASS": 0.95, "EXECUTED": 0.6, "PARTIAL": 0.3, "FAIL": 0.1}.get(v.verdict, 0.3)))
+        if v.checks:
+            # EVIDENCE distinta da VALIDATION: os checks concretos (nome+ok/fail),
+            # não só o veredicto agregado — dá ao Critic/Synthesizer algo citável.
+            check_summary = "; ".join(
+                f"{c.get('check','?')}={'ok' if c.get('ok') else 'fail'}" for c in v.checks[:10])
+            self._publish(task, AgentMessage(
+                role="VERIFIER", message_type="EVIDENCE",
+                content=f"checks determinísticos: {check_summary}", confidence=0.9))
         # resolve conflitos abertos quando a verificação dá fundamento; nunca por consenso
+        # (missão M8 ANTI-CONSENSUS) — cada resolução é uma DECISION auditável do
+        # Coordinator, não uma mutação silenciosa do dict de conflitos.
         for c in team["conflicts"]:
             if c["status"] != "OPEN":
                 continue
@@ -358,6 +620,10 @@ class TeamCoordinator:
                 c["status"], c["resolution"] = "RESOLVED", f"verificação determinística: {v.verdict}"
             else:
                 c["status"], c["resolution"] = "UNKNOWN", "sem evidência suficiente para resolver"
+            self._publish(task, AgentMessage(
+                role="COORDINATOR", message_type="DECISION",
+                content=f"conflito \"{c['claim'][:100]}\" -> {c['status']}: {c['resolution']}",
+                confidence=0.9 if c["status"] == "RESOLVED" else 0.3))
         self.rt.progress("team_round", round="verification", status="done")
 
     def _round_synthesizer(self, task: Task, log) -> None:
@@ -384,9 +650,16 @@ class TeamCoordinator:
     # -- entrada --------------------------------------------------------------
     def run(self, task: Task, log) -> None:
         route, plan = self.rt._exec_route, self.rt._broker_plan
-        team = decide_team(route, plan)
+        # missão M9 Fase 10: AUTO (omissão) deixa decide_team() decidir o
+        # tamanho da equipa a partir do routing; FORCE (`--team`/`team_force`)
+        # pede uma equipa "a sério" mesmo para pedidos triviais.
+        team = decide_team(route, plan, force=bool(task.context.get("team_force")))
         log.emit("team.assembled", size=len(team), roles=[m["role"] for m in team])
         self.rt.progress("team_assembled", size=len(team), roles=[m["role"] for m in team])
+        # observabilidade honesta (achado M9 Fase 1 Q9): task.agents ficava só
+        # com a string pré-equipa do Broker ("FAST:LOCAL:agents=1") mesmo
+        # quando a equipa real tinha 6-7 papéis — aditivo, não substitui.
+        task.agents.append(f"team:{len(team)}:roles={'+'.join(m['role'] for m in team)}")
         self._round_planner(task, log, team)
         if self._cancelled(task):
             return
@@ -394,6 +667,14 @@ class TeamCoordinator:
             return
         if task.status == TaskState.WAITING_CONFIRMATION:
             return                            # confirmação pendente: pára aqui, sobrevive (M7)
-        self._round_critic(task)
+        # CRITIC só corre quando está mesmo na equipa (missão M9 Fase 11: a
+        # equipa leve de pedidos triviais não tem CRITIC — correr à mesma
+        # seria uma ronda de LLM inteira a criticar "(sem achados ainda)").
+        if any(m["role"] == "CRITIC" for m in team):
+            self._round_critic(task)
+            if self._round_deliberation(task, log, team):
+                return
+            if task.status == TaskState.WAITING_CONFIRMATION:
+                return
         self._round_verifier(task, log)
         self._round_synthesizer(task, log)

@@ -39,6 +39,12 @@ class AgentConfig:
     tool_timeout: int = int(os.environ.get("AI_TOOL_TIMEOUT", "120"))
     max_steps: int = int(os.environ.get("AI_MAX_STEPS", "36"))
     llm_timeout: int = int(os.environ.get("AI_LLM_TIMEOUT", "300"))
+    # tecto de threads concorrentes para papéis independentes de UMA equipa
+    # (missão M9 Fase 4: SPECIALIST/RESEARCHER/OPERATOR sem dependências entre
+    # si, dentro do MESMO processo/Task — não é um segundo scheduler). Baixo
+    # por omissão: são chamadas LLM locais (Ollama) e RAM/VRAM partilhadas
+    # (UM790/placement), não há benefício em disparar dezenas em simultâneo.
+    team_parallel_workers: int = int(os.environ.get("AI_TEAM_PARALLEL", "3"))
     # rede: por omissão o agente é offline-forçado (não consultivo). Só sai para
     # o endpoint LLM local. Tools EXTERNAL são sempre gated por policy.
     allow_external: bool = field(default_factory=lambda: os.environ.get("AI_ALLOW_EXTERNAL", "0") == "1")
