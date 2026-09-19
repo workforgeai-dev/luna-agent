@@ -88,6 +88,11 @@ class AgentRuntime:
             task.context.setdefault("surface", surface)
             self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
             general_m, security_m = resolve_models(self.config)   # catalog -> broker
+            # fecha o circuito: general/security do catálogo passam a ser o modelo
+            # REALMENTE usado pelo LLM (planning/security), não só o valor logado
+            # em task.model/exec_plan. Sem isto, promover PRIMARY no catálogo não
+            # mudava o que corria em produção (achado da auditoria LUNA Fase 0).
+            self.llm.set_model_overrides({"planning": general_m, "security": security_m})
             _plan = decide(self._exec_route, general=general_m, security=security_m,
                            text=task.request, surface=surface)
             task.model = _plan.model

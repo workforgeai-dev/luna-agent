@@ -29,8 +29,18 @@ class LLMError(RuntimeError):
 class LLM:
     def __init__(self, config: AgentConfig):
         self.config = config
+        self._overrides: dict[str, str] = {}
+
+    def set_model_overrides(self, overrides: dict[str, str]) -> None:
+        """Modelo por task-type que vence o AgentConfig (fio catalog -> broker ->
+        aqui). Chamado pelo runtime a cada `run()`, nunca muta `self.config` —
+        assim resolve_models()/model_overrides_from_catalog() continuam a poder
+        distinguir "config default" de "utilizador definiu" entre tasks."""
+        self._overrides = dict(overrides)
 
     def model_for(self, task: str) -> str:
+        if task in self._overrides:
+            return self._overrides[task]
         return {
             "general": self.config.model_general,
             "planning": self.config.model_planner,

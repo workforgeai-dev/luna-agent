@@ -179,10 +179,10 @@ def test_runtime_uses_forced_cap_from_context():
     from agent.taskmanager import TaskManager
     import agent.runtime as rt_mod
 
+    orig = (rt_mod.make_plan, rt_mod.next_action)
     rt_mod.make_plan = lambda llm, request, context: ["p"]
     rt_mod.next_action = lambda llm, request, plan, registry, history, **kw: \
         {"thought": "fim", "done": True, "result": "ok"}
-    orig = (rt_mod.make_plan, rt_mod.next_action)
     try:
         with tempfile.TemporaryDirectory() as td:
             cfg = AgentConfig(state_root=Path(td) / "state")
@@ -243,6 +243,53 @@ def test_catalog_drives_model_in_real_runtime():
                 assert done.context["exec_plan"]["model"] == "catalog-runtime-proof:1b"
     finally:
         rt_mod.make_plan, rt_mod.next_action = orig_plan, orig_next
+
+
+def test_catalog_model_reaches_real_llm_call():
+    """Regressão do achado mais grave da auditoria LUNA Fase 0: resolve_models()
+    alimentava só task.model/exec_plan (logging), mas LLM.model_for() lia
+    AgentConfig directamente, nunca o override do catálogo -- promover um
+    modelo a PRIMARY não mudava o modelo REALMENTE chamado no planner/executor.
+    Este teste espia LLM.complete() (não só o resultado persistido) e falha se
+    o modelo passado ao LLM divergir do catálogo."""
+    import json
+    import os
+    import tempfile
+    from unittest import mock
+    from agent.config import AgentConfig
+    from agent.taskmanager import TaskManager
+    import agent.llm as llm_mod
+
+    calls = []
+
+    def spy_complete(self, messages, task="general", **kw):
+        calls.append((task, self.model_for(task)))
+        if len(calls) == 1:
+            return "1. responde directamente ao pedido"
+        return json.dumps({"thought": "fim", "done": True, "result": "ok"})
+
+    with tempfile.TemporaryDirectory() as td:
+        catalog_path = Path(td) / "catalog.json"
+        catalog_path.write_text(json.dumps({"version": 1, "updated": "test", "models": [
+            {"id": "catalog-llm-proof:1b", "version": "1", "quantization": "Q4_K",
+             "node": "LAPTOP", "capabilities": ["GENERAL"], "latency": "n/a",
+             "quality": "n/a", "memory_gb": 1, "status": "PRIMARY", "source": "test fixture"},
+        ]}))
+        env = dict(os.environ)
+        env.pop("AI_MODEL_GENERAL", None)
+        env["AI_MODEL_CATALOG"] = str(catalog_path)
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(llm_mod.LLM, "complete", spy_complete):
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            cfg.mcp_enabled = False
+            cfg.rag_enabled = False
+            tm = TaskManager(cfg)
+            task = tm.create("qual é a capital de Portugal?", working_directory=td)
+            tm.run(task, confirm=lambda step, decision: True)
+
+    assert calls, "LLM.complete nunca foi chamado"
+    assert all(model == "catalog-llm-proof:1b" for _, model in calls), (
+        f"modelo real do LLM não reflecte o catálogo: {calls}")
 
 
 def test_catalog_never_overrides_explicit_model_override():

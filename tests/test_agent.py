@@ -16,6 +16,17 @@ from agent.runtime import AgentRuntime
 from agent.subagents import SubAgentRouter
 from agent.tools import build_registry, classify_command, effective_risk
 
+# make_runtime() monkeypatcha rt.make_plan/rt.next_action globalmente e nunca
+# restaura (nenhum teste deste módulo precisa dos reais). Sem isto, o leak
+# sobrevive ao módulo e contamina qualquer ficheiro de teste que corra a
+# seguir (ordem alfabética: test_broker.py) e espere o make_plan/next_action
+# REAIS — descoberto ao adicionar test_catalog_model_reaches_real_llm_call.
+_ORIG_MAKE_PLAN, _ORIG_NEXT_ACTION = rt.make_plan, rt.next_action
+
+
+def tearDownModule():
+    rt.make_plan, rt.next_action = _ORIG_MAKE_PLAN, _ORIG_NEXT_ACTION
+
 
 def make_runtime(tmp, actions, confirm_return=False, confirm_record=None, plan=("passo",)):
     """Constrói um runtime com next_action/make_plan mockados."""
