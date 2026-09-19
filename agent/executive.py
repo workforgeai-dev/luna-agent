@@ -1,0 +1,316 @@
+"""LUNA EXECUTIVE (missão M10): estado cognitivo estruturado da missão, ACIMA
+da execução existente — nunca a substitui. Coordena TaskManager/AgentRuntime/
+TeamCoordinator/Broker/PolicyEngine; não é um segundo scheduler, um segundo
+sistema de plano, de validação ou de memória.
+
+Vive em `task.context["executive"]` — mesmo padrão de `task.context["team"]`
+em agent/team.py (auditoria M10 Fase 0: é o artefacto mais próximo que já
+existe). Desaparece com o lifecycle da Task; memória de longo prazo continua
+exclusivamente em agent/memory.py, sujeita à sua própria governance — este
+módulo NUNCA escreve lá (missão M10 Fase 4).
+
+Campos deliberadamente mínimos (missão M10 Fase 1): só o que a auditoria
+mostrou estar em falta. NÃO duplicados aqui, porque já existem noutro lado
+e o Executive lê-os por referência: `plan` (Task.plan), `decisions` (por
+passo em Step.decision; do broker em task.context["exec_plan"]), `evidence`
+(Step.output/task.context["retrieved_sources"]), `validation` (Task.validation),
+`models_used`/`tools_used` (Task.agents/Task.model/Task.tools).
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+GOAL_CONFIDENCE = ("KNOWN", "INFERRED", "AMBIGUOUS", "UNKNOWN")
+UNCERTAINTY = ("KNOWN", "SUPPORTED", "INFERRED", "UNCERTAIN", "UNKNOWN", "CONFLICTING")
+COMPLETION_STATE = ("IN_PROGRESS", "COMPLETE", "PARTIAL", "BLOCKED", "FAILED",
+                    "UNCERTAIN", "CONFLICTING")
+
+# success criteria mínimos por domínio (routing.py::Route.intent) — missão M10
+# Fase 3. Determinístico, sem LLM (Fase 22: preferir lógica determinística
+# quando chega). Não inventa um segundo critério de verificação: só NOMEIA,
+# antes da execução, o que agent/validation.py::validate() já vai medir
+# objectivamente depois (pytest/py_compile/media checks/passos sem falha).
+_SUCCESS_CRITERIA_BY_DOMAIN = {
+    "CODING": ["testes automatizados passam", "comportamento pedido funciona"],
+    "DATA": ["cálculo/validação de dados confirmado de forma independente"],
+    "RESEARCH": ["perguntas necessárias respondidas", "fontes verificáveis citadas"],
+    "DOCS": ["artefacto existe", "conteúdo validado contra o pedido"],
+    "SECURITY": ["análise pedida concluída", "achados validados"],
+    "OSINT": ["achados verificáveis, com proveniência"],
+    "CONTENT": ["artefacto de media existe e decodifica correctamente"],
+}
+_DEFAULT_SUCCESS_CRITERIA = ["execução concluída sem falhas não corrigidas"]
+
+# Task.status -> completion_state quando a task termina (missão M10 Fase 15,
+# versão mínima: só REFLECTE a decisão já tomada por runtime.py/validation.py,
+# nunca decide sozinho — evita um segundo sistema de stop conditions).
+_VERDICT_TO_COMPLETION = {"PASS": "COMPLETE", "EXECUTED": "COMPLETE",
+                          "PARTIAL": "PARTIAL", "FAIL": "FAILED"}
+
+
+@dataclass
+class ExecutiveState:
+    goal: str = ""
+    goal_confidence: str = "UNKNOWN"           # KNOWN|INFERRED|AMBIGUOUS|UNKNOWN
+    success_criteria: list[str] = field(default_factory=list)
+    open_questions: list[str] = field(default_factory=list)
+    uncertainty: str = "UNKNOWN"               # ver UNCERTAINTY
+    completion_state: str = "IN_PROGRESS"      # ver COMPLETION_STATE
+    current_phase: str = "PLANNING"
+    next_action: str = ""
+    recovery_actions: list[dict] = field(default_factory=list)
+    last_updated: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ExecutiveState":
+        known = set(cls.__dataclass_fields__)
+        return cls(**{k: v for k, v in (d or {}).items() if k in known})
+
+
+def state(task) -> dict:
+    """Estado partilhado em task.context['executive'] — mesmo padrão de
+    agent/team.py::_team_state. Cria com omissões na primeira leitura."""
+    return task.context.setdefault("executive", ExecutiveState().to_dict())
+
+
+def establish_goal(task, route) -> dict:
+    """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
+    USER GOAL (interpretação, com confiança marcada). Determinístico — a
+    força do sinal de routing já disponível é o único critério, sem chamada
+    LLM extra só para isto (Fase 22)."""
+    from .knowledge import redact_secrets
+    st = state(task)
+    # Fase 23: o goal é um NOVO caminho de exibição (--verbose, Fase 18) do
+    # texto do pedido — redige segredos colados por engano, mesma função já
+    # usada para logs/erros. task.request em si não é tocado (continua fonte
+    # única e intacta; isto é só a cópia derivada para o Executive State).
+    st["goal"] = redact_secrets(task.request)
+    if route.forced or route.matched:
+        st["goal_confidence"] = "KNOWN"        # sinal textual ou domínio forçado explícito
+    elif route.intent and route.intent != "GENERAL":
+        st["goal_confidence"] = "INFERRED"     # capability implícita, sem sinal literal
+    elif task.request.strip():
+        st["goal_confidence"] = "AMBIGUOUS"    # GENERAL sem nenhum sinal: pedido em aberto
+    else:
+        st["goal_confidence"] = "UNKNOWN"
+    st["success_criteria"] = list(_SUCCESS_CRITERIA_BY_DOMAIN.get(route.intent, _DEFAULT_SUCCESS_CRITERIA))
+    # missão M10 Fase 9: pedido AMBÍGUO/UNKNOWN é informação em falta que
+    # MATERIALMENTE afecta o resultado — marcado como open_question em vez de
+    # perguntado ao utilizador de imediato. Não existe hoje um mecanismo de
+    # pergunta interactiva a meio da task (nenhuma tool "ask_user"); a ordem
+    # de recuperação autónoma preferencial (ficheiros locais > memória >
+    # projecto > RAG > tools locais > tools autorizadas > web) já é a ordem
+    # natural do loop ReAct existente (PolicyEngine exige CONFIRM para
+    # tools EXTERNAL/web, nunca para leitura local) — não duplicado aqui.
+    # Ficará por resolver autonomamente durante a execução; se continuar por
+    # resolver no fim, sync_completion_from_task() nunca marca COMPLETE em
+    # silêncio (Fase 17).
+    if st["goal_confidence"] in ("AMBIGUOUS", "UNKNOWN") and task.request.strip():
+        note = ("pedido " + ("ambíguo" if st["goal_confidence"] == "AMBIGUOUS" else "vazio") +
+                " — sem sinal de domínio claro; a interpretar com a informação disponível")
+        if note not in st["open_questions"]:
+            st["open_questions"].append(note)
+    st["last_updated"] = time.time()
+    return st
+
+
+def assess_uncertainty(task) -> str:
+    """Missão M10 Fase 10: incerteza estruturada, derivada do que JÁ existe
+    (conflitos da equipa, confiança do goal, veredicto de validate()) — nunca
+    um número de confiança inventado sem base real. Ordem de severidade:
+    conflito aberto > goal desconhecido > goal ambíguo/pergunta em aberto >
+    veredicto de validação."""
+    st = state(task)
+    conflicts = (task.context.get("team") or {}).get("conflicts", [])
+    if any(c.get("status") == "OPEN" for c in conflicts):
+        return "CONFLICTING"
+    if st.get("goal_confidence") == "UNKNOWN":
+        return "UNKNOWN"
+    if st.get("goal_confidence") == "AMBIGUOUS" or st.get("open_questions"):
+        return "UNCERTAIN"
+    verdict = (task.validation or {}).get("verdict", "")
+    return {"PASS": "KNOWN", "EXECUTED": "SUPPORTED", "PARTIAL": "INFERRED",
+           "FAIL": "UNCERTAIN"}.get(verdict, st.get("uncertainty", "UNKNOWN"))
+
+
+# risco (agent/contracts.py::RiskLevel, decidido pelo PolicyEngine) -> razão
+# de atenção humana (missão M10 Fase 16). Só classifica o que a policy JÁ
+# decidiu — nunca uma segunda regra de permissão.
+_ATTENTION_REASON_BY_RISK = {"DESTRUCTIVE": "irreversible-action",
+                             "PRIVILEGED": "policy-required", "EXTERNAL": "policy-required"}
+
+
+def attention_reason(task) -> str:
+    """Missão M10 Fase 16: classifica PORQUE a task está a pedir atenção
+    humana — lê Step.risk/pending_confirmation já decididos pelo
+    PolicyEngine (nunca inventa uma regra de permissão nova). 'material-
+    ambiguity'/'unresolvable-uncertainty' vêm do próprio Executive State
+    (open_questions/uncertainty), nunca da policy. String vazia quando não
+    há nenhuma razão para interromper — a task pode continuar sozinha."""
+    pc = task.pending_confirmation or {}
+    if pc:
+        return _ATTENTION_REASON_BY_RISK.get(pc.get("risk", ""), "policy-required")
+    st = state(task)
+    if st.get("uncertainty") == "CONFLICTING":
+        return "unresolvable-uncertainty"
+    if st.get("open_questions"):
+        return "material-ambiguity"
+    return ""
+
+
+def should_stop(task) -> tuple[bool, str]:
+    """Missão M10 Fase 15: pergunta directa — a LUNA deve parar agora? Não
+    decide nada novo: lê TaskState.terminal (o mecanismo real de paragem já
+    em runtime.py) + completion_state já sincronizado por
+    sync_completion_from_task(). Os únicos loops de reparação (_self_review/
+    _round_deliberation) já são bounded por desenho (uma ronda, orçamento de
+    passos) — isto só torna a razão de parar visível, nunca continua "porque
+    ainda pode melhorar"."""
+    from .contracts import TaskState
+    if task.status.terminal:
+        return True, state(task).get("completion_state", "COMPLETE")
+    if task.status == TaskState.WAITING_CONFIRMATION:
+        return True, "BLOCKED"
+    return False, "IN_PROGRESS"
+
+
+def quality_gate_summary(task) -> dict:
+    """Missão M10 Fase 17: resumo agregado do quality gate — NUNCA decide
+    COMPLETED/FAILED (isso continua exclusivamente em AgentRuntime.run(), a
+    partir de agent/validation.py::validate()). Só reflecte num único sítio
+    os sinais que já existem: veredicto de validate(), completion_state,
+    uncertainty, success_criteria declarados à partida (Fase 3). Sem segundo
+    sistema de validação."""
+    st = state(task)
+    validation = task.validation or {}
+    return {
+        "goal_satisfied": st.get("completion_state") == "COMPLETE",
+        "success_criteria": list(st.get("success_criteria", [])),
+        "validation_verdict": validation.get("verdict", ""),
+        "uncertainty": st.get("uncertainty", "UNKNOWN"),
+        "open_questions": list(st.get("open_questions", [])),
+        "unresolved_checks": [c.get("detail", c.get("check", "")) for c in validation.get("checks", [])
+                              if not c.get("ok", True)],
+    }
+
+
+def required_capabilities(task) -> list[str]:
+    """Missão M10 Fase 14: o Executive só DECLARA/LÊ capabilities já resolvidas
+    por agent/routing.py::route() (persistidas em task.context['routed'] por
+    AgentRuntime.run(), antes de qualquer plano) — nunca escolhe modelo, nunca
+    reimplementa routing. Model/placement continuam exclusivamente resolvidos
+    por agent/broker.py::decide() (task.context['exec_plan']); tool/permissão
+    continuam exclusivamente em agent/tools.py/agent/policy.py."""
+    return list((task.context.get("routed") or {}).get("capabilities", []))
+
+
+def execution_strategy(task) -> dict:
+    """Missão M10 Fase 13: LEITURA do que o Broker/decide_team()/JobManager já
+    decidiram — nunca uma segunda decisão. As 8 categorias do brief (DIRECT/
+    LIGHT TEAM/SPECIALIST TEAM/DEEP TEAM/BACKGROUND JOB/INTERACTIVE/OFFLINE/
+    ONLINE) não são mutuamente exclusivas: são 3 eixos independentes já
+    decididos algures — composition (Broker + decide_team), mode (JobManager),
+    placement (Broker). `decide_team()` continua o único sítio que decide
+    composição; NENHUM sinal novo (uncertainty/ambiguity/conflicting-evidence/
+    task-impact/compute) foi adicionado à sua decisão nesta missão — a M9 já
+    mediu que os 7 workloads testados não mostraram ganho mensurável ao
+    activar equipas maiores, e esta missão não repete essa aposta sem provar
+    primeiro que vale o custo (ver Fase 22)."""
+    exec_plan = task.context.get("exec_plan") or {}
+    mode = exec_plan.get("mode", "")
+    n_roles = len((task.context.get("team") or {}).get("agents") or []) or exec_plan.get("agents", 1)
+    if not task.context.get("team_mode"):
+        composition = "DIRECT"
+    elif n_roles <= 3:
+        composition = "LIGHT_TEAM"
+    elif mode == "DEEP":
+        composition = "DEEP_TEAM"
+    else:
+        composition = "SPECIALIST_TEAM"
+    return {
+        "composition": composition,
+        "mode": "BACKGROUND_JOB" if task.context.get("job") else "INTERACTIVE",
+        "placement": "OFFLINE" if exec_plan.get("placement", "LOCAL") == "LOCAL" else "ONLINE",
+    }
+
+
+def plan_progress(task) -> dict:
+    """Missão M10 Fase 11: leitura agregada do progresso — NÃO um estado novo
+    persistido (Task.plan/Task.steps continuam a ser a fonte única; auditoria
+    M10 Fase 0 confirmou que o resume já usa campos estruturados, nunca
+    transcript). Os itens de Task.plan são texto solto do planner
+    (agent/planner.py), sem correspondência garantida 1:1 com Task.steps (uma
+    tool call pode cobrir vários itens do plano ou vice-versa) — por isso só
+    reporta CONTAGENS reais, nunca uma correspondência item-a-item inventada."""
+    steps = task.steps
+    return {
+        "plan_items": len(task.plan),
+        "steps_total": len(steps),
+        "steps_done": sum(1 for s in steps if s.status.value == "DONE"),
+        "steps_failed_unrecovered": sum(1 for s in steps if s.ok is False and s.status.value == "FAILED"),
+        "blocked": task.pending_confirmation is not None,
+    }
+
+
+def record_replan(task, *, reason: str) -> None:
+    """Missão M10 Fase 12: torna visível que uma ronda de reparação/
+    replaneamento ocorreu — NÃO decide nem executa nada (isso continua em
+    AgentRuntime._self_review() e agent/team.py::_round_deliberation(), que já
+    preservam trabalho concluído/evidência válida por desenho, nunca reiniciam
+    do zero). Só regista, para observabilidade e para o quality gate saber que
+    o resultado final passou por pelo menos uma correcção."""
+    st = state(task)
+    st["recovery_actions"].append({"reason": reason[:200], "ts": time.time()})
+    st["last_updated"] = time.time()
+
+
+def update_phase(task, phase: str, *, next_action: str = "") -> None:
+    st = state(task)
+    st["current_phase"] = phase
+    if next_action:
+        st["next_action"] = next_action
+    st["last_updated"] = time.time()
+
+
+def sync_completion_from_task(task) -> None:
+    """Missão M10 Fase 15 (versão mínima): traduz TaskState + veredicto de
+    validate() para completion_state — nunca decide por si, só espelha a
+    decisão já tomada em runtime.py/validation.py (sem segundo gate).
+
+    O downgrade CONFLICTING/UNCERTAIN só se aplica quando completion_state
+    partiu de COMPLETE (verdict PASS/EXECUTED) — para PARTIAL/FAILED não há
+    "COMPLETE em silêncio" a mascarar, por isso completion_state fica como
+    está. `uncertainty` (abaixo, incondicional) continua a reflectir
+    CONFLICTING correctamente em qualquer veredicto."""
+    from .contracts import TaskState
+    st = state(task)
+    verdict = (task.validation or {}).get("verdict", "")
+    if task.status == TaskState.COMPLETED:
+        st["completion_state"] = _VERDICT_TO_COMPLETION.get(verdict, "COMPLETE")
+        # Nunca COMPLETE em silêncio com ambiguidade/conflito por resolver.
+        # Mesma ordem de severidade de assess_uncertainty(): conflito aberto
+        # (Fase 15, sem VERIFIER para o resolver com evidência determinística)
+        # pesa mais do que uma pergunta em aberto (Fase 9/17) — por isso o
+        # conflito é verificado primeiro, independentemente do resultado do
+        # downgrade anterior.
+        if st["completion_state"] == "COMPLETE":
+            conflicts = (task.context.get("team") or {}).get("conflicts", [])
+            if any(c.get("status") == "OPEN" for c in conflicts):
+                st["completion_state"] = "CONFLICTING"
+            elif st.get("open_questions"):
+                st["completion_state"] = "UNCERTAIN"
+    elif task.status == TaskState.FAILED:
+        st["completion_state"] = "FAILED"
+    elif task.status in (TaskState.WAITING_CONFIRMATION, TaskState.PAUSED):
+        st["completion_state"] = "BLOCKED"
+    elif task.status == TaskState.CANCELLED:
+        st["completion_state"] = "BLOCKED"
+    else:
+        st["completion_state"] = "IN_PROGRESS"
+    st["uncertainty"] = assess_uncertainty(task)
+    st["last_updated"] = time.time()

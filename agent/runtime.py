@@ -111,6 +111,8 @@ class AgentRuntime:
             task.tools = list(self.registry)
             # observabilidade de routing: a rota fica na task + no event log
             task.context["routed"] = self._exec_route.to_dict()
+            from .executive import establish_goal
+            establish_goal(task, self._exec_route)
             log.emit("task.routed", **task.context["routed"])
             log.emit("task.plan_decided", **_plan.to_dict())   # decisão do broker auditável
             log.emit("task.created", request=task.request, wd=task.working_directory,
@@ -185,6 +187,9 @@ class AgentRuntime:
             task.updated_at = time.time()
             if task.status.terminal:
                 task.finished_at = time.time()
+            if isinstance(task.context, dict) and "executive" in task.context:
+                from .executive import sync_completion_from_task
+                sync_completion_from_task(task)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -195,6 +200,9 @@ class AgentRuntime:
     # -- fases --------------------------------------------------------------
     def _plan(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.PLANNING
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import update_phase
+            update_phase(task, "PLANNING")
         task.started_at = task.started_at or time.time()
         self.progress("planning")
         project_id = task.project or default_project_id(Path(task.working_directory))
@@ -220,6 +228,21 @@ class AgentRuntime:
         task.context.update({"project_tree_len": len(ctx.get("project_tree", "")),
                              "context": meta,
                              "retrieved_sources": ctx.get("retrieved_sources", [])})
+        # Context Compiler (missão M10 Fase 5-8): organiza o que gather() já
+        # recolheu em tiers com orçamento GLOBAL consciente do modelo — só
+        # observabilidade/proveniência por agora, não substitui `ctx` (o que
+        # realmente vai para o LLM continua a ser o de sempre, sem mudar
+        # comportamento sem medir primeiro, mesma disciplina da missão M9).
+        from .executive import state as executive_state
+        from .context_compiler import compile_context
+        compiled = compile_context(executive_state(task), ctx,
+                                   budget_tokens=self.config.executive_context_budget_tokens)
+        if compiled.dropped:
+            log.emit("context.budget_dropped", dropped=compiled.dropped,
+                     est_tokens=compiled.est_tokens, budget_tokens=compiled.budget_tokens)
+        task.context["executive"]["context_budget"] = {
+            "est_tokens": compiled.est_tokens, "budget_tokens": compiled.budget_tokens,
+            "n_dropped": len(compiled.dropped), "dropped": compiled.dropped}
         self.progress("rag", meta=meta, model=task.model)
         # task_type via contexto (compatível com stubs de teste de make_plan)
         ctx["_task_type"] = _llm_task_for(self._exec_route.intent)
@@ -234,6 +257,9 @@ class AgentRuntime:
 
     def _execute(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.RUNNING
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import update_phase
+            update_phase(task, "EXECUTING")
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
         history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
         n = len(task.steps)
@@ -381,6 +407,9 @@ class AgentRuntime:
 
     def _validate(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.VALIDATING
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import update_phase
+            update_phase(task, "VALIDATING")
         log.emit("validation.started")
         self.progress("validating")
         v = validate(task, Path(task.working_directory).resolve())
@@ -415,6 +444,9 @@ class AgentRuntime:
             return
         log.emit("review.started", verdict=verdict, budget=budget)
         self.progress("review", verdict=verdict)
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import record_replan
+            record_replan(task, reason=f"self-review: veredicto {verdict}")
         n0 = len(task.steps)
         self._execute(task, log)              # continua no mesmo orçamento de passos
         if len(task.steps) > n0:

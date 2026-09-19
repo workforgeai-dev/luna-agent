@@ -184,8 +184,14 @@ class ContextProvider:
                 keep.append(c)
             deduped.append((label, keep, cap))
 
+        # tier (missão M10 Fase 6): MEMÓRIA/DOCUMENTO são curados por projeto
+        # (WARM); RAG é conhecimento partilhado mais amplo (COLD). Etiqueta só
+        # o que já foi recolhido — não recalcula nem reordena a precedência.
+        _TIER = {"MEMÓRIA": "WARM", "DOCUMENTO": "WARM", "RAG": "COLD"}
+
         parts: list[str] = []
         sources: list[dict] = []
+        tiered: list[dict] = []
         budget = self.max_total_chars
         # ordem = precedência; cada fonte tem o seu sub-limite de chunks
         for label, chunks, cap in deduped:
@@ -196,8 +202,13 @@ class ContextProvider:
             block, src = select_context(chunks[:cap], max_chars=budget, max_chunks=cap)
             if not block:
                 break
-            parts.append(f"### {label}\n{fence_untrusted(block)}")
+            fenced = fence_untrusted(block)
+            parts.append(f"### {label}\n{fenced}")
             sources.extend(src)
+            # texto SEMPRE com a valla anti-prompt-injection aplicada (mesmo
+            # texto usado em `parts`) — nunca um bloco "cru" que possa vir a
+            # ser injectado sem fence por quem reusar `tiered` (M10 Fase 24).
+            tiered.append({"tier": _TIER.get(label, "COLD"), "label": label, "text": fenced, "sources": src})
             budget -= len(block)
             if budget <= 0:
                 break
@@ -206,6 +217,7 @@ class ContextProvider:
             "project_tree": self.project_tree(),
             "knowledge_block": "\n\n".join(parts),
             "retrieved_sources": sources,
+            "tiered": tiered,
             "context_meta": {"project_id": self.project_id, "memory": mem_meta,
                              "documents": doc_meta, "rag": rag_meta,
                              "n_selected": len(sources)},

@@ -110,7 +110,48 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
     return progress
 
 
-def _render_final(task: Task):
+def _render_executive(task: Task) -> None:
+    """Missão M10 Fase 18: vista do Executive State em --verbose — goal/fase/
+    estratégia/incerteza/próximo passo. Nunca chain-of-thought (só o que já
+    está em task.context['executive'], estruturado, sem o `thought` privado
+    de cada passo)."""
+    from .executive import (attention_reason, execution_strategy, plan_progress,
+                            quality_gate_summary, required_capabilities)
+    st = task.context.get("executive") if isinstance(task.context, dict) else None
+    if not st:
+        return
+    strategy = execution_strategy(task)
+    progress = plan_progress(task)
+    print(BOLD("\nLUNA EXECUTIVE"))
+    print(f"  Goal: {DIM(st.get('goal', ''))} "
+          f"({st.get('goal_confidence', 'UNKNOWN')})")
+    print(f"  Fase: {st.get('current_phase', '')}   "
+          f"Estratégia: {strategy['composition']}/{strategy['mode']}/{strategy['placement']}")
+    caps = required_capabilities(task)
+    if caps:
+        print("  Capacidades: " + ", ".join(caps))
+    if st.get("success_criteria"):
+        print("  Critérios de sucesso: " + "; ".join(st["success_criteria"]))
+    print(f"  Incerteza: {st.get('uncertainty', 'UNKNOWN')}   "
+          f"Conclusão: {st.get('completion_state', 'IN_PROGRESS')}")
+    print(f"  Progresso: {progress['steps_done']}/{progress['steps_total']} passos"
+          + (f", {progress['steps_failed_unrecovered']} por recuperar"
+             if progress["steps_failed_unrecovered"] else ""))
+    unresolved = quality_gate_summary(task)["unresolved_checks"]
+    if unresolved:
+        print("  Verificações por resolver: " + "; ".join(unresolved))
+    if st.get("open_questions"):
+        print("  Questões em aberto: " + "; ".join(st["open_questions"]))
+    attention = attention_reason(task)
+    if attention:
+        print(f"  Atenção humana: {attention}")
+    if st.get("recovery_actions"):
+        print(f"  Correcções aplicadas: {len(st['recovery_actions'])}")
+    if st.get("next_action"):
+        print(f"  Próximo: {st['next_action']}")
+
+
+def _render_final(task: Task, *, verbose: bool = False):
     print()
     status = task.status.value
     v = (task.validation or {}).get("verdict", "")
@@ -145,6 +186,8 @@ def _render_final(task: Task):
         print(RED("\nErros:"))
         for e in task.errors[:5]:
             print(f"  {e}")
+    if verbose:
+        _render_executive(task)
 
 
 def _route_line(request: str, forced: str = "") -> None:
@@ -279,7 +322,7 @@ def main(argv=None) -> int:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
             return 1
         print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
-        _render_final(task)
+        _render_final(task, verbose=args.verbose)
         return 0 if task.status == TaskState.COMPLETED else 1
 
     request = " ".join(args.request).strip()
@@ -354,7 +397,7 @@ def main(argv=None) -> int:
                               "team_mode": team_mode, "team_force": team_force})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
-    _render_final(task)
+    _render_final(task, verbose=args.verbose)
     return 0 if task.status == TaskState.COMPLETED else 1
 
 

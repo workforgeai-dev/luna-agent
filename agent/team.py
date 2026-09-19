@@ -545,6 +545,9 @@ class TeamCoordinator:
             role="COORDINATOR", message_type="REQUEST_REVIEW",
             content=f"a pedir revisão adicional a {len(targets)} papel(éis) com base em "
                     "questões/conflitos em aberto da ronda de crítica"))
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import record_replan
+            record_replan(task, reason=f"deliberação: {len(targets)} papel(éis) reabertos")
         cap_by_role = {m["role"]: m["capability"] for m in team
                       if m["role"] in ("SPECIALIST", "RESEARCHER", "OPERATOR")}
         targets = [(role, question) for role, question in targets if cap_by_role.get(role)]

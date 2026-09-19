@@ -86,6 +86,10 @@ class AgentConfig:
     ctx_max_memory: int = int(os.environ.get("AI_CTX_MAX_MEMORY", "4"))
     ctx_max_documents: int = int(os.environ.get("AI_CTX_MAX_DOCS", "4"))
     ctx_max_total_chars: int = int(os.environ.get("AI_CTX_MAX_CHARS", "6000"))
+    # orçamento GLOBAL do Context Compiler (missão M10 Fase 8), em tokens
+    # estimados — separado de ctx_max_total_chars (que já limita CADA fonte
+    # dentro de ContextProvider.gather()); este é o corte final por tiers.
+    executive_context_budget_tokens: int = int(os.environ.get("AI_EXEC_CTX_BUDGET_TOKENS", "3000"))
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---

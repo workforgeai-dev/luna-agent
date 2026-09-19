@@ -180,6 +180,44 @@ def test_cli_main_caminho_normal_continua_igual(monkeypatch, tmp_path, capsys):
     assert t.status == TaskState.COMPLETED
 
 
+def test_cli_main_verbose_shows_executive_view(monkeypatch, tmp_path, capsys):
+    """Missão M10 Fase 18: --verbose mostra o LUNA EXECUTIVE (goal/fase/
+    estratégia/incerteza) — nunca chain-of-thought, só o que já está em
+    task.context['executive']."""
+    _isolate_env(monkeypatch, tmp_path)
+    wd = tmp_path / "proj"
+    wd.mkdir()
+    monkeypatch.setattr(runtime_mod, "make_plan", lambda llm, req, ctx: ["passo único"])
+    monkeypatch.setattr(runtime_mod, "next_action",
+                        lambda llm, req, plan, reg, hist, **kw: {"done": True, "result": "ok"})
+
+    rc = cli.main(["--agent", "--single", "--no-rag", "--verbose", "--cwd", str(wd),
+                   "corrige o bug X"])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert "LUNA EXECUTIVE" in out
+    assert "Goal:" in out
+    assert "corrige o bug X" in out
+
+
+def test_cli_main_sem_verbose_nao_mostra_executive_view(monkeypatch, tmp_path, capsys):
+    """Não-regressão: a UX normal (sem --verbose) continua enxuta, sem a
+    secção do Executive — a Fase 18 não muda o comportamento por omissão."""
+    _isolate_env(monkeypatch, tmp_path)
+    wd = tmp_path / "proj"
+    wd.mkdir()
+    monkeypatch.setattr(runtime_mod, "make_plan", lambda llm, req, ctx: ["passo único"])
+    monkeypatch.setattr(runtime_mod, "next_action",
+                        lambda llm, req, plan, reg, hist, **kw: {"done": True, "result": "ok"})
+
+    rc = cli.main(["--agent", "--single", "--no-rag", "--cwd", str(wd), "corrige o bug X"])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert "LUNA EXECUTIVE" not in out
+
+
 def test_cli_main_execucao_seguinte_funciona_depois_da_falha_de_resolucao(monkeypatch, tmp_path):
     """#9: depois de decide() falhar antes da Task existir, uma chamada
     seguinte (normal) a `main()` continua a funcionar sem qualquer resíduo."""
