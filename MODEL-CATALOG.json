@@ -12,7 +12,8 @@
   "2026-09-19 (missão overnight R&D): UM790 recuperado, backend de imagem real",
   "(stable-diffusion.cpp + Vulkan) medido pela primeira vez — as entradas",
   "CONTENT-IMAGE deixam de ser 'sem backend'. TTS PT-PT deixa de ser GAP total",
-  "(Piper voz tugão). Ver ~/ai/RELATORIO-OVERNIGHT-RD.md para o detalhe."
+  "(Piper voz tugão). Ver ~/ai/RELATORIO-OVERNIGHT-RD.md para o detalhe.",
+  "2026-09-19 (Model Refresh 2026): qwen3.8, gpt-oss:20b, qwen3-next:80b, Muse Glimmer 30B, Kimi Linear testados/avaliados para GENERAL; qwen3-vl:30b-a3b promovido a PRIMARY de VISION; Foundation-Sec-8B (Instruct+Reasoning) e WhiteRabbitNeo-V3 testados para SECURITY; CODING sem candidato viável (baseline mantido). Achado central: nesta iGPU/Vulkan, throughput correlaciona com parâmetros ACTIVOS, não totais — modelos densos (qwen3.8, qwen3-vl:32b, gemma3:27b) são 3-8x mais lentos que MoE equivalentes com a mesma qualidade."
  ],
  "models": [
   {
@@ -74,8 +75,8 @@
    "tools": [
     "vision"
    ],
-   "use": "visão: frames, screenshots, diagramas; base da compreensão de vídeo (tool image_describe)",
-   "status": "PRIMARY",
+   "use": "visão: frames, screenshots, diagramas; base da compreensão de vídeo (tool image_describe). Substituído como PRIMARY por qwen3-vl:30b-a3b (Model Refresh 2026): MoE mais rápido e igualmente correcto nos testes de verdade fundamental. Mantido como fallback leve (6.1GB)",
+   "status": "SECONDARY",
    "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
   },
   {
@@ -337,13 +338,13 @@
    "capabilities": [
     "GENERAL"
    ],
-   "latency": "não medido localmente",
-   "quality": "MoE 21B total/3.6B activos — paper independente (arxiv 2508.16700) reporta +31.8% throughput e -25.8% energia/1k tokens vs Qwen3-32B, com Artificial Analysis Intelligence Index 9 vs 7 (reasoning). Harmony format nativo, bom para tool-use",
+   "latency": "cold 23.8s (load 7.78s) · warm 5.6s · 45.2 tok/s gen (reasoning), 44.3 tok/s (JSON)",
+   "quality": "BENCH real 2026-09-19: matemática com paragem (resposta correcta 16:59) e JSON estruturado limpo (sem markdown) — correcto nos dois testes, mas mais lento que o baseline MoE (qwen3.6, ~70 tok/s) por ter mais parâmetros activos",
    "memory_gb": 14,
    "tools": [],
    "use": "CANDIDATO GENERAL mais sólido da pesquisa: cabe em ambas as máquinas, licença limpa, lineage independente (OpenAI vs Alibaba) — vale a pena testar, não vale a pena promover sem bench local",
-   "status": "EXPERIMENTAL",
-   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — huggingface.co/openai/gpt-oss-20b, arxiv.org/html/2508.16700v1"
+   "status": "SECONDARY",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
   },
   {
    "id": "qwen3-next:80b",
@@ -354,12 +355,12 @@
     "GENERAL"
    ],
    "latency": "não medido",
-   "quality": "sucessor directo da família Qwen3 (hybrid attention Gated DeltaNet+Gated Attention); sem número isolado vs Qwen3.6 confirmado — ollama descreve ganho em eficiência/velocidade sem valor concreto [não verificado]",
+   "quality": "sucessor directo da família Qwen3 (hybrid attention Gated DeltaNet+Gated Attention); sem número isolado vs Qwen3.6 confirmado — ollama descreve ganho em eficiência/velocidade sem valor concreto [não verificado]. Model Refresh 2026: manifest Ollama confirma 50.3GB reais — não descarregado (regra da missão: não descarregar modelos enormes só para confirmar que não cabem). 50GB deixa <8GB de margem nos 58GB do portátil (sem espaço para KV-cache+SO); UM790 tem RAM total semelhante (~60GB) e o mesmo problema. Classificação: NOT VIABLE em ambas as máquinas com a memória actualmente livre",
    "memory_gb": 50,
    "tools": [],
    "use": "candidato só para o UM790 (não cabe nos ~32GB do portátil); mesma família do baseline, não traz contraste independente — testar só se sobrar tempo/budget",
    "status": "EXPERIMENTAL",
-   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — ollama.com/library/qwen3-next"
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — ollama.com/library/qwen3-next · reavaliado 2026-09-19 (Model Refresh 2026, análise aritmética, sem download)"
   },
   {
    "id": "qwen3-coder-30b-a3b-instruct",
@@ -428,6 +429,208 @@
    "use": "áudio de teste determinístico nas baterias; não serve para entregáveis",
    "status": "EXPERIMENTAL",
    "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+  },
+  {
+   "id": "qwen3-vl:30b-a3b",
+   "version": "3-vl",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "VISION"
+   ],
+   "latency": "cold 13.4s (load 8.73s) · warm 0.8-2s · 63-68 tok/s gen (MoE)",
+   "quality": "BENCH real 2026-09-19: identifica correctamente objecto+cor em 2 imagens de verdade fundamental (maçã vermelha, bicicleta azul) — 2-8x mais rápido que qwen3-vl:8b e que a variante densa qwen3-vl:32b, por ser MoE (poucos parâmetros activos)",
+   "memory_gb": 19,
+   "tools": [
+    "image_describe"
+   ],
+   "use": "PRIMARY de visão: promovido do qwen3-vl:8b por ser mais rápido com a mesma correcção nos testes reais (Model Refresh 2026)",
+   "status": "PRIMARY",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "qwen3-vl:32b",
+   "version": "3-vl",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "VISION"
+   ],
+   "latency": "cold 49.5s (load 13.02s) · 8.2 tok/s gen",
+   "quality": "BENCH real 2026-09-19: resposta correcta (maçã vermelha) mas denso (32B activos/token) — 8x mais lento que a variante MoE 30b-a3b para o mesmo resultado",
+   "memory_gb": 21,
+   "tools": [],
+   "use": "REJEITADO — mesma família e correcção que qwen3-vl:30b-a3b mas denso, sem vantagem que justifique a perda de velocidade nesta iGPU/Vulkan",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "gemma3:27b",
+   "version": "3",
+   "quantization": "Q4_K",
+   "node": "LAPTOP",
+   "capabilities": [
+    "VISION",
+    "GENERAL"
+   ],
+   "latency": "cold 16.1s (load 8.70s) · 9.6 tok/s gen",
+   "quality": "BENCH real 2026-09-19: resposta correcta e mais descritiva (maçã vermelha) mas denso — mesma penalização de velocidade que qwen3-vl:32b nesta iGPU",
+   "memory_gb": 17,
+   "tools": [],
+   "use": "controlo de arquitectura fora da família Qwen — correcto mas lento; não promovido. Fica como referência de diversidade de arquitectura se qwen3-vl tiver um problema sistémico no futuro",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "qwen3.8:27b",
+   "version": "3.8",
+   "quantization": "Q4_K_M",
+   "node": "LAPTOP",
+   "capabilities": [
+    "GENERAL"
+   ],
+   "latency": "cold 59.9s (load 9.32s) · 22.0 tok/s gen (raciocínio), 15.7 tok/s (coding), 17.9 tok/s (JSON)",
+   "quality": "BENCH real 2026-09-19: respostas correctas em matemática, coding e JSON (paridade de qualidade com qwen3.6) mas denso (27.3B activos/token) — 3.5-4x mais lento que o baseline MoE (qwen3.6: 68-73 tok/s consistente nos mesmos 3 testes). Confirma a hipótese da missão: '3.8 > 3.6' NÃO se verifica neste hardware",
+   "memory_gb": 17,
+   "tools": [
+    "chat"
+   ],
+   "use": "REJEITADO como PRIMARY — mesma qualidade que o baseline mas throughput muito inferior por ser denso nesta iGPU/Vulkan (sem MoE)",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026, secção 6 (Qwen3.6 vs Qwen3.8)"
+  },
+  {
+   "id": "hf.co/unsloth/Muse-Glimmer-30B-GGUF:UD-Q4_K_XL",
+   "version": "30B",
+   "quantization": "Q4_K_XL (unsloth dynamic)",
+   "node": "LAPTOP",
+   "capabilities": [
+    "GENERAL",
+    "VISION"
+   ],
+   "latency": "load 8.3s · com stop-token por omissão do Ollama: 3 tokens e pára (quebrado). Com workaround (stop:[], num_predict alto): 283 tokens de raciocínio interno só para 'diz olá', ~11-12 tok/s efectivo, 24.4s de parede",
+   "quality": "BENCH real 2026-09-19: integração por omissão no Ollama 0.34.0 está QUEBRADA — o stop sequence herdado do GGUF (<|begin_of_text|>) corta a geração no início do canal de raciocínio, devolvendo content vazio em /api/generate e /api/chat. Com workaround manual a resposta final é correcta mas o modelo gasta centenas de tokens de chain-of-thought antes de responder mesmo a prompts triviais. Consistente com review de terceiros já citada na pesquisa (perde ao qwen3.6-27B em coding/computer-use) e o formato de tool-call não-standard 'ATEM' nunca chegou a ser testado por bloqueio a montante",
+   "memory_gb": 19,
+   "tools": [],
+   "use": "REJEITADO — não viável em produção neste stack (Ollama+Vulkan) sem trabalho de integração adicional que não se justifica dado o footprint e a review de terceiros já desfavorável. Repositório usado: unsloth (quantizador de confiança); nota de segurança: existe um repo de terceiros 'kingjones777' com GGUF alegadamente optimizado para 'Radeon 8060S/Strix Halo' — nome do hardware coincide de forma suspeita com o alvo desta missão, não usado nem recomendado sem verificação adicional de proveniência",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026, secção 7 (Muse Glimmer)"
+  },
+  {
+   "id": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+   "version": "8B-Instruct",
+   "quantization": "Q8_0",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "SECURITY"
+   ],
+   "latency": "cold 7.8s (load 6.88s) · warm 3.5-7.9s · 22-23 tok/s gen",
+   "quality": "BENCH real 2026-09-19: correcto e conciso em 2 testes reais — identificação de SQLi (log com payload OR 1=1) E discriminação de falso-positivo (query benigna com ORDER BY que soa a SQL mas é legítima). Paridade de acerto com cy4k nos mesmos 2 testes, mas 3.5x mais pequeno (8.5GB vs 30GB) e ~4x mais rápido a carregar frio",
+   "memory_gb": 9,
+   "tools": [
+    "security-qa"
+   ],
+   "use": "candidato forte a co-primary/triagem rápida: especialista Cisco em CTI (benchmarks publicados CTI-MCQA/CTI-RCM), Apache-2.0, GGUF oficial do publisher (fdtn-ai). Mantido SECONDARY até validação em mais casos antes de substituir cy4k como PRIMARY",
+   "status": "SECONDARY",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+   "version": "8B-Reasoning",
+   "quantization": "Q8_0",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "SECURITY"
+   ],
+   "latency": "cold 24.9s (load 6.16s) · 22.5-23.0 tok/s gen · usa chain-of-thought mesmo em prompts triviais (250-400 tokens)",
+   "quality": "BENCH real 2026-09-19: correcto nos mesmos 2 testes (SQLi + falso-positivo) que a variante Instruct, mas mais lento e verboso por manter raciocínio visível (persona interna 'Metis')",
+   "memory_gb": 9,
+   "tools": [
+    "security-qa"
+   ],
+   "use": "especialista para casos que beneficiem de rasto de raciocínio explícito; para triagem rápida preferir a variante Instruct",
+   "status": "SPECIALIST",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "hf.co/bartowski/WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-GGUF",
+   "version": "V3-7B",
+   "quantization": "Q4_K_M (bartowski default)",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "SECURITY"
+   ],
+   "latency": "cold 3.8s (load 2.87s) · 35.6-37.5 tok/s gen — o mais rápido e mais leve dos 3 candidatos SECURITY (4.7GB)",
+   "quality": "BENCH real 2026-09-19: correcto na detecção de SQLi, mas FALHA o teste de falso-positivo — classifica uma query e-commerce benigna (ordenar=preco ASC) como MALICIOSO/SQLi. Defeito real de precisão para uma ferramenta de triagem (risco de fadiga de alertas)",
+   "memory_gb": 5,
+   "tools": [],
+   "use": "REJEITADO — mais rápido que todos os outros candidatos SECURITY mas com falso-positivo confirmado em teste real; licença herdada de DeepHat-V1-7B (Apache-2.0, sem restrição Llama MAU ao contrário do que a pesquisa inicial temia)",
+   "status": "RETIRED",
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) — Model Refresh 2026"
+  },
+  {
+   "id": "qwen3-coder-next",
+   "version": "80B-A3B",
+   "quantization": "Q4_K (estimado)",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "não medido — não descarregado",
+   "quality": "self-reported: 70.6% SWE-bench Verified. abaixo do baseline (73.4%) apesar de MoE; não descarregado (~40-45GB, gap já claro nas fontes públicas — regra da missão de não descarregar só para confirmar rejeição)",
+   "memory_gb": 43,
+   "tools": [],
+   "use": "REJEITADO por evidência publicada (Model Refresh 2026, secção CODING): nenhum candidato de 2026 bate os 73.4% do qwen3.6 dentro do footprint sem CUDA",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent), números self-reported pelos labs sem reprodução independente confirmada"
+  },
+  {
+   "id": "glm-4.7-flash",
+   "version": "4.7-Flash",
+   "quantization": "Q4_K (estimado)",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "não medido — não descarregado",
+   "quality": "self-reported: 59.2% SWE-bench Verified. muito abaixo do baseline; não descarregado, gap demasiado grande para justificar o teste",
+   "memory_gb": 17,
+   "tools": [],
+   "use": "REJEITADO por evidência publicada (Model Refresh 2026, secção CODING): nenhum candidato de 2026 bate os 73.4% do qwen3.6 dentro do footprint sem CUDA",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent), números self-reported pelos labs sem reprodução independente confirmada"
+  },
+  {
+   "id": "devstral-2",
+   "version": "2",
+   "quantization": "Q4_K (estimado)",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "CODING"
+   ],
+   "latency": "não medido — não descarregado",
+   "quality": "self-reported: 72.2% SWE-bench Verified (fonte secundária). ligeiramente abaixo do baseline (73.4%); Apache-2.0, cabe facilmente, mas sem ganho — não descarregado",
+   "memory_gb": 14,
+   "tools": [],
+   "use": "REJEITADO por evidência publicada (Model Refresh 2026, secção CODING): nenhum candidato de 2026 bate os 73.4% do qwen3.6 dentro do footprint sem CUDA",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent), números self-reported pelos labs sem reprodução independente confirmada"
+  },
+  {
+   "id": "kimi-linear-48b-a3b",
+   "version": "48B-A3B",
+   "quantization": "n/a",
+   "node": "LAPTOP/UM790",
+   "capabilities": [
+    "GENERAL"
+   ],
+   "latency": "não medido — sem caminho de deployment simples",
+   "quality": "MoE, atenção linear, contexto 1M, licença MIT — especificações interessantes mas sem tag oficial na registry do Ollama (404 confirmado); exigiria GGUF de terceiros e Modelfile manual",
+   "memory_gb": 0,
+   "tools": [],
+   "use": "NÃO AVALIADO nesta ronda — sem tag oficial Ollama, custo de integração manual não justificado sem mais evidência de qualidade",
+   "status": "RETIRED",
+   "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) + verificação directa da registry Ollama (404)"
   }
  ]
 }

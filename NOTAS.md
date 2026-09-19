@@ -135,6 +135,55 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - Relatório completo com todas as secções pedidas pela missão (benchmarks,
   segurança, privacidade, gaps, recomendações): `RELATORIO-OVERNIGHT-RD.md`.
 
+## MODEL REFRESH 2026 — 2026-09-19
+- **Achado central desta ronda de testes (amostra pequena — 6 modelos, não lei
+  geral)**: nesta iGPU (Vulkan/Mesa RADV, Strix Halo), os modelos densos testados
+  (qwen3.8:27b, qwen3-vl:32b, gemma3:27b) geraram a 8-22 tok/s; os MoE de tamanho
+  igual ou maior (qwen3.6:35b-a3b, qwen3-vl:30b-a3b, gpt-oss:20b) geraram a
+  44-73 tok/s — 3 a 8x mais rápido, com qualidade em paridade nos testes reais
+  feitos. Sugere que parâmetros activos por token pesam mais no throughput deste
+  hardware do que o benchmark académico do modelo, mas vale a pena confirmar com
+  mais pares antes de tratar isto como regra fixa. Prático: ao avaliar um
+  candidato novo, vale a pena olhar primeiro para MoE-vs-denso.
+- **qwen3.8:27b NÃO substitui qwen3.6** apesar de mais recente: qualidade igual,
+  3.5-4x mais lento (denso vs MoE). Confirma explicitamente que "versão maior/mais
+  recente" não implica melhor neste hardware.
+- **Muse Glimmer 30B (Meta) tem integração QUEBRADA no Ollama 0.34.0**: o stop
+  token herdado do GGUF corta a geração a 3 tokens por omissão (content vazio).
+  Com workaround (`stop:[]`, `num_predict` alto) funciona mas gasta 250-400 tokens
+  de chain-of-thought interno mesmo para "diz olá" — impraticável para uso
+  interactivo. Não vale a pena perseguir o formato de tool-call "ATEM" enquanto
+  isto não estiver resolvido a montante.
+- **`qwen3-vl:30b-a3b` promovido a PRIMARY de VISION**, substituindo `qwen3-vl:8b`:
+  2-8x mais rápido, mesma correcção em testes de verdade fundamental (imagens
+  com objecto/cor conhecidos).
+- **Foundation-Sec-8B-Instruct (Cisco) é um candidato SECONDARY sólido para
+  SECURITY**: paridade de acerto com `cy4k` em 2 testes reais (SQLi + discriminação
+  de falso-positivo), mas 3.5x mais pequeno e ~4x mais rápido a arrancar frio.
+  `WhiteRabbitNeo-V3-7B` era o mais rápido dos 3 candidatos mas **falhou o teste de
+  falso-positivo** (marcou uma query e-commerce benigna como SQLi) — REJEITADO por
+  risco de fadiga de alertas apesar da velocidade.
+- **CODING sem candidato viável**: nenhum modelo de 2026 pesquisado bate os 73.4%
+  SWE-bench do baseline dentro do footprint sem CUDA (os que batem exigem
+  100-400GB). Baseline mantido sem necessidade de download/teste adicional.
+- **Nota de segurança/higiene**: uma busca por GGUF do Muse Glimmer devolveu um
+  repositório de terceiros (`kingjones777/...-Strix-Halo-...`) cujo nome coincide
+  de forma suspeita com o hardware-alvo exacto desta missão (Radeon 8060S). Não
+  usado — preferido sempre o quantizador de reputação estabelecida (unsloth,
+  bartowski, ou o publisher oficial do modelo). Vale a pena manter este hábito:
+  nunca confiar num GGUF só porque o nome do repo "encaixa perfeitamente".
+- **Gap de arquitectura descoberto pelo verifier (não corrigido, fora do âmbito
+  "sem nova arquitectura")**: `agent/catalog.py::_SLOT_CAP` só liga `general` e
+  `security` ao catálogo (`resolve_models()`); `vision` (e `coding`) ficam
+  hardcoded via `AI_MODEL_VISION`/`AI_MODEL_CODING`, nunca lêem o catálogo. Logo
+  a promoção de `qwen3-vl:30b-a3b` a PRIMARY nesta sessão **não muda o que corre
+  em produção** até alguém definir `AI_MODEL_VISION=qwen3-vl:30b-a3b` no ambiente
+  ou decidir estender `_SLOT_CAP` (decisão de arquitectura, não tomada aqui).
+  **Activado nesta sessão**: `set -Ux AI_MODEL_VISION qwen3-vl:30b-a3b` (fish,
+  universal, persistente) — confirmado `AgentConfig().model_vision` a resolver
+  correctamente. `_SLOT_CAP` continua sem `vision`.
+- Relatório da missão: `RELATORIO-MODEL-REFRESH-2026.md`.
+
 ## Becos e armadilhas
 - `espeak-ng` serve para gerar áudio de teste em **inglês**; em PT-PT o whisper não o
   entende. Não usar como TTS de entregável.
