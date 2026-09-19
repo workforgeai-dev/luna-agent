@@ -28,7 +28,14 @@ export AI_SURFACE=osint                   # broker: DEEP para GENERAL + REMOTE_C
 
 ARGS=("$@")
 AGENT_FLAG=()
-if [ "${1:-}" = "--agent" ]; then AGENT_FLAG=(--agent); shift; fi
+TEAM_FLAG=()
+while true; do
+  case "${1:-}" in
+    --agent) AGENT_FLAG=(--agent); shift ;;
+    --team) TEAM_FLAG=(--team); shift ;;
+    *) break ;;
+  esac
+done
 if [ "${1:-}" = "--background" ]; then shift; set -- job submit "$@"; fi
 
 # subcomandos de gestão passam directos ao backend
@@ -38,14 +45,14 @@ case "${1:-}" in
   job)
     if [ "${2:-}" = "submit" ]; then
       shift 2
-      exec python3 -m agent.cli job submit --cap osint "$@"
+      exec python3 -m agent.cli job submit --cap osint "${TEAM_FLAG[@]}" "$@"
     fi
     exec python3 -m agent.cli "$@" ;;
 esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: osint \"<pedido de investigação autorizado>\"  |  osint --agent \"...\""
+  echo "uso: osint \"<pedido de investigação autorizado>\"  |  osint --agent \"...\"  |  osint --team \"...\""
   echo "     osint --background \"...\"  |  osint job submit|list|show|logs|cancel <id>"
   echo "     osint doctor"
   echo "     investigação APENAS dentro do scope autorizado; ver comentário ONLINE/OFFLINE no topo do script."
@@ -57,4 +64,4 @@ if [ -t 2 ]; then
   printf '\033[34m⬡ osint\033[0m — scope autorizado do utilizador. Policy do backend intacta.\n' >&2
 fi
 
-exec python3 -m agent.cli "${AGENT_FLAG[@]}" --cap osint "$REQ"
+exec python3 -m agent.cli "${AGENT_FLAG[@]}" "${TEAM_FLAG[@]}" --cap osint "$REQ"

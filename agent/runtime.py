@@ -95,6 +95,7 @@ class AgentRuntime:
             self.llm.set_model_overrides({"planning": general_m, "security": security_m})
             _plan = decide(self._exec_route, general=general_m, security=security_m,
                            text=task.request, surface=surface)
+            self._broker_plan = _plan            # missão M8: team.py lê o mesmo Plan do broker
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
             task.context["exec_plan"] = _plan.to_dict()
@@ -115,9 +116,17 @@ class AgentRuntime:
             log.emit("task.created", request=task.request, wd=task.working_directory,
                      autonomy=task.autonomy.value, mcp=task.mcp)
             self.store.save(task)
-            if not task.plan:
-                self._plan(task, log)
-            self._execute(task, log)
+            # missão M8: team_mode delega a UM Coordinator (agent/team.py) que
+            # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
+            # o caminho single-agent abaixo (else) fica byte-a-byte inalterado,
+            # sem risco de regressão para quem nunca activa team_mode.
+            if task.context.get("team_mode"):
+                from .team import TeamCoordinator
+                TeamCoordinator(self, log).run(task, log)
+            else:
+                if not task.plan:
+                    self._plan(task, log)
+                self._execute(task, log)
             # não valida nem conclui se ficou suspensa/à espera/cancelada
             if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
                                    TaskState.CANCELLED, TaskState.FAILED):

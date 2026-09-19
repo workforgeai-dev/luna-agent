@@ -147,22 +147,28 @@ class JobManager:
     # -- submissão ----------------------------------------------------------
     def submit(self, request: str, *, working_directory: str,
                project: Optional[str] = None, surface: str = "ai",
-               autonomy: str = "standard", forced_cap: str = "") -> Task:
+               autonomy: str = "standard", forced_cap: str = "",
+               team_mode: bool = False) -> Task:
         """Cria a task com execução DEFERIDA e lança o worker desanexado.
         Devolve imediatamente (job_id = task.id) — o chat continua livre.
         `forced_cap` é a MESMA chave de contexto que o caminho síncrono da CLI
         já escreve (agent/cli.py) e que AgentRuntime.run() já lê (runtime.py) —
         sem isto, um job de uma surface com capability forçada (hack->SECURITY,
-        osint->OSINT) perderia essa força ao ir para background."""
+        osint->OSINT) perderia essa força ao ir para background.
+        `team_mode` (missão M8): mesma chave `context['team_mode']` que activa
+        o TeamCoordinator no caminho síncrono — um job de equipa é só um Job
+        normal cuja task tem team_mode=1, sem segunda infraestrutura."""
         from .contracts import Autonomy
         task = self.tm.create(request, working_directory=working_directory,
                               project=project, autonomy=Autonomy(autonomy),
                               mode="agent",
                               context={"surface": surface, "job": 1,
-                                      "forced_cap": forced_cap})
+                                      "forced_cap": forced_cap,
+                                      "team_mode": 1 if team_mode else 0})
         self._spawn_worker(task.id)
         EventLog(self.config.logs_dir, task.id).emit(
-            "job.submitted", job_id=task.id, surface=surface, forced_cap=forced_cap)
+            "job.submitted", job_id=task.id, surface=surface, forced_cap=forced_cap,
+            team_mode=1 if team_mode else 0)
         return task
 
     def _spawn_worker(self, task_id: str, env_extra: Optional[dict] = None) -> None:
@@ -411,7 +417,7 @@ def _render(job: dict) -> str:
 def main(argv: list[str]) -> int:
     """CLI `ai job ...` — fina; toda a lógica vive aqui e no TaskManager."""
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print("uso: ai job submit [--cap DOMAIN] \"<pedido>\" | list | show <id> | logs <id> "
+        print("uso: ai job submit [--cap DOMAIN] [--team] \"<pedido>\" | list | show <id> | logs <id> "
               "| cancel <id> | pause <id> | resume <id> | approve <id> | _run <id>")
         return 2
     config = AgentConfig().ensure()
@@ -419,24 +425,28 @@ def main(argv: list[str]) -> int:
     cmd, rest = argv[0], argv[1:]
     if cmd == "submit":
         cap = ""
-        if rest[:1] == ["--cap"]:
-            if len(rest) < 2:
-                print("uso: ai job submit --cap DOMAIN \"<pedido>\"", file=sys.stderr)
-                return 2
-            cap, rest = rest[1], rest[2:]
-            from .routing import CAPABILITIES, CAPABILITY_ALIASES
-            valid = {c.lower() for c in CAPABILITIES} | {a.lower() for a in CAPABILITY_ALIASES}
-            if cap.lower() not in valid:
-                print(f"--cap desconhecido: {cap!r} (válidos: {', '.join(sorted(valid))})",
-                      file=sys.stderr)
-                return 2
+        team = False
+        while rest[:1] == ["--cap"] or rest[:1] == ["--team"]:
+            if rest[0] == "--cap":
+                if len(rest) < 2:
+                    print("uso: ai job submit --cap DOMAIN \"<pedido>\"", file=sys.stderr)
+                    return 2
+                cap, rest = rest[1], rest[2:]
+                from .routing import CAPABILITIES, CAPABILITY_ALIASES
+                valid = {c.lower() for c in CAPABILITIES} | {a.lower() for a in CAPABILITY_ALIASES}
+                if cap.lower() not in valid:
+                    print(f"--cap desconhecido: {cap!r} (válidos: {', '.join(sorted(valid))})",
+                          file=sys.stderr)
+                    return 2
+            else:
+                team, rest = True, rest[1:]
         req = " ".join(rest).strip()
         if not req:
             print("uso: ai job submit \"<pedido>\"", file=sys.stderr)
             return 2
         surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
         t = jm.submit(req, working_directory=os.getcwd(), surface=surface,
-                     forced_cap=cap.upper())
+                     forced_cap=cap.upper(), team_mode=team)
         print(f"JOB {t.id} submetido (background) — o chat continua utilizável.")
         print(f"  estado: ai job show {t.id}")
         return 0

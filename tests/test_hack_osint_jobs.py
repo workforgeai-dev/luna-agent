@@ -73,7 +73,7 @@ class TestJobSubmitCli(unittest.TestCase):
         captured = {}
 
         def fake_submit(self_, request, *, working_directory, project=None,
-                        surface="ai", autonomy="standard", forced_cap=""):
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False):
             captured.update(request=request, surface=surface, forced_cap=forced_cap)
             from agent.contracts import Task
             return Task(request=request, working_directory=working_directory)
@@ -91,7 +91,7 @@ class TestJobSubmitCli(unittest.TestCase):
         captured = {}
 
         def fake_submit(self_, request, *, working_directory, project=None,
-                        surface="ai", autonomy="standard", forced_cap=""):
+                        surface="ai", autonomy="standard", forced_cap="", team_mode=False):
             captured.update(surface=surface, forced_cap=forced_cap)
             from agent.contracts import Task
             return Task(request=request, working_directory=working_directory)

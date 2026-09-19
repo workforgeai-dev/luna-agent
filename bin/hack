@@ -20,7 +20,14 @@ export AI_SURFACE=hack                     # broker: validação DEEP p/ domíni
 
 ARGS=("$@")
 AGENT_FLAG=()
-if [ "${1:-}" = "--agent" ]; then AGENT_FLAG=(--agent); shift; fi
+TEAM_FLAG=()
+while true; do
+  case "${1:-}" in
+    --agent) AGENT_FLAG=(--agent); shift ;;
+    --team) TEAM_FLAG=(--team); shift ;;
+    *) break ;;
+  esac
+done
 if [ "${1:-}" = "--background" ]; then shift; set -- job submit "$@"; fi
 
 # subcomandos de gestão passam directos ao backend
@@ -30,14 +37,14 @@ case "${1:-}" in
   job)
     if [ "${2:-}" = "submit" ]; then
       shift 2
-      exec python3 -m agent.cli job submit --cap security "$@"
+      exec python3 -m agent.cli job submit --cap security "${TEAM_FLAG[@]}" "$@"
     fi
     exec python3 -m agent.cli "$@" ;;
 esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\""
+  echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\"  |  hack --team \"...\""
   echo "     hack --background \"...\"  |  hack job submit|list|show|logs|cancel <id>"
   echo "     hack doctor"
   echo "     operações ofensivas APENAS em sistemas próprios/autorizados, labs, CTFs, sandboxes."
@@ -49,4 +56,4 @@ if [ -t 2 ]; then
   printf '\033[33m⚠ hack\033[0m — só em sistemas PRÓPRIOS/AUTORIZADOS, labs, CTFs, sandboxes. Policy do backend intacta.\n' >&2
 fi
 
-exec python3 -m agent.cli "${AGENT_FLAG[@]}" --cap security "$REQ"
+exec python3 -m agent.cli "${AGENT_FLAG[@]}" "${TEAM_FLAG[@]}" --cap security "$REQ"

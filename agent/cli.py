@@ -58,9 +58,24 @@ def _fmt_args(args: dict) -> str:
     return ", ".join(parts)
 
 
-def _make_progress(verbose: bool):
+_TEAM_ROUND_LABEL = {"planning": "Planning", "specialists": "Specialist analysis",
+                     "critic": "Independent review", "verification": "Verification",
+                     "synthesis": "Synthesis"}
+
+
+def _make_progress(verbose: bool, verbose_team: bool = False):
     def progress(event: str, **f):
-        if event == "planning":
+        if event == "team_assembled":
+            print(BOLD("LUNA is working...") + DIM(f"  (equipa: {', '.join(f.get('roles', []))})"))
+            if verbose_team:
+                print(DIM(f"  {f.get('size', 0)} papéis atribuídos"))
+        elif event == "team_round":
+            label = _TEAM_ROUND_LABEL.get(f.get("round", ""), f.get("round", ""))
+            if f.get("status") == "skipped":
+                print(DIM(f"→ {label} (não aplicável a esta equipa)"))
+            else:
+                print(GRN("✓ ") + label)
+        elif event == "planning":
             print(DIM("A planear..."))
         elif event == "planned":
             print(BOLD("Plano:"))
@@ -79,9 +94,15 @@ def _make_progress(verbose: bool):
                           f"{_s('rag', m.get('rag', {}))} · sel={m.get('n_selected', 0)}"))
                 print(DIM(f"  MODEL {f.get('model','')}"))
         elif event == "step":
-            if verbose:
-                print(DIM(f"  · passo {f['n']} {f['tool']} [{f['risk']}/{f['decision']}] {f.get('thought','')}"))
+            if verbose or (verbose_team and f.get("team_role")):
+                papel = f"[{f['team_role']}] " if f.get("team_role") else ""
+                print(DIM(f"  · {papel}passo {f['n']} {f['tool']} [{f['risk']}/{f['decision']}] {f.get('thought','')}"))
         elif event == "result":
+            # comportamento pré-M8 inalterado (imprime sempre); só resultados de
+            # papéis de equipa são condicionados a --verbose-team (a UX por
+            # omissão da equipa é a checklist simples, não spam por tool call).
+            if f.get("team_role") and not (verbose or verbose_team):
+                return
             mark = GRN("✓") if f.get("ok") else RED("✗")
             print(f"  {mark} passo {f['n']}: {DIM(f.get('summary',''))}")
         elif event == "validating":
@@ -210,6 +231,11 @@ def main(argv=None) -> int:
                     default=None, help="forçar capability (coding, content, data, docs, "
                                        "ops, security, ...; aliases: web/linux/office/documents)")
     ap.add_argument("--fast", action="store_true", help="modo rápido: contexto mínimo, 1 agente, validação leve")
+    ap.add_argument("--team", action="store_true",
+                    help="LUNA TEAM KERNEL (missão M8): equipa de papéis "
+                         "(Planner/Specialist/Critic/Verifier/Synthesizer) em vez de agente único")
+    ap.add_argument("--verbose-team", action="store_true",
+                    help="com --team: mostra o progresso por papel (sem chain-of-thought)")
     ap.add_argument("--sync", action="store_true", help="superfície content: correr inline em vez de background job (§23)")
     ap.add_argument("--deep", action="store_true", help="modo profundo: contexto maior, validação e self-review reforçados")
     ap.add_argument("--resume", metavar="TASK_ID", help="retomar uma task interrompida")
@@ -228,7 +254,7 @@ def main(argv=None) -> int:
     config = config.ensure()
     tm = TaskManager(config)
     confirm = _make_confirm(args.yes)
-    progress = _make_progress(args.verbose)
+    progress = _make_progress(args.verbose, args.verbose_team)
 
     if args.list:
         for t in tm.list():
@@ -304,14 +330,15 @@ def main(argv=None) -> int:
         from .jobs import JobManager
         jm = JobManager(config)
         job = jm.submit(request, working_directory=str(wd), project=args.project,
-                        surface=surface, autonomy=args.autonomy)
+                        surface=surface, autonomy=args.autonomy, team_mode=args.team)
         print(BOLD(f"JOB {job.id}") + DIM(" (background) — o chat continua utilizável"))
         print(DIM(f"  estado: ai job show {job.id} | logs: ai job logs {job.id}"))
         return 0
     task = tm.create(request, working_directory=str(wd), project=args.project,
                      autonomy=Autonomy(args.autonomy), mode="agent",
                      context={"forced_cap": forced_cap,
-                              "surface": getattr(args, "surface", "ai")})
+                              "surface": getattr(args, "surface", "ai"),
+                              "team_mode": 1 if args.team else 0})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
     _render_final(task)
