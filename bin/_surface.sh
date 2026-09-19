@@ -24,16 +24,23 @@ export AI_SURFACE="$SURFACE"
 ARGS=("$@")
 AGENT_FLAG=()
 if [ "${1:-}" = "--agent" ]; then AGENT_FLAG=(--agent); shift; fi
+if [ "${1:-}" = "--background" ]; then shift; set -- job submit "$@"; fi
 
 # subcomandos de gestão passam directos ao backend (uma só plataforma)
 case "${1:-}" in
-  doctor|status|task|mcp|memory|documents|job)
+  doctor|status|task|mcp|memory|documents)
+    exec python3 -m agent.cli "$@" ;;
+  job)
+    if [ "${2:-}" = "submit" ]; then
+      shift 2
+      exec python3 -m agent.cli job submit --cap "$CAP" "$@"
+    fi
     exec python3 -m agent.cli "$@" ;;
 esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
-  echo "uso: $SURFACE \"<pedido>\"  |  $SURFACE --agent \"...\"  |  $SURFACE job \"...\"  |  $SURFACE doctor"
+  echo "uso: $SURFACE \"<pedido>\"  |  $SURFACE --agent \"...\"  |  $SURFACE --background \"...\"  |  $SURFACE job submit|list|show|logs|cancel <id>  |  $SURFACE doctor"
   exit 2
 fi
 

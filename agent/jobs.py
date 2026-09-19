@@ -84,17 +84,22 @@ class JobManager:
     # -- submissão ----------------------------------------------------------
     def submit(self, request: str, *, working_directory: str,
                project: Optional[str] = None, surface: str = "ai",
-               autonomy: str = "standard") -> Task:
+               autonomy: str = "standard", forced_cap: str = "") -> Task:
         """Cria a task com execução DEFERIDA e lança o worker desanexado.
-        Devolve imediatamente (job_id = task.id) — o chat continua livre."""
+        Devolve imediatamente (job_id = task.id) — o chat continua livre.
+        `forced_cap` é a MESMA chave de contexto que o caminho síncrono da CLI
+        já escreve (agent/cli.py) e que AgentRuntime.run() já lê (runtime.py) —
+        sem isto, um job de uma surface com capability forçada (hack->SECURITY,
+        osint->OSINT) perderia essa força ao ir para background."""
         from .contracts import Autonomy
         task = self.tm.create(request, working_directory=working_directory,
                               project=project, autonomy=Autonomy(autonomy),
                               mode="agent",
-                              context={"surface": surface, "job": 1})
+                              context={"surface": surface, "job": 1,
+                                      "forced_cap": forced_cap})
         self._spawn_worker(task.id)
         EventLog(self.config.logs_dir, task.id).emit(
-            "job.submitted", job_id=task.id, surface=surface)
+            "job.submitted", job_id=task.id, surface=surface, forced_cap=forced_cap)
         return task
 
     def _spawn_worker(self, task_id: str, env_extra: Optional[dict] = None) -> None:
@@ -119,6 +124,8 @@ class JobManager:
         return {"job_id": t.id, "status": t.status.value,
                 "progress": f"{done}/{max(1, self.config.max_steps)} passos",
                 "steps_done": done, "title": t.title,
+                "steps": [{"n": s.n, "description": s.description, "status": s.status.value}
+                         for s in t.steps],
                 "artifacts": list(t.artifacts), "artifact_ids": list(t.artifact_ids),
                 "result": t.result, "errors": t.errors[:3],
                 "validation": (t.validation or {}).get("verdict", ""),
@@ -248,10 +255,20 @@ class JobManager:
                                     TaskState.PAUSED) else 1
 
 
+_STEP_MARK = {"DONE": "✓", "FAILED": "✗", "RUNNING": "…", "SKIPPED": "(skip)",
+              "BLOCKED": "⛔", "PENDING": "pending"}
+
+
 def _render(job: dict) -> str:
     mark = {"COMPLETED": "✓", "FAILED": "✗", "CANCELLED": "⨯"}.get(job["status"], "…")
     lines = [f"{mark} {job['status']}  {job['job_id']}  {job.get('title','')}",
              f"  progresso: {job.get('progress','')}"]
+    steps = job.get("steps") or []
+    if steps:
+        total = len(steps)
+        for s in steps:
+            m = _STEP_MARK.get(s["status"], s["status"])
+            lines.append(f"  [{s['n']}/{total}] {s['description'][:60]:<60} {m}")
     if job.get("artifacts"):
         lines.append(f"  artefactos: {', '.join(job['artifacts'][:5])}")
     if job.get("result"):
@@ -272,18 +289,32 @@ def _render(job: dict) -> str:
 def main(argv: list[str]) -> int:
     """CLI `ai job ...` — fina; toda a lógica vive aqui e no TaskManager."""
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print("uso: ai job submit \"<pedido>\" | list | show <id> | logs <id> "
+        print("uso: ai job submit [--cap DOMAIN] \"<pedido>\" | list | show <id> | logs <id> "
               "| cancel <id> | pause <id> | resume <id> | approve <id> | _run <id>")
         return 2
     config = AgentConfig().ensure()
     jm = JobManager(config)
     cmd, rest = argv[0], argv[1:]
     if cmd == "submit":
+        cap = ""
+        if rest[:1] == ["--cap"]:
+            if len(rest) < 2:
+                print("uso: ai job submit --cap DOMAIN \"<pedido>\"", file=sys.stderr)
+                return 2
+            cap, rest = rest[1], rest[2:]
+            from .routing import CAPABILITIES, CAPABILITY_ALIASES
+            valid = {c.lower() for c in CAPABILITIES} | {a.lower() for a in CAPABILITY_ALIASES}
+            if cap.lower() not in valid:
+                print(f"--cap desconhecido: {cap!r} (válidos: {', '.join(sorted(valid))})",
+                      file=sys.stderr)
+                return 2
         req = " ".join(rest).strip()
         if not req:
             print("uso: ai job submit \"<pedido>\"", file=sys.stderr)
             return 2
-        t = jm.submit(req, working_directory=os.getcwd())
+        surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
+        t = jm.submit(req, working_directory=os.getcwd(), surface=surface,
+                     forced_cap=cap.upper())
         print(f"JOB {t.id} submetido (background) — o chat continua utilizável.")
         print(f"  estado: ai job show {t.id}")
         return 0

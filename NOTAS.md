@@ -5,8 +5,16 @@
   MCP e validação são únicos. Capacidades novas entram por **registo aditivo**
   (ver `agent/mediatools.py::register_media_tools`), nunca por camada paralela.
 - **Superfícies** (`ai code content data docs research ops osint hack`) são wrappers
-  sobre o mesmo backend. `bin/hack` e `bin/osint` ainda não usam `bin/_surface.sh` —
-  dívida conhecida.
+  sobre o mesmo backend. `bin/hack` e `bin/osint` continuam standalone (não
+  symlinks de `bin/_surface.sh`: precisam de `--cap` sempre forçado e banner
+  próprio), mas **[missão LUNA M6, 2026-09-19]** ganharam o mesmo `job
+  submit|list|show|logs|cancel|pause|resume|approve` que as outras 6 — job
+  submetido por `hack`/`osint` carrega `forced_cap` (SECURITY/OSINT) no
+  `context` da Task, a MESMA chave que `AgentRuntime.run()` já lia; sem isto o
+  job perdia a capability forçada ao ir para background. `agent/jobs.py::main()`
+  ganhou `--cap DOMAIN` (reutilizado por `_surface.sh` também, por simetria) e
+  passou a ler `AI_SURFACE` — antes disto TODO `ai job submit` (qualquer
+  surface) gravava `surface="ai"` sempre, gap pré-existente, não só de hack/osint.
 - **PRIMARY exige BENCH no host.** Candidato sem medição fica EXPERIMENTAL, por mais
   promissor que pareça. `MODEL-CATALOG.md` é gerado a partir do `.json`.
 - **Sucesso não é ficheiro criado nem modelo a dizer que sim.** Todo o output de
