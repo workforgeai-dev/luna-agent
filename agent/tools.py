@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional
 
 from .contracts import RiskLevel
 from .documents import Block, DoclingParser, DocParseError
+from .knowledge import looks_secret
 
 
 class ToolError(Exception):
@@ -86,6 +87,12 @@ _INTERPRETER = re.compile(
     r'|<\(',                                      # process substitution <(...)
     re.I)
 _READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+(py_compile|pytest)|pytest|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
+# escreve para um ficheiro via shell (redirect/tee) — independente do token inicial
+# (ex.: "echo ... > f" fica READ_ONLY em classify_command por começar por "echo").
+# Usado só pelo guard de segredos em _run(), não por classify_command (mudar o
+# risco geral de comandos com redirect é um achado à parte, fora do âmbito desta
+# missão — ver DOCS/LUNA-ARCHITECTURE-BASELINE.md).
+_WRITE_REDIRECT = re.compile(r'>{1,2}\s*(?!&\d|\s*/dev/null\b)\S|\btee\b', re.I)
 
 
 def classify_command(cmd: str) -> RiskLevel:
@@ -162,6 +169,14 @@ def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     cmd = args["command"]
+    # Bypass fechado (achado da missão LUNA M2): `write_file` recusa conteúdo
+    # com segredo ANTES de escrever, mas `run("echo SEGREDO > f")`/`tee` chegava
+    # ao mesmo resultado sem qualquer scan — mesmo mecanismo (looks_secret),
+    # só quando o comando parece mesmo persistir para um ficheiro.
+    if _WRITE_REDIRECT.search(cmd) and looks_secret(cmd):
+        return (False, "",
+                "comando parece escrever um segredo para um ficheiro (redirect/tee); "
+                "recusado — usa write_file, que aplica o mesmo bloqueio")
     # Guard de fiabilidade: `cd` para fora do workspace falha sempre; falhar cedo com
     # uma mensagem corretiva evita que o executor desperdice passos a repeti-lo.
     for seg in cmd.split("&&"):  # segmentos de cadeia simples; sh corrigirá o resto
@@ -188,13 +203,20 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 
 
 def _write_file(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    content = args["content"]
+    # reject-before-write: mesmo mecanismo de memory.py (SecretRejected) — um
+    # segredo detectado nunca chega a tocar o disco, não só os logs.
+    if looks_secret(content):
+        return (False, "",
+                "conteúdo parece conter um segredo; escrita recusada "
+                "(usa um cofre, não um ficheiro do projeto)")
     p = ctx.resolve(args["path"])
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        p.write_text(args["content"])
+        p.write_text(content)
     except OSError as e:
         return False, "", str(e)
-    return True, f"escrito {p} ({len(args['content'])} bytes)", ""
+    return True, f"escrito {p} ({len(content)} bytes)", ""
 
 
 def _delete(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:

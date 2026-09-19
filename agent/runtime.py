@@ -336,15 +336,17 @@ class AgentRuntime:
                 ok, out, err = False, "", f"{type(e).__name__}: {e}"
             step.finished_at = time.time()
             step.ok = ok
-            # write_file devolve uma confirmação sintética que ecoa o caminho (pode
-            # conter um segredo no nome); redige-se sem perder conteúdo real de ficheiro.
-            step.output = (redact_secrets(out[:8000]) if tool_name == "write_file" else out[:8000])
-            step.error = err[:2000]
+            # segredos nunca persistem em step.output/step.error/event log/task.errors,
+            # seja qual for a tool — antes só write_file era redigido (o eco do
+            # caminho), e o stdout/stderr real de `run` (ou de qualquer outra tool)
+            # passava em claro para o estado da task e para o event log.
+            step.output = redact_secrets(out[:8000])
+            step.error = redact_secrets(err[:2000])
             step.status = StepStatus.DONE if ok else StepStatus.FAILED
             if not ok:
                 if err.strip():  # exit!=0 sem stderr (ex.: pytest a reportar falhas) não é erro de tool
-                    task.record_error("tool", f"{tool_name}: {err[:200]}", step=n)
-                log.emit("tool.failed", n=n, tool=tool_name, error=(err or out)[:300])
+                    task.record_error("tool", redact_secrets(f"{tool_name}: {err[:200]}"), step=n)
+                log.emit("tool.failed", n=n, tool=tool_name, error=redact_secrets((err or out)[:300]))
             else:
                 log.emit("tool.executed", n=n, tool=tool_name, bytes=len(out))
                 if tool_name == "write_file" and out:
@@ -359,7 +361,7 @@ class AgentRuntime:
                                 log.emit("artifact.created", artifact_id=aid, path=safe_path)
                         except Exception as e:  # noqa: BLE001 - registo de artefacto nunca derruba a task
                             log.emit("artifact.failed", path=path, error=str(e)[:200])
-            self.progress("result", n=n, ok=ok, summary=(out or err)[:120])
+            self.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120])
             task.steps.append(step)
             task.current_step = len(task.steps)
             history.append(self._hist(step))
