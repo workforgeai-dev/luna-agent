@@ -18,6 +18,30 @@ Todas partilham o MESMO router/policy/tools/validação/TaskManager; só a
 capability e a superfície mudam. Aliases legados (web/linux/office/documents)
 continuam aceites em `--cap`.
 
+## `ai` vs `ia`
+
+- **`ai`** — interface/router universal de sempre: auto-routing por capability,
+  não-interactivo, é o que os exemplos acima usam.
+- **`ia`** — launcher interactivo *sobre* o mesmo `ai`: mostra os modelos locais
+  do `MODEL-CATALOG.json` (instalados/não instalados, PRIMARY/SECONDARY,
+  capabilities), deixa escolher um antes de começar. Não é um router novo — só
+  decide que variável `AI_MODEL_*` definir para a sessão actual, do mesmo jeito
+  que já se podia fazer à mão.
+
+```bash
+ia                                  # menu interactivo (↑↓ Enter, ou fallback numérico)
+ia --auto                           # mesmo comportamento do router automático
+ia --model qwen3.6:35b-a3b          # escolhe um modelo directamente pelo id do catálogo
+ia --context vision                 # filtra o menu por contexto (general/coding/security/vision/...)
+ia --list-models                    # lista o catálogo com estado instalado/não instalado
+```
+
+A escolha em `ia` é **só da sessão**: nunca escreve `AI_MODEL_*` persistente,
+nunca toca em PRIMARY/SECONDARY do catálogo, nunca faz `pull` de modelo. Fecha a
+sessão (`sair`/Ctrl-D) e o próximo `ai`/`ia` volta ao comportamento normal.
+Modelos do catálogo que não estão instalados aparecem em "OTHER CATALOG
+MODELS" — visíveis, não seleccionáveis.
+
 ## Background jobs (media/batch)
 
 ```bash
@@ -96,7 +120,7 @@ A plataforma funciona sem túnel — degrada, não falha.
 ## Testes
 
 ```bash
-cd ~/ai && python3 -m pytest tests/ -q     # suite completa (216 testes)
+cd ~/ai && python3 -m pytest tests/ -q     # suite completa (387 testes)
 python3 tests/battery_orchestration.py     # decisões do orquestrador (116 cenários)
 python3 tests/e2e_cli.py                   # E2E via CLI real (32 cenários)
 ```

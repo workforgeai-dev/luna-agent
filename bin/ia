@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# `ia` — launcher interactivo de modelos locais (nova interface de entrada;
+# não substitui `ai`, só escolhe o modelo/contexto antes de o invocar).
+export AI_STATE="${AI_STATE:-$HOME/ai/state}"
+export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
+exec python3 -m agent.launcher_cli "$@"

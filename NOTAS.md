@@ -205,3 +205,37 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   logs, destrói JSON. Não a uses para parse.
 - Um agente pode ignorar a tool e fazer o trabalho com `run` + ffmpeg. Qualquer
   verificação que só olhe para os passos da tool tem um buraco por desenho.
+- **fish `set -x VAR valor` numa variável que já existe como universal
+  ACTUALIZA A UNIVERSAL**, não cria um override local — descoberto ao testar o
+  override de sessão do `ia` (ver secção abaixo): quase persisti sem querer o
+  AI_MODEL_VISION de teste. Para testar env vars "só desta chamada" em fish, usa
+  `env VAR=valor comando` (nunca toca no armazenamento universal) ou
+  `set -f`/`-l` explícito — nunca `set -x` nu num nome que já é `-U`.
+
+## LAUNCHER `ia` — 2026-09-19 (Model Refresh Fase 2)
+- Novo launcher interactivo `ia` (`bin/ia` → `agent/launcher_cli.py` +
+  `agent/launcher.py`) — selector de modelo/contexto sobre o `MODEL-CATALOG.json`
+  existente. **Não é um segundo broker**: só decide que `AI_MODEL_{GENERAL,
+  SECURITY,VISION}` definir no `env` do sub-processo que chama `bin/ai`; a
+  resolução real continua em `resolve_models()`/`broker.decide()`, intactos.
+- Override é **só do sub-processo** (`subprocess.run(..., env={**os.environ,
+  **overrides})`) — nunca escreve em `os.environ` do processo `ia` nem em
+  ficheiro/variável persistente. Confirmado com testes reais: seleccionar VISION
+  no menu e descrever uma imagem carrega `qwen3-vl:30b-a3b` nos logs do Ollama
+  (`journalctl -u ollama | grep "template selection"`); o universal fish
+  `AI_MODEL_VISION` fica em `qwen3-vl:30b-a3b` (o valor promovido no Model
+  Refresh) depois de fechar a sessão.
+- **Achado real de arquitectura**: `_chat()` (chat one-shot em `cli.py`) usa
+  sempre `task="general"` fixo — se o pedido for classificado como "chat" (via
+  `wants_chat()`), o override de SECURITY/VISION não tem efeito nenhum, porque
+  esse caminho nunca passa por `broker.decide()`. Só se aplica quando o pedido
+  entra no caminho agêntico (o caso normal para pedidos com efeito/ferramentas).
+  Não é um bug do launcher — é uma característica pré-existente de `cli.py` que
+  vale a pena lembrar ao explicar por que "escolhi security mas respondeu com o
+  modelo geral".
+- Menu deriva tudo do catálogo (`agent/launcher.py::CHAT_CAPABILITIES` filtra
+  para os 9 capabilities "de sessão de chat", excluindo CONTENT-*/RAG/MEMORY/
+  SPEECH_TTS — esses são backends de tool, não "modelo com quem se conversa").
+  `pretty_name()` é uma limpeza determinística do id real (strip prefixo hf.co/
+  org, sufixo de quant/GGUF, separa letras de dígitos) — nunca uma tabela de
+  nomes por modelo.
