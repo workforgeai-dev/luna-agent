@@ -16,6 +16,7 @@ os.environ.setdefault("AI_RAG", "0")
 from agent import runtime as runtime_mod          # noqa: E402
 from agent.config import AgentConfig               # noqa: E402
 from agent.contracts import Autonomy, Step, StepStatus, TaskState  # noqa: E402
+from agent.llm import LLMError                      # noqa: E402
 from agent.taskmanager import TaskManager          # noqa: E402
 
 
@@ -221,6 +222,135 @@ class TestRobustness(_Base):
         aid = ta.artifact_ids[0]
         self.assertIsNone(self.tm.artifact_store("beta").get(aid))   # beta não vê artefacto de alpha
         self.assertIsNotNone(self.tm.artifact_store("alpha").get(aid))
+
+
+class _ExcecaoInesperada(Exception):
+    """Excepção propositadamente alheia a LLMError/ToolError — simula um bug
+    genuinamente imprevisto em next_action() (missão de hardening do runtime:
+    a causa concreta é irrelevante, o que importa é que NENHUMA excepção não
+    prevista escapa de AgentRuntime.run())."""
+
+
+class TestUnexpectedExecutionErrors(_Base):
+    """Regressão: agent/runtime.py::AgentRuntime.run() só apanhava LLMError —
+    qualquer outra excepção lançada por next_action() (nomeadamente num passo
+    POSTERIOR ao primeiro, como observado em produção) escapava do try/except
+    e derrubava o processo inteiro. Cobre o `except Exception` adicionado a
+    seguir ao `except LLMError` já existente."""
+
+    def test_llm_error_continua_no_handler_especifico(self):
+        # não-regressão: LLMError continua com kind="model", tratamento intacto
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise LLMError("modelo offline")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertEqual(t.error_records[-1]["kind"], "model")
+        self.assertTrue(any("offline" in e for e in t.errors))
+
+    def test_runtime_error_generica_termina_a_task_sem_derrubar_o_processo(self):
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise RuntimeError("bug genuinamente inesperado")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)          # não deve levantar RuntimeError
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertEqual(t.error_records[-1]["kind"], "infrastructure")
+        self.assertIn("RuntimeError", t.errors[-1])
+
+    def test_excecao_customizada_inesperada_tambem_e_apanhada(self):
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise _ExcecaoInesperada("algo que ninguém previu")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertIn("_ExcecaoInesperada", t.errors[-1])
+
+    def test_excecao_no_primeiro_passo(self):
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise RuntimeError("falha logo na 1ª next_action")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertEqual(t.current_step, 0)     # nenhum passo chegou a materializar-se
+        self.assertEqual(t.steps, [])
+
+    def test_excecao_num_passo_posterior_ao_primeiro(self):
+        # 1ª chamada devolve uma acção real (passo materializado); só a 2ª
+        # explode — reproduz o cenário observado em produção ("passo posterior").
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        calls = {"n": 0}
+        def boom(llm, req, plan, reg, hist, **kw):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return {"tool": "write_file", "args": {"path": "a.txt", "content": "ok"}}
+            raise RuntimeError("falha só no passo seguinte")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertEqual(t.current_step, 1)             # o 1º passo ficou registado
+        self.assertTrue((self.wd / "a.txt").exists())   # efeito do 1º passo preservado
+        self.assertEqual(t.error_records[-1]["step"], 1)
+
+    def test_excecao_no_preambulo_do_broker_tambem_e_apanhada(self):
+        # achado da revisão adversarial: route()/resolve_models()/decide() corriam
+        # ANTES do try — uma falha aí (routing/broker/catálogo) ainda derrubava o
+        # processo pelo mesmo mecanismo do bug original. Agora ficam dentro do try.
+        import agent.broker as broker_mod
+        orig_decide = broker_mod.decide
+        def boom(*a, **k):
+            raise ValueError("falha no broker antes de qualquer passo")
+        broker_mod.decide = boom
+        try:
+            t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+            t = self.tm.run(t, _confirm_yes)     # não deve levantar ValueError
+        finally:
+            broker_mod.decide = orig_decide
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertIn("ValueError", t.errors[-1])
+        self.assertIsNotNone(t.finished_at)
+
+    def test_cleanup_finally_corre_e_task_persiste_em_disco(self):
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise RuntimeError("falha")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertIsNotNone(t.finished_at)
+        self.assertIsNotNone(t.updated_at)
+        reloaded = self.tm.get(t.id)                    # finally chamou store.save()
+        self.assertEqual(reloaded.status, TaskState.FAILED)
+
+    def test_task_seguinte_continua_a_funcionar_apos_o_crash(self):
+        t1 = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise RuntimeError("falha")
+        runtime_mod.next_action = boom
+        t1 = self.tm.run(t1, _confirm_yes)
+        self.assertEqual(t1.status, TaskState.FAILED)
+        # sem qualquer resíduo global: uma task NOVA, com next_action normal, corre bem
+        t2 = self.tm.create("y", working_directory=str(self.wd), project="alpha")
+        self._script([{"tool": "write_file", "args": {"path": "b.txt", "content": "ok"}},
+                      {"done": True, "result": "feito"}])
+        t2 = self.tm.run(t2, _confirm_yes)
+        self.assertEqual(t2.status, TaskState.COMPLETED)
+        self.assertTrue((self.wd / "b.txt").exists())
+
+    def test_nenhum_secret_no_erro_persistido(self):
+        t = self.tm.create("x", working_directory=str(self.wd), project="alpha")
+        segredo = "sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        def boom(llm, req, plan, reg, hist, **kw):
+            raise RuntimeError(f"chamada ao endpoint falhou com api_key={segredo}")
+        runtime_mod.next_action = boom
+        t = self.tm.run(t, _confirm_yes)
+        self.assertEqual(t.status, TaskState.FAILED)
+        self.assertNotIn(segredo, " ".join(t.errors))
+        self.assertNotIn(segredo, str(t.error_records))
+        log_path = self.cfg.logs_dir / f"{t.id}.jsonl"
+        self.assertNotIn(segredo, log_path.read_text())
 
 
 if __name__ == "__main__":

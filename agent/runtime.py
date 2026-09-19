@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import traceback
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -71,24 +72,27 @@ class AgentRuntime:
     def run(self, task: Task, *, surface: str = "ai") -> Task:
         log = EventLog(self.config.logs_dir, task.id)
         wd = Path(task.working_directory).resolve()
-        # modelo por capability (broker): fio no slot `model` da task p/ observabilidade.
-        # A decisão vive em self._exec_route (estado do runtime; 1 task por run).
-        from .routing import route
-        from .broker import decide
-        from .catalog import resolve_models
-        # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
-        # persistida em context['surface'] para sobreviver a resume
-        surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
-        task.context.setdefault("surface", surface)
-        self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
-        general_m, security_m = resolve_models(self.config)   # catalog -> broker
-        _plan = decide(self._exec_route, general=general_m, security=security_m,
-                       text=task.request, surface=surface)
-        task.model = _plan.model
-        task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
-        task.context["exec_plan"] = _plan.to_dict()
         manager = None
         try:
+            # modelo por capability (broker): fio no slot `model` da task p/
+            # observabilidade. A decisão vive em self._exec_route (estado do
+            # runtime; 1 task por run). Dentro do try: uma falha aqui (routing/
+            # broker/catálogo) marca a task FAILED como qualquer outra, em vez
+            # de derrubar o processo antes de sequer começar a executar.
+            from .routing import route
+            from .broker import decide
+            from .catalog import resolve_models
+            # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
+            # persistida em context['surface'] para sobreviver a resume
+            surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
+            task.context.setdefault("surface", surface)
+            self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
+            general_m, security_m = resolve_models(self.config)   # catalog -> broker
+            _plan = decide(self._exec_route, general=general_m, security=security_m,
+                           text=task.request, surface=surface)
+            task.model = _plan.model
+            task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
+            task.context["exec_plan"] = _plan.to_dict()
             # registo combinado local+MCP (best-effort; MCP nunca derruba o local)
             if self.config.mcp_enabled:
                 manager = McpManager(registry=McpRegistry(Path(self.config.mcp_registry_path)),
@@ -146,6 +150,21 @@ class AgentRuntime:
             task.status = TaskState.FAILED
             task.record_error("model", str(e))
             log.emit("task.failed", error=str(e))
+        except Exception as e:  # noqa: BLE001 - qualquer falha inesperada (ex.: em
+            # next_action() durante um passo posterior do loop) marca a TASK como
+            # FAILED em vez de derrubar o processo `ai`/worker inteiro com um
+            # traceback não controlado. Fica DEPOIS de `except LLMError`: uma
+            # LLMError continua a cair no handler específico acima, nunca aqui
+            # (mais específico ganha; LLMError é subclasse de RuntimeError, não o
+            # inverso). O traceback real fica no event log (diagnóstico interno),
+            # nunca na saída da CLI nem escondido.
+            task.status = TaskState.FAILED
+            task.record_error("infrastructure",
+                              redact_secrets(f"{type(e).__name__}: {e}"),
+                              step=task.current_step or None)
+            log.emit("task.failed", error=redact_secrets(f"{type(e).__name__}: {e}")[:300],
+                     unexpected=True,
+                     traceback=redact_secrets(traceback.format_exc())[:4000])
         finally:
             if manager:
                 manager.shutdown_all()       # sem processos órfãos
