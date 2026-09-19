@@ -256,22 +256,43 @@ def main(argv=None) -> int:
             return _chat(request, config)
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
-    _route_line(request, forced=args.cap or "")
+    # route()/resolve_models()/decide() correm aqui ANTES de existir Task (só
+    # para imprimir [rota:.../exec:...] e decidir job-vs-task síncrono via
+    # plan.exec_class — não há Task/AgentRuntime ainda que possa marcar FAILED
+    # numa falha destas). Uma excepção inesperada aqui não pode nem apresentar
+    # [exec:...] como se tivesse resolvido, nem derrubar o processo com um
+    # traceback bruto — fica contida a este bloco, sem inventar uma Task só
+    # para reaproveitar o tratamento de AgentRuntime.run().
+    try:
+        _route_line(request, forced=args.cap or "")
 
-    # broker: mode/model/placement/agents decididos UMA vez aqui (fonte única)
-    from .broker import decide
-    from .catalog import resolve_models
-    from .routing import route as _route_fn
-    forced_cap = (args.cap or "").upper()
-    surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
-    args.surface = surface                    # transportado na task p/ o runtime
-    r = _route_fn(request, forced=forced_cap)
-    force_mode = "fast" if args.fast else ("deep" if args.deep else "")
-    general_m, security_m = resolve_models(config)   # catalog -> broker
-    plan = decide(r, general=general_m, security=security_m,
-                  force_mode=force_mode, text=request, surface=surface)
-    print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · "
-              f"{plan.model} · {plan.exec_class}]"))
+        # broker: mode/model/placement/agents decididos UMA vez aqui (fonte única)
+        from .broker import decide
+        from .catalog import resolve_models
+        from .routing import route as _route_fn
+        forced_cap = (args.cap or "").upper()
+        surface = os.environ.get("AI_SURFACE", "ai").strip().lower() or "ai"
+        args.surface = surface                    # transportado na task p/ o runtime
+        r = _route_fn(request, forced=forced_cap)
+        force_mode = "fast" if args.fast else ("deep" if args.deep else "")
+        general_m, security_m = resolve_models(config)   # catalog -> broker
+        plan = decide(r, general=general_m, security=security_m,
+                      force_mode=force_mode, text=request, surface=surface)
+        print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · "
+                  f"{plan.model} · {plan.exec_class}]"))
+    except Exception as e:  # noqa: BLE001 - mesma filosofia de AgentRuntime.run():
+        # falha inesperada nunca vira sucesso nem traceback bruto; sem Task para
+        # marcar FAILED, regista-se no mesmo formato (EventLog) sob um id fixo
+        # não-Task ("cli-errors"), nunca criado/listado como task real.
+        import traceback
+        from .knowledge import redact_secrets
+        from .logging import EventLog
+        msg = redact_secrets(f"{type(e).__name__}: {e}")
+        EventLog(config.logs_dir, "cli-errors").emit(
+            "cli.resolution_failed", request=request[:200], error=msg[:300],
+            traceback=redact_secrets(traceback.format_exc())[:4000])
+        print(RED(f"erro ao preparar execução: {msg}"), file=sys.stderr)
+        return 1
 
     wd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
 
