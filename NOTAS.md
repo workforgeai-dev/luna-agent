@@ -225,17 +225,53 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   (`journalctl -u ollama | grep "template selection"`); o universal fish
   `AI_MODEL_VISION` fica em `qwen3-vl:30b-a3b` (o valor promovido no Model
   Refresh) depois de fechar a sessão.
-- **Achado real de arquitectura**: `_chat()` (chat one-shot em `cli.py`) usa
-  sempre `task="general"` fixo — se o pedido for classificado como "chat" (via
-  `wants_chat()`), o override de SECURITY/VISION não tem efeito nenhum, porque
-  esse caminho nunca passa por `broker.decide()`. Só se aplica quando o pedido
-  entra no caminho agêntico (o caso normal para pedidos com efeito/ferramentas).
-  Não é um bug do launcher — é uma característica pré-existente de `cli.py` que
-  vale a pena lembrar ao explicar por que "escolhi security mas respondeu com o
-  modelo geral".
 - Menu deriva tudo do catálogo (`agent/launcher.py::CHAT_CAPABILITIES` filtra
   para os 9 capabilities "de sessão de chat", excluindo CONTENT-*/RAG/MEMORY/
   SPEECH_TTS — esses são backends de tool, não "modelo com quem se conversa").
   `pretty_name()` é uma limpeza determinística do id real (strip prefixo hf.co/
   org, sufixo de quant/GGUF, separa letras de dígitos) — nunca uma tabela de
   nomes por modelo.
+
+## HARDENING `ia` — 2026-09-19 (unify explicit model session override)
+- **Bug real, corrigido**: `override_env_for()` só definia UM env var (o slot
+  "óbvio" da capability principal do modelo — `AI_MODEL_SECURITY` ou
+  `AI_MODEL_VISION` ou `AI_MODEL_GENERAL`). Como `_chat()` (chat one-shot em
+  `cli.py`) usa sempre `task="general"` fixo (lê só `AI_MODEL_GENERAL`), uma
+  escolha explícita de um modelo VISION/SECURITY era **ignorada em silêncio**
+  sempre que o pedido caía no fast-path de chat puro (`wants_chat()==True`) —
+  só fazia efeito no caminho agêntico (via `broker.decide()`/`_llm_task_for`)
+  ou na tool dedicada `_image_describe`.
+- **Correcção**: `override_env_for()` agora define `TEXT_MODEL_ENVS`
+  (`AI_MODEL_GENERAL/CODING/PLANNER/SECURITY/HEAVY`) TODOS para o MESMO id,
+  quando a escolha não é AUTO — estes 5 slots são interpermutáveis (um modelo
+  a fazer o trabalho de outro é só "mais/menos especializado", nunca uma
+  falha técnica). Não cria nenhum mecanismo de resolução novo — reaproveita o
+  contrato já existente em `catalog.py` (`model_overrides_from_catalog`: "ENV
+  explícito tem sempre precedência sobre o catálogo"). Zero alterações a
+  `cli.py`/`runtime.py`/`broker.py`/`catalog.py`/`routing.py`/`config.py`.
+  `AUTO` continua a devolver `{}` — resolução normal intacta.
+  - `AI_MODEL_MEDIA` fica de fora de propósito: é o backend de geração de
+    conteúdo (imagem/vídeo/áudio), fora do âmbito do "modelo com quem se
+    conversa" que este launcher selecciona.
+- **`AI_MODEL_VISION` é tratado à parte, de propósito** (achado da revisão
+  adversarial, 1ª versão da correcção): ao contrário dos slots de texto, este
+  exige um modelo com projector de imagem REAL — sobrepor um modelo
+  SECURITY/CODING-only aqui não "degrada", PARTE a tool `_image_describe`
+  (envia bytes de imagem a um modelo sem suporte multimodal). Por isso
+  `override_env_for()` só acrescenta `AI_MODEL_VISION` ao override quando o
+  modelo escolhido TEM mesmo a capability VISION; caso contrário o slot
+  mantém-se no valor por omissão/persistente (vision-capable), exactamente
+  como antes desta missão. Continua a ser lido directamente por `AgentConfig`
+  (não entra em `_SLOT_CAP`/`resolve_models()`) pela mesma razão de sempre: é
+  o modelo de UMA tool específica, ortogonal ao modelo de raciocínio da task —
+  o broker só decide UM modelo por task (general/security), nunca "qual
+  modelo de visão usar nesta chamada de tool".
+- Confirmado com testes reais (Ollama): `ia --model qwen3-vl:30b-a3b
+  "explica-me o que é visão computacional"` (pedido puramente de chat, sem
+  imagem) carrega `qwen3-vl:30b-a3b` — antes da correcção teria ficado no
+  `qwen3.6` (`AI_MODEL_GENERAL` inalterado). Mesma confirmação para
+  `cy4k:latest` com uma pergunta de security em chat puro. `--auto` e
+  `--model qwen3.6:35b-a3b` continuam a carregar `qwen3.6:35b-a3b`, sem
+  diferença do comportamento anterior. Universal fish `AI_MODEL_VISION`
+  continua em `qwen3-vl:30b-a3b` depois dos testes (session-scoped
+  confirmado de novo).

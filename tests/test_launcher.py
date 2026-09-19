@@ -14,9 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent.catalog import ModelCatalog  # noqa: E402
-from agent.launcher import (AUTO_ID, build_items, available_contexts,  # noqa: E402
-                            find_item, installed_ids, override_env_for, pretty_name,
-                            slot_env_for)
+from agent.launcher import (AUTO_ID, SESSION_MODEL_ENVS, TEXT_MODEL_ENVS,  # noqa: E402
+                            build_items, available_contexts, find_item,
+                            installed_ids, override_env_for, pretty_name)
 
 _CATALOG_PATH = Path(__file__).resolve().parent.parent / "MODEL-CATALOG.json"
 
@@ -140,31 +140,67 @@ def test_auto_override_e_vazio():
 
 
 # --- 8/9. override explícito e session-scoped (puro) ------------------------
-def test_override_security_usa_slot_dedicado():
+# Semântica pós-hardening (missão "unify explicit model session override"):
+# uma escolha explícita define todos os TEXT_MODEL_ENVS para o MESMO id — não
+# só o slot "óbvio" da capability principal — para que o modelo escolhido
+# ganhe tanto no chat one-shot (_chat(), task="general") como no caminho
+# agent/task (runtime._llm_task_for -> security/planning). AI_MODEL_VISION é
+# tratado à parte: só entra no override quando o modelo escolhido TEM a
+# capability VISION (achado do verifier: sobrepor um modelo SECURITY/CODING-only
+# a AI_MODEL_VISION partia de vez a tool `_image_describe`, que precisa de
+# suporte multimodal real — ao contrário dos slots de texto, aqui não há
+# degradação graciosa possível).
+def test_override_security_aplica_so_aos_slots_de_texto():
     cat = _real_catalog()
     item = find_item(cat, "cy4k:latest", installed=_fake_installed("cy4k:latest"))
     assert item is not None
-    assert override_env_for(item) == {"AI_MODEL_SECURITY": "cy4k:latest"}
+    overrides = override_env_for(item)
+    assert set(overrides) == set(TEXT_MODEL_ENVS)
+    assert "AI_MODEL_VISION" not in overrides
+    assert set(overrides.values()) == {"cy4k:latest"}
 
 
-def test_override_vision_usa_slot_dedicado():
+def test_override_vision_aplica_a_todos_os_slots_incl_vision():
     cat = _real_catalog()
     item = find_item(cat, "qwen3-vl:30b-a3b", installed=_fake_installed("qwen3-vl:30b-a3b"))
     assert item is not None
-    assert override_env_for(item) == {"AI_MODEL_VISION": "qwen3-vl:30b-a3b"}
+    overrides = override_env_for(item)
+    assert set(overrides) == set(SESSION_MODEL_ENVS)
+    assert set(overrides.values()) == {"qwen3-vl:30b-a3b"}
+    assert overrides["AI_MODEL_GENERAL"] == "qwen3-vl:30b-a3b"  # o bug corrigido: chat também ganha
 
 
-def test_override_general_cai_no_slot_geral():
+def test_override_general_aplica_so_aos_slots_de_texto():
     cat = _real_catalog()
     item = find_item(cat, "qwen3.6:35b-a3b", installed=_fake_installed("qwen3.6:35b-a3b"))
     assert item is not None
-    assert override_env_for(item) == {"AI_MODEL_GENERAL": "qwen3.6:35b-a3b"}
+    overrides = override_env_for(item)
+    assert set(overrides) == set(TEXT_MODEL_ENVS)
+    assert "AI_MODEL_VISION" not in overrides
+    assert set(overrides.values()) == {"qwen3.6:35b-a3b"}
 
 
-def test_slot_env_for_prioriza_security_sobre_general():
-    assert slot_env_for(["GENERAL", "SECURITY"]) == "AI_MODEL_SECURITY"
-    assert slot_env_for(["VISION", "GENERAL"]) == "AI_MODEL_VISION"
-    assert slot_env_for(["DATA", "DOCS"]) == "AI_MODEL_GENERAL"
+def test_override_modelo_nao_vision_nunca_sobrepoe_ai_model_vision(monkeypatch):
+    """Regressão encontrada pela revisão adversarial: escolher explicitamente
+    um modelo SECURITY-only não pode 'roubar' o slot de vision — senão
+    `_image_describe` (mediatools.py) enviava bytes de imagem a um modelo sem
+    projector multimodal."""
+    monkeypatch.delenv("AI_MODEL_VISION", raising=False)
+    cat = _real_catalog()
+    item = find_item(cat, "cy4k:latest", installed=_fake_installed("cy4k:latest"))
+    overrides = override_env_for(item)
+    assert "AI_MODEL_VISION" not in overrides
+    for k, v in overrides.items():
+        monkeypatch.setenv(k, v)
+    from agent.config import AgentConfig
+    assert AgentConfig().model_vision != "cy4k:latest"
+
+
+def test_session_model_envs_nao_inclui_media():
+    # AI_MODEL_MEDIA é backend de geração de conteúdo (fora do âmbito do
+    # chat/agent que o launcher selecciona) — nunca deve ser tocado.
+    assert "AI_MODEL_MEDIA" not in SESSION_MODEL_ENVS
+    assert "AI_MODEL_MEDIA" not in TEXT_MODEL_ENVS
 
 
 def test_override_e_puro_nunca_toca_no_ambiente_real():
@@ -185,6 +221,96 @@ def test_override_dict_nao_afecta_agentconfig_do_processo_actual():
     override_env_for(item)  # só devolve um dict — não aplica a este processo
     after = AgentConfig().model_vision
     assert before == after
+
+
+# --- override explícito: chat one-shot E agent/task usam a MESMA escolha ---
+# (hardening "fix: unify explicit model session override" — antes desta
+# correcção, _chat() usava sempre task="general"/AI_MODEL_GENERAL e ignorava
+# por completo um modelo VISION/SECURITY escolhido explicitamente sempre que
+# o pedido caísse no fast-path de chat puro.)
+def _config_with_override(monkeypatch, overrides: dict):
+    from agent.config import AgentConfig
+    for k, v in overrides.items():
+        monkeypatch.setenv(k, v)
+    config = AgentConfig()
+    config.rag_enabled = False  # isola o teste do Qdrant/túnel real
+    return config
+
+
+def _capture_model_from_chat(monkeypatch, request: str, config) -> str:
+    from agent import cli, llm as llm_mod
+    captured = {}
+
+    def fake_complete(self, messages, task="general", **kw):
+        captured["model"] = self.model_for(task)
+        return "ok"
+    monkeypatch.setattr(llm_mod.LLM, "complete", fake_complete)
+    rc = cli._chat(request, config)
+    assert rc == 0
+    return captured["model"]
+
+
+def test_chat_one_shot_respeita_override_explicito_general(monkeypatch):
+    cat = _real_catalog()
+    item = find_item(cat, "qwen3.6:35b-a3b", installed=_fake_installed("qwen3.6:35b-a3b"))
+    config = _config_with_override(monkeypatch, override_env_for(item))
+    assert _capture_model_from_chat(monkeypatch, "como estás?", config) == "qwen3.6:35b-a3b"
+
+
+def test_chat_one_shot_respeita_override_explicito_vision(monkeypatch):
+    cat = _real_catalog()
+    item = find_item(cat, "qwen3-vl:30b-a3b", installed=_fake_installed("qwen3-vl:30b-a3b"))
+    config = _config_with_override(monkeypatch, override_env_for(item))
+    assert _capture_model_from_chat(
+        monkeypatch, "explica-me o que é visão computacional", config) == "qwen3-vl:30b-a3b"
+
+
+def test_chat_one_shot_respeita_override_explicito_security(monkeypatch):
+    cat = _real_catalog()
+    item = find_item(cat, "cy4k:latest", installed=_fake_installed("cy4k:latest"))
+    config = _config_with_override(monkeypatch, override_env_for(item))
+    assert _capture_model_from_chat(
+        monkeypatch, "explica-me o que é uma sql injection", config) == "cy4k:latest"
+
+
+def test_agent_task_path_usa_a_mesma_escolha_explicita(monkeypatch):
+    """runtime._llm_task_for()->'security'/'planning' e mediatools._image_describe
+    (task='vision') não são tocados por esta correcção — resolvem para o mesmo
+    modelo escolhido só porque AgentConfig já lê o SESSION_MODEL_ENVS todo."""
+    from agent.llm import LLM
+    from agent.runtime import _llm_task_for
+    cat = _real_catalog()
+    item = find_item(cat, "qwen3-vl:30b-a3b", installed=_fake_installed("qwen3-vl:30b-a3b"))
+    config = _config_with_override(monkeypatch, override_env_for(item))
+    llm = LLM(config)
+    assert llm.model_for(_llm_task_for("VISION")) == "qwen3-vl:30b-a3b"    # -> "planning"
+    assert llm.model_for(_llm_task_for("SECURITY")) == "qwen3-vl:30b-a3b"  # -> "security"
+    assert llm.model_for("vision") == "qwen3-vl:30b-a3b"                  # _image_describe
+
+
+def test_resolve_models_respeita_override_explicito(monkeypatch):
+    """O broker (resolve_models -> decide()) recebe a MESMA escolha explícita
+    — via o contrato já existente 'ENV explícito > catálogo' em catalog.py,
+    sem qualquer mudança ao broker/catalog."""
+    from agent.catalog import resolve_models
+    cat = _real_catalog()
+    item = find_item(cat, "cy4k:latest", installed=_fake_installed("cy4k:latest"))
+    config = _config_with_override(monkeypatch, override_env_for(item))
+    general_m, security_m = resolve_models(config)
+    assert general_m == "cy4k:latest"
+    assert security_m == "cy4k:latest"
+
+
+def test_resolve_models_auto_mantem_resolucao_normal():
+    """#1/#9: sem override (AUTO), resolve_models() continua a decidir sozinho
+    — comportamento actual preservado byte a byte."""
+    from agent.catalog import resolve_models
+    from agent.config import AgentConfig
+    cat = _real_catalog()
+    items = build_items(cat, installed=set())
+    assert override_env_for(items[0]) == {}
+    general_m, security_m = resolve_models(AgentConfig())
+    assert general_m and security_m
 
 
 # --- 14. modelo inexistente --------------------------------------------------

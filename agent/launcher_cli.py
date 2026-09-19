@@ -220,8 +220,10 @@ def _print_selected(item: MenuItem, overrides: dict) -> None:
         print(f"  {item.display_name}")
         print(f"  {caps}")
         print(f"  Model: {item.id}")
-        for k, v in overrides.items():
-            print(DIM(f"  (sessão) {k}={v}"))
+        if overrides:
+            alvo = "todos os slots de modelo (incl. vision)" if "AI_MODEL_VISION" in overrides \
+                else "slots de texto (general/coding/planner/security/heavy)"
+            print(DIM(f"  (sessão, {alvo}) -> {item.id}"))
     print()
     print(DIM("A iniciar sessão local... (Ctrl-D ou 'sair' para terminar)"))
     print()

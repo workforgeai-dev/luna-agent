@@ -39,12 +39,29 @@ CONTEXT_LABELS = {
     "PLANNING": "Planning",
 }
 
-# capability -> variável de ambiente já lida por AgentConfig (config.py) para
-# esse slot. Ordem de prioridade quando um modelo tem várias capabilities:
-# SECURITY e VISION têm slot dedicado; tudo o resto cai no slot geral (que já
-# é o fallback de model_coding/model_planner em config.py).
-_SLOT_ENV_PRIORITY = (("SECURITY", "AI_MODEL_SECURITY"), ("VISION", "AI_MODEL_VISION"))
-_DEFAULT_SLOT_ENV = "AI_MODEL_GENERAL"
+# Slots de MODELO DE TEXTO que AgentConfig lê do ambiente (config.py) — todos
+# interpermutáveis (pedir a um deles o trabalho de outro é só usar um modelo
+# mais/menos especializado para texto, nunca uma falha técnica). Uma selecção
+# explícita define TODOS estes de uma vez para o MESMO id: "o modelo que eu
+# escolhi" tem de ganhar em qualquer caminho de texto que a sessão use (chat
+# one-shot `_chat()` com task="general", agent/task via
+# `runtime._llm_task_for` com task="security"/"planning"). Isto corrige um bug
+# real: só definir o slot dedicado (ex.: só AI_MODEL_SECURITY) deixava
+# `_chat()` (que usa sempre task="general") a ignorar por completo um modelo
+# SECURITY escolhido explicitamente sempre que o pedido caísse no fast-path de
+# chat. Exclui AI_MODEL_MEDIA (backend de geração de media, fora do âmbito do
+# chat/agent que este launcher selecciona).
+TEXT_MODEL_ENVS = ("AI_MODEL_GENERAL", "AI_MODEL_CODING", "AI_MODEL_PLANNER",
+                   "AI_MODEL_SECURITY", "AI_MODEL_HEAVY")
+
+# AI_MODEL_VISION fica FORA de TEXT_MODEL_ENVS de propósito: ao contrário dos
+# slots de texto (todos interpermutáveis), este exige um modelo com suporte
+# multimodal REAL (projector de imagem) para a tool `mediatools._image_describe`
+# — um modelo SECURITY/CODING-only não "responde pior", falha mesmo a processar
+# bytes de imagem. Por isso só entra no override quando o modelo escolhido tem
+# mesmo a capability VISION (ver `override_env_for`); caso contrário mantém-se
+# no valor por omissão/persistente, que continua a ser vision-capable.
+SESSION_MODEL_ENVS = TEXT_MODEL_ENVS + ("AI_MODEL_VISION",)
 
 AUTO_ID = "AUTO"
 
@@ -69,17 +86,6 @@ def pretty_name(model_id: str) -> str:
     parts = [p for p in re.split(r"[-_\s]+", base) if p]
     parts = [p[0].upper() + p[1:] for p in parts]
     return " ".join(parts) or model_id
-
-
-def slot_env_for(capabilities: list[str]) -> str:
-    """Variável de ambiente do slot de sessão para as capabilities de um
-    modelo (mesma tabela de slots que config.py já expõe — não cria slots
-    novos)."""
-    caps = set(capabilities)
-    for cap, env in _SLOT_ENV_PRIORITY:
-        if cap in caps:
-            return env
-    return _DEFAULT_SLOT_ENV
 
 
 def installed_ids(runner=None) -> set[str]:
@@ -184,7 +190,21 @@ def find_item(catalog: ModelCatalog, model_id: str, *,
 
 def override_env_for(item: MenuItem) -> dict[str, str]:
     """Override de sessão para este item — um dict puro, nunca aplicado aqui.
-    AUTO devolve {} (sem override, comportamento actual preservado)."""
+    AUTO devolve {} (sem override, comportamento actual preservado: resolução
+    normal via `resolve_models()`/broker). Uma escolha explícita devolve todos
+    os TEXT_MODEL_ENVS apontados para o mesmo id — precedência total nesta
+    sessão, em qualquer caminho de texto (chat, agent/task). Reaproveita o
+    contrato já existente em catalog.py ("ENV explícito tem sempre precedência
+    sobre o catálogo") — não introduz nenhum mecanismo de resolução novo.
+
+    AI_MODEL_VISION só entra no override quando o modelo escolhido tem mesmo a
+    capability VISION: sobrepô-lo com um modelo SECURITY/CODING-only partiria a
+    tool `_image_describe` (que precisa de um projector de imagem real) em vez
+    de só usar um modelo "menos ideal" — ao contrário dos slots de texto, aqui
+    não há degradação graciosa, há falha técnica."""
     if item.is_auto:
         return {}
-    return {slot_env_for(item.capabilities): item.id}
+    overrides = {env: item.id for env in TEXT_MODEL_ENVS}
+    if "VISION" in item.capabilities:
+        overrides["AI_MODEL_VISION"] = item.id
+    return overrides
