@@ -260,6 +260,41 @@ class TestRiskAndPolicy(unittest.TestCase):
         spec = self._spec("delete_note", RiskLevel.DESTRUCTIVE)
         self.assertNotEqual(p.decide(spec, {}, Autonomy.STANDARD).decision, Decision.ALLOW)
 
+    def test_requires_confirmation_removed_from_mcp_tool_spec(self):
+        """Regressão da missão LUNA M5: requires_confirmation nunca era lido
+        pelo PolicyEngine (nem local nem MCP) e foi removido de vez. Prova que
+        o atributo já não existe em ToolSpec nem em NormalizedTool — se
+        reaparecer, é uma fonte de confirmação paralela a effective_risk()."""
+        spec = self._spec("delete_note", RiskLevel.DESTRUCTIVE)
+        self.assertFalse(hasattr(spec, "requires_confirmation"))
+        self.assertNotIn("requires_confirmation", spec.to_dict())
+        nt = NormalizedTool("echo", "delete_note", "d", {}, RiskLevel.DESTRUCTIVE, "PROJECT", 30)
+        self.assertFalse(hasattr(nt, "requires_confirmation"))
+
+    def test_legacy_requires_confirmation_in_tool_overrides_ignored_not_crashed(self):
+        """Config antiga (overlay pré-M5) que ainda tenha "requires_confirmation"
+        dentro de tool_overrides continua a carregar sem erro — só risk_level é
+        lido; chaves extra no dict são ignoradas silenciosamente (comportamento
+        já existente antes desta missão, agora confirmado explicitamente)."""
+        s = McpServerSpec(id="legacy", command=["x"], risk_profile=PROJECT_SCOPED,
+                          tool_overrides={"old_tool": {"risk_level": "DESTRUCTIVE",
+                                                       "requires_confirmation": True,
+                                                       "read_only": False}})
+        self.assertEqual(classify_tool_risk(s, "old_tool"), RiskLevel.DESTRUCTIVE)
+
+    def test_write_file_policy_unchanged_after_field_removal(self):
+        """Sanity check da fonte única: write_file (SAFE_WRITE) continua ALLOW
+        dentro do workspace sob STANDARD, exactamente como antes de remover
+        requires_confirmation (que nunca influenciou esta decisão)."""
+        import tempfile
+        from pathlib import Path
+        from agent.tools import build_registry
+        p = PolicyEngine()
+        spec = build_registry()["write_file"]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = p.decide(spec, {"path": "a.txt", "content": "x"}, Autonomy.STANDARD, Path(tmp))
+            self.assertEqual(d.decision, Decision.ALLOW)
+
 
 class TestSecurity(unittest.TestCase):
     def setUp(self):

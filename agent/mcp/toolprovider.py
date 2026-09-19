@@ -20,8 +20,7 @@ def mcp_tool_to_spec(manager: McpManager, t: NormalizedTool) -> ToolSpec:
                               timeout=t.timeout)
     return ToolSpec(
         name=t.qualified, description=f"[MCP {t.mcp_id}] {t.description}",
-        risk_level=t.risk, read_only=t.read_only,
-        requires_confirmation=t.requires_confirmation, run=run,
+        risk_level=t.risk, read_only=t.read_only, run=run,
         timeout=t.timeout, input_schema=_summarize_schema(t.schema),
         mcp_id=t.mcp_id, scope=t.scope)
 

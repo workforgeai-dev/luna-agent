@@ -28,7 +28,6 @@ class ToolSpec:
     description: str
     risk_level: RiskLevel
     read_only: bool
-    requires_confirmation: bool
     run: Callable[[dict, "ToolContext"], tuple[bool, str, str]]
     timeout: int = 120
     input_schema: dict[str, str] = field(default_factory=dict)
@@ -38,7 +37,6 @@ class ToolSpec:
     def to_dict(self) -> dict:
         return {"name": self.name, "description": self.description,
                 "risk_level": self.risk_level.value, "read_only": self.read_only,
-                "requires_confirmation": self.requires_confirmation,
                 "input_schema": self.input_schema, "mcp_id": self.mcp_id, "scope": self.scope}
 
 
@@ -367,31 +365,31 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 def build_registry() -> dict[str, ToolSpec]:
     specs = [
         ToolSpec("read_file", "Lê um ficheiro de texto do projeto.", RiskLevel.READ_ONLY,
-                 True, False, _read_file, input_schema={"path": "str"}),
+                 True, _read_file, input_schema={"path": "str"}),
         ToolSpec("list_dir", "Lista o conteúdo de um diretório.", RiskLevel.READ_ONLY,
-                 True, False, _list_dir, input_schema={"path": "str?"}),
+                 True, _list_dir, input_schema={"path": "str?"}),
         ToolSpec("grep", "Procura um padrão recursivamente no projeto.", RiskLevel.READ_ONLY,
-                 True, False, _grep, input_schema={"pattern": "str", "path": "str?"}),
+                 True, _grep, input_schema={"pattern": "str", "path": "str?"}),
         ToolSpec("find_files", "Encontra ficheiros por nome.", RiskLevel.READ_ONLY,
-                 True, False, _find_files, input_schema={"name": "str", "path": "str?"}),
+                 True, _find_files, input_schema={"name": "str", "path": "str?"}),
         ToolSpec("run", "Corre um comando shell no projeto. O risco é classificado "
                         "dinamicamente pelo comando (rm/dd->DESTRUCTIVE, sudo->PRIVILEGED, "
                         "curl/push->EXTERNAL, ls/cat->READ_ONLY, resto->SAFE_WRITE).",
-                 RiskLevel.SAFE_WRITE, False, False, _run, input_schema={"command": "str"}),
+                 RiskLevel.SAFE_WRITE, False, _run, input_schema={"command": "str"}),
         ToolSpec("write_file", "Escreve/cria um ficheiro no projeto.", RiskLevel.SAFE_WRITE,
-                 False, True, _write_file, input_schema={"path": "str", "content": "str"}),
+                 False, _write_file, input_schema={"path": "str", "content": "str"}),
         ToolSpec("delete", "Apaga um ficheiro ou diretório (irreversível).", RiskLevel.DESTRUCTIVE,
-                 False, True, _delete, input_schema={"path": "str"}),
+                 False, _delete, input_schema={"path": "str"}),
         ToolSpec("sql_validate", "Valida sintaxe SQL e identifica tabelas (read-only, sem executar).",
-                 RiskLevel.READ_ONLY, True, False, _sql_validate, input_schema={"query": "str"}),
+                 RiskLevel.READ_ONLY, True, _sql_validate, input_schema={"query": "str"}),
         ToolSpec("doc_read", "Lê/extrai conteúdo de documento (PDF/DOCX/XLSX/PPTX/CSV/TXT/MD) "
                                "com estrutura (headings, tabelas, páginas). XLSX inclui fórmulas "
                                "via openpyxl. Read-only.",
-                 RiskLevel.READ_ONLY, True, False, _doc_read,
+                 RiskLevel.READ_ONLY, True, _doc_read,
                  input_schema={"path": "str", "max_bytes": "int?"}),
         ToolSpec("data_query", "SQL analítico SELECT-only sobre CSV/Parquet/JSON do projeto "
                                "(DuckDB; read-only; resultados limitados a 200 linhas).",
-                 RiskLevel.READ_ONLY, True, False, _data_query,
+                 RiskLevel.READ_ONLY, True, _data_query,
                  input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}),
     ]
     return {s.name: s for s in specs}

@@ -62,7 +62,7 @@ class McpServerSpec:
     path_confined: bool = False               # tools de path devem ser confinadas ao wd da task
     owner: str = "unknown"                    # opencode | claude | ai
     source: str = ""
-    tool_overrides: dict = field(default_factory=dict)    # tool -> {risk_level, read_only, requires_confirmation}
+    tool_overrides: dict = field(default_factory=dict)    # tool -> {risk_level} (única chave lida por classify_tool_risk())
 
     def public(self) -> dict:
         return {"id": self.id, "description": self.description, "command": self.command[0] if self.command else "",

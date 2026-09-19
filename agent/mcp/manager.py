@@ -28,7 +28,6 @@ class NormalizedTool:
         self.schema = schema or {}
         self.risk = risk
         self.read_only = risk == RiskLevel.READ_ONLY
-        self.requires_confirmation = risk in (RiskLevel.PRIVILEGED, RiskLevel.DESTRUCTIVE, RiskLevel.EXTERNAL)
         self.scope = scope
         self.timeout = timeout
 

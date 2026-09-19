@@ -472,12 +472,12 @@ def register_media_tools(registry: dict[str, ToolSpec]) -> None:
     specs = [
         ToolSpec("media_probe", "Inspeciona ficheiro de media (ffprobe): container, "
                                 "duração, codecs, resolução, fps, bitrate. Read-only.",
-                 RiskLevel.READ_ONLY, True, False, _media_probe,
+                 RiskLevel.READ_ONLY, True, _media_probe,
                  input_schema={"path": "str"}, timeout=60),
         ToolSpec("media_convert", "Converte/extrai media com ffmpeg (transcode, áudio "
                                   "de vídeo, gif...). Saída sempre dentro do workspace; "
                                   "formatos validados; overwrite=1 para substituir.",
-                 RiskLevel.SAFE_WRITE, False, False, _media_convert,
+                 RiskLevel.SAFE_WRITE, False, _media_convert,
                  input_schema={"path": "str", "out": "str", "vcodec": "str?",
                                "acodec": "str?", "overwrite": "str?"}, timeout=600),
         ToolSpec("media_transcribe", "Transcreve audio/video para texto com timestamps "
@@ -489,7 +489,7 @@ def register_media_tools(registry: dict[str, ToolSpec]) -> None:
                                      "'expect', o resultado diz explicitamente que o "
                                      "conteúdo NÃO foi verificado: nunca afirmar que a "
                                      "transcrição está correcta a partir daí.",
-                 RiskLevel.READ_ONLY, True, False, _media_transcribe,
+                 RiskLevel.READ_ONLY, True, _media_transcribe,
                  input_schema={"path": "str", "model": "str?",
                                "expect": "str? (texto conhecido: se for dado, a tool "
                                          "COMPARA e falha se não bater — é a única "
@@ -498,12 +498,12 @@ def register_media_tools(registry: dict[str, ToolSpec]) -> None:
                  timeout=1800),
         ToolSpec("media_frames", "Extrai N frames uniformemente espaçados de um vídeo "
                                  "para PNG no workspace (base da compreensão de vídeo).",
-                 RiskLevel.SAFE_WRITE, False, False, _media_frames,
+                 RiskLevel.SAFE_WRITE, False, _media_frames,
                  input_schema={"path": "str", "n": "str?", "outdir": "str?",
                                "overwrite": "str?"}, timeout=600),
         ToolSpec("image_describe", "Descreve/lê uma imagem com o modelo de visão local "
                                    "(PNG/JPG/WEBP). Read-only.",
-                 RiskLevel.READ_ONLY, True, False, _image_describe,
+                 RiskLevel.READ_ONLY, True, _image_describe,
                  input_schema={"path": "str", "question": "str?"}, timeout=300),
     ]
     for s in specs:

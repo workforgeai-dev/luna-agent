@@ -196,8 +196,13 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   **descrição** da tool, não adicionar guardas.
 - Testes de segurança valem pouco sem mutação: desligar o fix e confirmar que o teste
   falha (feito para a aprovação de uso único).
-- `requires_confirmation` nas ToolSpec está morto — a decisão vem só de
-  `effective_risk()`. Não confiar no campo ao ler código.
+- **[removido 2026-09-19, missão LUNA M5]** `requires_confirmation` existia em
+  `ToolSpec`/`NormalizedTool` (local + MCP) mas nunca era lido por
+  `PolicyEngine` — só `effective_risk()` decide. Confirmado 100% morto
+  (nenhum caller de `ToolSpec.to_dict()` sequer existia) e removido dos 3
+  pontos de construção (`tools.py`, `mediatools.py`, `mcp/toolprovider.py`) e
+  do cálculo derivado em `mcp/manager.py::NormalizedTool`. Fonte única de
+  confirmação continua `effective_risk()` + `PolicyEngine.decide()`.
 - **Sonda tem uma definição só** (`agent/validation.py::is_probe_step`). Estava
   duplicada no runtime numa versão mais frouxa e isso deixava passar falso sucesso.
   Se precisares dela num terceiro sítio, importa; não reescrevas.
