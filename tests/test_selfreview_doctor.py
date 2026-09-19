@@ -132,6 +132,37 @@ class TestDoctor(unittest.TestCase):
             self.assertEqual(tasks.state, "WARN")
             self.assertIn("broken0001", tasks.detail)
 
+    def test_corrupt_task_fixed_with_flag(self):
+        """Regressão da missão LUNA M4: _fix_corrupt() estava definida em
+        run_checks() mas nunca era chamada — `ai doctor --fix` não reparava
+        nada apesar do detail/README prometerem "renomeia para *.corrupt"."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._cfg(tmp)
+            bad = cfg.tasks_dir / "broken0002.json"
+            bad.write_text("{ isto não é json")
+            from agent.doctor import run_checks
+            checks = run_checks(cfg, fix=True)
+            tasks = [c for c in checks if c.name == "TASKS"][0]
+            self.assertEqual(tasks.state, "WARN")
+            self.assertIn("RENOMEADOS", tasks.detail)
+            self.assertFalse(bad.exists())
+            self.assertTrue((cfg.tasks_dir / "broken0002.json.corrupt").is_file())
+            # corrida seguinte (sem --fix): já não há JSON corrompido a detectar
+            checks2 = run_checks(cfg)
+            tasks2 = [c for c in checks2 if c.name == "TASKS"][0]
+            self.assertEqual(tasks2.state, "OK")
+
+    def test_corrupt_task_not_touched_without_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._cfg(tmp)
+            bad = cfg.tasks_dir / "broken0003.json"
+            bad.write_text("{ isto não é json")
+            from agent.doctor import run_checks
+            checks = run_checks(cfg)  # fix=False (default)
+            tasks = [c for c in checks if c.name == "TASKS"][0]
+            self.assertEqual(tasks.fix_fn, "corrupt")
+            self.assertTrue(bad.exists(), "sem --fix, o ficheiro corrompido não é tocado")
+
     def test_mcp_broken_binary_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._cfg(tmp)

@@ -12,9 +12,10 @@ Verifica, sem fugir ao local-first:
   TASKS      → checkpoints/tasks JSON corrompidos?
 
 Cada diagnóstico devolve: estado (OK/WARN/FAIL), detalhe, e quando aplicável uma
-reparação proposta. Reparação automática SÓ para operações seguras e locais
-(recriar directorias de estado, limpar índices .tmp órfãos, desactivar servidores
-MCP que não arrancam). Nada é apagado sem autorização explícita (--fix).
+reparação proposta. Reparação automática (--fix) SÓ para operações seguras e
+locais: renomear tasks JSON corrompidas para *.corrupt (nunca apaga) e
+desactivar servidores MCP que não arrancam. Nada é apagado sem autorização
+explícita (--fix).
 """
 from __future__ import annotations
 
@@ -70,7 +71,9 @@ def _check_tunel(config) -> Check:
                      "controlada (denso puro). Recuperar: um790 tunnel")
 
 
-def run_checks(config, mcp_fix: bool = False) -> list[Check]:
+def run_checks(config, fix: bool = False) -> list[Check]:
+    """fix=True aplica as reparações seguras marcadas fix_fn abaixo (MCP,
+    TASKS) — o mesmo --fix cobre as duas, não há um segundo flag por check."""
     checks: list[Check] = []
 
     # --- LLM (Ollama local) -------------------------------------------------
@@ -147,12 +150,16 @@ def run_checks(config, mcp_fix: bool = False) -> list[Check]:
             except (ValueError, OSError):
                 corrupt.append(f)
     if corrupt:
-        def _fix_corrupt():
+        if fix:
             for f in corrupt:
                 f.rename(f.with_suffix(".json.corrupt"))
-        checks.append(Check("TASKS", WARN, f"{len(corrupt)} ficheiro(s) JSON corrompido(s): "
-                            + ", ".join(c.name for c in corrupt[:4]),
-                            fix="renomear para *.corrupt (não apaga)", fix_fn="corrupt"))
+            checks.append(Check("TASKS", WARN,
+                                f"{len(corrupt)} ficheiro(s) JSON corrompido(s) RENOMEADOS (--fix): "
+                                + ", ".join(c.name for c in corrupt[:4])))
+        else:
+            checks.append(Check("TASKS", WARN, f"{len(corrupt)} ficheiro(s) JSON corrompido(s): "
+                                + ", ".join(c.name for c in corrupt[:4]),
+                                fix="renomear para *.corrupt (não apaga)", fix_fn="corrupt"))
     else:
         checks.append(Check("TASKS", OK, "todos os JSON de tasks legíveis"))
 
@@ -175,7 +182,7 @@ def run_checks(config, mcp_fix: bool = False) -> list[Check]:
                     # arranque real (startup handhsake) é testado por `ai mcp health`
                     pass
             if broken:
-                if mcp_fix:
+                if fix:
                     from .mcp import McpRegistry as _R
                     data = json.loads(Path(config.mcp_registry_path).read_text())
                     for sid, _why in broken:
@@ -230,7 +237,7 @@ def main(argv=None) -> int:
 
     from .config import AgentConfig
     config = AgentConfig().ensure()
-    checks = run_checks(config, mcp_fix=do_fix)
+    checks = run_checks(config, fix=do_fix)
 
     if as_json:
         print(json.dumps([c.__dict__ for c in checks], ensure_ascii=False, indent=1))
