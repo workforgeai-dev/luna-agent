@@ -59,6 +59,20 @@ def _provenance_tag(src: dict) -> str:
     return f"{collection}:{ident}"
 
 
+# missão M12 Fase 18: confiança de memória (agent/memory.py::MemoryItem.confidence,
+# agora transportada por Chunk.provenance() — auditoria M12 confirmou que se
+# perdia antes) ordena WARM por FORÇA da evidência, não por ordem de chegada.
+# RAG/documentos nunca têm este campo (fica no fim, sem penalizar — não é
+# "pior", é só "sem este sinal").
+_CONFIDENCE_RANK = {"CONFIRMED": 0, "USER_STATED": 1, "INFERRED": 2, "MODEL_INFERRED": 3}
+
+
+def _best_confidence_rank(sources: list) -> int:
+    ranks = [_CONFIDENCE_RANK[s["confidence"]] for s in sources
+            if isinstance(s, dict) and s.get("confidence") in _CONFIDENCE_RANK]
+    return min(ranks) if ranks else len(_CONFIDENCE_RANK)
+
+
 def _hot_block(executive_state: dict) -> ContextBlock:
     """HOT nunca é cortado (Fase 8): goal/success_criteria/open questions/
     next action — é o que sobrevive a qualquer corte de orçamento."""
@@ -81,17 +95,29 @@ def compile_context(executive_state: dict, gathered: dict, *, budget_tokens: int
 
     warm, cold = [], []
     for entry in gathered.get("tiered", []):
-        block = ContextBlock(tier=entry["tier"],
-                             source=f"{entry['label'].lower()}:{len(entry.get('sources', []))}-fontes",
+        rank = _best_confidence_rank(entry.get("sources", []))
+        tag = [k for k, v in _CONFIDENCE_RANK.items() if v == rank]
+        source = f"{entry['label'].lower()}:{len(entry.get('sources', []))}-fontes"
+        if tag:
+            source += f":{tag[0].lower()}"
+        block = ContextBlock(tier=entry["tier"], source=source,
                              text=f"### {entry['label']}\n{entry['text']}")
-        (warm if entry["tier"] == "WARM" else cold).append(block)
+        (warm if entry["tier"] == "WARM" else cold).append((rank, block))
+
+    # Fase 18: dentro do WARM, confiança mais forte primeiro — se o orçamento
+    # apertar mesmo dentro do WARM (raro, mas possível com várias fontes),
+    # é a evidência mais fraca que cai primeiro, nunca a mais confirmada.
+    # COLD não tem este sinal (RAG não carrega confidence) — ordem estável.
+    warm.sort(key=lambda pair: pair[0])
+    warm_blocks = [b for _, b in warm]
+    cold_blocks = [b for _, b in cold]
 
     used = estimate_tokens(compiled.blocks[0].text)
     # HOT nunca é candidato a corte (já está em compiled.blocks). WARM é
     # considerado ANTES de COLD — se o orçamento apertar, é o COLD (RAG
     # partilhado, menos específico) que fica de fora primeiro, nunca o WARM
     # (memória/documentos curados do próprio projecto) nem o HOT.
-    for block in warm + cold:
+    for block in warm_blocks + cold_blocks:
         cost = estimate_tokens(block.text)
         if used + cost > budget_tokens:
             compiled.dropped.append(block.source)

@@ -467,6 +467,80 @@ class TestCapabilityReadiness(unittest.TestCase):
         self.assertEqual(r["missing"], [])
 
 
+class TestRegisterMachineClaims(unittest.TestCase):
+    """Missão M12 Fase 16/17: capability_readiness() regista um claim
+    epistémico "MACHINE <id> availability" por máquina do World Model, com
+    guarda de idempotência (snapshot em cache não pode inflar a contagem de
+    evidência corroborante)."""
+
+    def setUp(self):
+        from agent.world import reset_cache
+        reset_cache()
+        self.addCleanup(reset_cache)
+
+    def _cfg(self, ttl=30.0):
+        from agent.config import AgentConfig
+        c = AgentConfig()
+        c.world_snapshot_ttl_seconds = ttl
+        return c
+
+    def _run(self, t, cfg):
+        from unittest import mock
+        from agent.doctor import Check
+        checks = [Check("LLM", "OK", "ok"), Check("EMBED", "OK", "ok"),
+                 Check("QDRANT", "OK", "ok"), Check("SPARSE", "OK", "ok"),
+                 Check("RERANK", "OK", "ok"), Check("TUNEL", "OK", "ok")]
+        with mock.patch("agent.doctor.run_checks", return_value=checks), \
+             mock.patch("agent.doctor.installed_models", return_value=["qwen3.6:35b-a3b"]):
+            return capability_readiness(t, cfg)
+
+    def test_capability_readiness_produces_machine_claims(self):
+        from agent.epistemic import state
+        t = _task("qualquer pedido")
+        t.context = {"routed": {"capabilities": []}}
+        self._run(t, self._cfg())
+        claims = state(t)["claims"]
+        subjects = {c["subject"] for c in claims.values()}
+        self.assertIn("MACHINE LAPTOP availability", subjects)
+        self.assertIn("MACHINE UM790 availability", subjects)
+        for c in claims.values():
+            self.assertEqual(len(c["evidence_ids"]), 1)
+
+    def test_repeated_reads_within_ttl_do_not_duplicate_evidence(self):
+        """A guarda de idempotência (agent/executive.py::_register_machine_claims)
+        existe especificamente para isto: o snapshot() fica em cache dentro
+        do TTL, então chamar capability_readiness() várias vezes seguidas não
+        pode inflar `evidence_ids` com a MESMA observação repetida — isso
+        fingiria corroboração que nunca existiu."""
+        from agent.epistemic import state
+        t = _task("qualquer pedido")
+        t.context = {"routed": {"capabilities": []}}
+        cfg = self._cfg(ttl=999.0)   # TTL alto: garante cache hit na 2ª chamada
+        self._run(t, cfg)
+        self._run(t, cfg)
+        self._run(t, cfg)
+        claims = state(t)["claims"]
+        laptop = next(c for c in claims.values() if c["subject"] == "MACHINE LAPTOP availability")
+        self.assertEqual(len(laptop["evidence_ids"]), 1,
+                         "3 leituras da MESMA observação em cache não podem virar 3 evidências")
+
+    def test_new_observation_after_ttl_adds_corroborating_evidence(self):
+        """Fora do TTL, snapshot() reobserva de facto — aí sim é uma NOVA
+        observação e deve entrar como evidência adicional (não substituir)."""
+        from agent.epistemic import state
+        from agent.world import reset_cache
+        t = _task("qualquer pedido")
+        t.context = {"routed": {"capabilities": []}}
+        cfg = self._cfg(ttl=0.0)   # TTL zero: cada chamada força nova observação
+        self._run(t, cfg)
+        reset_cache()
+        self._run(t, cfg)
+        claims = state(t)["claims"]
+        laptop = next(c for c in claims.values() if c["subject"] == "MACHINE LAPTOP availability")
+        self.assertEqual(len(laptop["evidence_ids"]), 2,
+                         "2 observações genuinamente novas devem corroborar, não substituir")
+
+
 class TestPlanProgress(unittest.TestCase):
     def test_counts_plan_items_and_steps(self):
         from agent.contracts import Step, StepStatus

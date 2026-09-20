@@ -46,6 +46,9 @@ class Chunk:
     chunk_id: str = ""
     title: str = ""
     trust: str = "reference"
+    confidence: str = ""             # missão M12: CONFIRMED|USER_STATED|INFERRED|MODEL_INFERRED
+                                      # quando vem de agent/memory.py (MemoryItem.confidence);
+                                      # vazio para RAG/documentos, que não têm este conceito
     content_type: str = "text"
     tags: list = field(default_factory=list)
     # proveniência documental (documentos ingeridos): página/secção/caminho/ficheiro
@@ -60,7 +63,8 @@ class Chunk:
              "score": round(self.score, 4)}
         # só declara localização quando existe mesmo (não inventar)
         for k, v in (("source_path", self.source_path), ("filename", self.filename),
-                     ("section", self.section), ("chunk_id", self.chunk_id)):
+                     ("section", self.section), ("chunk_id", self.chunk_id),
+                     ("confidence", self.confidence)):
             if v:
                 p[k] = v
         if self.page is not None:
@@ -285,7 +289,8 @@ class QdrantKnowledge(KnowledgeProvider):
                 project_id=pl.get("project_id", ""), collection=self.collection,
                 doc_id=str(pl.get("doc_id", "") or pl.get("document_id", "") or p.get("id", "")),
                 chunk_id=str(pl.get("chunk_id", "")), title=pl.get("title", ""),
-                trust=pl.get("trust", "reference"), content_type=pl.get("content_type", "text"),
+                trust=pl.get("trust", "reference"), confidence=pl.get("confidence", "") or "",
+                content_type=pl.get("content_type", "text"),
                 tags=pl.get("tags", []) or [],
                 page=pl.get("page"), section=pl.get("section", "") or "",
                 source_path=pl.get("source_path", "") or "", filename=pl.get("filename", "") or ""))

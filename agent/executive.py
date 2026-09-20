@@ -234,7 +234,35 @@ def capability_readiness(task, config) -> dict:
         caps[cap] = result
         if result["providers"] and not result["any_available"]:
             missing.append(cap)
+    _register_machine_claims(task, snap)
     return {"capabilities": caps, "missing": missing, "all_ready": not missing}
+
+
+def _register_machine_claims(task, snap) -> None:
+    """Missão M12 Fase 16/17: cada máquina do World Model (M11) vira um claim
+    epistémico explicável — "MACHINE UM790 availability" com a sua própria
+    evidência WORLD_OBSERVATION, nunca duplicando ServiceState/MachineState.
+    Idempotente: a MESMA observação em cache (snapshot() reusa até ao TTL) não
+    infla `supporting` artificialmente — só uma observação genuinamente NOVA
+    (observed_at diferente) conta como corroboração."""
+    from .epistemic import add_evidence_to_claim, claim_from_world_service, find_claim, state as epi_state
+    for mid, m in snap.machines.items():
+        subject = f"MACHINE {mid} availability"
+        service = {**m.to_dict(), "state": m.availability}
+        existing = find_claim(task, subject=subject)
+        if not existing:
+            claim_from_world_service(task, service, subject=subject, value=m.availability)
+            continue
+        last_ev_id = existing["evidence_ids"][-1] if existing["evidence_ids"] else None
+        last_ev = epi_state(task)["evidence"].get(last_ev_id) if last_ev_id else None
+        if last_ev and last_ev["observed_at"] == m.observed_at:
+            continue    # mesma observação em cache — nunca conta duas vezes
+        from .epistemic import register_evidence
+        ev = register_evidence(task, type="WORLD_OBSERVATION", source=f"world:{mid}",
+                               reference=m.source, source_quality="DIRECT_OBSERVATION",
+                               provenance={"state": m.availability}, observed_at=m.observed_at)
+        existing["value"] = m.availability
+        add_evidence_to_claim(task, existing["id"], ev["id"])
 
 
 def execution_strategy(task) -> dict:
