@@ -52,7 +52,9 @@ SCENARIOS = [
 
 
 def run_once(tm: TaskManager, wd: str, request: str, *, team_mode: bool) -> dict:
-    ctx = {"team_mode": 1, "surface": "ai"} if team_mode else {}
+    # team_force=1: comparação FORÇADA team vs single (M9) — ver mesma nota
+    # em tests/benchmark_quality.py::run_once (missão M16 adaptive planner).
+    ctx = {"team_mode": 1, "team_force": 1, "surface": "ai"} if team_mode else {}
     task = tm.create(request, working_directory=wd, context=ctx)
     t0 = time.perf_counter()
     done = tm.run(task, confirm=lambda step, decision: True)

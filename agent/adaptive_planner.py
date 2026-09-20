@@ -1,0 +1,320 @@
+"""LUNA ADAPTIVE PLANNER (missão M16): decide COMO uma task deve ser resolvida
+ANTES da execução — composição, nunca substituição, de tudo o que já existe
+(agent/executive.py, agent/broker.py, agent/team.py, agent/skill_governance.py,
+agent/epistemic.py, agent/world.py). Este módulo não introduz um segundo
+scheduler, um segundo motor de equipa nem um segundo sistema de skills: só
+decide, a partir de sinais REAIS já produzidos por esses módulos, qual
+estratégia aplicar — e regista quando/porque um replaneamento aconteceu.
+
+    ROUTE + BROKER PLAN (já decididos em AgentRuntime.run(), antes da Task
+    entrar em team_mode ou não)
+     -> assess_complexity()      (LIGHT|MODERATE|COMPLEX, dimensões interpretáveis)
+     -> _evaluate_skill_reuse()  (ADOPT|ADAPT|BASELINE|REJECT — nunca executa a skill)
+     -> _decide_team()           (reusa agent/team.py::team_worth_it(), nunca
+                                   um segundo "complexity > X => TEAM")
+     -> decide_strategy()        -> PlanningDecision, guardada em task.context["planning"]
+
+Ownership (nunca cruzado): EXECUTIVE continua dono do goal/success_criteria/
+uncertainty; TEAM continua dona da mecânica de coordenação multi-agente;
+BROKER continua dono de modelo/placement/mode; SKILLS continua dona do
+schema/armazenamento de procedimentos. Este módulo só decide COMO resolver o
+objectivo já estabelecido — nunca reescreve o que esses módulos já decidiram."""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any, Optional
+
+STRATEGIES = ("DIRECT", "SKILL_REUSE", "PLAN", "RESEARCH_FIRST", "TEAM", "TEAM_WITH_SKILL", "REPLAN")
+COMPLEXITY = ("LIGHT", "MODERATE", "COMPLEX")
+PLANNING_DEPTH = ("DIRECT", "LIGHT", "FULL")
+SKILL_ACTIONS = ("", "ADOPT", "ADAPT", "BASELINE", "REJECT")
+EVIDENCE_REQUIREMENT = ("NONE", "VERIFY", "GATHER")
+
+# domínios cujo trabalho depende fundamentalmente de evidência externa
+# verificável (mesmo espírito de agent/broker.py::_HEAVY, mas aqui usado só
+# para decidir se "gather evidence first" faz sentido, nunca para mode/placement).
+_EVIDENCE_DOMAINS = {"RESEARCH", "OSINT", "DATA", "SECURITY", "DOCS", "STUDY"}
+
+
+@dataclass
+class PlanningDecision:
+    strategy: str = "PLAN"                 # ver STRATEGIES
+    planning_depth: str = "LIGHT"          # ver PLANNING_DEPTH
+    complexity: str = "MODERATE"           # ver COMPLEXITY
+    team_mode: bool = False
+    skill_id: str = ""
+    skill_action: str = ""                 # ver SKILL_ACTIONS
+    evidence_requirement: str = "NONE"     # ver EVIDENCE_REQUIREMENT
+    verification_level: str = "STANDARD"   # STANDARD|STRICT
+    plan_version: int = 1
+    previous_strategy: str = ""
+    rationale: list = field(default_factory=list)   # tags curtas, determinísticas — nunca prosa do LLM
+    signals: dict = field(default_factory=dict)      # snapshot dos sinais que geraram a decisão
+    history: list = field(default_factory=list)      # ver record_plan_version()
+    last_updated: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _count_action_verbs(text: str):
+    from .broker import _count_action_verbs as _cav
+    return _cav(text)
+
+
+def assess_complexity(task, *, route, broker_plan, config) -> tuple[str, dict]:
+    """Missão M16 Fase 2: dimensões interpretáveis, cada uma um booleano com
+    nome próprio (nunca um score opaco) — a contagem das que disparam mapeia
+    para uma escala de 3 valores. Reusa exclusivamente sinais que outros
+    módulos já calculam (routing/broker/executive/world); não inventa
+    nenhuma métrica nova de "inteligência da task"."""
+    from .broker import _HEAVY
+    from .executive import capability_readiness, state as executive_state
+    ex_state = executive_state(task)
+    try:
+        readiness = capability_readiness(task, config)
+        capability_gap = not readiness.get("all_ready", True)
+    except Exception:  # noqa: BLE001 - World Model indisponível nunca bloqueia a decisão
+        capability_gap = False
+    signals = {
+        "multi_capability": len(route.capabilities) >= 2,
+        "deep_mode": broker_plan.mode == "DEEP",
+        "media": broker_plan.exec_class == "MEDIA",
+        "heavy_domain": route.intent in _HEAVY,
+        "action_verbs_2plus": _count_action_verbs(task.request) >= 2,
+        "ambiguous_goal": ex_state.get("goal_confidence") in ("AMBIGUOUS", "UNKNOWN"),
+        "open_questions": bool(ex_state.get("open_questions")),
+        "capability_gap": capability_gap,
+    }
+    n = sum(1 for v in signals.values() if v)
+    complexity = "LIGHT" if n <= 1 else ("MODERATE" if n <= 3 else "COMPLEX")
+    return complexity, signals
+
+
+def _planning_depth(complexity: str, *, ambiguous: bool) -> str:
+    if complexity == "COMPLEX":
+        return "FULL"
+    if complexity == "MODERATE" or ambiguous:
+        return "LIGHT"
+    return "DIRECT"
+
+
+def _evidence_requirement(route, *, ambiguous: bool) -> str:
+    if route.intent not in _EVIDENCE_DOMAINS:
+        return "NONE"
+    return "GATHER" if ambiguous else "VERIFY"
+
+
+# Fase 4: prefixo comum de autoria de failure_modes ("não aplicar quando/se
+# ...") não conta como sinal — sem isto, QUALQUER failure_mode bateria por
+# via das palavras de ligação, nunca pelo conteúdo real da condição.
+_SKILL_BOILERPLATE_WORDS = {"não", "aplicar", "quando", "está", "isto", "isso",
+                           "para", "ficheiro", "sempre", "nunca"}
+
+
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _significant_words(text: str) -> set:
+    return {w for w in _WORD.findall((text or "").lower())
+           if len(w) >= 5 and w not in _SKILL_BOILERPLATE_WORDS}
+
+
+def _evaluate_skill_reuse(task, *, route, registry, complexity: str) -> tuple[Optional[dict], str, list]:
+    """Missão M16 Fase 4: avalia a skill ACTIVE já candidatada por
+    agent/skill_governance.py::recommend_skill() (mesma correspondência
+    semântica, nunca reimplementada aqui) contra sinais ACTUAIS da task —
+    nunca aceita cegamente uma correspondência superficial. Nunca escreve em
+    SkillRegistry; só lê e decide."""
+    if registry is None:
+        return None, "", []
+    from .skill_governance import recommend_skill
+    skill = recommend_skill(task, registry, route=route)
+    if skill is None:
+        return None, "", []
+    reasons = []
+    request_words = _significant_words(task.request)
+    for fm in skill.get("failure_modes", []) or []:
+        overlap = _significant_words(fm) & request_words
+        if overlap:
+            return skill, "REJECT", [f"failure_mode match ({', '.join(sorted(overlap))}): {fm[:80]}"]
+    world_tools = (task.context.get("world") or {}).get("tools", {}) if isinstance(task.context, dict) else {}
+    missing_tools = [t for t in skill.get("required_tools", []) or [] if t not in world_tools]
+    if missing_tools:
+        return skill, "REJECT", [f"required tool unavailable: {', '.join(missing_tools[:3])}"]
+    required_caps = skill.get("required_capabilities", []) or []
+    if complexity == "COMPLEX" or len(route.capabilities) > max(1, len(required_caps)):
+        reasons.append("task excede o âmbito de capabilities da skill — usada como base, não literal")
+        return skill, "ADAPT", reasons
+    if skill.get("success_count", 0) >= 2 and skill.get("failure_count", 0) == 0:
+        reasons.append(f"skill v{skill.get('version', 1)} com {skill['success_count']} reutilizações validadas")
+        return skill, "ADOPT", reasons
+    reasons.append("skill relevante mas sem histórico suficiente para adopção directa")
+    return skill, "BASELINE", reasons
+
+
+def _decide_team(task, *, route, broker_plan, complexity: str, ambiguous: bool,
+                 skill_action: str) -> tuple[bool, dict]:
+    """Missão M16 Fase 3: NUNCA 'complexity > X => TEAM'. Reusa
+    agent/team.py::team_worth_it() com ganhos ESTIMADOS a partir de sinais
+    deterministicamente disponíveis ANTES da execução (ambiguidade,
+    heterogeneidade de domínio, dificuldade de verificação esperada,
+    ausência de skill validada) — não medidos (isso só é possível depois de
+    correr, ver tests/benchmark_adaptive_planner.py). O tamanho de equipa
+    candidato vem de decide_team(), nunca reinventado aqui."""
+    from .team import decide_team, team_worth_it
+    roles = decide_team(route, broker_plan, force=False)
+    quality_gain = (0.3 if len(route.capabilities) >= 2 else 0.0) \
+        + (0.2 if route.intent in {"SECURITY", "OSINT", "RESEARCH", "DATA", "DOCS", "CONTENT"} else 0.0)
+    verification_gain = {"COMPLEX": 0.3, "MODERATE": 0.15, "LIGHT": 0.0}[complexity]
+    completeness_gain = (0.2 if ambiguous else 0.0) + (0.2 if skill_action in ("", "REJECT") else 0.0)
+    resource_cost = max(0, len(roles) - 1)
+    result = team_worth_it(quality_gain=quality_gain, verification_gain=verification_gain,
+                           completeness_gain=completeness_gain, latency_penalty_s=0.0,
+                           resource_cost=resource_cost)
+    return bool(result["worth_it"]), result
+
+
+def decide_strategy(task, *, route, broker_plan, config, skill_registry=None) -> PlanningDecision:
+    """Ponto único de decisão — chamado uma vez por task em AgentRuntime.run(),
+    ANTES do branch team_mode (agent/runtime.py). Escreve o resultado em
+    task.context['planning'] (mesma convenção de task.context['executive']/
+    task.context['team']); nunca decide autorização (PolicyEngine), modelo
+    (Broker) nem correcção (validation.py) — só a estratégia."""
+    complexity, signals = assess_complexity(task, route=route, broker_plan=broker_plan, config=config)
+    ambiguous = bool(signals.get("ambiguous_goal") or signals.get("open_questions"))
+    depth = _planning_depth(complexity, ambiguous=ambiguous)
+    evidence_requirement = _evidence_requirement(route, ambiguous=ambiguous)
+
+    skill, skill_action, skill_reasons = _evaluate_skill_reuse(
+        task, route=route, registry=skill_registry, complexity=complexity)
+    if skill is not None and skill_action != "REJECT" and isinstance(task.context, dict):
+        task.context.setdefault("skill", {})["recommended"] = skill
+
+    # team_mode ausente (chave nunca escrita) conta como AUTO, nunca como
+    # single implícito — mesma convenção já documentada em agent/jobs.py
+    # ("AUTO por omissão... deixa decide_team() decidir") e em
+    # agent/cli.py ("team_mode = 0 if args.single else 1"): SÓ 0 explícito
+    # (--single) é single; qualquer outra coisa (1, ausente) é candidato a
+    # AUTO. Em produção esta chave é SEMPRE escrita por TaskManager.create()
+    # (cli.py/jobs.py); ausente só acontece em tasks construídas à mão nos
+    # testes, onde este comportamento é o mesmo default já adoptado.
+    team_state = task.context.get("team_mode") if isinstance(task.context, dict) else None
+    team_force = bool(task.context.get("team_force")) if isinstance(task.context, dict) else False
+    explicit_single = (team_state == 0)
+    rationale = list(skill_reasons)
+    if explicit_single:
+        team_mode = False
+        rationale.append("--single explícito: planner nunca sobrepõe")
+    elif team_force:
+        team_mode = True
+        rationale.append("--team explícito: planner nunca sobrepõe")
+    else:
+        team_mode, team_eval = _decide_team(task, route=route, broker_plan=broker_plan,
+                                            complexity=complexity, ambiguous=ambiguous,
+                                            skill_action=skill_action)
+        rationale.append(f"AUTO team: worth_it={team_mode} benefit={team_eval['benefit']} "
+                         f"cost={team_eval['cost']}")
+        signals["team_eval"] = team_eval
+
+    if skill_action in ("ADOPT", "ADAPT", "BASELINE"):
+        strategy = "TEAM_WITH_SKILL" if team_mode else "SKILL_REUSE"
+    elif evidence_requirement == "GATHER":
+        strategy = "RESEARCH_FIRST"
+    elif team_mode:
+        strategy = "TEAM"
+    elif complexity == "LIGHT" and not ambiguous:
+        strategy = "DIRECT"
+    else:
+        strategy = "PLAN"
+    rationale.append(f"complexity={complexity} depth={depth} evidence={evidence_requirement}")
+
+    decision = PlanningDecision(
+        strategy=strategy, planning_depth=depth, complexity=complexity, team_mode=team_mode,
+        skill_id=(skill or {}).get("skill_id", ""), skill_action=skill_action,
+        evidence_requirement=evidence_requirement,
+        verification_level="STRICT" if (complexity == "COMPLEX" or route.intent in _EVIDENCE_DOMAINS)
+                           else "STANDARD",
+        rationale=rationale, signals=signals)
+    return decision
+
+
+# -- outcome classification + plan versioning --------------------------------
+
+# Missão M16 Fase 10: taxonomia de outcome do brief, restrita ao que
+# AgentRuntime._self_review() consegue de facto observar — infra/model/
+# tool/confirmation_wait/transient_interruption já saem do fluxo ANTES de
+# chegar aqui (agent/runtime.py::run() só chama _self_review() quando a task
+# terminou a execução sem excepção e não ficou PAUSED/WAITING_CONFIRMATION/
+# CANCELLED; ver comentário em run()). Inventar uma dessas classes aqui seria
+# fingir um sinal que não existe neste ponto do pipeline.
+#
+# "conflicting_evidence" NUNCA entra em RETRYABLE_OUTCOMES: uma ronda de
+# reparação (_execute() outra vez, mesmo plano) não resolve um conflito de
+# evidência — isso exigiria equipa/verificação adicional, não repetição.
+# Continua classificado (Fase 8: "epistemic uncertainty affects decisions")
+# para observabilidade; quem já resolve isto honestamente no fim é
+# agent/executive.py::sync_completion_from_task() (nunca COMPLETE em
+# silêncio com claim CONFLICTING) — este módulo não duplica esse gate.
+RETRYABLE_OUTCOMES = {"validation_failure", "procedural_failure", "insufficient_evidence"}
+OUTCOME_CLASSES = ("none", "conflicting_evidence") + tuple(sorted(RETRYABLE_OUTCOMES | {"genuine_plan_failure"}))
+
+
+def classify_outcome(task) -> str:
+    """Missão M16 Fase 8/10: classifica PORQUE a validação não passou (ou,
+    mesmo com PASS, porque a resposta final ainda está epistemicamente em
+    aberto) — a partir exclusivamente de agent/validation.py::validate()
+    (task.validation) e agent/epistemic.py::find_claim() (task.context
+    ['epistemic']), sem novo mecanismo de verificação. Determina se
+    _self_review() deve sequer tentar reparar (RETRYABLE_OUTCOMES) ou se o
+    plano em si está errado/a incerteza não é reparável por repetição
+    (genuine_plan_failure/conflicting_evidence).
+
+    Um defeito de CONTEÚDO concreto (py_compile/pytest/media a falhar) vence
+    sempre um conflito epistémico da claim: reparar o defeito é possível e
+    útil independentemente do estado da claim (verificado pelo verifier
+    adversarial da M16 — um FAIL com check de conteúdo E claim CONFLICTING
+    em simultâneo, ex.: equipa em desacordo sobre a resposta MAS o código
+    escrito não compila, tem de continuar reparável; classificar isso como
+    'conflicting_evidence' primeiro deixava um defeito óbvio por corrigir)."""
+    validation = getattr(task, "validation", None) or {}
+    verdict = validation.get("verdict", "")
+    checks = validation.get("checks", [])
+    if any(not c.get("ok", True) and c.get("level") == "content" for c in checks):
+        return "validation_failure"
+    if verdict in ("PASS", "EXECUTED"):
+        from .epistemic import find_claim
+        answer_claim = find_claim(task, subject=task.request)
+        if answer_claim is not None and answer_claim.get("status") == "CONFLICTING":
+            return "conflicting_evidence"
+        return "none"
+    if any(not c.get("ok", True) for c in checks):
+        return "procedural_failure"
+    if verdict == "PARTIAL":
+        return "insufficient_evidence"
+    return "genuine_plan_failure"
+
+
+def record_plan_version(task, *, trigger: str, reason: str) -> None:
+    """Missão M16 Fase 9: PLAN v1 -> v2, nunca apagando a v1. Só regista se
+    decide_strategy() já correu para esta task (task.context['planning']
+    existe) — nunca cria estado de planning fora do ciclo normal. Reusa
+    agent/executive.py::record_replan() para a observabilidade genérica
+    (recovery_actions); isto acrescenta o que é específico do planner:
+    versão, estratégia anterior, e a nova estratégia fica REPLAN (ronda de
+    reparação/reengajamento — não uma nova decisão de estratégia do zero,
+    mesmo princípio de _self_review()/_round_deliberation(): preservar
+    trabalho já feito, nunca reiniciar)."""
+    if not isinstance(task.context, dict) or "planning" not in task.context:
+        return
+    pl = task.context["planning"]
+    pl.setdefault("history", []).append({
+        "version": pl.get("plan_version", 1), "strategy": pl.get("strategy", ""),
+        "trigger": trigger, "reason": reason[:200], "ts": time.time(),
+    })
+    pl["plan_version"] = pl.get("plan_version", 1) + 1
+    pl["previous_strategy"] = pl.get("strategy", "")
+    pl["strategy"] = "REPLAN"
+    pl["last_updated"] = time.time()

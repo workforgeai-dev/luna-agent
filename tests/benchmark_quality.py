@@ -181,7 +181,10 @@ WORKLOADS = [
 
 def run_once(tm: TaskManager, wd: Path, wl: dict, *, team_mode: bool) -> dict:
     wl["setup"](wd)
-    ctx = {"team_mode": 1, "surface": "ai"} if team_mode else {}
+    # team_force=1: este benchmark compara deliberadamente FORÇADO team vs
+    # single (M9) — sem isto, a missão M16 (adaptive planner) pode decidir
+    # SINGLE em AUTO para pedidos leves, invalidando o braço "team" do A/B.
+    ctx = {"team_mode": 1, "team_force": 1, "surface": "ai"} if team_mode else {}
     t0 = time.perf_counter()
     task = tm.create(wl["request"], working_directory=str(wd), context=ctx)
     done = tm.run(task, confirm=lambda step, decision: True)

@@ -1442,7 +1442,12 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         task = tm.create(
             "Explica em 2 frases o que é uma SQL injection e como a mitigar.",
             working_directory=self.td.name,
-            context={"team_mode": 1, "surface": "ai"})
+            # team_force=1: este teste exercita deliberadamente o pipeline de
+            # equipa ponta-a-ponta (missão M8) — sem isto, missão M16's
+            # adaptive planner pode decidir SINGLE em AUTO para um pedido
+            # deste tamanho/complexidade, o que é o comportamento CORRECTO
+            # da missão M16, só não o que ESTE teste quer exercitar.
+            context={"team_mode": 1, "team_force": 1, "surface": "ai"})
         done = tm.run(task, confirm=lambda step, decision: True)
 
         self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED),

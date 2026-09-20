@@ -124,6 +124,20 @@ class AgentRuntime:
             log.emit("task.plan_decided", **_plan.to_dict())   # decisão do broker auditável
             log.emit("task.created", request=task.request, wd=task.working_directory,
                      autonomy=task.autonomy.value, mcp=task.mcp)
+            # missão M16: decisão adaptativa ÚNICA (agent/adaptive_planner.py),
+            # ANTES do branch team_mode abaixo — é a ÚNICA decisão que pode
+            # ajustar task.context['team_mode'], e só quando ninguém pediu
+            # --team/--single explicitamente (AUTO = team_mode=1,team_force=0).
+            # Overrides explícitos do operador vencem sempre a decisão adaptativa.
+            from .adaptive_planner import decide_strategy
+            planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
+                                       config=self.config, skill_registry=self.skill_registry)
+            task.context["planning"] = planning.to_dict()
+            task.context["team_mode"] = 1 if planning.team_mode else 0
+            log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
+                     depth=planning.planning_depth, team_mode=planning.team_mode,
+                     skill_id=planning.skill_id, skill_action=planning.skill_action,
+                     evidence_requirement=planning.evidence_requirement)
             self.store.save(task)
             # missão M8: team_mode delega a UM Coordinator (agent/team.py) que
             # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
@@ -227,6 +241,22 @@ class AgentRuntime:
                          version=skill_outcome.get("version", 1),
                          success_count=skill_outcome.get("success_count", 0),
                          failure_count=skill_outcome.get("failure_count", 0))
+            # missão M16: observabilidade do desfecho da decisão adaptativa —
+            # NUNCA um novo caminho de escrita para memória/skills (esses já
+            # aconteceram acima, pelas próprias APIs governadas); só torna
+            # visível, num único evento, o que a estratégia escolhida
+            # realmente produziu (sucesso/falha, quantos replans, skill
+            # usada). Uma futura missão pode ler este evento para aprender
+            # sem que este módulo precise de um segundo escritor.
+            _planning = task.context.get("planning") if isinstance(task.context, dict) else None
+            if _planning:
+                log.emit("planning.outcome", strategy=_planning.get("strategy", ""),
+                         complexity=_planning.get("complexity", ""), team_mode=_planning.get("team_mode", False),
+                         skill_id=_planning.get("skill_id", ""), skill_action=_planning.get("skill_action", ""),
+                         plan_version=_planning.get("plan_version", 1),
+                         replans=len(_planning.get("history", [])),
+                         task_status=task.status.value,
+                         validation_verdict=(task.validation or {}).get("verdict", ""))
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -280,13 +310,28 @@ class AgentRuntime:
         task.context["executive"]["context_budget"] = {
             "est_tokens": compiled.est_tokens, "budget_tokens": compiled.budget_tokens,
             "n_dropped": len(compiled.dropped), "dropped": compiled.dropped}
+        # missão M16 Fase 6: o Context Compiler passa a alimentar a decisão de
+        # planeamento (não só observabilidade) — evidência relevante cortada
+        # por orçamento é um sinal real de incerteza para um eventual
+        # replaneamento, nunca decidido aqui (só registado no mesmo estado
+        # task.context['planning'] que decide_strategy() já escreveu).
+        if isinstance(task.context, dict) and "planning" in task.context:
+            task.context["planning"].setdefault("signals", {})["context_budget_dropped"] = bool(compiled.dropped)
         self.progress("rag", meta=meta, model=task.model)
         # M15 Fase 22: recomendação SILENCIOSA de skill — mesmo mecanismo de
         # contexto consultivo do RAG/memória (knowledge_block, já fenced pelo
         # planner), nunca uma escolha automática de tools/policy (Fase 9/30).
+        # M16: agent/adaptive_planner.py::decide_strategy() já correu em
+        # AgentRuntime.run() ANTES de _plan() e já avaliou a skill (incluindo
+        # a possibilidade de REJEITAR uma correspondência superficial) — aqui
+        # só se reaproveita essa decisão (task.context['skill']['recommended'],
+        # só presente quando skill_action != REJECT), nunca se repete a busca
+        # semântica nem se decide de novo. _round_planner() do TeamCoordinator
+        # chama este MESMO método, por isso cobre os dois caminhos sem duplicar.
         if self.skill_registry is not None:
-            from .skill_governance import recommend_skill, format_skill_advisory
-            matched_skill = recommend_skill(task, self.skill_registry, route=self._exec_route)
+            from .skill_governance import format_skill_advisory
+            matched_skill = (task.context.get("skill") or {}).get("recommended") \
+                if isinstance(task.context, dict) else None
             if matched_skill:
                 advisory = format_skill_advisory(matched_skill)
                 kb = ctx.get("knowledge_block", "")
@@ -512,20 +557,38 @@ class AgentRuntime:
         UMA ronda de reparação (diagnose → fix) e revalida. Limitado por design:
         sem loops infinitos; o resultado final é sempre honesto (FAIL fica FAIL)."""
         verdict = (task.validation or {}).get("verdict")
-        if verdict in ("PASS", "EXECUTED"):
-            # EXECUTED = correu sem falhas e não havia verificação de conteúdo
-            # aplicável. Não há nada para reparar: reparar seria inventar trabalho.
+        # missão M16 Fase 8/10: classify_outcome() cobre PASS/EXECUTED (outcome
+        # "none": nada para reparar, reparar seria inventar trabalho) MAS
+        # também o caso PASS-com-claim-epistémica-CONFLICTING (outcome
+        # "conflicting_evidence") — verdict sozinho já não é suficiente
+        # sinal de "está tudo bem" (agent/epistemic.py).
+        from .adaptive_planner import classify_outcome, RETRYABLE_OUTCOMES
+        outcome = classify_outcome(task)
+        if outcome == "none":
+            return
+        # missão M16: só tenta reparar classes de falha em que uma ronda de
+        # reparação FAZ sentido (validation/procedural/evidência insuficiente)
+        # — genuine_plan_failure significa que o PLANO em si está errado, e
+        # conflicting_evidence não se resolve reexecutando o mesmo plano
+        # (precisaria de equipa/verificação adicional, não repetição): em
+        # ambos os casos reexecutar só gasta orçamento e mascara um resultado
+        # honesto (sync_completion_from_task() já trata CONFLICTING sem
+        # depender de self-review).
+        if outcome not in RETRYABLE_OUTCOMES:
+            log.emit("review.skipped", reason=f"outcome não reparável: {outcome}", verdict=verdict)
             return
         budget = self.config.max_steps - len(task.steps)
         if budget < 3:
             log.emit("review.skipped", reason="sem orçamento de passos para repair",
-                     verdict=verdict)
+                     verdict=verdict, outcome=outcome)
             return
-        log.emit("review.started", verdict=verdict, budget=budget)
+        log.emit("review.started", verdict=verdict, budget=budget, outcome=outcome)
         self.progress("review", verdict=verdict)
         if isinstance(task.context, dict) and "executive" in task.context:
             from .executive import record_replan
-            record_replan(task, reason=f"self-review: veredicto {verdict}")
+            record_replan(task, reason=f"self-review: veredicto {verdict} ({outcome})")
+        from .adaptive_planner import record_plan_version
+        record_plan_version(task, trigger="self-review", reason=f"veredicto {verdict} ({outcome})")
         n0 = len(task.steps)
         self._execute(task, log)              # continua no mesmo orçamento de passos
         if len(task.steps) > n0:

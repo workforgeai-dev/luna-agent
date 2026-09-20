@@ -548,6 +548,9 @@ class TeamCoordinator:
         if isinstance(task.context, dict) and "executive" in task.context:
             from .executive import record_replan
             record_replan(task, reason=f"deliberação: {len(targets)} papel(éis) reabertos")
+        from .adaptive_planner import record_plan_version
+        record_plan_version(task, trigger="team-deliberation",
+                            reason=f"{len(targets)} papel(éis) reabertos por questão/conflito")
         cap_by_role = {m["role"]: m["capability"] for m in team
                       if m["role"] in ("SPECIALIST", "RESEARCHER", "OPERATOR")}
         targets = [(role, question) for role, question in targets if cap_by_role.get(role)]
