@@ -508,6 +508,45 @@ class AgentRuntime:
                 self.store.save(task)
                 continue
 
+            # missão M18: SIMULATE/REHEARSE -> ESTIMATE EFFECTS -> CHECK
+            # PRECONDITIONS, sempre ANTES de SELECT EXECUTION MODE (a policy,
+            # já existente, abaixo) -> EXECUTE. Nunca decide autorização —
+            # só enriquece o Step com o que é deterministicamente calculável
+            # a partir do contrato real da tool, e bloqueia ANTES de tocar em
+            # spec.run() quando a própria simulação falha (nunca um "tentar
+            # e ver").
+            from . import simulation as sim
+            eff = sim.effect_class(spec, args)
+            txn_cls = sim.classify_transaction(spec, args, tctx)
+            rehearsal = sim.decide_rehearsal(
+                eff, txn_cls, consecutive_failures=execctl.state(task).get("consecutive_failures", 0),
+                has_preview=spec.preview is not None)
+            simulation_result = None
+            if rehearsal == sim.REHEARSAL_SIMULATE:
+                simulation_result = sim.simulate_step(spec, args, tctx)
+                step.simulation = simulation_result.to_dict()
+                log.emit("simulation.performed", n=n, tool=tool_name, ok=simulation_result.ok,
+                         unsupported=simulation_result.unsupported, reversibility=txn_cls.value,
+                         confidence=simulation_result.confidence)
+                if not simulation_result.ok:
+                    failure_class = sim.classify_execution_failure(simulation_result)
+                    step.status = StepStatus.FAILED
+                    step.ok = False
+                    step.error = (f"[{failure_class}] " +
+                                 ("; ".join(simulation_result.warnings) or "simulação recusou o passo"))[:2000]
+                    log.emit("simulation.blocked", n=n, tool=tool_name, failure_class=failure_class,
+                             reason=step.error[:200])
+                    task.steps.append(step); history.append(self._hist(step))
+                    execctl.record_step_outcome(task, step)
+                    self.store.save(task)
+                    continue
+            elif rehearsal == sim.REHEARSAL_UNSUPPORTED:
+                log.emit("simulation.unsupported", n=n, tool=tool_name, effect=eff.value)
+            if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                step.transaction = sim.prepare_transaction(
+                    step, simulation_result or sim.SimulationResult(operation=tool_name), txn_cls,
+                    spec=spec, args=args, ctx=tctx)
+
             decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
                                           task=task)
             step.risk = decision.risk
@@ -581,6 +620,17 @@ class AgentRuntime:
             step.output = redact_secrets(out[:8000])
             step.error = redact_secrets(err[:2000])
             step.status = StepStatus.DONE if ok else StepStatus.FAILED
+            # missão M18: só verifica pós-condição/marca committed para passos
+            # que passaram por prepare_transaction() (transaction não-vazio) —
+            # nunca para ATOMIC/NON_TRANSACTIONAL/UNKNOWN, onde não há nada
+            # preparado. Verificação DETERMINÍSTICA (Path.exists()/etc.),
+            # nunca assume que ok=True da própria tool já prova o estado real.
+            if step.transaction:
+                sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
+                verification = step.transaction.get("verification") or {}
+                if ok and not verification.get("ok", True):
+                    log.emit("transaction.verification_failed", n=n, tool=tool_name,
+                             detail=redact_secrets(str(verification.get("detail", "")))[:200])
             if not ok:
                 if err.strip():  # exit!=0 sem stderr (ex.: pytest a reportar falhas) não é erro de tool
                     task.record_error("tool", redact_secrets(f"{tool_name}: {err[:200]}"), step=n)

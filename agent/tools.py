@@ -33,11 +33,22 @@ class ToolSpec:
     input_schema: dict[str, str] = field(default_factory=dict)
     mcp_id: str = ""          # "" = tool local; senão o id do servidor MCP de origem
     scope: str = ""           # GLOBAL | PROJECT | PRIVATE (só relevante para MCP tools)
+    # missão M18: metadados de simulação/transação, aditivos ao contrato
+    # existente — nunca um registo paralelo (agent/simulation.py lê estes
+    # campos, nunca duplica risk_level/read_only). None/False por omissão:
+    # "unsupported" é o estado honesto para qualquer tool que não os declare
+    # (MCP, futuras tools locais) — nunca inferido.
+    preview: Optional[Callable[[dict, "ToolContext"], Any]] = None
+    postcondition_verifier: Optional[Callable[[dict, "ToolContext"], dict]] = None
+    idempotent: Optional[bool] = None   # None = desconhecido; nunca assumido True
 
     def to_dict(self) -> dict:
         return {"name": self.name, "description": self.description,
                 "risk_level": self.risk_level.value, "read_only": self.read_only,
-                "input_schema": self.input_schema, "mcp_id": self.mcp_id, "scope": self.scope}
+                "input_schema": self.input_schema, "mcp_id": self.mcp_id, "scope": self.scope,
+                "supports_preview": self.preview is not None,
+                "supports_postcondition_check": self.postcondition_verifier is not None,
+                "idempotent": self.idempotent}
 
 
 @dataclass
@@ -249,6 +260,29 @@ def _delete(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     return True, f"apagado {p}", ""
 
 
+# ---------------------------------------------------------------------------
+# Verificadores de pós-condição (missão M18) — determinísticos, mesma forma
+# de resolução de caminho que as próprias tools; NUNCA assumem que ok=True
+# do run() já prova o estado real (agent/simulation.py::mark_committed()).
+# ---------------------------------------------------------------------------
+def _verify_write_file(args: dict, ctx: ToolContext) -> dict:
+    try:
+        p = ctx.resolve(args.get("path", ""))
+    except ToolError as e:
+        return {"ok": False, "detail": str(e)}
+    if not p.is_file():
+        return {"ok": False, "detail": "ficheiro não existe após execução"}
+    return {"ok": True, "detail": f"existe, {p.stat().st_size} bytes"}
+
+
+def _verify_delete(args: dict, ctx: ToolContext) -> dict:
+    try:
+        p = ctx.resolve(args.get("path", ""))
+    except ToolError as e:
+        return {"ok": False, "detail": str(e)}
+    return {"ok": not p.exists(), "detail": "já não existe" if not p.exists() else "AINDA existe"}
+
+
 def _sql_validate(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     """Valida sintaxe e extrai tabelas/colunas de uma query SQL (read-only).
     Requer sqlparse instalado (sistema ou venv); sem ele, devolve erro claro."""
@@ -363,34 +397,42 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 
 
 def build_registry() -> dict[str, ToolSpec]:
+    # missão M18: preview/postcondition_verifier importados aqui (não ao
+    # nível do módulo) só para tornar explícito que agent/simulation.py lê
+    # ToolSpec, nunca o contrário — tools.py continua a FROZEN CORE que não
+    # depende de simulation.py para correr sem M18.
+    from .simulation import _preview_delete, _preview_run, _preview_write_file
     specs = [
         ToolSpec("read_file", "Lê um ficheiro de texto do projeto.", RiskLevel.READ_ONLY,
-                 True, _read_file, input_schema={"path": "str"}),
+                 True, _read_file, input_schema={"path": "str"}, idempotent=True),
         ToolSpec("list_dir", "Lista o conteúdo de um diretório.", RiskLevel.READ_ONLY,
-                 True, _list_dir, input_schema={"path": "str?"}),
+                 True, _list_dir, input_schema={"path": "str?"}, idempotent=True),
         ToolSpec("grep", "Procura um padrão recursivamente no projeto.", RiskLevel.READ_ONLY,
-                 True, _grep, input_schema={"pattern": "str", "path": "str?"}),
+                 True, _grep, input_schema={"pattern": "str", "path": "str?"}, idempotent=True),
         ToolSpec("find_files", "Encontra ficheiros por nome.", RiskLevel.READ_ONLY,
-                 True, _find_files, input_schema={"name": "str", "path": "str?"}),
+                 True, _find_files, input_schema={"name": "str", "path": "str?"}, idempotent=True),
         ToolSpec("run", "Corre um comando shell no projeto. O risco é classificado "
                         "dinamicamente pelo comando (rm/dd->DESTRUCTIVE, sudo->PRIVILEGED, "
                         "curl/push->EXTERNAL, ls/cat->READ_ONLY, resto->SAFE_WRITE).",
-                 RiskLevel.SAFE_WRITE, False, _run, input_schema={"command": "str"}),
+                 RiskLevel.SAFE_WRITE, False, _run, input_schema={"command": "str"},
+                 preview=_preview_run, idempotent=None),
         ToolSpec("write_file", "Escreve/cria um ficheiro no projeto.", RiskLevel.SAFE_WRITE,
-                 False, _write_file, input_schema={"path": "str", "content": "str"}),
+                 False, _write_file, input_schema={"path": "str", "content": "str"},
+                 preview=_preview_write_file, postcondition_verifier=_verify_write_file, idempotent=True),
         ToolSpec("delete", "Apaga um ficheiro ou diretório (irreversível).", RiskLevel.DESTRUCTIVE,
-                 False, _delete, input_schema={"path": "str"}),
+                 False, _delete, input_schema={"path": "str"},
+                 preview=_preview_delete, postcondition_verifier=_verify_delete, idempotent=False),
         ToolSpec("sql_validate", "Valida sintaxe SQL e identifica tabelas (read-only, sem executar).",
-                 RiskLevel.READ_ONLY, True, _sql_validate, input_schema={"query": "str"}),
+                 RiskLevel.READ_ONLY, True, _sql_validate, input_schema={"query": "str"}, idempotent=True),
         ToolSpec("doc_read", "Lê/extrai conteúdo de documento (PDF/DOCX/XLSX/PPTX/CSV/TXT/MD) "
                                "com estrutura (headings, tabelas, páginas). XLSX inclui fórmulas "
                                "via openpyxl. Read-only.",
                  RiskLevel.READ_ONLY, True, _doc_read,
-                 input_schema={"path": "str", "max_bytes": "int?"}),
+                 input_schema={"path": "str", "max_bytes": "int?"}, idempotent=True),
         ToolSpec("data_query", "SQL analítico SELECT-only sobre CSV/Parquet/JSON do projeto "
                                "(DuckDB; read-only; resultados limitados a 200 linhas).",
                  RiskLevel.READ_ONLY, True, _data_query,
-                 input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}),
+                 input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}, idempotent=True),
     ]
     return {s.name: s for s in specs}
 

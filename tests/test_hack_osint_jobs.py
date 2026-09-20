@@ -274,6 +274,13 @@ class TestBackgroundPolicyUnchanged(unittest.TestCase):
 
     def test_destructive_step_in_hack_job_defers_confirmation_not_auto_approve(self):
         import agent.runtime as rt_mod
+        # missão M18: delete's precondition check (o recurso existe?) corre
+        # ANTES da policy — um alvo inexistente seria bloqueado pela
+        # simulação (honesto: a execução real falharia da mesma forma) antes
+        # de sequer chegar a CONFIRM. Este teste verifica especificamente o
+        # limite de confirmação, não a pré-condição — por isso o alvo tem de
+        # existir mesmo.
+        (Path(self.td.name) / "x.txt").write_text("temp")
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
             j = self.jm.submit("hack: limpa ficheiros temporários do lab",
                                working_directory=self.td.name, surface="hack",

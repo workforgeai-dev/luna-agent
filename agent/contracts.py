@@ -103,6 +103,11 @@ class Step:
     error: str = ""
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
+    # missão M18: resultado de simulação (agent/simulation.py::SimulationResult
+    # .to_dict()) e bookkeeping de transação — vazios ({}) para qualquer passo
+    # não simulado/não transacional, nunca um campo obrigatório novo.
+    simulation: dict[str, Any] = field(default_factory=dict)
+    transaction: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = asdict(self)

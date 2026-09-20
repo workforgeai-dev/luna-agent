@@ -171,4 +171,22 @@ def revalidate_before_resume(task, config) -> dict:
                 reasons.append(f"capability '{cap}' deixou de ter provider disponível")
         except Exception:  # noqa: BLE001 - World Model indisponível nunca bloqueia o resume
             pass
+    # missão M18: transações interrompidas — PREPARE sem COMMIT nunca chegou
+    # a produzir o efeito real (o passo nem chegaria a ficar DONE), e um
+    # COMMIT cuja verificação de pós-condição falhou é um efeito PARCIAL/
+    # inesperado (brief M18: "resume não pode assumir que uma transação
+    # correu como esperado"). Só sinaliza — o replaneamento real que
+    # TaskManager.resume() já dispara (trigger="resume") é quem decide o
+    # que fazer, nunca esta função (mesmo princípio das duas verificações
+    # acima: observar, não corrigir sozinho).
+    for step in getattr(task, "steps", []) or []:
+        txn = getattr(step, "transaction", None)
+        if not txn:
+            continue
+        if txn.get("prepared") and txn.get("committed") is None:
+            reasons.append(f"passo {step.n} ({step.tool}): transação preparada mas nunca committed")
+        elif txn.get("committed") and isinstance(txn.get("verification"), dict) \
+                and not txn["verification"].get("ok", True):
+            reasons.append(f"passo {step.n} ({step.tool}): committed mas a verificação de "
+                           "pós-condição falhou — efeito parcial")
     return {"stale": bool(reasons), "reasons": reasons}
