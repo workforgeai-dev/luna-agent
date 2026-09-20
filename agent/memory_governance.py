@@ -53,6 +53,13 @@ _DEFAULT_TTL_SECONDS = {
     "CONSTRAINT": None,
     "PREFERENCE": None,
     "REFERENCE": None,
+    # M20: 180 dias — mais longo que EPISODIC (evento pontual) porque um
+    # desfecho contribui para uma ESTATÍSTICA agregada que só faz sentido
+    # com uma janela mais larga, mas ainda finito: ambiente/tools/modelos
+    # mudam, e um outcome de há 2 anos não deve pesar indefinidamente
+    # (brief M20, secção FORGETTING/DECAY e vector de segurança "stale
+    # environment outcome being applied to current environment").
+    "OUTCOME": 180 * 86400,
 }
 
 _DUP_RATIO = 0.92   # difflib.SequenceMatcher: >=92% -> mesmo facto, não dois
@@ -106,6 +113,7 @@ class MemoryCandidate:
     tags: list = field(default_factory=list)
     rationale: str = ""             # porque é candidato — auditoria, nunca chain-of-thought
     epistemic_status: str = ""      # "" quando não vem de uma claim (ex.: episódio de falha)
+    meta: dict = field(default_factory=dict)   # M20: ver MemoryItem.meta — vazio para todos os outros tipos
 
 
 @dataclass
@@ -130,9 +138,24 @@ def _texts_equivalent(a: str, b: str) -> bool:
 
 
 def _find_match(candidate: MemoryCandidate, existing_items: list[dict]) -> Optional[dict]:
+    """Semelhança textual (`_texts_equivalent`) assume semântica de CRENÇA —
+    dois textos parecidos são a MESMA afirmação reexpressa, logo um
+    dedup/SUPERSEDE correcto. type="OUTCOME" (M20) é estruturalmente
+    diferente: cada item é um PONTO DE DADOS independente de uma amostra
+    estatística, e o template curto e fixo de
+    `candidate_from_learning_outcome()` faz com que dois outcomes de tasks
+    DIFERENTES mas com o mesmo padrão (esperado, até desejável, para
+    agregação) possam ultrapassar o limiar de semelhança só por coincidência
+    de dígitos no id embutido (medido em teste: ids aleatórios de 12 hex
+    produziram >=92% de semelhança) — entropia no texto é probabilística,
+    não uma garantia. Por isso OUTCOME nunca cai no fallback textual: só o
+    `subject` (sempre único por task.id, ver candidate_from_learning_outcome)
+    decide dedup, o que é determinístico e correcto para amostras."""
     for it in existing_items:
         if candidate.subject and it.get("subject") == candidate.subject:
             return it
+        if candidate.type == "OUTCOME":
+            continue
         if _texts_equivalent(candidate.content, it.get("content", "")):
             return it
     return None
@@ -198,13 +221,18 @@ def promote(decision: PromotionDecision, store: MemoryStore) -> Optional[MemoryI
     expires_at = (time.time() + ttl) if ttl else None
     try:
         if decision.action == "SUPERSEDE":
+            # meta segue mesmo em SUPERSEDE (achado do verifier M20): hoje
+            # nenhum candidato type="OUTCOME" atinge este ramo (subject
+            # único por task.id, ver candidate_from_learning_outcome()),
+            # mas se algum dia atingir, meta={} silencioso apagaria a
+            # amostra de aggregate() sem erro nem log — nunca aceitável.
             return store.supersede(decision.existing_id, c.content, project_id=c.project_id,
                                    type=c.type, confidence=c.confidence,
                                    subject=c.subject, scope=c.scope, tags=c.tags,
-                                   expires_at=expires_at)
+                                   expires_at=expires_at, meta=c.meta)
         return store.add(c.content, project_id=c.project_id, type=c.type, source=c.source,
                          confidence=c.confidence, scope=c.scope, tags=c.tags,
-                         subject=c.subject, expires_at=expires_at)
+                         subject=c.subject, expires_at=expires_at, meta=c.meta)
     except (SecretRejected, MemoryError_):
         return None
 
@@ -296,6 +324,46 @@ def candidate_from_repair_outcome(task, *, failure_class: str, strategy: str, ou
         content=content, project_id=project_id, subject=f"reparação: {failure_class}:{strategy}",
         type="EPISODIC", source=source, confidence=confidence, scope=Scope.PROJECT,
         rationale=f"m19 repair outcome={outcome}")
+
+
+def candidate_from_learning_outcome(task, record: dict, *, source: str = "system") -> Optional[MemoryCandidate]:
+    """Missão M20: ponte entre agent/outcome_learning.py e a memória
+    governada — o MESMO gate (dedup/segredo/scope/epistémico) de qualquer
+    outro candidato, nunca um caminho de escrita paralelo. `subject` inclui
+    SEMPRE o task.id: ao contrário de todos os outros candidatos (que
+    representam uma CRENÇA a substituir quando muda), um outcome é um PONTO
+    DE DADOS — dois outcomes da MESMA estratégia no MESMO contexto NUNCA se
+    devem SUPERSEDE um ao outro (destruiria a contagem de amostra que a
+    agregação precisa); um subject único por task garante que
+    `evaluate_candidate()`'s dedup/conflito (Fase 10/11, achado do
+    `verifier` sobre scope) nunca colide dois outcomes distintos.
+    `record["trust"]` já foi decidido por `outcome_learning.classify_outcome_trust()`
+    (VERIFIED_SUCCESS/PARTIAL/FAILURE) — só chamado pelo chamador
+    (`outcome_learning.record_outcome()`) para esses 3 valores; nunca para
+    UNVERIFIED/CONFLICTING (brief: "weak model self-report should
+    contribute little or nothing")."""
+    project_id = getattr(task, "project", "") or ""
+    trust = record.get("trust", "")
+    if not project_id or trust not in ("VERIFIED_SUCCESS", "VERIFIED_PARTIAL", "VERIFIED_FAILURE"):
+        return None
+    epistemic_status = "FACT" if trust in ("VERIFIED_SUCCESS", "VERIFIED_FAILURE") else "EVIDENCE_SUPPORTED"
+    confidence = "CONFIRMED" if trust in ("VERIFIED_SUCCESS", "VERIFIED_FAILURE") else "USER_STATED"
+    ctx = record.get("context", {})
+    # task.id entra no TEXTO (não só no subject) por legibilidade — mas a
+    # unicidade da amostra NUNCA depende deste texto: `_find_match()` trata
+    # type="OUTCOME" à parte, ignorando a heurística de semelhança textual
+    # (ver comentário lá). Embutir só o id aqui não seria suficiente por si
+    # só (medido: dois ids de 12 hex aleatórios podem, por coincidência,
+    # produzir >=92% de semelhança contra um template curto e fixo) — a
+    # garantia real vem da estrutura do dedup, não de entropia no texto.
+    content = (f"Desfecho '{trust}' (task {task.id}) para estratégia '{record.get('strategy','')}' "
+              f"(domínio={ctx.get('domain','')}, skill={record.get('skill_id','') or 'nenhuma'}, "
+              f"team={record.get('team_mode', False)}).")
+    return MemoryCandidate(
+        content=content, project_id=project_id, subject=f"outcome:{task.id}",
+        type="OUTCOME", source=source, confidence=confidence, scope=Scope.PROJECT,
+        rationale=f"m20 outcome trust={trust}", epistemic_status=epistemic_status,
+        meta=record)
 
 
 def candidate_from_team_decision(task, claim_id: str, *, source: str = "system") -> Optional[MemoryCandidate]:

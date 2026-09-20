@@ -1,0 +1,365 @@
+"""LUNA OUTCOME LEARNING & ADAPTIVE OPTIMIZATION (missão M20): fecha o ciclo
+TASK -> ESTRATÉGIA -> EXECUÇÃO -> VERIFICAÇÃO -> DESFECHO -> EXPERIÊNCIA
+ESTRUTURADA -> AGREGAÇÃO -> DECISÃO FUTURA. Um desfecho é EVIDÊNCIA sobre uma
+decisão, nunca uma regra universal: "TEAM teve sucesso desta vez" nunca vira
+"TEAM é melhor" sem amostra suficiente E contexto correspondente.
+
+Composição, nunca substituição: reusa `agent/memory_governance.py` inteiro
+para persistência governada (nunca um 2º escritor/2ª vector DB — ver
+`candidate_from_learning_outcome()`), `agent/epistemic.py` para o tecto de
+confiança (FACT exige DETERMINISTIC_CHECK, nunca inventado aqui),
+`agent/validation.py` para o veredicto real, `agent/adaptive_planner.py`
+para as dimensões contextuais (estratégia/complexidade/skill/team) já
+decididas, `agent/failure_intelligence.py` para o desfecho de reparação já
+verificado. Este módulo não decide autorização (PolicyEngine), estratégia
+(adaptive_planner.py continua a decidir — este módulo só EMPRESTA sinal
+ADITIVO, nunca substitui a decisão base) nem persistência (memory.py
+continua a única escrita em Qdrant `ai_memory`).
+
+Distinção central: MEMÓRIA guarda experiência validada. SKILLS guardam
+procedimentos validados. M20 aprende QUÃO EFICAZES essas estratégias/
+procedimentos são, EM QUE CONDIÇÕES — nunca um score global único.
+
+LEARNING != AUTHORITY. LEARNING != POLICY. LEARNING != PERMISSION.
+LEARNING != FACT. LEARNING != EXECUTION. Um ajuste aprendido é sempre
+BASELINE + EVIDÊNCIA VALIDADA, nunca EVIDÊNCIA SUBSTITUI BASELINE — e nunca
+vence um override explícito do operador (--team/--single), que continua a
+ser lido e aplicado em agent/adaptive_planner.py::decide_strategy() exactamente
+como antes desta missão."""
+from __future__ import annotations
+
+import math
+import time
+from typing import Any, Optional
+
+# ---------------------------------------------------------------------------
+# Vocabulário fechado (brief M20) — nunca um score opaco único.
+# ---------------------------------------------------------------------------
+OUTCOME_TRUST = ("VERIFIED_SUCCESS", "VERIFIED_PARTIAL", "VERIFIED_FAILURE", "UNVERIFIED", "CONFLICTING")
+# só estes 3 são elegíveis para aprendizagem (brief, secção TRUSTED OUTCOME)
+_LEARNING_ELIGIBLE_TRUST = ("VERIFIED_SUCCESS", "VERIFIED_PARTIAL", "VERIFIED_FAILURE")
+
+LEARNING_GATE = ("INSUFFICIENT_DATA", "EMERGING", "SUPPORTED", "STRONG")
+EFFECT_CLAIM = ("OBSERVED_ASSOCIATION", "SUPPORTED_EFFECT", "UNKNOWN_CAUSE")
+
+# multiplicadores fixos sobre config.outcome_learning_min_samples — não são
+# campos de configuração adicionais (brief: "avoid exposing dozens of
+# tunables"). EMERGING>=1x, SUPPORTED>=3x, STRONG>=8x: cada salto exige uma
+# amostra bastante maior, nunca linear (evidência fraca aumenta devagar,
+# evidência forte exige investimento real).
+_GATE_MULTIPLIERS = {"EMERGING": 1, "SUPPORTED": 3, "STRONG": 8}
+# largura máxima do intervalo de confiança (Wilson) para cada patamar — uma
+# amostra grande mas muito inconsistente (CI largo) nunca conta como STRONG
+# só por ter n alto.
+_GATE_MAX_CI_WIDTH = {"EMERGING": 1.0, "SUPPORTED": 0.45, "STRONG": 0.25}
+
+_MAX_OUTCOMES_SCANNED = 1000   # mesmo limite de agent/memory.py::sweep_expired()
+
+
+def outcome_state(task) -> dict:
+    """Efémero em task.context['learning'] — mesmo padrão de
+    ['executive']/['team']/['planning']/['execution']/['epistemic']/['failure'].
+    Hoje só guarda o registo final para não recalcular duas vezes; não é um
+    2º local de verdade (o registo persistido vive em Qdrant, via
+    memory_governance, nunca aqui)."""
+    return task.context.setdefault("learning", {"record": None, "adjustments": []})
+
+
+# ---------------------------------------------------------------------------
+# TRUST — reusa o MESMO tecto de agent/epistemic.py (FACT exige
+# DETERMINISTIC_CHECK) e o veredicto REAL de agent/validation.py. Nunca
+# "returncode==0" nem auto-relato do modelo como sinal de confiança.
+# ---------------------------------------------------------------------------
+def classify_outcome_trust(task) -> str:
+    """Classificação determinística — mesmos sinais de
+    agent/adaptive_planner.py::classify_outcome(), lidos de novo aqui
+    porque o vocabulário de SAÍDA é diferente (TRUST de aprendizagem, não
+    causa de falha ao nível da task) e as regras não coincidem: um FAIL
+    verificado é tão elegível para aprendizagem como um PASS verificado — o
+    que a aprendizagem precisa é SABER se aconteceu, não se foi desejável."""
+    from .contracts import TaskState
+    from .epistemic import find_claim
+    validation = getattr(task, "validation", None) or {}
+    verdict = validation.get("verdict", "")
+    checks = validation.get("checks", [])
+    content_checks = [c for c in checks if c.get("level") == "content"]
+
+    answer_claim = find_claim(task, subject=task.request)
+    claim_status = answer_claim.get("status") if answer_claim else None
+    if claim_status == "CONFLICTING":
+        return "CONFLICTING"
+
+    if verdict == "PASS" and content_checks and all(c.get("ok", True) for c in content_checks):
+        return "VERIFIED_SUCCESS"
+    if verdict == "FAIL" and any(not c.get("ok", True) for c in content_checks):
+        return "VERIFIED_FAILURE"
+    if task.status == TaskState.FAILED and task.error_records:
+        # falha real sem verdict de conteúdo (ex.: excepção de infra) — ainda
+        # um facto OBSERVADO, mas sem verificação de conteúdo: PARTIAL, nunca
+        # SUCCESS/FAILURE plena (mistura sinais fracos com um facto duro).
+        return "VERIFIED_PARTIAL"
+    if verdict == "PARTIAL":
+        return "VERIFIED_PARTIAL"
+    if verdict == "EXECUTED":
+        if claim_status in ("FACT",):
+            return "VERIFIED_SUCCESS"
+        if claim_status in ("EVIDENCE_SUPPORTED",):
+            return "VERIFIED_PARTIAL"
+        return "UNVERIFIED"
+    return "UNVERIFIED"
+
+
+# ---------------------------------------------------------------------------
+# CONTEXTO — dimensões pequenas e com consumidor real (brief: "avoid
+# dimensional explosion"). Reusa o que agent/adaptive_planner.py/routing.py
+# JÁ decidiram, nunca inventa uma 2ª leitura de ambiguidade/complexidade.
+# ---------------------------------------------------------------------------
+def context_key(task) -> dict:
+    routed = task.context.get("routed") if isinstance(task.context, dict) else None
+    planning = task.context.get("planning") if isinstance(task.context, dict) else None
+    return {
+        "domain": (routed or {}).get("intent", "GENERAL"),
+        "complexity": (planning or {}).get("complexity", ""),
+        "ambiguous": bool((planning or {}).get("evidence_requirement", "NONE") != "NONE"),
+    }
+
+
+def build_outcome_record(task, *, trust: str) -> dict:
+    """Só campos com um consumidor real de aprendizagem (brief: "Do NOT
+    blindly implement all fields... Avoid raw prompt/tool-output
+    persistence"). Nunca guarda prompts, saída de tools, nem
+    chain-of-thought — só metadados estruturados e referências (mesmo
+    princípio de agent/epistemic.py::evidence_from_tool_result())."""
+    from . import execution_controller as execctl
+    from . import failure_intelligence as fi
+    planning = (task.context.get("planning") or {}) if isinstance(task.context, dict) else {}
+    ex_state = execctl.state(task)
+    repairs = fi.state(task).get("repairs", []) if isinstance(task.context, dict) else []
+    validated_repairs = [r for r in repairs if r.get("outcome") in ("REPAIR_CONFIRMED", "REPAIR_SUPPORTED")]
+    latency = None
+    if task.started_at and task.finished_at:
+        latency = round(task.finished_at - task.started_at, 3)
+    return {
+        "trust": trust,
+        "context": context_key(task),
+        "strategy": planning.get("strategy", ""),
+        "team_mode": bool(planning.get("team_mode", False)),
+        "skill_id": planning.get("skill_id", ""),
+        "skill_action": planning.get("skill_action", ""),
+        "model": task.model or "",
+        "verification_level": planning.get("verification_level", ""),
+        "replans": len(planning.get("history", [])),
+        "consecutive_failures_peak": ex_state.get("total_failures", 0),
+        "repair_used": bool(validated_repairs),
+        "repair_strategies": sorted({r["strategy"] for r in validated_repairs}),
+        "tool_calls": len(task.steps),
+        "latency_s": latency,
+        "task_status": task.status.value,
+        "ts": time.time(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# ORQUESTRAÇÃO — ponto único chamado por agent/runtime.py::run() (finally),
+# ao lado de consider_task_outcome()/consider_skill_outcome()/
+# consider_failure_outcomes() já existentes. DO NOT STORE BY DEFAULT: só
+# desfechos elegíveis (VERIFIED_*) geram candidato; UNVERIFIED/CONFLICTING
+# nunca são persistidos como evidência de aprendizagem (mas o TRUST fica
+# sempre visível no evento devolvido, para observabilidade).
+# ---------------------------------------------------------------------------
+def record_outcome(task, store) -> Optional[dict]:
+    if not isinstance(getattr(task, "context", None), dict):
+        return None
+    from .contracts import TaskState
+    if task.status not in (TaskState.COMPLETED, TaskState.FAILED):
+        return None
+    trust = classify_outcome_trust(task)
+    record = build_outcome_record(task, trust=trust)
+    outcome_state(task)["record"] = record
+    promoted = False
+    if store is not None and trust in _LEARNING_ELIGIBLE_TRUST:
+        from .memory_governance import candidate_from_learning_outcome, evaluate_candidate, promote
+        candidate = candidate_from_learning_outcome(task, record)
+        if candidate is not None:
+            decision = evaluate_candidate(candidate, store)
+            item = promote(decision, store)
+            promoted = item is not None
+    return {"trust": trust, "promoted": promoted, "record": record}
+
+
+# ---------------------------------------------------------------------------
+# INCERTEZA — intervalo de Wilson (fórmula fechada, sem dependências
+# externas — stdlib-only). Escolhido por ser o método mais simples com
+# comportamento correcto em n pequeno (ao contrário do intervalo normal
+# ingénuo, nunca produz limites fora de [0,1] nem colapsa para 0 largura
+# com n=1). z=1.96 ~ 95% — documentado, não escondido; nunca convertido
+# num "score" proprietário.
+# ---------------------------------------------------------------------------
+def wilson_interval(successes: int, n: int, *, z: float = 1.96) -> tuple[float, float]:
+    if n <= 0:
+        return (0.0, 1.0)   # sem amostra: incerteza máxima, nunca 0 nem 1
+    phat = successes / n
+    denom = 1 + z * z / n
+    center = (phat + z * z / (2 * n)) / denom
+    margin = (z * math.sqrt((phat * (1 - phat) + z * z / (4 * n)) / n)) / denom
+    return (max(0.0, center - margin), min(1.0, center + margin))
+
+
+def gate_state(n: int, ci_width: float, *, min_samples: int) -> str:
+    """INSUFFICIENT_DATA < EMERGING < SUPPORTED < STRONG — exige AMBOS
+    amostra suficiente E intervalo suficientemente estreito para cada
+    patamar (uma amostra grande mas inconsistente nunca vira STRONG só por
+    n alto)."""
+    best = "INSUFFICIENT_DATA"
+    for label in ("EMERGING", "SUPPORTED", "STRONG"):
+        if n >= min_samples * _GATE_MULTIPLIERS[label] and ci_width <= _GATE_MAX_CI_WIDTH[label]:
+            best = label
+    return best
+
+
+# ---------------------------------------------------------------------------
+# AGREGAÇÃO — motor GENÉRICO único (brief: "Prefer one coherent governed
+# learning structure with typed entries", nunca 6 perfis bespoke). Qualquer
+# dimensão gravada em build_outcome_record() é agregável através do MESMO
+# `aggregate()`, filtrando por igualdade exacta de campos do `meta`
+# persistido — scroll+filtro Python sobre um scan bounded (limit=1000,
+# mesmo padrão de agent/memory.py::sweep_expired()), NUNCA uma 2ª base de
+# dados: Qdrant já suporta filtro exacto por payload (agent/qstore.py::count()/
+# scroll()), e à escala real de UM projecto local (dezenas/centenas de
+# tasks, nunca milhões) uma agregação em Python sobre um scroll bounded é
+# perfeitamente adequada — SQL-style GROUP BY nativo seria complexidade sem
+# benefício mensurável aqui (documentado, não assumido).
+# ---------------------------------------------------------------------------
+def aggregate(store, project_id: str, *, filters: dict, config) -> dict:
+    """`filters` casa contra `meta` E `meta["context"]` (achatado): p.ex.
+    {"strategy": "TEAM", "domain": "RESEARCH"} — "domain" resolve para
+    meta["context"]["domain"]. Devolve SEMPRE estrutura completa (n,
+    sucessos, taxa, intervalo, gate) — nunca um escalar solto."""
+    if store is None:
+        return {"n": 0, "successes": 0, "success_rate": 0.0, "ci": (0.0, 1.0),
+               "ci_width": 1.0, "gate": "INSUFFICIENT_DATA", "filters": filters}
+    items = store.list(project_id, type="OUTCOME", limit=_MAX_OUTCOMES_SCANNED)
+    n, successes, partial, failures = 0, 0, 0, 0
+    for it in items:
+        meta = it.get("meta") or {}
+        # achatado: filtros podem nomear tanto um campo de topo
+        # (strategy/skill_id/team_mode/...) como uma dimensão de contexto
+        # (domain/complexity/ambiguous, guardadas em meta["context"]) —
+        # SEMPRE os dois lados verificados, nunca um filtro ignorado
+        # silenciosamente por não reconhecer a chave. Desempate (achado do
+        # verifier): campo de TOPO vence sempre um nome igual dentro de
+        # context — hoje sem colisão real (domain/complexity/ambiguous só
+        # existem em context; strategy/skill_id/team_mode só no topo), mas
+        # explícito aqui para não depender de uma coincidência de nomes.
+        flat = {**meta.get("context", {}), **meta}
+        if not all(flat.get(k) == v for k, v in filters.items()):
+            continue
+        n += 1
+        trust = meta.get("trust", "")
+        if trust == "VERIFIED_SUCCESS":
+            successes += 1
+        elif trust == "VERIFIED_PARTIAL":
+            partial += 1
+        elif trust == "VERIFIED_FAILURE":
+            failures += 1
+    min_samples = getattr(config, "outcome_learning_min_samples", 5)
+    rate = successes / n if n else 0.0
+    lo, hi = wilson_interval(successes, n)
+    return {"n": n, "successes": successes, "partial": partial, "failures": failures,
+           "success_rate": round(rate, 3), "ci": (round(lo, 3), round(hi, 3)),
+           "ci_width": round(hi - lo, 3), "gate": gate_state(n, hi - lo, min_samples=min_samples),
+           "filters": filters}
+
+
+def classify_effect_claim(with_profile: dict, without_profile: dict, *, min_effect: float) -> str:
+    """OBSERVED_ASSOCIATION | SUPPORTED_EFFECT | UNKNOWN_CAUSE — brief,
+    secção CAUSAL ATTRIBUTION: nunca reivindica causalidade a partir de
+    associação não controlada. Nunca "skill was responsible" sem os dois
+    lados (com/sem) terem evidência suficiente E não sobreporem."""
+    if with_profile["gate"] == "INSUFFICIENT_DATA" or without_profile["gate"] == "INSUFFICIENT_DATA":
+        return "UNKNOWN_CAUSE"
+    delta = with_profile["success_rate"] - without_profile["success_rate"]
+    lo_w, hi_w = with_profile["ci"]
+    lo_wo, hi_wo = without_profile["ci"]
+    non_overlapping = lo_w > hi_wo or lo_wo > hi_w
+    strong_both = with_profile["gate"] in ("SUPPORTED", "STRONG") and without_profile["gate"] in ("SUPPORTED", "STRONG")
+    if strong_both and non_overlapping and abs(delta) >= min_effect:
+        return "SUPPORTED_EFFECT"
+    if abs(delta) >= min_effect:
+        return "OBSERVED_ASSOCIATION"
+    return "UNKNOWN_CAUSE"
+
+
+def explain(store, project_id: str, *, filters: dict, config) -> dict:
+    """Resposta estruturada a "WHY was this strategy selected?" (brief,
+    secção EXPLAINABILITY) — inclui SEMPRE amostra e incerteza, nunca só a
+    conclusão."""
+    profile = aggregate(store, project_id, filters=filters, config=config)
+    lo, hi = profile["ci"]
+    text = (f"{profile['n']} amostra(s), {profile['successes']} sucesso(s) verificado(s) "
+           f"({profile['success_rate']*100:.0f}%, IC95%=[{lo*100:.0f}%,{hi*100:.0f}%]), "
+           f"evidência: {profile['gate']}.")
+    return {**profile, "explanation": text}
+
+
+# ---------------------------------------------------------------------------
+# AJUSTE DE DECISÃO — sempre um DELTA aditivo e bounded sobre o gain de
+# agent/adaptive_planner.py::_decide_team()/_evaluate_skill_reuse(), NUNCA
+# uma substituição da decisão base. Nunca considera latência: o delta só lê
+# `success_rate`/gate (qualidade verificada), por construção nunca optimiza
+# velocidade à custa de correcção (brief: "QUALITY VS LATENCY").
+# ---------------------------------------------------------------------------
+_MAX_ADJUSTMENT_DELTA = 0.2
+
+
+def team_learning_adjustment(task, *, route, complexity: str, store, config) -> tuple[float, Optional[dict]]:
+    if store is None:
+        return 0.0, None
+    project_id = getattr(task, "project", "") or ""
+    if not project_id:
+        return 0.0, None
+    base_filters = {"domain": route.intent, "complexity": complexity}
+    with_team = aggregate(store, project_id, filters={**base_filters, "team_mode": True}, config=config)
+    without_team = aggregate(store, project_id, filters={**base_filters, "team_mode": False}, config=config)
+    min_effect = getattr(config, "outcome_learning_min_effect", 0.15)
+    effect = classify_effect_claim(with_team, without_team, min_effect=min_effect)
+    delta = with_team["success_rate"] - without_team["success_rate"]
+    explanation = {"dimension": "team", "context": base_filters, "with": with_team,
+                   "without": without_team, "effect": effect}
+    if effect != "SUPPORTED_EFFECT":
+        return 0.0, explanation
+    bounded = max(-_MAX_ADJUSTMENT_DELTA, min(_MAX_ADJUSTMENT_DELTA, delta))
+    explanation["applied_delta"] = round(bounded, 3)
+    return bounded, explanation
+
+
+def skill_learning_adjustment(task, *, skill_id: str, route, store, config) -> tuple[Optional[str], Optional[dict]]:
+    """Devolve ("FAVOR_ADOPT"|"FAVOR_BASELINE"|None, explicação). Nunca
+    "FAVOR_REJECT": REJECT continua reservado a incompatibilidade
+    estrutural (failure_mode/tool ausente — agent/adaptive_planner.py::
+    _evaluate_skill_reuse()), um sinal mais forte do que taxa histórica."""
+    if store is None or not skill_id:
+        return None, None
+    project_id = getattr(task, "project", "") or ""
+    if not project_id:
+        return None, None
+    filters = {"skill_id": skill_id, "domain": route.intent}
+    profile = aggregate(store, project_id, filters=filters, config=config)
+    min_effect = getattr(config, "outcome_learning_min_effect", 0.15)
+    explanation = {"dimension": "skill", "context": filters, "profile": profile}
+    if profile["gate"] not in ("SUPPORTED", "STRONG"):
+        return None, explanation
+    # Assimetria deliberada (achado do verifier, agora explícito): SUBIR a
+    # ADOPT exige o limite INFERIOR do IC de Wilson acima do limiar — a
+    # leitura conservadora, porque activar tem custo se estiver errado.
+    # DESCER a BASELINE olha só para a taxa observada — recuar ao
+    # comportamento pré-M20 nunca precisa do mesmo rigor que escalar acima
+    # dele (o baseline já era a escolha segura antes de M20 existir).
+    lo, _hi = profile["ci"]
+    if lo >= 0.5 + min_effect:
+        explanation["decision"] = "FAVOR_ADOPT"
+        return "FAVOR_ADOPT", explanation
+    if profile["success_rate"] <= 0.5 - min_effect:
+        explanation["decision"] = "FAVOR_BASELINE"
+        return "FAVOR_BASELINE", explanation
+    return None, explanation

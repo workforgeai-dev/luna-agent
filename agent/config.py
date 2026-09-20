@@ -51,6 +51,23 @@ class AgentConfig:
     # nunca disparariam a estagnação de M17. Ponto de calibração inicial
     # (2), não um valor empiricamente optimizado — ver docs/LUNA-FAILURE-INTELLIGENCE.md.
     max_repair_attempts_per_cause: int = int(os.environ.get("AI_MAX_REPAIR_ATTEMPTS", "2"))
+    # missão M20: orçamento de EVIDÊNCIA para aprendizagem de desfecho —
+    # abaixo disto um contexto fica INSUFFICIENT_DATA (ver
+    # agent/outcome_learning.py). EMERGING/SUPPORTED/STRONG são múltiplos
+    # fixos deste valor (3x/8x), não campos de configuração adicionais —
+    # "avoid exposing dozens of tunables" (brief). Ponto de calibração
+    # inicial, não empiricamente optimizado. Sem validação de limites aqui
+    # de propósito: mesmo um valor extremo (ex.: 0 via env) fica neutralizado
+    # pelo piso de largura de IC em outcome_learning.py::gate_state() — um
+    # gate SUPPORTED continua a exigir um intervalo de Wilson estreito, que
+    # só existe com amostra real (~5+), nunca só por min_samples=0.
+    outcome_learning_min_samples: int = int(os.environ.get("AI_LEARNING_MIN_SAMPLES", "5"))
+    # diferença mínima de taxa de sucesso (0-1) entre "com" e "sem" uma
+    # estratégia/skill para justificar QUALQUER ajuste de decisão — sem
+    # isto, ruído entre execuções (variação normal de amostra pequena)
+    # causaria oscilação de estratégia a cada nova task (brief, vector de
+    # segurança "strategy oscillation caused by noisy outcomes").
+    outcome_learning_min_effect: float = float(os.environ.get("AI_LEARNING_MIN_EFFECT", "0.15"))
     # tecto de threads concorrentes para papéis independentes de UMA equipa
     # (missão M9 Fase 4: SPECIALIST/RESEARCHER/OPERATOR sem dependências entre
     # si, dentro do MESMO processo/Task — não é um segundo scheduler). Baixo

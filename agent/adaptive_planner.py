@@ -54,6 +54,13 @@ class PlanningDecision:
     signals: dict = field(default_factory=dict)      # snapshot dos sinais que geraram a decisão
     history: list = field(default_factory=list)      # ver record_plan_version()
     last_updated: float = field(default_factory=time.time)
+    # missão M20: explicabilidade do ajuste aprendido aplicado (ou não) a
+    # esta decisão — {} quando `memory_store` não foi passado a
+    # decide_strategy() (comportamento idêntico ao pré-M20) ou quando não
+    # havia evidência suficiente. Nunca um score — sempre a estrutura
+    # completa devolvida por agent/outcome_learning.py::explain()/
+    # team_learning_adjustment()/skill_learning_adjustment().
+    learning_adjustment: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,74 +129,122 @@ def _significant_words(text: str) -> set:
            if len(w) >= 5 and w not in _SKILL_BOILERPLATE_WORDS}
 
 
-def _evaluate_skill_reuse(task, *, route, registry, complexity: str) -> tuple[Optional[dict], str, list]:
+def _evaluate_skill_reuse(task, *, route, registry, complexity: str,
+                          memory_store=None, config=None) -> tuple[Optional[dict], str, list, dict]:
     """Missão M16 Fase 4: avalia a skill ACTIVE já candidatada por
     agent/skill_governance.py::recommend_skill() (mesma correspondência
     semântica, nunca reimplementada aqui) contra sinais ACTUAIS da task —
     nunca aceita cegamente uma correspondência superficial. Nunca escreve em
-    SkillRegistry; só lê e decide."""
+    SkillRegistry; só lê e decide.
+
+    Missão M20 (aditivo): quando `memory_store` é dado, um perfil contextual
+    (skill_id + domínio, agent/outcome_learning.py::skill_learning_adjustment())
+    pode subir BASELINE->ADOPT ou descer ADOPT->BASELINE — NUNCA toca em
+    REJECT/ADAPT (sinais estruturais, mais fortes do que taxa histórica) e
+    NUNCA actua sem evidência SUPPORTED/STRONG (brief: "sufficient evidence
+    required"). `memory_store=None` (omisso) devolve exactamente o
+    comportamento pré-M20."""
     if registry is None:
-        return None, "", []
+        return None, "", [], {}
     from .skill_governance import recommend_skill
     skill = recommend_skill(task, registry, route=route)
     if skill is None:
-        return None, "", []
+        return None, "", [], {}
     reasons = []
     request_words = _significant_words(task.request)
     for fm in skill.get("failure_modes", []) or []:
         overlap = _significant_words(fm) & request_words
         if overlap:
-            return skill, "REJECT", [f"failure_mode match ({', '.join(sorted(overlap))}): {fm[:80]}"]
+            return skill, "REJECT", [f"failure_mode match ({', '.join(sorted(overlap))}): {fm[:80]}"], {}
     world_tools = (task.context.get("world") or {}).get("tools", {}) if isinstance(task.context, dict) else {}
     missing_tools = [t for t in skill.get("required_tools", []) or [] if t not in world_tools]
     if missing_tools:
-        return skill, "REJECT", [f"required tool unavailable: {', '.join(missing_tools[:3])}"]
+        return skill, "REJECT", [f"required tool unavailable: {', '.join(missing_tools[:3])}"], {}
     required_caps = skill.get("required_capabilities", []) or []
     if complexity == "COMPLEX" or len(route.capabilities) > max(1, len(required_caps)):
         reasons.append("task excede o âmbito de capabilities da skill — usada como base, não literal")
-        return skill, "ADAPT", reasons
+        return skill, "ADAPT", reasons, {}
     if skill.get("success_count", 0) >= 2 and skill.get("failure_count", 0) == 0:
         reasons.append(f"skill v{skill.get('version', 1)} com {skill['success_count']} reutilizações validadas")
-        return skill, "ADOPT", reasons
-    reasons.append("skill relevante mas sem histórico suficiente para adopção directa")
-    return skill, "BASELINE", reasons
+        action = "ADOPT"
+    else:
+        reasons.append("skill relevante mas sem histórico suficiente para adopção directa")
+        action = "BASELINE"
+
+    learning = {}
+    if memory_store is not None and config is not None:
+        from .outcome_learning import skill_learning_adjustment
+        adjustment, learning = skill_learning_adjustment(
+            task, skill_id=skill.get("skill_id", ""), route=route, store=memory_store, config=config)
+        if adjustment == "FAVOR_ADOPT" and action == "BASELINE":
+            action = "ADOPT"
+            reasons.append("M20: evidência contextual SUPORTADA favorece adopção")
+        elif adjustment == "FAVOR_BASELINE" and action == "ADOPT":
+            action = "BASELINE"
+            reasons.append("M20: evidência contextual SUPORTADA desaconselha adopção directa")
+    return skill, action, reasons, (learning or {})
 
 
 def _decide_team(task, *, route, broker_plan, complexity: str, ambiguous: bool,
-                 skill_action: str) -> tuple[bool, dict]:
+                 skill_action: str, memory_store=None, config=None) -> tuple[bool, dict, dict]:
     """Missão M16 Fase 3: NUNCA 'complexity > X => TEAM'. Reusa
     agent/team.py::team_worth_it() com ganhos ESTIMADOS a partir de sinais
     deterministicamente disponíveis ANTES da execução (ambiguidade,
     heterogeneidade de domínio, dificuldade de verificação esperada,
     ausência de skill validada) — não medidos (isso só é possível depois de
     correr, ver tests/benchmark_adaptive_planner.py). O tamanho de equipa
-    candidato vem de decide_team(), nunca reinventado aqui."""
+    candidato vem de decide_team(), nunca reinventado aqui.
+
+    Missão M20 (aditivo): quando `memory_store` é dado, um delta BOUNDED
+    (+-0.2) de agent/outcome_learning.py::team_learning_adjustment() soma-se
+    a `quality_gain` ANTES de team_worth_it() decidir — nunca substitui o
+    cálculo de custo/benefício já existente, só ajusta um dos seus inputs
+    com evidência contextual validada. Nunca lê latência (por construção:
+    o delta só depende de success_rate/gate — nunca optimiza velocidade à
+    custa de correcção verificada). `memory_store=None` devolve exactamente
+    o comportamento pré-M20."""
     from .team import decide_team, team_worth_it
     roles = decide_team(route, broker_plan, force=False)
     quality_gain = (0.3 if len(route.capabilities) >= 2 else 0.0) \
         + (0.2 if route.intent in {"SECURITY", "OSINT", "RESEARCH", "DATA", "DOCS", "CONTENT"} else 0.0)
+    learning = {}
+    if memory_store is not None and config is not None:
+        from .outcome_learning import team_learning_adjustment
+        delta, learning = team_learning_adjustment(
+            task, route=route, complexity=complexity, store=memory_store, config=config)
+        quality_gain = max(0.0, quality_gain + delta)
     verification_gain = {"COMPLEX": 0.3, "MODERATE": 0.15, "LIGHT": 0.0}[complexity]
     completeness_gain = (0.2 if ambiguous else 0.0) + (0.2 if skill_action in ("", "REJECT") else 0.0)
     resource_cost = max(0, len(roles) - 1)
     result = team_worth_it(quality_gain=quality_gain, verification_gain=verification_gain,
                            completeness_gain=completeness_gain, latency_penalty_s=0.0,
                            resource_cost=resource_cost)
-    return bool(result["worth_it"]), result
+    return bool(result["worth_it"]), result, (learning or {})
 
 
-def decide_strategy(task, *, route, broker_plan, config, skill_registry=None) -> PlanningDecision:
+def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
+                    memory_store=None) -> PlanningDecision:
     """Ponto único de decisão — chamado uma vez por task em AgentRuntime.run(),
     ANTES do branch team_mode (agent/runtime.py). Escreve o resultado em
     task.context['planning'] (mesma convenção de task.context['executive']/
     task.context['team']); nunca decide autorização (PolicyEngine), modelo
-    (Broker) nem correcção (validation.py) — só a estratégia."""
+    (Broker) nem correcção (validation.py) — só a estratégia.
+
+    Missão M20 (aditivo, `memory_store=None` por omissão — comportamento
+    IDÊNTICO ao pré-M20 quando omisso): evidência de desfecho validada
+    (agent/outcome_learning.py) pode ajustar a avaliação de skill/equipa
+    ANTES do override explícito ser lido abaixo — os `if explicit_single /
+    elif team_force` continuam a vencer sempre, por construção (aprendizagem
+    nunca substitui BASELINE + override, só ADITIVA sobre o baseline
+    automático)."""
     complexity, signals = assess_complexity(task, route=route, broker_plan=broker_plan, config=config)
     ambiguous = bool(signals.get("ambiguous_goal") or signals.get("open_questions"))
     depth = _planning_depth(complexity, ambiguous=ambiguous)
     evidence_requirement = _evidence_requirement(route, ambiguous=ambiguous)
 
-    skill, skill_action, skill_reasons = _evaluate_skill_reuse(
-        task, route=route, registry=skill_registry, complexity=complexity)
+    skill, skill_action, skill_reasons, skill_learning = _evaluate_skill_reuse(
+        task, route=route, registry=skill_registry, complexity=complexity,
+        memory_store=memory_store, config=config)
     if skill is not None and skill_action != "REJECT" and isinstance(task.context, dict):
         task.context.setdefault("skill", {})["recommended"] = skill
 
@@ -205,6 +260,7 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None) ->
     team_force = bool(task.context.get("team_force")) if isinstance(task.context, dict) else False
     explicit_single = (team_state == 0)
     rationale = list(skill_reasons)
+    team_learning = {}
     if explicit_single:
         team_mode = False
         rationale.append("--single explícito: planner nunca sobrepõe")
@@ -212,9 +268,9 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None) ->
         team_mode = True
         rationale.append("--team explícito: planner nunca sobrepõe")
     else:
-        team_mode, team_eval = _decide_team(task, route=route, broker_plan=broker_plan,
-                                            complexity=complexity, ambiguous=ambiguous,
-                                            skill_action=skill_action)
+        team_mode, team_eval, team_learning = _decide_team(
+            task, route=route, broker_plan=broker_plan, complexity=complexity, ambiguous=ambiguous,
+            skill_action=skill_action, memory_store=memory_store, config=config)
         rationale.append(f"AUTO team: worth_it={team_mode} benefit={team_eval['benefit']} "
                          f"cost={team_eval['cost']}")
         signals["team_eval"] = team_eval
@@ -231,13 +287,14 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None) ->
         strategy = "PLAN"
     rationale.append(f"complexity={complexity} depth={depth} evidence={evidence_requirement}")
 
+    learning_adjustment = {k: v for k, v in {"team": team_learning, "skill": skill_learning}.items() if v}
     decision = PlanningDecision(
         strategy=strategy, planning_depth=depth, complexity=complexity, team_mode=team_mode,
         skill_id=(skill or {}).get("skill_id", ""), skill_action=skill_action,
         evidence_requirement=evidence_requirement,
         verification_level="STRICT" if (complexity == "COMPLEX" or route.intent in _EVIDENCE_DOMAINS)
                            else "STANDARD",
-        rationale=rationale, signals=signals)
+        rationale=rationale, signals=signals, learning_adjustment=learning_adjustment)
     return decision
 
 
@@ -335,7 +392,7 @@ def _material_key(planning: dict) -> tuple:
 
 
 def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
-          skill_registry=None) -> dict:
+          skill_registry=None, memory_store=None) -> dict:
     """Missão M17 Fase A (preflight M16): torna REPLAN real. Antes desta
     missão, `record_plan_version()` só registava que uma ronda de reparação
     aconteceu — NUNCA recomputava a decisão de planeamento. Isto corrige
@@ -361,7 +418,7 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
         return {"replanned": False, "material": False, "reason": "sem decisão de planeamento prévia"}
     old_key = _material_key(old)
     new_decision = decide_strategy(task, route=route, broker_plan=broker_plan, config=config,
-                                   skill_registry=skill_registry)
+                                   skill_registry=skill_registry, memory_store=memory_store)
     new_dict = new_decision.to_dict()
     new_key = _material_key(new_dict)
     material = old_key != new_key

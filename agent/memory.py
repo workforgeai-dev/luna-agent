@@ -19,9 +19,13 @@ from .qstore import QdrantWriter
 
 # categorias (tipo de memória). EPISODIC/LESSON: missão M14 — acontecimentos
 # relevantes de tasks (Fase 16) e preparação para aprendizagem procedural
-# futura (Fase 17, NÃO um Skill System ainda).
+# futura (Fase 17, NÃO um Skill System ainda). OUTCOME: missão M20 — um
+# desfecho de task estruturado e agregável (agent/outcome_learning.py),
+# distinto de EPISODIC (que é um resumo em prosa de UMA falha memorável)
+# porque OUTCOME é sempre lido de volta em lote para estatística por
+# contexto, nunca por semelhança semântica individual.
 TYPES = ("FACT", "DECISION", "PREFERENCE", "CONSTRAINT", "PROJECT_STATE", "TODO", "REFERENCE",
-        "EPISODIC", "LESSON")
+        "EPISODIC", "LESSON", "OUTCOME")
 # confiança — nunca converter MODEL_INFERRED em CONFIRMED automaticamente
 CONFIDENCE = ("CONFIRMED", "USER_STATED", "INFERRED", "MODEL_INFERRED")
 # estado — o passado mantém-se com histórico. EXPIRED (M14 Fase 12): TTL
@@ -58,6 +62,14 @@ class MemoryItem:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     expires_at: Optional[float] = None
+    # M20: metadados estruturados, aditivos e OPCIONAIS — só usados por
+    # type="OUTCOME" (agent/outcome_learning.py) para guardar as dimensões
+    # contextuais agregáveis (estratégia/domínio/skill/trust/...) sem
+    # inventar uma segunda tabela: são só mais campos no MESMO payload do
+    # Qdrant `ai_memory`, lidos de volta por scroll+filtro Python (ver
+    # agent/outcome_learning.py::aggregate()). Vazio ({}) para todos os
+    # outros tipos — nunca um campo obrigatório novo.
+    meta: dict = field(default_factory=dict)
 
     def payload(self) -> dict:
         return {"text": self.content, "content": self.content, "project_id": self.project_id,
@@ -65,7 +77,7 @@ class MemoryItem:
                 "scope": self.scope, "status": self.status, "tags": self.tags,
                 "mem_id": self.id, "supersedes": self.supersedes, "subject": self.subject,
                 "trust": "MEMORY", "content_type": self.type, "created_at": self.created_at,
-                "updated_at": self.updated_at, "expires_at": self.expires_at}
+                "updated_at": self.updated_at, "expires_at": self.expires_at, "meta": self.meta}
 
 
 def classify_type(content: str) -> str:
@@ -103,7 +115,7 @@ class MemoryStore:
             source: str = "user", confidence: str = "USER_STATED",
             scope: str = Scope.PROJECT, tags: Optional[list] = None,
             supersedes: str = "", subject: str = "",
-            expires_at: Optional[float] = None) -> MemoryItem:
+            expires_at: Optional[float] = None, meta: Optional[dict] = None) -> MemoryItem:
         content = content.strip()
         if not content:
             raise MemoryError_("memória vazia")
@@ -115,7 +127,8 @@ class MemoryStore:
         item = MemoryItem(content=content, project_id=project_id,
                           type=(type or classify_type(content)), source=source,
                           confidence=confidence, scope=scope, tags=tags or [],
-                          supersedes=supersedes, subject=subject, expires_at=expires_at)
+                          supersedes=supersedes, subject=subject, expires_at=expires_at,
+                          meta=meta or {})
         self.writer.ensure_collection(self.collection)
         vec = self.writer.embed(content)
         self.writer.upsert(self.collection, [{"id": _uuid(item.project_id, item.id), "vector": vec,
@@ -125,7 +138,8 @@ class MemoryStore:
     def supersede(self, old_id: str, new_content: str, *, project_id: str,
                   type: Optional[str] = None, confidence: str = "USER_STATED",
                   subject: str = "", scope: str = Scope.PROJECT,
-                  tags: Optional[list] = None, expires_at: Optional[float] = None) -> MemoryItem:
+                  tags: Optional[list] = None, expires_at: Optional[float] = None,
+                  meta: Optional[dict] = None) -> MemoryItem:
         """Nova informação contraditória: marca a antiga SUPERSEDED (histórico) e cria
         a nova a apontar para ela. NÃO apaga o passado."""
         old = self.inspect(old_id, project_id=project_id)
@@ -134,7 +148,7 @@ class MemoryStore:
         self._set_status(old_id, project_id, SUPERSEDED)
         return self.add(new_content, project_id=project_id, type=type,
                         confidence=confidence, scope=scope, tags=tags,
-                        supersedes=old_id, subject=subject, expires_at=expires_at)
+                        supersedes=old_id, subject=subject, expires_at=expires_at, meta=meta)
 
     def forget(self, mem_id: str, *, project_id: str) -> bool:
         if self.inspect(mem_id, project_id=project_id) is None:

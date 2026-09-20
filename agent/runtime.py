@@ -133,13 +133,24 @@ class AgentRuntime:
             if not existing_planning:
                 from .adaptive_planner import decide_strategy
                 planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
-                                           config=self.config, skill_registry=self.skill_registry)
+                                           config=self.config, skill_registry=self.skill_registry,
+                                           memory_store=self.memory_store)
                 task.context["planning"] = planning.to_dict()
                 task.context["team_mode"] = 1 if planning.team_mode else 0
                 log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
                          depth=planning.planning_depth, team_mode=planning.team_mode,
                          skill_id=planning.skill_id, skill_action=planning.skill_action,
                          evidence_requirement=planning.evidence_requirement)
+                # missão M20: só emite quando de facto houve ajuste (nunca
+                # ruído em todas as tasks — a maioria não tem evidência
+                # suficiente, o que é o caso normal, não um problema).
+                for dim, adj in planning.learning_adjustment.items():
+                    if adj.get("applied_delta") or adj.get("decision"):
+                        log.emit("learning.decision_adjusted", dimension=dim,
+                                 applied_delta=adj.get("applied_delta"), decision=adj.get("decision"),
+                                 effect=adj.get("effect", ""))
+                    elif adj.get("effect") == "UNKNOWN_CAUSE" or adj.get("profile", {}).get("gate") == "INSUFFICIENT_DATA":
+                        log.emit("learning.insufficient_evidence", dimension=dim)
             else:
                 # missão M17: run() pode ser invocado de novo com uma decisão
                 # de planeamento JÁ existente (resume, ou qualquer futura
@@ -278,6 +289,18 @@ class AgentRuntime:
                          replans=len(_planning.get("history", [])),
                          task_status=task.status.value,
                          validation_verdict=(task.validation or {}).get("verdict", ""))
+            # M20: mesmo ponto único (finally, depois de sync_completion_from_task
+            # e de todo o resto acima) — um desfecho estruturado só é
+            # persistido quando VERIFIED_SUCCESS/PARTIAL/FAILURE (nunca
+            # UNVERIFIED/CONFLICTING); "learning.outcome" fica sempre visível
+            # para observabilidade, mesmo quando não promovido.
+            from .outcome_learning import record_outcome
+            outcome = record_outcome(task, self.memory_store)
+            if outcome:
+                log.emit("learning.outcome", trust=outcome["trust"], promoted=outcome["promoted"],
+                         strategy=outcome["record"].get("strategy", ""))
+                if outcome["trust"] == "CONFLICTING":
+                    log.emit("learning.conflict", task_id=task.id)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -745,7 +768,7 @@ class AgentRuntime:
         from .adaptive_planner import replan as _replan_strategy
         result = _replan_strategy(task, trigger=trigger, reason=reason, route=self._exec_route,
                                   broker_plan=self._broker_plan, config=self.config,
-                                  skill_registry=self.skill_registry)
+                                  skill_registry=self.skill_registry, memory_store=self.memory_store)
         if isinstance(task.context, dict) and "executive" in task.context:
             from .executive import record_replan
             record_replan(task, reason=f"{trigger}: {reason}"[:200])

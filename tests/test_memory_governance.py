@@ -33,7 +33,7 @@ class FakeMemoryStore:
         self._items: dict[str, dict] = {}
 
     def add(self, content, *, project_id, type=None, source="user", confidence="USER_STATED",
-           scope=Scope.PROJECT, tags=None, supersedes="", subject="", expires_at=None):
+           scope=Scope.PROJECT, tags=None, supersedes="", subject="", expires_at=None, meta=None):
         content = content.strip()
         if not content:
             raise MemoryError_("memória vazia")
@@ -43,19 +43,20 @@ class FakeMemoryStore:
         item = MemoryItem(content=content, project_id=project_id,
                           type=(type or classify_type(content)), source=source,
                           confidence=confidence, scope=scope, tags=tags or [],
-                          supersedes=supersedes, subject=subject, expires_at=expires_at)
+                          supersedes=supersedes, subject=subject, expires_at=expires_at,
+                          meta=meta or {})
         self._items[item.id] = item.payload()
         return item
 
     def supersede(self, old_id, new_content, *, project_id, type=None, confidence="USER_STATED",
-                 subject="", scope=Scope.PROJECT, tags=None, expires_at=None):
+                 subject="", scope=Scope.PROJECT, tags=None, expires_at=None, meta=None):
         old = self._items.get(old_id)
         if old is None:
             raise MemoryError_("não encontrada")
         old["status"] = SUPERSEDED
         return self.add(new_content, project_id=project_id, type=type, confidence=confidence,
                         scope=scope, tags=tags, supersedes=old_id, subject=subject,
-                        expires_at=expires_at)
+                        expires_at=expires_at, meta=meta)
 
     def invalidate(self, mem_id, *, project_id):
         it = self._items.get(mem_id)
