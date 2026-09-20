@@ -138,6 +138,17 @@ class AgentConfig:
     # HIGH) fica fixo em agent/resources.py, não configurável.
     resource_headroom_reserve_gb: float = float(os.environ.get("AI_RESOURCE_HEADROOM_RESERVE_GB", "4"))
 
+    # --- Remote Worker Plane (missão M22): primeira execução REMOTA real da
+    # plataforma (UM790, exec_class=MEDIA). Desligado por omissão — nunca
+    # activa sozinho após deploy (brief: "keep defaults REMOTE DISABLED").
+    # Desligado: nenhuma ligação SSH, nenhum probing de worker, a tool nem
+    # sequer é registada (ver agent/runtime.py). ---
+    remote_execution_enabled: bool = field(default_factory=lambda: os.environ.get("AI_REMOTE_EXECUTION", "0") == "1")
+    remote_worker_registry_path: str = field(default_factory=lambda: os.environ.get(
+        "AI_REMOTE_WORKER_REGISTRY", str(Path.home() / "ai" / "remote_workers" / "registry.json")))
+    remote_connect_timeout: float = float(os.environ.get("AI_REMOTE_CONNECT_TIMEOUT", "10"))
+    remote_dispatch_timeout: float = float(os.environ.get("AI_REMOTE_DISPATCH_TIMEOUT", "300"))
+
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---
     mcp_enabled: bool = field(default_factory=lambda: os.environ.get("AI_MCP", "1") != "0")

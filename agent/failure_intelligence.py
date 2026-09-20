@@ -60,7 +60,7 @@ FAILURE_CLASS = (
     "TRANSIENT", "INFRASTRUCTURE", "RESOURCE", "TOOL", "MODEL", "ARGUMENT",
     "PRECONDITION", "AUTHORIZATION", "CONFIRMATION", "VALIDATION", "EVIDENCE",
     "STALE_STATE", "CONCURRENCY", "IDEMPOTENCY", "PROCEDURAL", "PLAN",
-    "TRANSACTION", "EXTERNAL_STATE", "UNKNOWN",
+    "TRANSACTION", "EXTERNAL_STATE", "REMOTE", "UNKNOWN",
 )
 
 REPAIR_STRATEGY = (
@@ -96,6 +96,14 @@ _RESOURCE_PATTERNS = re.compile(
     r"out of memory|oom-?killed|cannot allocate memory|"
     r"requires more (?:system )?memory|insufficient memory|memory exhausted|"
     r"no space left on device|disk quota exceeded|mem[óo]ria insuficiente", re.I)
+# missão M22: marcador PRÓPRIO (nunca inferido de texto livre do worker
+# remoto ou do SO) — agent/remote_media_tools.py/agent/remote_worker.py
+# prefixam TODA a falha do worker remoto (gate rejeitado, dispatch falhado,
+# resultado não verificado/adulterado) com "[REMOTE_FAILED]" antes de chegar
+# aqui. Mesma disciplina de "[PRECONDITION_FAILED]": um marcador que só o
+# NOSSO próprio código produz é evidência estrutural fiável, texto de erro
+# arbitrário vindo da rede nunca é.
+_REMOTE_PATTERNS = re.compile(r"\[REMOTE_FAILED\]")
 
 # único caso real de ALTERNATIVE_TOOL (ver build_repair_action()): doc_read
 # falhado sobre uma extensão de texto simples, onde read_file é equivalente.
@@ -159,6 +167,8 @@ def classify_failure(task, step, *, spec=None) -> str:
     if step.ok is False and getattr(spec, "idempotent", None) is False and _same_call_attempted_before(task, step):
         return "IDEMPOTENCY"
     err = (step.error or "")
+    if _REMOTE_PATTERNS.search(err):
+        return "REMOTE"
     if _RESOURCE_PATTERNS.search(err):
         return "RESOURCE"
     if _INFRA_PATTERNS.search(err):
@@ -366,6 +376,18 @@ def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, sp
 
     if failure_class == "CONCURRENCY":
         return {"strategy": "REFRESH_STATE", "reason": "possível alteração concorrente — revalida antes de repetir"}
+
+    if failure_class == "REMOTE":
+        # missão M22: NUNCA retry cego. Não temos ainda um protocolo de
+        # recuperação de estado remoto (brief: "before retry, determine
+        # whether job started/completed/outputs exist" — sem isso resolvido,
+        # ESCALATE é a única resposta honesta, seja o gate que rejeitou o
+        # dispatch, um timeout com estado desconhecido, ou um resultado
+        # rejeitado por integridade/identidade (security-relevant, nunca
+        # reparado automaticamente).
+        return {"strategy": "ESCALATE",
+               "reason": "falha do remote worker — sem protocolo de recuperação de estado remoto nesta "
+                         "missão, nunca reexecutar cegamente (brief M22: observe/escalate)"}
 
     if failure_class == "RESOURCE":
         # nunca RETRY cego (brief M21: "never blindly retry on the same

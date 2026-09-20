@@ -287,6 +287,20 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
         reason=f"{plan.model} não cabe no headroom actual ({needed_gb}GB necessários) e nenhum alternativo da mesma capability cabe")
 
 
+def remote_effective_placement(plan: Plan, gate_approved: bool) -> str:
+    """Decisão final de placement quando o Broker sugeriu REMOTE_CANDIDATE
+    (missão M22): só promove a REMOTE se o Remote Worker Gate (agent/
+    remote_worker.py::remote_worker_gate(), avaliado pelo chamador — I/O
+    sempre fora deste módulo puro) aprovou explicitamente. Caso contrário
+    fica LOCAL — nunca falha a task só por o candidato remoto não estar
+    disponível (mesma postura de degradação controlada do resto da
+    plataforma). Não cria RemoteBroker: é só mais uma função pura aqui,
+    consumindo um resultado já calculado."""
+    if plan.placement != "REMOTE_CANDIDATE":
+        return plan.placement
+    return "REMOTE" if gate_approved else "LOCAL"
+
+
 def migration_gate(task, *, destination: str = "") -> dict:
     """Portão de segurança para migração de placement (brief M21). Decisão
     explícita do utilizador nesta missão: não existe uma segunda infra de

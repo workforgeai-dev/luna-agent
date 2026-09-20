@@ -63,6 +63,12 @@ class AgentRuntime:
         # reescrito).
         from .mediatools import register_media_tools
         register_media_tools(self.local_registry)
+        # missão M22: worker remoto MEDIA (UM790) — registo condicional. Com
+        # remote_execution_enabled=False (omissão), image_generate nem existe
+        # no registo: nenhuma ligação/probing/superfície de código alcançável.
+        if config.remote_execution_enabled:
+            from .remote_media_tools import register_remote_media_tools
+            register_remote_media_tools(self.local_registry, config)
         self.registry = self.local_registry     # combinado (local+MCP) por-task em run()
         self.policy = PolicyEngine(allow_external=config.allow_external)
         self.store = TaskStore(config.tasks_dir)
@@ -150,6 +156,24 @@ class AgentRuntime:
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
             task.context["exec_plan"] = _plan.to_dict()
+            # missão M22: promove REMOTE_CANDIDATE a REMOTE só se o Remote
+            # Worker Gate aprovar explicitamente — nunca dispara SSH/probing
+            # quando remote_execution_enabled=False (DISABLED MODE, brief).
+            # A label EFECTIVA fica escrita de volta em exec_plan['placement']
+            # para agent/outcome_learning.py::build_outcome_record() aprender
+            # o desfecho REAL (REMOTE|LOCAL), nunca só o candidato aspiracional.
+            if _plan.exec_class == "MEDIA" and _plan.placement == "REMOTE_CANDIDATE" \
+                    and self.config.remote_execution_enabled:
+                from . import remote_worker as _rw
+                from .broker import remote_effective_placement
+                _worker = _rw.load_worker_config(Path(self.config.remote_worker_registry_path), "UM790")
+                _health = (_rw.check_worker_health(_worker, connect_timeout=self.config.remote_connect_timeout)
+                          if _worker else None)
+                _gate = _rw.remote_worker_gate(_worker, _health, execution_class="MEDIA",
+                                               capability="CONTENT-IMAGE",
+                                               remote_execution_enabled=self.config.remote_execution_enabled)
+                task.context["exec_plan"]["placement"] = remote_effective_placement(_plan, _gate.approved)
+                log.emit("remote.gate_decided", worker=(_worker.worker_id if _worker else ""), **_gate.to_dict())
             # registo combinado local+MCP (best-effort; MCP nunca derruba o local)
             if self.config.mcp_enabled:
                 manager = McpManager(registry=McpRegistry(Path(self.config.mcp_registry_path)),
@@ -732,8 +756,11 @@ class AgentRuntime:
                 log.emit("tool.failed", n=n, tool=tool_name, error=redact_secrets((err or out)[:300]))
             else:
                 log.emit("tool.executed", n=n, tool=tool_name, bytes=len(out))
-                if tool_name == "write_file" and out:
-                    path = args.get("path", "")            # cru: necessário p/ localizar o ficheiro
+                if tool_name in ("write_file", "image_generate") and out:
+                    # M22: image_generate produz o ficheiro em 'out' (mesma
+                    # convenção de media_convert), não em 'path' — reusa o
+                    # MESMO caminho de registo de artefacto, nunca um segundo.
+                    path = args.get("path") or args.get("out") or ""  # cru: necessário p/ localizar o ficheiro
                     safe_path = redact_secrets(path)        # redigido: p/ registo/logs/terminal
                     task.artifacts.append(safe_path)        # legado (nunca em claro)
                     if self.on_artifact and path:

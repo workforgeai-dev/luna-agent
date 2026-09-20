@@ -16,6 +16,16 @@ instalado (`agent/world.py::capability_providers()`, M11) não implica que
 cabe na memória livre agora. M21 acrescenta exactamente esse segundo nível
 — nunca reimplementa o primeiro.
 
+**Actualização M22**: a "decisão do utilizador de não ligar um 2º placement
+vivo" descrita abaixo deixou de ser universal. `LAPTOP` continua **LIVE**
+para tudo. **UM790 passou a LIVE, mas SÓ para exec_class=MEDIA** (geração de
+imagem via sd.cpp) — ver `docs/LUNA-REMOTE-WORKER-SECURITY.md` para o
+worker real, o threat model, e o gate de produção
+(`agent/remote_worker.py::remote_worker_gate()`), desligado por omissão
+(`remote_execution_enabled=False`). Qualquer OUTRO placement remoto
+(CODE/DATA/OSINT/SECURITY) continua **NOT LIVE** — as secções MIGRATION/
+CONTEXT TRANSFER abaixo continuam correctas para esses casos.
+
 ## M20 Preflight — o que já existia
 
 Investigação directa (leitura completa de `agent/broker.py`, `agent/
@@ -178,6 +188,13 @@ doctor.py` (QDRANT/SPARSE/RERANK/TUNEL para UM790), inalterados. M21
 acrescenta a garantia explícita e testada de que saúde de SERVIÇO nunca é
 confundida com headroom de RECURSO — `UM790` nunca aparece com
 `resources` populado, mesmo que os seus serviços reportem `OK`.
+
+**M22**: para exec_class=MEDIA especificamente, `UM790` ganha uma sonda de
+saúde e recursos PRÓPRIA e independente desta (`agent/remote_worker.py::
+check_worker_health()`/`read_remote_resources()`, on-demand, nunca
+polling contínuo) — ver `docs/LUNA-REMOTE-WORKER-SECURITY.md`. Não altera o
+`_MACHINE_SERVICES`/`MachineState.resources` do World Model descrito acima,
+que continua `None` para UM790 por desenho (M21).
 
 ## MIGRATION
 
