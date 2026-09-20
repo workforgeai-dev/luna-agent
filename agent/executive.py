@@ -427,3 +427,18 @@ def recall_memory(task, memory_store, *, query: str = "") -> list[dict]:
         out.append({"content": c.text, "confidence": prov.get("confidence", ""),
                    "freshness": _freshness(pl), "provenance": prov})
     return out
+
+
+def known_procedure_for(task, skill_registry, *, route=None) -> Optional[dict]:
+    """M15 Fase 23: "já tenho um procedimento validado para isto?" — consulta
+    directamente a colecção `ai_skills` (agent/skill_governance.py::
+    recommend_skill), nunca o transcript histórico inteiro. Só devolve
+    skills ACTIVE (já com pelo menos uma reutilização validada, Fase 5);
+    CANDIDATE fica de fora — ainda não é conhecimento suficientemente
+    estabelecido para o Executive o apresentar como "procedimento conhecido"."""
+    if skill_registry is None:
+        return None
+    from .skill_governance import recommend_skill
+    from .routing import route as _route_fn
+    r = route or _route_fn(task.request)
+    return recommend_skill(task, skill_registry, route=r)

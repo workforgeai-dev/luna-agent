@@ -16,6 +16,7 @@ from .contracts import (Autonomy, Decision, Step, StepStatus, Task, TaskState)
 from .knowledge import build_knowledge, redact_secrets
 from .memory import build_memory_store
 from .documents import build_document_store
+from .skills import build_skill_registry
 from .llm import LLM, LLMError
 from .mcp import McpManager, McpRegistry, build_combined_registry
 from .logging import EventLog
@@ -67,6 +68,7 @@ class AgentRuntime:
         self.knowledge = build_knowledge(config)
         self.memory_store = build_memory_store(config)      # ai_memory (SEPARADO)
         self.document_store = build_document_store(config)   # ai_documents (SEPARADO)
+        self.skill_registry = build_skill_registry(config)   # ai_skills (SEPARADO, missão M15)
 
     # -- API pública --------------------------------------------------------
     def run(self, task: Task, *, surface: str = "ai") -> Task:
@@ -204,6 +206,27 @@ class AgentRuntime:
             # resolvida/lição validada (agent/memory_governance.py).
             from .memory_governance import consider_task_outcome
             consider_task_outcome(task, self.memory_store)
+            # M15 Fase 3/16/19: mesmo ponto único — desfecho real da task
+            # reforça/degrada a skill recomendada e, se validada, gera/reforça
+            # um candidato. A rota vem de task.context["routed"] (persistida
+            # na própria task), não de self._exec_route: este último é um
+            # atributo de instância do runtime e ficaria desactualizado com a
+            # rota de uma task ANTERIOR se route() falhar logo no início desta.
+            from .routing import Route as _Route
+            _routed = task.context.get("routed") if isinstance(task.context, dict) else None
+            _route = _Route(intent=_routed.get("intent", "GENERAL"),
+                            capabilities=_routed.get("capabilities", ["GENERAL"])) \
+                if _routed else _Route(intent="GENERAL", capabilities=["GENERAL"])
+            from .skill_governance import consider_skill_outcome
+            skill_outcome = consider_skill_outcome(task, self.skill_registry, route=_route)
+            # Fase 31: só metadados estruturados (id/domínio/estado/contadores)
+            # — nunca o procedimento/validação em si nem raciocínio do LLM.
+            if skill_outcome:
+                log.emit("skill.outcome", skill_id=skill_outcome.get("skill_id", ""),
+                         domain=skill_outcome.get("domain", ""), status=skill_outcome.get("status", ""),
+                         version=skill_outcome.get("version", 1),
+                         success_count=skill_outcome.get("success_count", 0),
+                         failure_count=skill_outcome.get("failure_count", 0))
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -258,6 +281,19 @@ class AgentRuntime:
             "est_tokens": compiled.est_tokens, "budget_tokens": compiled.budget_tokens,
             "n_dropped": len(compiled.dropped), "dropped": compiled.dropped}
         self.progress("rag", meta=meta, model=task.model)
+        # M15 Fase 22: recomendação SILENCIOSA de skill — mesmo mecanismo de
+        # contexto consultivo do RAG/memória (knowledge_block, já fenced pelo
+        # planner), nunca uma escolha automática de tools/policy (Fase 9/30).
+        if self.skill_registry is not None:
+            from .skill_governance import recommend_skill, format_skill_advisory
+            matched_skill = recommend_skill(task, self.skill_registry, route=self._exec_route)
+            if matched_skill:
+                advisory = format_skill_advisory(matched_skill)
+                kb = ctx.get("knowledge_block", "")
+                ctx["knowledge_block"] = (kb + "\n\n" + advisory) if kb else advisory
+                task.context["skill"] = {"recommended": matched_skill}
+                log.emit("skill.recommended", skill_id=matched_skill.get("skill_id", ""),
+                         domain=matched_skill.get("domain", ""), version=matched_skill.get("version", 1))
         # task_type via contexto (compatível com stubs de teste de make_plan)
         ctx["_task_type"] = _llm_task_for(self._exec_route.intent)
         task.plan = make_plan(self.llm, task.request, ctx)

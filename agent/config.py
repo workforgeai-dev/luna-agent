@@ -81,6 +81,12 @@ class AgentConfig:
     documents_top_k: int = int(os.environ.get("AI_DOCUMENTS_TOP_K", "6"))
     doc_parse_timeout: float = float(os.environ.get("AI_DOC_PARSE_TIMEOUT", "300"))
 
+    # --- Skills procedurais (missão M15, colecção `ai_skills`, scoped). MESMO
+    # Qdrant + bge-m3 + reranker de memory/RAG/documents — não é 2ª vector DB. ---
+    skills_enabled: bool = field(default_factory=lambda: os.environ.get("AI_SKILLS", "1") != "0")
+    skills_collection: str = field(default_factory=lambda: os.environ.get("AI_SKILLS_COLLECTION", "ai_skills"))
+    skills_top_k: int = int(os.environ.get("AI_SKILLS_TOP_K", "3"))
+
     # --- Orçamento de contexto: memória + documentos + RAG entram com proveniência
     # individual, mas comprimidos e limitados. ---
     ctx_max_memory: int = int(os.environ.get("AI_CTX_MAX_MEMORY", "4"))
