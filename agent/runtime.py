@@ -109,6 +109,11 @@ class AgentRuntime:
             else:
                 self.registry = self.local_registry
             task.tools = list(self.registry)
+            # World Model (missão M11 Fase 11): vista de leitura sobre o MESMO
+            # registo combinado acima — risco/local-vs-mcp por tool, persistido
+            # com a task (nunca um segundo Tool Registry).
+            from .world import tool_availability
+            task.context["world"] = {"tools": tool_availability(self.registry)}
             # observabilidade de routing: a rota fica na task + no event log
             task.context["routed"] = self._exec_route.to_dict()
             from .executive import establish_goal

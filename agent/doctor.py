@@ -71,6 +71,24 @@ def _check_tunel(config) -> Check:
                      "controlada (denso puro). Recuperar: um790 tunnel")
 
 
+def installed_models(config, timeout: float = 4.0) -> list[str]:
+    """Nomes de modelos instalados no Ollama local AGORA (missão M11: fonte de
+    'available' para o World Model, distinto de 'capable' do MODEL-CATALOG).
+    Mesmo endpoint `/api/tags` que o check LLM abaixo consulta — chamador
+    (agent/world.py::snapshot()) faz uma SEGUNDA requisição HTTP própria em
+    vez de reaproveitar a lista já obtida por run_checks() (o check LLM só
+    guarda um `detail` de texto truncado a 6 nomes, não a lista completa).
+    Duplicação aceite: limitada pelo TTL do World Model, não por pergunta —
+    nunca levanta em caso de falha (lista vazia; chamador decide o que fazer
+    com 'sem dados')."""
+    base = config.llm_endpoint.split("/v1/")[0]
+    try:
+        d = _http(f"{base}/api/tags", timeout=timeout)
+        return [m.get("name", "") for m in d.get("models", [])]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def run_checks(config, fix: bool = False) -> list[Check]:
     """fix=True aplica as reparações seguras marcadas fix_fn abaixo (MCP,
     TASKS) — o mesmo --fix cobre as duas, não há um segundo flag por check."""

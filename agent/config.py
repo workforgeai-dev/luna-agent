@@ -90,6 +90,10 @@ class AgentConfig:
     # estimados — separado de ctx_max_total_chars (que já limita CADA fonte
     # dentro de ContextProvider.gather()); este é o corte final por tiers.
     executive_context_budget_tokens: int = int(os.environ.get("AI_EXEC_CTX_BUDGET_TOKENS", "3000"))
+    # TTL do snapshot do World Model (missão M11 Fase 3/13/24): evita repetir
+    # os health checks de `ai doctor` a cada pergunta ("não fazer polling
+    # excessivo"). Passado este tempo, snapshot() refresca antes de devolver.
+    world_snapshot_ttl_seconds: float = float(os.environ.get("AI_WORLD_TTL_SECONDS", "30"))
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---

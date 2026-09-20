@@ -8,9 +8,9 @@ from pathlib import Path
 
 from agent.contracts import Task, TaskState
 from agent.executive import (
-    ExecutiveState, assess_uncertainty, attention_reason, establish_goal, execution_strategy,
-    plan_progress, quality_gate_summary, record_replan, required_capabilities, should_stop,
-    state, sync_completion_from_task, update_phase,
+    ExecutiveState, assess_uncertainty, attention_reason, capability_readiness, establish_goal,
+    execution_strategy, plan_progress, quality_gate_summary, record_replan, required_capabilities,
+    should_stop, state, sync_completion_from_task, update_phase,
 )
 from agent.routing import Route
 
@@ -396,6 +396,75 @@ class TestRequiredCapabilities(unittest.TestCase):
     def test_empty_when_not_routed_yet(self):
         t = _task()
         self.assertEqual(required_capabilities(t), [])
+
+
+class TestCapabilityReadiness(unittest.TestCase):
+    """Missão M11 Fase 14/16: liga required_capabilities() ao World Model —
+    'já sei o suficiente?'. Determinístico: doctor.run_checks()/
+    installed_models() mockados, sem I/O real (ver tests/test_world.py)."""
+
+    def setUp(self):
+        from agent.world import reset_cache
+        reset_cache()
+        self.addCleanup(reset_cache)
+
+    def _cfg(self):
+        from agent.config import AgentConfig
+        c = AgentConfig()
+        c.world_snapshot_ttl_seconds = 30.0
+        return c
+
+    def test_all_ready_when_capability_installed(self):
+        from unittest import mock
+        from agent.doctor import Check
+        t = _task("corrige o bug X")
+        t.context = {"routed": {"capabilities": ["CODING"]}}
+        checks = [Check("LLM", "OK", "ok"), Check("EMBED", "OK", "ok"),
+                 Check("QDRANT", "OK", "ok"), Check("SPARSE", "OK", "ok"),
+                 Check("RERANK", "OK", "ok"), Check("TUNEL", "OK", "ok")]
+        with mock.patch("agent.doctor.run_checks", return_value=checks), \
+             mock.patch("agent.doctor.installed_models", return_value=["qwen3.6:35b-a3b"]), \
+             mock.patch("agent.catalog.ModelCatalog") as MC:
+            MC.return_value.models = [{"id": "qwen3.6:35b-a3b", "node": "LAPTOP",
+                                       "status": "PRIMARY", "capabilities": ["CODING"]}]
+            r = capability_readiness(t, self._cfg())
+        self.assertTrue(r["all_ready"])
+        self.assertEqual(r["missing"], [])
+
+    def test_missing_when_catalog_provider_not_installed(self):
+        from unittest import mock
+        from agent.doctor import Check
+        t = _task("análise de segurança")
+        t.context = {"routed": {"capabilities": ["SECURITY"]}}
+        checks = [Check("LLM", "OK", "ok"), Check("EMBED", "OK", "ok"),
+                 Check("QDRANT", "OK", "ok"), Check("SPARSE", "OK", "ok"),
+                 Check("RERANK", "OK", "ok"), Check("TUNEL", "OK", "ok")]
+        with mock.patch("agent.doctor.run_checks", return_value=checks), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.catalog.ModelCatalog") as MC:
+            MC.return_value.models = [{"id": "cy4k:latest", "node": "LAPTOP",
+                                       "status": "SECONDARY", "capabilities": ["SECURITY"]}]
+            r = capability_readiness(t, self._cfg())
+        self.assertFalse(r["all_ready"])
+        self.assertEqual(r["missing"], ["SECURITY"])
+
+    def test_capability_without_catalog_entry_is_not_missing(self):
+        """OSINT/STUDY/PM não têm modelo especializado no catálogo — zero
+        providers não é 'em falta', é 'servido pelo GENERAL sem gap real'."""
+        from unittest import mock
+        from agent.doctor import Check
+        t = _task("investiga esta pessoa")
+        t.context = {"routed": {"capabilities": ["OSINT"]}}
+        checks = [Check("LLM", "OK", "ok"), Check("EMBED", "OK", "ok"),
+                 Check("QDRANT", "OK", "ok"), Check("SPARSE", "OK", "ok"),
+                 Check("RERANK", "OK", "ok"), Check("TUNEL", "OK", "ok")]
+        with mock.patch("agent.doctor.run_checks", return_value=checks), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.catalog.ModelCatalog") as MC:
+            MC.return_value.models = []
+            r = capability_readiness(t, self._cfg())
+        self.assertTrue(r["all_ready"])
+        self.assertEqual(r["missing"], [])
 
 
 class TestPlanProgress(unittest.TestCase):

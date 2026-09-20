@@ -110,26 +110,41 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
     return progress
 
 
-def _render_executive(task: Task) -> None:
+def _render_executive(task: Task, config=None) -> None:
     """Missão M10 Fase 18: vista do Executive State em --verbose — goal/fase/
     estratégia/incerteza/próximo passo. Nunca chain-of-thought (só o que já
     está em task.context['executive'], estruturado, sem o `thought` privado
-    de cada passo)."""
-    from .executive import (attention_reason, execution_strategy, plan_progress,
-                            quality_gate_summary, required_capabilities)
+    de cada passo). Missão M11 Fase 14: acrescenta prontidão de capabilities
+    via World Model, quando `config` é dado."""
+    from .executive import (attention_reason, capability_readiness, execution_strategy,
+                            plan_progress, quality_gate_summary, required_capabilities)
+    from .world import project_state
     st = task.context.get("executive") if isinstance(task.context, dict) else None
     if not st:
         return
     strategy = execution_strategy(task)
     progress = plan_progress(task)
+    proj = project_state(task)
     print(BOLD("\nLUNA EXECUTIVE"))
     print(f"  Goal: {DIM(st.get('goal', ''))} "
           f"({st.get('goal_confidence', 'UNKNOWN')})")
     print(f"  Fase: {st.get('current_phase', '')}   "
           f"Estratégia: {strategy['composition']}/{strategy['mode']}/{strategy['placement']}")
+    print(f"  Projecto: {proj['project_id']}" + (" · job em background" if proj["active_job"] else "")
+          + (f" · {len(proj['artifact_ids'])} artefacto(s)" if proj["artifact_ids"] else ""))
     caps = required_capabilities(task)
     if caps:
         print("  Capacidades: " + ", ".join(caps))
+    if config is not None:
+        try:
+            readiness = capability_readiness(task, config)
+            if readiness["missing"]:
+                print("  " + YEL("Capacidades sem provider instalado: "
+                                 + ", ".join(readiness["missing"])))
+        except Exception:  # noqa: BLE001 - World Model é só observabilidade;
+            # uma falha de rede/health-check aqui NUNCA pode derrubar a
+            # apresentação do resultado (esse é o produto real da task).
+            pass
     if st.get("success_criteria"):
         print("  Critérios de sucesso: " + "; ".join(st["success_criteria"]))
     print(f"  Incerteza: {st.get('uncertainty', 'UNKNOWN')}   "
@@ -151,7 +166,7 @@ def _render_executive(task: Task) -> None:
         print(f"  Próximo: {st['next_action']}")
 
 
-def _render_final(task: Task, *, verbose: bool = False):
+def _render_final(task: Task, *, verbose: bool = False, config=None):
     print()
     status = task.status.value
     v = (task.validation or {}).get("verdict", "")
@@ -187,7 +202,7 @@ def _render_final(task: Task, *, verbose: bool = False):
         for e in task.errors[:5]:
             print(f"  {e}")
     if verbose:
-        _render_executive(task)
+        _render_executive(task, config)
 
 
 def _route_line(request: str, forced: str = "") -> None:
@@ -322,7 +337,7 @@ def main(argv=None) -> int:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
             return 1
         print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
-        _render_final(task, verbose=args.verbose)
+        _render_final(task, verbose=args.verbose, config=config)
         return 0 if task.status == TaskState.COMPLETED else 1
 
     request = " ".join(args.request).strip()
@@ -397,7 +412,7 @@ def main(argv=None) -> int:
                               "team_mode": team_mode, "team_force": team_force})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
-    _render_final(task, verbose=args.verbose)
+    _render_final(task, verbose=args.verbose, config=config)
     return 0 if task.status == TaskState.COMPLETED else 1
 
 

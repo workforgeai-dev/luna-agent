@@ -199,6 +199,12 @@ def test_cli_main_verbose_shows_executive_view(monkeypatch, tmp_path, capsys):
     assert "LUNA EXECUTIVE" in out
     assert "Goal:" in out
     assert "corrige o bug X" in out
+    assert "Projecto:" in out
+
+    t = TaskManager(AgentConfig()).list()[0]
+    assert "world" in t.context and "tools" in t.context["world"], \
+        "missão M11 Fase 11: tool_availability() tem de ficar persistido com a task"
+    assert t.context["world"]["tools"], "registo combinado nunca deveria vir vazio"
 
 
 def test_cli_main_sem_verbose_nao_mostra_executive_view(monkeypatch, tmp_path, capsys):
@@ -216,6 +222,43 @@ def test_cli_main_sem_verbose_nao_mostra_executive_view(monkeypatch, tmp_path, c
 
     assert rc == 0
     assert "LUNA EXECUTIVE" not in out
+
+
+def test_cli_main_verbose_shows_missing_capability_provider(monkeypatch, tmp_path, capsys):
+    """Missão M11 Fase 14/16: --verbose acrescenta prontidão de capabilities
+    via World Model — só aparece quando há um provider do catálogo NÃO
+    instalado (nunca para capabilities sem modelo especializado)."""
+    import agent.world as world_mod
+    _isolate_env(monkeypatch, tmp_path)
+    wd = tmp_path / "proj"
+    wd.mkdir()
+    monkeypatch.setattr(runtime_mod, "make_plan", lambda llm, req, ctx: ["passo único"])
+    monkeypatch.setattr(runtime_mod, "next_action",
+                        lambda llm, req, plan, reg, hist, **kw: {"done": True, "result": "ok"})
+    fake_snapshot = world_mod.WorldSnapshot(installed_models=[], observed_at=1.0, stale_after=999)
+    monkeypatch.setattr(world_mod, "snapshot", lambda config, **kw: fake_snapshot)
+
+    class _FakeCatalog:
+        """model_name_for() é chamado também por resolve_models() (ANTES de
+        existir Task, para o slot general/security do broker) — tem de
+        devolver None em vez de rebentar, para não confundir com o cenário
+        sob teste (capability_readiness() só olha para .models)."""
+        def __init__(self, *a, **kw):
+            self.models = [{"id": "algum-modelo:latest", "node": "LAPTOP", "status": "PRIMARY",
+                            "capabilities": ["CODING"]}]
+
+        def model_name_for(self, capability):
+            return None
+
+    monkeypatch.setattr("agent.catalog.ModelCatalog", _FakeCatalog)
+
+    rc = cli.main(["--agent", "--single", "--no-rag", "--verbose", "--cwd", str(wd),
+                   "corrige o bug X"])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert "Capacidades sem provider instalado" in out
+    assert "CODING" in out
 
 
 def test_cli_main_execucao_seguinte_funciona_depois_da_falha_de_resolucao(monkeypatch, tmp_path):

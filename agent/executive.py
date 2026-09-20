@@ -209,6 +209,34 @@ def required_capabilities(task) -> list[str]:
     return list((task.context.get("routed") or {}).get("capabilities", []))
 
 
+def capability_readiness(task, config) -> dict:
+    """Missão M11 Fase 14/16: "já sei o suficiente?" — cruza as capabilities
+    já exigidas por required_capabilities() com o World Model
+    (agent/world.py::snapshot()/capability_providers()) para saber se cada
+    uma tem um provider REALMENTE disponível agora (não só metadata
+    estática do catálogo). Só informa (Fase 17): não escolhe modelo, não
+    despoleta fallback sozinho — fica disponível para o Executive/CLI
+    decidirem o que fazer com a lacuna. Sem chamada LLM; o único custo é o
+    snapshot do World Model (cacheado, TTL configurável).
+
+    Vocabulário de capabilities (routing.py::CAPABILITIES) e do MODEL-CATALOG
+    não coincidem por completo (auditoria M11 Fase 0): OSINT/STUDY/PM/CONTENT
+    não têm entrada especializada própria — são servidas pelo modelo GENERAL,
+    sem gap real. Por isso só entra em `missing` uma capability que TEM
+    provider(es) no catálogo mas nenhum instalado agora — zero providers no
+    catálogo não é "em falta", é "sem modelo especializado, cai no GENERAL"."""
+    from .world import capability_providers, snapshot
+    snap = snapshot(config)
+    caps = {}
+    missing = []
+    for cap in required_capabilities(task):
+        result = capability_providers(cap, snap)
+        caps[cap] = result
+        if result["providers"] and not result["any_available"]:
+            missing.append(cap)
+    return {"capabilities": caps, "missing": missing, "all_ready": not missing}
+
+
 def execution_strategy(task) -> dict:
     """Missão M10 Fase 13: LEITURA do que o Broker/decide_team()/JobManager já
     decidiram — nunca uma segunda decisão. As 8 categorias do brief (DIRECT/
