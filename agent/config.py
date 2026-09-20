@@ -39,6 +39,11 @@ class AgentConfig:
     tool_timeout: int = int(os.environ.get("AI_TOOL_TIMEOUT", "120"))
     max_steps: int = int(os.environ.get("AI_MAX_STEPS", "36"))
     llm_timeout: int = int(os.environ.get("AI_LLM_TIMEOUT", "300"))
+    # missão M17: orçamentos do controlador de execução de longo horizonte —
+    # nunca um segundo max_steps, orçamento COMPLEMENTAR (replans/falhas
+    # consecutivas), mesma convenção de env var dos limites acima.
+    max_replans: int = int(os.environ.get("AI_MAX_REPLANS", "3"))
+    max_consecutive_failures: int = int(os.environ.get("AI_MAX_CONSECUTIVE_FAILURES", "3"))
     # tecto de threads concorrentes para papéis independentes de UMA equipa
     # (missão M9 Fase 4: SPECIALIST/RESEARCHER/OPERATOR sem dependências entre
     # si, dentro do MESMO processo/Task — não é um segundo scheduler). Baixo

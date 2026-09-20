@@ -318,3 +318,70 @@ def record_plan_version(task, *, trigger: str, reason: str) -> None:
     pl["previous_strategy"] = pl.get("strategy", "")
     pl["strategy"] = "REPLAN"
     pl["last_updated"] = time.time()
+
+
+# -- replaneamento real (missão M17) -----------------------------------------
+
+# chaves cuja mudança conta como "decisão de planeamento materialmente
+# diferente" — nunca latência/rationale/signals (esses variam sempre, mesmo
+# sem nada de substantivo ter mudado; comparar por eles fabricaria versões
+# novas em quase todas as chamadas).
+_MATERIAL_KEYS = ("strategy", "complexity", "skill_id", "skill_action", "team_mode",
+                 "evidence_requirement")
+
+
+def _material_key(planning: dict) -> tuple:
+    return tuple(planning.get(k) for k in _MATERIAL_KEYS)
+
+
+def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
+          skill_registry=None) -> dict:
+    """Missão M17 Fase A (preflight M16): torna REPLAN real. Antes desta
+    missão, `record_plan_version()` só registava que uma ronda de reparação
+    aconteceu — NUNCA recomputava a decisão de planeamento. Isto corrige
+    isso: recomputa `decide_strategy()` com os sinais ACTUAIS (mundo/
+    epistémico/skill podem ter mudado desde a decisão original) e só
+    incrementa `plan_version` quando algo MATERIALMENTE mudou (`_MATERIAL_KEYS`)
+    — nunca fabrica uma versão nova sem mudança real (`replanned=False` é o
+    resultado normal e correcto quando o plano continua válido).
+
+    NÃO regenera `task.plan` (isso é decisão de `AgentRuntime._replan()`, que
+    chama `_plan()` outra vez SÓ quando este devolve `replanned=True` —
+    ownership: este módulo decide ESTRATÉGIA, nunca executa nem gera plano).
+
+    Protecção contra ciclos (`v1 -> v2 -> v3 -> v1 -> ...`): se a nova chave
+    material já apareceu antes no histórico E nada progrediu entretanto
+    (mesmo `plan_version` sem novos passos DONE desde então — verificado pelo
+    chamador via `steps_done`), o chamador deve tratar `loop_detected=True`
+    como razão para parar de replanear automaticamente, nunca este módulo a
+    decidir isso sozinho (não tem acesso a steps aqui por desenho: mantém a
+    decisão de quando ESCALAR fora do planner, em execution_controller.py)."""
+    old = task.context.get("planning") if isinstance(task.context, dict) else None
+    if not isinstance(old, dict) or not old:
+        return {"replanned": False, "material": False, "reason": "sem decisão de planeamento prévia"}
+    old_key = _material_key(old)
+    new_decision = decide_strategy(task, route=route, broker_plan=broker_plan, config=config,
+                                   skill_registry=skill_registry)
+    new_dict = new_decision.to_dict()
+    new_key = _material_key(new_dict)
+    material = old_key != new_key
+    prior_keys = {tuple(h.get("material_key", ())) for h in old.get("history", [])}
+    loop_detected = material and new_key in prior_keys
+
+    pl = task.context.setdefault("planning", {})
+    history_entry = {"version": pl.get("plan_version", 1), "strategy": pl.get("strategy", ""),
+                     "material_key": list(old_key), "trigger": trigger, "reason": reason[:200],
+                     "ts": time.time(), "material": material}
+    pl.setdefault("history", []).append(history_entry)
+
+    if not material:
+        pl["last_updated"] = time.time()
+        return {"replanned": False, "material": False, "strategy": pl.get("strategy", ""),
+               "reason": "sinais recomputados sem mudança material — plano mantido"}
+
+    new_dict["plan_version"] = pl.get("plan_version", 1) + 1
+    new_dict["previous_strategy"] = pl.get("strategy", "")
+    new_dict["history"] = pl["history"]
+    task.context["planning"] = new_dict
+    return {"replanned": True, "material": True, "loop_detected": loop_detected,
+           "strategy": new_dict["strategy"], "previous_strategy": new_dict["previous_strategy"]}

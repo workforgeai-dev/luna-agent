@@ -1,0 +1,174 @@
+"""LUNA EXECUTION CONTROLLER (missão M17): progressão de longo horizonte —
+quantos passos foram dados, se há estagnação, se um checkpoint precisa de
+ser tornado visível, e se o estado ao retomar uma task ainda é válido.
+
+NÃO é um segundo scheduler nem um segundo sistema de persistência: a
+checkpoint real é a MESMA `TaskStore.save(task)` que `AgentRuntime._execute()`
+já chama a cada passo (missão M8, inalterado) — este módulo só decide
+QUANDO isso merece um evento estruturado e QUE sinais objectivos (stagnação,
+orçamento esgotado, estado obsoleto) devem interromper/redireccionar o loop
+existente. Composição sobre `agent/runtime.py`, `agent/world.py`,
+`agent/adaptive_planner.py` — nunca substituição.
+
+Ownership (missão M17): este módulo é dono de progressão de longo
+horizonte/passo actual/checkpoints/continuação/transições de recuperação/
+pause-resume/terminação de loop — NUNCA de goal/success_criteria (Executive),
+estratégia/skill/equipa (Adaptive Planner), execução real de tools
+(ToolSpec), autorização (PolicyEngine), correcção (Validation)."""
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+# missão M17: classes de falha observáveis no PONTO em que o controlador as
+# vê (depois de um Step terminar) — mapeadas para uma resposta deliberada,
+# nunca "tenta sempre outra vez". WAITING_CONFIRMATION/PAUSED/CANCELLED não
+# aparecem aqui: saem do loop de _execute() ANTES de produzirem um Step
+# falhado (mesma protecção estrutural já auditada na M16).
+FAILURE_RESPONSE = {
+    "tool_failure": "RETRY",
+    "infrastructure_failure": "ESCALATE",
+    "model_failure": "ESCALATE",
+    "policy_denied": "NO_ACTION",       # decisão de autoridade, não uma falha a reparar
+    "stagnation": "REPLAN",
+}
+
+
+def state(task) -> dict:
+    """Estado partilhado em task.context['execution'] — mesmo padrão de
+    task.context['executive']/['team']/['planning']/['skill']."""
+    return task.context.setdefault("execution", {
+        "consecutive_failures": 0, "last_failure_signature": "",
+        "total_failures": 0, "total_retries": 0, "replans": 0,
+        "checkpoints": 0, "started_at": time.time(), "last_updated": time.time(),
+    })
+
+
+def _signature(step) -> str:
+    tool = getattr(step, "tool", None) or ""
+    err = (getattr(step, "error", "") or getattr(step, "output", "") or "")[:120]
+    return f"{tool}:{err}"
+
+
+def record_step_outcome(task, step) -> dict:
+    """Chamado por AgentRuntime._execute() depois de cada Step terminar —
+    actualiza contadores DETERMINÍSTICOS de progresso (nunca um julgamento
+    de qualidade, isso continua em agent/validation.py). `ok is None`
+    (passo ainda RUNNING/BLOCKED por policy) não conta como falha nem como
+    sucesso — só DONE/FAILED alteram o estado de estagnação."""
+    st = state(task)
+    ok = getattr(step, "ok", None)
+    if ok is True:
+        st["consecutive_failures"] = 0
+        st["last_failure_signature"] = ""
+    elif ok is False:
+        sig = _signature(step)
+        st["total_failures"] += 1
+        if sig and sig == st.get("last_failure_signature"):
+            st["consecutive_failures"] = st.get("consecutive_failures", 0) + 1
+        else:
+            st["consecutive_failures"] = 1
+        st["last_failure_signature"] = sig
+    st["last_updated"] = time.time()
+    return st
+
+
+def detect_stagnation(task, config) -> bool:
+    """Missão M17: N falhas CONSECUTIVAS com a MESMA assinatura
+    (tool+erro truncado) — não apenas "N falhas", que penalizaria uma task
+    real com falhas legítimas e distintas ao longo do caminho. O limiar é
+    `config.max_consecutive_failures` (mesma convenção de orçamento de
+    `max_steps`), nunca inventado aqui."""
+    st = state(task)
+    threshold = getattr(config, "max_consecutive_failures", 3)
+    return st.get("consecutive_failures", 0) >= threshold
+
+
+def budget_exhausted(task, config) -> Optional[str]:
+    """Missão M17: orçamentos COMPLEMENTARES a max_steps (já aplicado dentro
+    do próprio loop de _execute()) — replans. Devolve o NOME do orçamento
+    esgotado (para o evento/erro ser explicável), ou None se tudo dentro do
+    limite."""
+    planning = task.context.get("planning") if isinstance(task.context, dict) else None
+    replans = len((planning or {}).get("history", []))
+    if replans >= getattr(config, "max_replans", 3):
+        return "max_replans"
+    return None
+
+
+def checkpoint_summary(task) -> dict:
+    """Missão M17: o subconjunto de estado que um checkpoint PRECISA de
+    preservar para retomar em segurança (brief M17, secção CHECKPOINTS) —
+    nunca uma cópia do transcript nem de output bruto de tools. A
+    PERSISTÊNCIA real continua a ser TaskStore.save(task) (já chamada a cada
+    passo); isto é só o que se torna visível no evento `execution.checkpoint`
+    e no que um resume precisa de inspeccionar primeiro."""
+    planning = task.context.get("planning", {}) if isinstance(task.context, dict) else {}
+    executive = task.context.get("executive", {}) if isinstance(task.context, dict) else {}
+    ex_state = state(task)
+    steps = getattr(task, "steps", []) or []
+    done = [s for s in steps if getattr(s, "status", None) and s.status.value == "DONE"]
+    failed = [s for s in steps if getattr(s, "status", None) and s.status.value == "FAILED"]
+    return {
+        "task_id": task.id,
+        "plan_version": planning.get("plan_version", 1),
+        "current_step": getattr(task, "current_step", 0),
+        "steps_done": len(done),
+        "steps_failed": len(failed),
+        "uncertainty": executive.get("uncertainty", "UNKNOWN"),
+        "pending_confirmation": bool(getattr(task, "pending_confirmation", None)),
+        "replans": len(planning.get("history", [])),
+        "consecutive_failures": ex_state.get("consecutive_failures", 0),
+    }
+
+
+def record_checkpoint(task) -> dict:
+    st = state(task)
+    st["checkpoints"] = st.get("checkpoints", 0) + 1
+    st["last_updated"] = time.time()
+    return checkpoint_summary(task)
+
+
+# -- revalidação ao retomar (missão M17, secção RESUME) ---------------------
+
+def revalidate_before_resume(task, config) -> dict:
+    """Missão M17: "um ficheiro escrito pelo passo 3 pode ter sido alterado
+    fora"; "um serviço usado pelo passo 4 pode ter desaparecido". Verifica
+    DETERMINISTICAMENTE (sem LLM) os dois sinais que a LUNA já sabe observar:
+
+    1. ficheiros criados por `write_file` em passos DONE continuam a existir
+       (`Path.exists()` — nunca conteúdo/hash, isso seria reinventar
+       idempotência que a tool não garante);
+    2. capabilities já exigidas pela task continuam prontas no World Model
+       (`agent/executive.py::capability_readiness()`, TTL/cache próprios,
+       reusado — nunca uma segunda sondagem).
+
+    Nunca decide sozinho o que fazer com uma suposição obsoleta — só
+    devolve `{"stale": bool, "reasons": [...]}` para o chamador (
+    `TaskManager.resume()`) decidir se um replaneamento se justifica."""
+    reasons = []
+    for step in getattr(task, "steps", []) or []:
+        if getattr(step, "status", None) is None or step.status.value != "DONE":
+            continue
+        if step.tool != "write_file":
+            continue
+        path = (step.args or {}).get("path", "")
+        if not path:
+            continue
+        from pathlib import Path
+        wd = Path(task.working_directory)
+        full = path if Path(path).is_absolute() else wd / path
+        try:
+            if not full.exists():
+                reasons.append(f"ficheiro do passo {step.n} já não existe: {path}")
+        except OSError:
+            continue
+    if isinstance(task.context, dict) and task.context.get("routed"):
+        from .executive import capability_readiness
+        try:
+            readiness = capability_readiness(task, config)
+            for cap in readiness.get("missing", []):
+                reasons.append(f"capability '{cap}' deixou de ter provider disponível")
+        except Exception:  # noqa: BLE001 - World Model indisponível nunca bloqueia o resume
+            pass
+    return {"stale": bool(reasons), "reasons": reasons}

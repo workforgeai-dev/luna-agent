@@ -12,7 +12,7 @@ from unittest import mock
 
 from agent.adaptive_planner import (
     OUTCOME_CLASSES, RETRYABLE_OUTCOMES, PlanningDecision, assess_complexity,
-    classify_outcome, decide_strategy, record_plan_version,
+    classify_outcome, decide_strategy, record_plan_version, replan,
 )
 from agent.broker import Plan
 from agent.contracts import Task
@@ -422,6 +422,81 @@ class TestPlanVersioning(unittest.TestCase):
         self.assertEqual(pl["history"][0]["trigger"], "self-review")
         self.assertEqual(pl["history"][1]["trigger"], "team-deliberation")
         self.assertEqual(pl["history"][1]["strategy"], "REPLAN")   # v2 já era REPLAN quando isto correu
+
+
+def _planning(**overrides) -> dict:
+    base = {"strategy": "DIRECT", "complexity": "LIGHT", "skill_id": "", "skill_action": "",
+           "team_mode": False, "evidence_requirement": "NONE", "plan_version": 1, "history": []}
+    base.update(overrides)
+    return base
+
+
+class TestReplan(_NoGapMixin, unittest.TestCase):
+    """M17 (preflight A): replaneamento REAL — decide_strategy() recomputado
+    com sinais actuais; plan_version só avança com mudança MATERIAL; ciclos
+    (a mesma chave material a reaparecer no histórico) ficam sinalizados
+    para o chamador decidir escalar, nunca decididos aqui."""
+
+    def test_noop_without_prior_planning_state(self):
+        t = _task("olá")
+        result = replan(t, trigger="resume", reason="x", route=_route("GENERAL", ["GENERAL"]),
+                        broker_plan=_plan(), config=_cfg())
+        self.assertFalse(result["replanned"])
+        self.assertNotIn("planning", t.context)
+
+    def test_material_change_bumps_version_and_replaces_decision(self):
+        t = _task("olá")
+        t.context["planning"] = _planning()
+        new_decision = PlanningDecision(strategy="TEAM", complexity="COMPLEX", team_mode=True)
+        with mock.patch("agent.adaptive_planner.decide_strategy", return_value=new_decision):
+            result = replan(t, trigger="stagnation", reason="falhas repetidas",
+                            route=_route("GENERAL", ["GENERAL"]), broker_plan=_plan(), config=_cfg())
+        self.assertTrue(result["replanned"])
+        self.assertTrue(result["material"])
+        pl = t.context["planning"]
+        self.assertEqual(pl["plan_version"], 2)
+        self.assertEqual(pl["previous_strategy"], "DIRECT")
+        self.assertEqual(pl["strategy"], "TEAM")
+        self.assertEqual(len(pl["history"]), 1)
+        self.assertTrue(pl["history"][0]["material"])
+
+    def test_non_material_change_keeps_plan_version(self):
+        t = _task("olá")
+        t.context["planning"] = _planning()
+        same_decision = PlanningDecision(strategy="DIRECT", complexity="LIGHT", team_mode=False)
+        with mock.patch("agent.adaptive_planner.decide_strategy", return_value=same_decision):
+            result = replan(t, trigger="resume", reason="segunda passagem",
+                            route=_route("GENERAL", ["GENERAL"]), broker_plan=_plan(), config=_cfg())
+        self.assertFalse(result["replanned"])
+        self.assertFalse(result["material"])
+        pl = t.context["planning"]
+        self.assertEqual(pl["plan_version"], 1)
+        self.assertEqual(len(pl["history"]), 1)
+        self.assertFalse(pl["history"][0]["material"])
+
+    def test_loop_detected_when_material_key_reappears(self):
+        t = _task("olá")
+        prior_key = ["DIRECT", "LIGHT", "", "", False, "NONE"]
+        t.context["planning"] = _planning(
+            strategy="TEAM", complexity="COMPLEX", team_mode=True, plan_version=2,
+            history=[{"version": 1, "material_key": prior_key, "trigger": "stagnation",
+                     "reason": "x", "ts": 0.0, "material": True}])
+        back_to_direct = PlanningDecision(strategy="DIRECT", complexity="LIGHT", team_mode=False)
+        with mock.patch("agent.adaptive_planner.decide_strategy", return_value=back_to_direct):
+            result = replan(t, trigger="stagnation", reason="ciclo",
+                            route=_route("GENERAL", ["GENERAL"]), broker_plan=_plan(), config=_cfg())
+        self.assertTrue(result["replanned"])
+        self.assertTrue(result["loop_detected"])
+
+    def test_never_regenerates_task_plan_itself(self):
+        t = _task("olá")
+        t.context["planning"] = _planning()
+        t.plan = ["passo original"]
+        new_decision = PlanningDecision(strategy="TEAM", complexity="COMPLEX", team_mode=True)
+        with mock.patch("agent.adaptive_planner.decide_strategy", return_value=new_decision):
+            replan(t, trigger="stagnation", reason="x", route=_route("GENERAL", ["GENERAL"]),
+                  broker_plan=_plan(), config=_cfg())
+        self.assertEqual(t.plan, ["passo original"])   # ownership: só AgentRuntime._replan() regenera
 
 
 class TestOwnershipBoundaries(_NoGapMixin, unittest.TestCase):

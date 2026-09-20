@@ -129,15 +129,31 @@ class AgentRuntime:
             # ajustar task.context['team_mode'], e só quando ninguém pediu
             # --team/--single explicitamente (AUTO = team_mode=1,team_force=0).
             # Overrides explícitos do operador vencem sempre a decisão adaptativa.
-            from .adaptive_planner import decide_strategy
-            planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
-                                       config=self.config, skill_registry=self.skill_registry)
-            task.context["planning"] = planning.to_dict()
-            task.context["team_mode"] = 1 if planning.team_mode else 0
-            log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
-                     depth=planning.planning_depth, team_mode=planning.team_mode,
-                     skill_id=planning.skill_id, skill_action=planning.skill_action,
-                     evidence_requirement=planning.evidence_requirement)
+            existing_planning = task.context.get("planning") if isinstance(task.context, dict) else None
+            if not existing_planning:
+                from .adaptive_planner import decide_strategy
+                planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
+                                           config=self.config, skill_registry=self.skill_registry)
+                task.context["planning"] = planning.to_dict()
+                task.context["team_mode"] = 1 if planning.team_mode else 0
+                log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
+                         depth=planning.planning_depth, team_mode=planning.team_mode,
+                         skill_id=planning.skill_id, skill_action=planning.skill_action,
+                         evidence_requirement=planning.evidence_requirement)
+            else:
+                # missão M17: run() pode ser invocado de novo com uma decisão
+                # de planeamento JÁ existente (resume, ou qualquer futura
+                # segunda passagem) — nunca decide_strategy() do zero outra
+                # vez (perderia plan_version/history, "silent reset" que o
+                # brief M17 proíbe explicitamente); reusa o MESMO caminho de
+                # replaneamento material do meio da execução. team_mode (que
+                # ramo de execução corre, abaixo) NUNCA muda a meio de uma
+                # task já iniciada — só estratégia/skill/profundidade evoluem.
+                stale_reasons = (task.context.pop("_resume_stale_reasons", None)
+                                if isinstance(task.context, dict) else None)
+                reason = ("estado obsoleto detectado ao retomar: " + "; ".join(stale_reasons))[:200] \
+                    if stale_reasons else "run() invocado com decisão de planeamento pré-existente"
+                self._replan(task, log, trigger="resume", reason=reason)
             self.store.save(task)
             # missão M8: team_mode delega a UM Coordinator (agent/team.py) que
             # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
@@ -295,29 +311,6 @@ class AgentRuntime:
         task.context.update({"project_tree_len": len(ctx.get("project_tree", "")),
                              "context": meta,
                              "retrieved_sources": ctx.get("retrieved_sources", [])})
-        # Context Compiler (missão M10 Fase 5-8): organiza o que gather() já
-        # recolheu em tiers com orçamento GLOBAL consciente do modelo — só
-        # observabilidade/proveniência por agora, não substitui `ctx` (o que
-        # realmente vai para o LLM continua a ser o de sempre, sem mudar
-        # comportamento sem medir primeiro, mesma disciplina da missão M9).
-        from .executive import state as executive_state
-        from .context_compiler import compile_context
-        compiled = compile_context(executive_state(task), ctx,
-                                   budget_tokens=self.config.executive_context_budget_tokens)
-        if compiled.dropped:
-            log.emit("context.budget_dropped", dropped=compiled.dropped,
-                     est_tokens=compiled.est_tokens, budget_tokens=compiled.budget_tokens)
-        task.context["executive"]["context_budget"] = {
-            "est_tokens": compiled.est_tokens, "budget_tokens": compiled.budget_tokens,
-            "n_dropped": len(compiled.dropped), "dropped": compiled.dropped}
-        # missão M16 Fase 6: o Context Compiler passa a alimentar a decisão de
-        # planeamento (não só observabilidade) — evidência relevante cortada
-        # por orçamento é um sinal real de incerteza para um eventual
-        # replaneamento, nunca decidido aqui (só registado no mesmo estado
-        # task.context['planning'] que decide_strategy() já escreveu).
-        if isinstance(task.context, dict) and "planning" in task.context:
-            task.context["planning"].setdefault("signals", {})["context_budget_dropped"] = bool(compiled.dropped)
-        self.progress("rag", meta=meta, model=task.model)
         # M15 Fase 22: recomendação SILENCIOSA de skill — mesmo mecanismo de
         # contexto consultivo do RAG/memória (knowledge_block, já fenced pelo
         # planner), nunca uma escolha automática de tools/policy (Fase 9/30).
@@ -328,24 +321,66 @@ class AgentRuntime:
         # só presente quando skill_action != REJECT), nunca se repete a busca
         # semântica nem se decide de novo. _round_planner() do TeamCoordinator
         # chama este MESMO método, por isso cobre os dois caminhos sem duplicar.
+        # M17: a advisory entra em ctx['tiered'] ANTES do Context Compiler
+        # correr (abaixo) — mesmo orçamento/tier WARM da memória/documentos,
+        # nunca concatenação crua sem limite (era o que acontecia antes: uma
+        # skill grande podia crescer o prompt sem controlo nenhum).
         if self.skill_registry is not None:
             from .skill_governance import format_skill_advisory
             matched_skill = (task.context.get("skill") or {}).get("recommended") \
                 if isinstance(task.context, dict) else None
             if matched_skill:
+                from .context import fence_untrusted
                 advisory = format_skill_advisory(matched_skill)
-                kb = ctx.get("knowledge_block", "")
-                ctx["knowledge_block"] = (kb + "\n\n" + advisory) if kb else advisory
+                ctx.setdefault("tiered", []).append({
+                    "tier": "WARM", "label": "SKILL", "text": f"### SKILL\n{fence_untrusted(advisory)}",
+                    "sources": [{"source": "skill", "chunk_id": matched_skill.get("skill_id", "")}]})
                 task.context["skill"] = {"recommended": matched_skill}
                 log.emit("skill.recommended", skill_id=matched_skill.get("skill_id", ""),
                          domain=matched_skill.get("domain", ""), version=matched_skill.get("version", 1))
+        # Context Compiler (missão M10 Fase 5-8, ligado ao prompt real na M17):
+        # organiza o que gather() (+ skill advisory acima) já recolheu em
+        # tiers HOT/WARM/COLD com orçamento GLOBAL de tokens consciente do
+        # modelo. `compiled.text()` passa a SER o knowledge_block real (antes
+        # só observabilidade) — HOT (goal/success_criteria/open_questions/
+        # next_action do Executive) nunca é cortado; COLD (RAG partilhado)
+        # cai primeiro quando o orçamento aperta, nunca o WARM (memória/
+        # documentos/skill curados do próprio projecto).
+        from .executive import state as executive_state
+        from .context_compiler import compile_context
+        compiled = compile_context(executive_state(task), ctx,
+                                   budget_tokens=self.config.executive_context_budget_tokens)
+        if compiled.dropped:
+            log.emit("context.budget_dropped", dropped=compiled.dropped,
+                     est_tokens=compiled.est_tokens, budget_tokens=compiled.budget_tokens)
+        task.context["executive"]["context_budget"] = {
+            "est_tokens": compiled.est_tokens, "budget_tokens": compiled.budget_tokens,
+            "n_dropped": len(compiled.dropped), "dropped": compiled.dropped}
+        # missão M16 Fase 6: sinal de orçamento cortado também alimenta a
+        # decisão de planeamento (nunca decidido aqui, só registado).
+        if isinstance(task.context, dict) and "planning" in task.context:
+            task.context["planning"].setdefault("signals", {})["context_budget_dropped"] = bool(compiled.dropped)
+        self.progress("rag", meta=meta, model=task.model)
+        # HOT (goal/success_criteria/open_questions/next_action) está SEMPRE
+        # em compiled.blocks[0] — só passa a ser o knowledge_block real quando
+        # há evidência WARM/COLD genuína a acompanhá-lo (memória/documentos/
+        # RAG/skill), nunca só a restatement do goal que next_action() já
+        # recebe por outra via (task.request/task.plan): sem isto, TODA task
+        # (mesmo sem nada retrieved) passava a enviar um bloco redundante ao
+        # LLM, e o próprio `if kb:`/`if knowledge:` a jusante (make_plan()/
+        # _execute()) deixava de conseguir distinguir "nada retrieved" de
+        # "há evidência real" — achado da regressão ao ligar isto ao prompt.
+        ctx["knowledge_block"] = compiled.text() if len(compiled.blocks) > 1 else ""
         # task_type via contexto (compatível com stubs de teste de make_plan)
         ctx["_task_type"] = _llm_task_for(self._exec_route.intent)
         task.plan = make_plan(self.llm, task.request, ctx)
-        # conhecimento recuperado (memória/RAG/docs) acompanha TODAS as chamadas do
-        # executor: sem isto, uma resposta que está no contexto só influencia o plano
-        # e não a execução (bug de produto: resposta ignorava a memória recuperada).
-        self._knowledge = ctx.get("knowledge_block", "")
+        # conhecimento recuperado (memória/RAG/docs/skill, já organizado e
+        # orçamentado pelo Context Compiler) acompanha TODAS as chamadas do
+        # executor: sem isto, uma resposta que está no contexto só influencia o
+        # plano e não a execução (bug de produto: resposta ignorava a memória
+        # recuperada, achado da M15; a M17 estende o MESMO orçamento ao
+        # executor, nunca um segundo cálculo de contexto).
+        self._knowledge = ctx["knowledge_block"]
         log.emit("task.planned", steps=task.plan)
         self.progress("planned", plan=task.plan)
         self.store.save(task)
@@ -355,6 +390,7 @@ class AgentRuntime:
         if isinstance(task.context, dict) and "executive" in task.context:
             from .executive import update_phase
             update_phase(task, "EXECUTING")
+        from . import execution_controller as execctl
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
         history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
         n = len(task.steps)
@@ -374,6 +410,58 @@ class AgentRuntime:
                 self.progress("paused")
                 self.store.save(task)
                 return
+            # missão M17: estagnação (N falhas CONSECUTIVAS com a MESMA
+            # assinatura tool+erro) é detectada ANTES de gastar mais uma
+            # chamada LLM — nunca depois de já ter tentado a mesma acção
+            # outra vez. Um replaneamento material desbloqueia (novo plano,
+            # contador reposto); se não desbloquear (sem mudança material,
+            # orçamento de replans esgotado, ou ciclo de replaneamento já
+            # visto), a task termina honestamente como FAILED — nunca um
+            # loop sem fim nem um COMPLETED falso.
+            if execctl.detect_stagnation(task, self.config):
+                ex_state = execctl.state(task)
+                exhausted = execctl.budget_exhausted(task, self.config)
+                result = {"replanned": False} if exhausted else self._replan(
+                    task, log, trigger="stagnation",
+                    reason=f"falhas consecutivas idênticas: {ex_state.get('last_failure_signature', '')[:120]}")
+                # protecção de ciclo (v1 -> v2 -> v3 -> v1 -> ...): mesmo um
+                # replaneamento MATERIAL não desbloqueia se a mesma chave já
+                # apareceu antes no histórico — senão o controlador ficava
+                # preso a alternar entre as mesmas 2-3 estratégias para
+                # sempre, cada ronda "material" o suficiente para nunca
+                # esgotar max_replans por não-materialidade.
+                if not result.get("replanned") or result.get("loop_detected"):
+                    task.status = TaskState.FAILED
+                    detail = (f"estagnação: sem progresso após "
+                             f"{ex_state.get('consecutive_failures', 0)} falha(s) consecutiva(s) idêntica(s)")
+                    if exhausted:
+                        detail += f"; orçamento '{exhausted}' esgotado"
+                    if result.get("loop_detected"):
+                        detail += "; ciclo de replaneamento já visto"
+                    task.record_error("execution", detail, step=n)
+                    log.emit("execution.escalated", reason=detail,
+                             consecutive_failures=ex_state.get("consecutive_failures", 0),
+                             budget_exhausted=exhausted or "",
+                             loop_detected=bool(result.get("loop_detected")))
+                    self.progress("failed")
+                    self.store.save(task)
+                    return
+                # plano regenerado: reconta a partir do estado actual, nunca
+                # reexecuta passos já feitos (task.steps preservado).
+                history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
+                n = len(task.steps)
+                # self._replan() -> self._plan() deixou a task em PLANNING
+                # (mesmo campo que _plan() usa sempre) — sem repor RUNNING
+                # aqui, TaskManager.pause()/cancel() tratavam a task como
+                # "sem loop activo" (mesmo atalho que usam para QUEUED/
+                # WAITING_CONFIRMATION) e escreviam PAUSED/CANCELLED no
+                # store enquanto este loop continuava mesmo a executar
+                # passos (achado do verifier adversarial).
+                task.status = TaskState.RUNNING
+                if isinstance(task.context, dict) and "executive" in task.context:
+                    from .executive import update_phase
+                    update_phase(task, "EXECUTING")
+                continue
             knowledge = self._executor_context()
             # task_type do broker: kwarg só quando difere do default — stubs de teste
             # (fake_next(llm, req, plan, reg, hist)) mantêm a assinatura base
@@ -416,6 +504,7 @@ class AgentRuntime:
                 step.error = f"tool desconhecida: {tool_name}"
                 task.steps.append(step)
                 history.append(self._hist(step))
+                execctl.record_step_outcome(task, step)
                 self.store.save(task)
                 continue
 
@@ -436,7 +525,9 @@ class AgentRuntime:
                 log.emit("tool.denied", n=n, reason=decision.reason)
                 if spec.mcp_id:
                     log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason=decision.reason)
-                task.steps.append(step); history.append(self._hist(step)); self.store.save(task)
+                task.steps.append(step); history.append(self._hist(step))
+                execctl.record_step_outcome(task, step)
+                self.store.save(task)
                 continue
 
             if decision.decision == Decision.CONFIRM:
@@ -464,7 +555,9 @@ class AgentRuntime:
                     log.emit("tool.denied", n=n, reason="utilizador recusou")
                     if spec.mcp_id:
                         log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason="utilizador recusou")
-                    task.steps.append(step); history.append(self._hist(step)); self.store.save(task)
+                    task.steps.append(step); history.append(self._hist(step))
+                    execctl.record_step_outcome(task, step)
+                    self.store.save(task)
                     continue
                 log.emit("tool.approved", n=n, tool=tool_name)
                 if spec.mcp_id:
@@ -510,10 +603,46 @@ class AgentRuntime:
             task.steps.append(step)
             task.current_step = len(task.steps)
             history.append(self._hist(step))
+            execctl.record_step_outcome(task, step)
             self.store.save(task)
+            # missão M17: checkpoint estruturado numa fronteira significativa
+            # (passo real executado, não DENY/SKIPPED triviais) — a
+            # persistência em si já acontecia (store.save acima, desde M8);
+            # isto só torna visível, num evento, o que ficaria seguro para
+            # retomar a partir daqui.
+            summary = execctl.record_checkpoint(task)
+            log.emit("execution.checkpoint", **summary)
 
         if not task.result:
             task.result = f"executados {len([s for s in task.steps if s.status==StepStatus.DONE])} passos."
+
+    def _replan(self, task: Task, log: EventLog, *, trigger: str, reason: str) -> dict:
+        """Missão M17: replaneamento REAL. Recomputa a decisão de estratégia
+        (agent/adaptive_planner.py::replan(), sinais actuais de World Model/
+        epistemic/skill) e, SÓ quando o resultado é materialmente diferente
+        (`replanned=True`), regenera `task.plan` chamando `self._plan()`
+        outra vez — o MESMO caminho do planeamento inicial, nunca um
+        segundo. `task.steps` nunca é tocado aqui: um replaneamento nunca
+        desfaz trabalho já verificado, só decide o que fazer a seguir."""
+        from .adaptive_planner import replan as _replan_strategy
+        result = _replan_strategy(task, trigger=trigger, reason=reason, route=self._exec_route,
+                                  broker_plan=self._broker_plan, config=self.config,
+                                  skill_registry=self.skill_registry)
+        if isinstance(task.context, dict) and "executive" in task.context:
+            from .executive import record_replan
+            record_replan(task, reason=f"{trigger}: {reason}"[:200])
+        if result.get("replanned"):
+            from . import execution_controller as execctl
+            ex_state = execctl.state(task)
+            ex_state["consecutive_failures"] = 0
+            ex_state["last_failure_signature"] = ""
+            ex_state["replans"] = ex_state.get("replans", 0) + 1
+            self._plan(task, log)
+        log.emit("execution.replan", trigger=trigger, replanned=bool(result.get("replanned")),
+                 material=bool(result.get("material")), loop_detected=bool(result.get("loop_detected")),
+                 strategy=result.get("strategy", ""), previous_strategy=result.get("previous_strategy", ""))
+        self.store.save(task)
+        return result
 
     def _validate(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.VALIDATING

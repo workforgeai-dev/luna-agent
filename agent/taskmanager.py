@@ -205,6 +205,17 @@ class TaskManager:
                 log.emit("task.needs_review", reason="contexto mudou desde a confirmação pendente",
                          tool=task.pending_confirmation.get("tool"))
             task.pending_confirmation = None      # força re-confirmação fresca
+        # missão M17: suposições obsoletas — ficheiro escrito por um passo
+        # DONE que já não existe, ou capability que a task já exigiu e deixou
+        # de ter provider — DETECTADAS aqui (determinístico, sem LLM), nunca
+        # corrigidas sozinhas (nada de rollback automático nem de repetir um
+        # passo com side effects): só alimentam o replaneamento real que
+        # AgentRuntime.run() já faz ao ser invocado com planning pré-existente.
+        from .execution_controller import revalidate_before_resume
+        stale = revalidate_before_resume(task, self.config)
+        if stale["stale"]:
+            log.emit("execution.stale_state", reasons=stale["reasons"])
+            task.context["_resume_stale_reasons"] = stale["reasons"]
         self.clear_control(task.id)
         log.emit("task.resumed", from_status=task.status.value)
         task.status = TaskState.RUNNING
