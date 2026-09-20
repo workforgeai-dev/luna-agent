@@ -1,5 +1,6 @@
 {
-  "_comment": "LUNA M22 — registo explícito de remote workers. Nunca descoberta automática de rede: um worker só existe para o agente se estiver aqui, com enabled=true. O kill-switch GLOBAL é AgentConfig.remote_execution_enabled (env AI_REMOTE_EXECUTION), que fica a 0 por omissão independentemente deste ficheiro.",
+  "_comment": "LUNA M22/M23 — registo explícito de remote workers. Nunca descoberta automática de rede: um worker só existe para o agente se estiver aqui, com enabled=true. O kill-switch GLOBAL é AgentConfig.remote_execution_enabled (env AI_REMOTE_EXECUTION), que fica a 0 por omissão independentemente deste ficheiro.",
+  "_m23_compliance_note": "expected_user='luna-media' é a conta dedicada descrita em remote_workers/um790/setup_runbook.md — AINDA NÃO PROVISIONADA (ver docs/LUNA-UM790-SECURE-WORKER-SETUP.md, secção ACCOUNT). Até o operador completar o runbook, a conta SSH real do alias 'um790' continua a ser 'erico' (pessoal, com sudo), que check_worker_compliance() detecta como NÃO CONFORME de propósito — dispatch de produção fica DENY até a conta dedicada existir e o alias SSH apontar para ela.",
   "workers": {
     "UM790": {
       "ssh_alias": "um790",
@@ -11,7 +12,9 @@
       "max_prompt_len": 500,
       "max_output_bytes": 20971520,
       "max_steps": 50,
-      "enabled": true
+      "enabled": true,
+      "expected_user": "luna-media",
+      "forbidden_groups": ["sudo", "wheel", "admin", "adm", "root", "docker", "libvirt", "kvm", "lxd"]
     }
   }
 }

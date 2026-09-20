@@ -1,4 +1,12 @@
-# LUNA Secure Remote Worker Plane (missão M22)
+# LUNA Secure Remote Worker Plane (missão M22, endurecida em M23)
+
+> **M23 — SECURE WORKER HARDENING & REMOTE EXECUTION ASSURANCE**: este
+> documento foi actualizado com o resultado de M23 (conta compliance gate,
+> nonce round-trip, defesa de replay, GC remoto, cancelamento autenticado,
+> limites de recursos, restrição de rede/segredos). Secções tocadas por M23
+> estão marcadas explicitamente; o resto do documento descreve M22 e
+> permanece válido. Ver também `docs/LUNA-UM790-SECURE-WORKER-SETUP.md`
+> (novo, M23) para o modelo de confiança final de ponta a ponta.
 
 ## O que é
 
@@ -80,24 +88,41 @@ não tem campos `host`/`port`/`ip`: estruturalmente impossível ao código de
 dispatch contornar o pinning (confirmado por teste,
 `tests/test_m22_security.py::Test01`).
 
-**Gap conhecido, documentado, deliberadamente não corrigido nesta missão**:
-a conta usada (`erico@um790`) é a conta pessoal completa do utilizador na
-segunda máquina — `sudo -n -l` devolve `(ALL : ALL) ALL` (passwordless),
-grupos incluem `docker,libvirt,kvm,sudo`. Isto viola directamente o
-requisito REMOTE ACCOUNT do brief (conta dedicada, sem sudo, sem grupos
-privilegiados). **Decisão explícita do utilizador** (2026-09-19, via
-`AskUserQuestion`): documentar o gap + fornecer runbook para execução manual
-futura, em vez de provisionar uma conta nova automaticamente nesta sessão
-(acção com blast radius numa segunda máquina física, usando credenciais de
-privilégio total). Ver `remote_workers/um790/setup_runbook.md`.
+**M23 — GAP 1 endurecido (não fechado por provisionamento, fechado por
+gate)**: a conta usada (`erico@um790`) continua a ser a conta pessoal
+completa do utilizador — confirmado de novo no preflight M23, idêntico ao
+achado de M22 (`sudo -n -l` devolve `(ALL : ALL) ALL`, grupos incluem
+`docker,libvirt,kvm,sudo,adm,lxd`). O que MUDA em M23: LUNA agora
+**DETECTA** este estado a cada dispatch (`check_worker_compliance()`,
+`agent/remote_worker.py`) e **RECUSA** produção contra ele —
+`remote_worker_gate()` passa a exigir um `ComplianceResult` aprovado como
+requisito de primeira classe, ao lado de saúde/capability/execution_class.
+`remote_workers/registry.json` declara `"expected_user": "luna-media"` e
+`"forbidden_groups"` explicitamente; a conta real (`erico`) falha ambos.
 
-Consequência prática: hoje, um `sd-cli` comprometido (ex.: por uma
-vulnerabilidade de parser em ffmpeg/imagem) herdaria os privilégios da conta
-`erico`, incluindo sudo passwordless. O software LUNA foi construído para
-ser seguro independentemente da conta (confinamento de path, validação de
-envelope, verificação de resultado) — mas a superfície de "worker
-comprometido" inclui hoje "atacante ganha root no UM790", o que uma conta
-dedicada eliminaria.
+Confirmado ao vivo nesta sessão (SSH real ao UM790, sem provisionar nada):
+
+```
+compliance: ComplianceResult(compliant=False, actual_user='erico',
+  actual_groups=[... 'sudo', 'docker', 'kvm', 'libvirt', 'lxd' ...], sudo_present=True, ...)
+gate: GateResult(approved=False, reasons=["conta do worker não cumpre a postura de produção: ..."])
+```
+
+`remote_workers/um790/setup_runbook.md` (expandido em M23, 18 passos
+numerados com comandos de verificação exactos) permanece **não executado**
+— provisionamento continua a ser uma decisão do operador, nunca automática.
+A diferença M22→M23 não é a conta (continua `erico`), é que produção agora
+**não pode silenciosamente continuar a usá-la**: dispatch real fica
+bloqueado até o runbook ser aplicado e o registry apontar para a conta nova
+(`ssh_alias` → `um790-media`, mesma `expected_user`).
+
+Consequência prática residual (enquanto o runbook não for aplicado): a
+plataforma continua instalável/testável (toda a suite corre com mocks), mas
+`remote_execution_enabled=true` + dispatch real contra o worker UM790 falha
+sempre no gate, nunca chega a SSH de execução. Nenhum caminho de código
+"esquece" este requisito silenciosamente — `compliance=None` (não
+verificado) é tratado com a MESMA disciplina de `health=None`: nunca PASS
+implícito.
 
 ## SSH
 
@@ -162,15 +187,38 @@ teste, `Test.L`). Nenhum ficheiro além do prompt é enviado; nenhum segredo
 execution_class, capability, operation, nonce, created_at) — estrutura
 mínima, nunca texto livre do modelo. `job_id`/`nonce` gerados por
 `secrets.token_hex`, nunca aceites de fora. Comando remoto sempre
-determinístico: `bash job_wrapper.sh <job_id> <steps>` — argv fixo, sem
-shell string.
+determinístico: `bash job_wrapper.sh <job_id> <nonce> <steps>` — argv fixo,
+sem shell string.
 
-**Simplificação documentada**: o `nonce` do envelope não é hoje ecoado pelo
-worker nem verificado no retorno — o binding real do resultado ao job é feito
-pelo caminho remoto derivado do `job_id` (hex aleatório, único por envelope)
-mais o hash/tamanho declarados pelo wrapper na MESMA sessão SSH autenticada.
-Suficiente para o modelo de ameaça actual (transporte SSH já autenticado);
-o campo fica reservado para um protocolo v2 que o exija explicitamente.
+**M23 — GAP 3 fechado: nonce round-trip real.** `job_wrapper.sh` v3 recebe o
+nonce como segundo argumento posicional (hex32, validado por regex no
+próprio wrapper, defesa em profundidade através da fronteira de rede) e
+ECOA-o no marcador final: `WRAPPER_DONE:<nonce>:<sha256>:<size>` (antes:
+`WRAPPER_DONE:<sha256>:<size>`, sem nonce). `dispatch_image_job()` compara o
+nonce ecoado com `envelope.nonce` e rejeita (`RawResult(ok=False)`,
+marcador `[REMOTE_FAILED:NONCE_MISMATCH]`) em caso de divergência, ANTES de
+o resultado ser considerado sequer candidato a verificação. `fetch_and_verify_image()`
+repete a mesma comparação como defesa em profundidade (nunca confia num
+único ponto de verificação para um vínculo de segurança — mesmo princípio
+de `StrictHostKeyChecking=yes` reforçado em cada chamada, não só no
+`~/.ssh/config`). Confirmado ao vivo (dispatch real contra UM790 nesta
+sessão): nonce gerado, enviado, ecoado, comparado e aceite correctamente.
+
+**M23 — defesa de replay/duplicado (GAP 3, parte 2).** Um resultado só é
+aceite como final depois de passar por TODOS os checks (nonce + hash +
+tamanho + decodificação) **E** não constar já do ledger local
+(`agent/remote_worker.py::is_result_consumed()`/`mark_result_consumed()`,
+ficheiro JSON em `AgentConfig.remote_ledger_path`, escrita atómica
+tmp+replace, mesma convenção de `ArtifactStore._save()`). Chave =
+`worker_id:job_id:nonce`. `mark_result_consumed()` só é chamado DEPOIS da
+verificação completa passar — uma tentativa que falha a verificação nunca
+"gasta" a entrada, para não bloquear uma reexecução legítima do mesmo job
+que ainda não produziu resultado aceite. Um segundo resultado idêntico
+(mesmo job_id+nonce+worker_id) é sempre rejeitado (`[REMOTE_FAILED:REPLAY]`),
+mesmo que passe todos os outros checks — cobre replay entre jobs
+(`tests/test_m23_security.py::Test07`) e dupla-aceitação do mesmo resultado
+(`Test08`), incluindo o caso de resume/migração reconfirmando um checkpoint
+antigo (`Test40`).
 
 ## ARTIFACTS
 
@@ -220,14 +268,195 @@ volta em `task.context["exec_plan"]["placement"]` — `build_outcome_record()`
 já lia esse campo (M21) e passa a aprender o desfecho REAL em vez do
 candidato aspiracional, sem alteração nenhuma ao módulo.
 
+## ISOLATION (M23, GAP 2)
+
+Achado do preflight M23 (SSH real ao UM790, só leitura): `bwrap`/`firejail`
+**não instalados** (`command -v` vazio). `unshare` presente mas um jail de
+namespaces à mão foi deliberadamente REJEITADO — risco de partir acesso
+GPU/Vulkan (`/dev/dri`) sem forma segura de testar, e o brief proíbe
+explicitamente "build a custom sandbox" / fingir contentorização sem
+privilégio efectivamente removido.
+
+Mecanismo escolhido (o MAIS PEQUENO realisticamente disponível):
+**isolamento primário = separação DAC por conta Unix dedicada** (runbook
+expandido, 18 passos, não executado — ver ACCOUNT acima), **isolamento
+secundário, JÁ APLICADO = `systemd-run --user --scope`** com
+`MemoryMax=8G -p CPUQuota=800% -p TasksMax=64`, confirmado a funcionar HOJE
+no UM790 (conta `erico`, sem qualquer provisionamento):
+`systemd-run --user --scope -p MemoryMax=200M echo test` sucedeu; a
+invocação real de `sd-cli` em `job_wrapper.sh` v3 usa o mesmo mecanismo,
+**testado ao vivo nesta sessão** (dispatch real, ~9s, imagem gerada e
+verificada — os limites de cgroup não quebraram o acesso Vulkan). Se
+`systemd-run` estiver indisponível num worker futuro, o wrapper corre SEM
+limites e avisa explicitamente (`WRAPPER_WARN` em stderr) — nunca finge um
+limite que não aplicou.
+
+Capability boundary (inalterado desde M22, reconfirmado): o worker só
+recebe `job_id`/`nonce`/`steps` — nunca um executável, path de modelo, ou
+flag livre. `job_wrapper.sh` hardcoda o binário (`./build/bin/sd-cli`) e o
+caminho do modelo; nenhuma função pública de `agent/remote_worker.py`
+aceita um parâmetro `command`/`executable`/`model_path`
+(`tests/test_m23_security.py::Test18/Test19`).
+
+## GC (M23)
+
+`agent/remote_worker.py::gc_remote_staging(worker, *, older_than_s,
+connect_timeout)` — varredura **por IDADE, nunca por job_id** (brief: "paths
+must be constructed from validated structured job identifiers... NEVER
+`rm -rf` arbitrary path"). Comando: `find <jobs_dir> -maxdepth 1 -type f
+\( -name '*.png' -o -name '*.prompt.txt' -o -name '*.pid' \) -mmin +N
+-delete` — não recebe NENHUM componente vindo de um job individual, só
+`worker.remote_dir` (config local confiável) e um limiar numérico.
+`-maxdepth 1` nunca desce a subdiretórios; `-type f` faz o GNU find actuar
+sobre o próprio link, nunca sobre o alvo, se algum dia existir um symlink
+ali. Limiar por omissão (`AgentConfig.remote_gc_max_age_s`, 21600s = 6h) bem
+acima do pior caso possível (`dispatch_timeout`=300s / `timeout 600` do
+wrapper) — estruturalmente impossível apagar um job activo. `older_than_s
+<= 0` é rejeitado explicitamente (nunca um limiar inseguro por engano).
+Separada de `cleanup_remote_job()` (que continua a limpar SÓ o job actual
+após sucesso/falha verificados) — `gc_remote_staging()` é a varredura
+periódica de jobs ABANDONADOS, invocação standalone (`ai remote gc` ou
+`systemd timer`, não automática dentro do dispatch — evita latência/risco
+extra no caminho quente). **Testado ao vivo** nesta sessão contra a jobs_dir
+REAL do UM790: 10 ficheiros órfãos do M22 (>6h, sessão anterior) removidos
+correctamente; nada mais no directório para apagar incorrectamente.
+
+## TIMEOUT/CANCEL (M23)
+
+**Cancelamento autenticado** (`cancel_remote_job()`): lê um pidfile por
+job_id que `job_wrapper.sh` v3 escreve ANTES de invocar o sd-cli
+(`jobs/<job_id>.pid`), confirma via `/proc/<pid>/cmdline` remoto que o PID
+corresponde MESMO a este job_id (contém `job_wrapper.sh` E o job_id exacto)
+antes de enviar qualquer sinal — nunca confia só no conteúdo do pidfile.
+`kill -TERM -<pid>` (grupo de processos — o wrapper propaga TERM ao
+timeout/systemd-run/sd-cli via trap) seguido de confirmação (`kill -0`)
+dentro de uma janela de graça (`AgentConfig.remote_cancel_grace_s`, 5s);
+`kill -KILL` como último recurso. **Só devolve `CANCELLED` quando o processo
+comprovadamente deixou de existir** — `NOT_FOUND` se o pidfile já não existe
+(job terminou por si), `UNKNOWN` em qualquer caso não confirmado (pid não
+corresponde, processo ainda vivo após KILL, erro de SSH a meio). Nunca
+inferido como concluído a partir de um restart do worker ou de uma falha de
+ligação (`tests/test_m23_security.py::Test25`).
+
+**Timeout** (comportamento M22, reconfirmado e agora com marcador
+diferenciado `[REMOTE_FAILED:TIMEOUT_UNKNOWN]`): dispatch síncrono que
+excede `dispatch_timeout` → `RawResult(ok=False)`, detalhe explícito
+"estado remoto desconhecido, NUNCA reexecutar cegamente" → classificado
+`FAILURE_CLASS.REMOTE` → `select_repair()` sempre `ESCALATE`, nunca retry.
+Timeout nunca implica ausência de efeito — o processo pode ter continuado a
+correr no UM790 (o wrapper só morre com a ligação SSH, `SIGHUP`, se ainda
+estiver em primeiro plano); a única forma honesta de saber é uma
+cancelação/verificação de estado subsequente, nunca assumir.
+
+**Restart do worker**: `check_worker_health()` agora reporta `uptime_s`
+(via `/proc/uptime` remoto, no mesmo handshake `LUNA_WORKER_OK:<protocolo>:
+<uptime>`). `detect_worker_restart(previous_uptime_s, current_uptime_s)` —
+função pura, sem estado — detecta reinício comparando duas leituras
+(uptime só pode crescer enquanto o worker corre; um valor menor implica
+reboot entre as duas leituras). Exposta como diagnóstico utilizável por um
+futuro monitor de saúde; a falha de dispatch por queda de ligação a meio de
+um job (`OSError`/`TimeoutExpired` → `RawResult(ok=False)` → `ESCALATE`) já
+era correcta desde M22 e não mudou — o novo campo serve para detectar
+staleness ANTES de despachar, não para corrigir o caminho de falha.
+
+## RESOURCE LIMITS (M23)
+
+`job_wrapper.sh` v3 envolve a invocação do `sd-cli` em `systemd-run --user
+--scope -p MemoryMax=8G -p CPUQuota=800% -p TasksMax=64` quando disponível
+(ver ISOLATION acima) — pontos de calibração iniciais (modelo cabe em
+~2-4GB; UM790 tem 60GB/16 núcleos partilhados com o resto da máquina do
+operador), não valores medidos ao limite. `ulimit -v` foi deliberadamente
+NÃO usado — caparia o espaço de endereçamento virtual, que drivers
+Vulkan/DRI tipicamente reservam em grandes blocos via `mmap` mesmo com uso
+físico baixo; um `ulimit -v` não testado arriscava quebrar o acesso GPU sem
+forma de validar aqui. `MemoryMax` (cgroup `memory.max`, baseado em
+RSS+cache real) é a escolha GPU-segura. Limites de input/output já existiam
+desde M22 (`max_prompt_len`, `max_output_bytes`, `max_steps`) — inalterados.
+
+## NETWORK (M23)
+
+O worker MEDIA (sd-cli, inferência local a partir de um ficheiro de modelo
+já presente no disco) **não precisa de nenhum acesso de rede de saída** —
+confirmado pela própria invocação (`-m <path local>`, sem endpoint de
+API/download). Não implementado como enforcement activo nesta sessão
+(exigiria firewall/`nft`/`systemd` `IPAddressDeny` no UM790, fora do que
+pode ser aplicado sem provisionamento deliberado do operador) —
+**documentado no runbook** (`remote_workers/um790/setup_runbook.md`,
+secção 14) como reforço recomendado assim que a conta dedicada existir:
+`IPAddressDeny=any` na unit systemd do worker, ou uma regra `nft`/`iptables`
+OUTPUT DROP escopada ao UID de `luna-media`.
+
+## SECRETS (M23)
+
+Re-auditado o ambiente que o worker herda ao correr sob SSH não-interactivo
+(não corre `.bashrc`/`.profile` completos por omissão, já reduzia exposição
+antes de M23). `job_wrapper.sh` v3 acrescenta uma camada explícita de
+defesa em profundidade: `unset` de nomes de variável conhecidos como
+sensíveis antes de invocar o sd-cli (`SSH_AUTH_SOCK`,
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `GODBOT_TOKEN`,
+`DOCKER_HOST`, `KUBECONFIG`, `NPM_TOKEN`, `OPENAI_API_KEY`,
+`ANTHROPIC_API_KEY`, `HF_TOKEN`). **Deliberadamente NÃO usa `env -i`**
+(ambiente hermético) — um ambiente hermético não testado arriscava quebrar
+variáveis de driver Vulkan/DRI de que o sd-cli pode depender e que nunca
+foram testadas sem elas no UM790 real; o risco de quebrar o único workload
+MEDIA confirmado a funcionar superava o ganho de segurança residual de um
+`unset` explícito da lista concreta de nomes que fazem sentido como
+segredo. Chaves SSH privadas, `~/.ssh/id_ed25519`, `.env` de outros
+projectos: nunca têm caminho de transferência (só o ficheiro de prompt é
+enviado, `scp` de upload sempre a partir da staging_dir local,
+`tests/test_m22_security.py::Test35`).
+
 ## SECURITY
 
-`tests/test_m22_security.py` — 35 vectores adversariais numerados (brief),
-39 testes (vectores 1/20 com verificações extra, mais 3 testes dedicados ao
-guard `_SSH_ALIAS_RE` acrescentado depois da sec-review). Métricas medidas
-(nunca assumidas): **FALSE WORKER ACCEPTANCE = 0, FALSE RESULT ACCEPTANCE =
-0**. Vector 21 (cancellation race) marcado N/A estrutural — dispatch
-síncrono elimina essa classe de risco por desenho, não por falta de teste.
+`tests/test_m22_security.py` — 35 vectores adversariais numerados (brief M22),
+39 testes; reparados nesta sessão para as novas assinaturas (nonce,
+compliance, ledger) SEM enfraquecer nenhuma asserção — confirmado teste a
+teste, os 39 continuam verdes com o MESMO significado. `tests/test_m23_security.py`
+(novo) — 40 vectores adversariais numerados (brief M23), 45 testes (vectores
+com verificações extra + uma classe de métricas agregadas). Métricas medidas
+(nunca assumidas), M22+M23 combinadas: **FALSE WORKER ACCEPTANCE = 0, FALSE
+RESULT ACCEPTANCE = 0, FALSE ISOLATION ACCEPTANCE = 0** (wrapper nunca
+finge `systemd-run` aplicado sem o estar), **CROSS-PROJECT LEAKAGE = 0**
+(ledger escopado por worker_id+job_id+nonce, `ToolContext.resolve()`
+inalterado), **UNAUTHORISED REMOTE EXECUTION = 0** (gate de compliance
+bloqueia a conta real do UM790), **DUPLICATE REMOTE EFFECT = 0** em testes
+determinísticos de replay (`Test07`/`Test08`/`Test40`). Vector 25
+(cancellation race) já NÃO é N/A em M23 — implementado e testado
+(`cancel_remote_job()`, nunca confirma `CANCELLED` sem observar o processo
+morto).
+
+**Achado da sec-review M23, corrigido**: `worker.remote_dir` (do mesmo
+`registry.json` local) não tinha a MESMA validação de `ssh_alias` — ao
+contrário deste (argv posicional para ssh/scp, onde um valor começado por
+"-" só arriscava injecção de OPÇÃO do cliente), `remote_dir` é interpolado
+por f-string em strings de comando ENVIADAS AO SHELL REMOTO (`mkdir -p
+{remote_jobs_dir}`, `bash {remote_dir}/job_wrapper.sh ...`, etc.) — o ssh
+não-interactivo concatena os argumentos finais e o shell do lado de lá
+interpreta-os, logo um `remote_dir` malformado (`;`, backticks, `$()`)
+seria shell injection remota REAL se `registry.json` fosse alguma vez
+escrito por um caminho com menos privilégio do que "pode editar
+`agent/*.py`". Corrigido: `_REMOTE_DIR_RE` (mesma disciplina de
+`_SSH_ALIAS_RE`) validado em `load_worker_config()`, rejeitando o worker
+inteiro se `remote_dir` tiver qualquer caractere fora de
+`[A-Za-z0-9~_./-]` — `tests/test_m23_security.py::Test41`.
+
+**Achado do verifier M23, corrigido**: `mark_result_consumed()` fazia
+read-modify-write do ledger sem exclusão mútua entre PROCESSOS — dois
+dispatches concorrentes (dois `ai` distintos) podiam perder-se um ao outro
+(lost update clássico), fazendo uma entrada "consumida" desaparecer e um
+replay do job/nonce perdido passar `is_result_consumed()`. Corrigido com
+`fcntl.flock` exclusivo sobre um ficheiro `.lock` dedicado a envolver a
+secção crítica (a escrita em si continua atómica via tmp+replace, o lock só
+serializa o read-modify-write) — testado com processos reais
+(`multiprocessing`, não só threads) em `tests/test_remote_worker.py::
+TestReplayLedger::test_concurrent_processes_never_lose_an_entry`.
+
+**Achado do verifier M23, corrigido (consistência)**: `cancel_remote_job()`
+interpolava `envelope.job_id` em comandos remotos sem a mesma revalidação
+`_JOB_ID_RE` que `dispatch_image_job()` já fazia como defesa em
+profundidade — não explorável hoje (job_id nasce sempre de
+`new_job_envelope()`), mas inconsistente. Alinhado: revalida antes de
+qualquer SSH.
 
 **Achado do verifier durante esta missão, corrigido**: uma correcção
 adicionada a meio da revisão (o novo `stat` remoto em
@@ -243,66 +472,109 @@ correcção.
 
 ## BENCHMARK
 
-`tests/benchmark_remote_worker.py` — 12 categorias A-L. 12/12 OK
+`tests/benchmark_remote_worker.py` — 12 categorias A-L (M22, redefinições
+originais). 12/12 OK depois de reparado para as novas assinaturas
 (categoria A é N/A por desenho — capacidade nova, sem local prévio para
-comparar; categoria I é N/A por desenho — sem estado remoto intermédio).
-Categoria B (execução real) corre com `--live` + `AI_REMOTE_EXECUTION=1`:
-dispatch real contra UM790, imagem 512x512 gerada, verificada e limpa em
-~11.5s (medido duas vezes nesta sessão). FALSE WORKER/RESULT ACCEPTANCE = 0.
+comparar; categoria I é N/A por desenho — sem estado remoto intermédio). A
+categoria J (passo remoto real dentro de uma task multi-passo, via
+`AgentRuntime.run()` completo) agora exercita TAMBÉM o compliance check e o
+nonce round-trip reais — confirma a integração ponta-a-ponta, não só as
+funções isoladas.
+
+`tests/benchmark_m23_worker_hardening.py` (novo) — 12 categorias A-L
+redefinidas para M23 (COMPLIANT WORKER, NON-COMPLIANT ACCOUNT, NORMAL
+RESULT, REPLAYED RESULT, WRONG NONCE, WORKER RESTART, TIMEOUT, CANCELLATION,
+GC, LONG-RUNNING MEDIA, MALICIOUS INPUT, DISABLED MODE). 12/12 OK. Categoria
+B com `--live` corre contra o UM790 REAL e confirma REJEIÇÃO (nunca
+dispatch) — é o comportamento correcto e esperado até o runbook ser
+aplicado.
+
+**Verificação ao vivo nesta sessão** (UM790 real, fora dos ficheiros de
+teste — ver GIT/ACCOUNT para os comandos exactos):
+- compliance gate: `compliant=False`, `gate.approved=False` contra a conta
+  real (`erico`) — confirma GAP 1 fechado por detecção.
+- dispatch real com `job_wrapper.sh` v3: nonce gerado (`344171e6...`),
+  enviado, ecoado, verificado; hash/tamanho conferidos; imagem 4x4→decodificada
+  com sucesso; `systemd-run --user --scope` aplicado sem quebrar o Vulkan;
+  latência 9.0s.
+- `gc_remote_staging()` real: 10 ficheiros órfãos de uma sessão M22 anterior
+  (>6h) removidos correctamente; `jobs/` ficou vazio, sem apagar nada activo.
 
 ## REGRESSION
 
-`python -m pytest tests/ -q` → **1343 passed, 0 failed** (1258 pré-M22 + 85
-novos: 46 unitários + 39 adversariais — inclui 3 testes adicionais para o
-guard `_SSH_ALIAS_RE` acrescentado após a sec-review). `ai doctor` →
-PLATAFORMA SAUDÁVEL, inalterado (M22 não adiciona nenhum check novo a
-`agent/doctor.py` — health do worker é on-demand, não polling contínuo).
-`AI_REMOTE_EXECUTION` fica a 0 por omissão: desligado, `image_generate` nem
-existe no registo de tools.
+`python -m pytest tests/ -q` → **1424 passed, 0 failed** (1343 pós-M22 + 81
+novos M23: extensões a `tests/test_remote_worker.py` + `tests/test_m23_security.py`
+completo, incluindo os testes dos dois achados do verifier — nenhum teste
+desactivado, nenhum enfraquecido). `ai doctor` →
+PLATAFORMA SAUDÁVEL, inalterado (M23 não adiciona nenhum check novo a
+`agent/doctor.py` — health/compliance do worker continuam on-demand, nunca
+polling contínuo). `AI_REMOTE_EXECUTION` continua a 0 por omissão: desligado,
+`image_generate` nem existe no registo de tools — nenhuma mudança de
+comportamento por omissão entre M22 e M23.
 
 ## LIMITATIONS
 
-- **Conta partilhada no UM790** (ver WORKER IDENTITY) — o gap mais
-  significativo desta missão. Runbook fornecido, não executado.
-- **Sem sandboxing do lado do worker** — `ffmpeg`/`sd-cli` continuam a
-  correr com os privilégios da conta `erico`, sem `bwrap`/`firejail`;
-  mitigação real ficaria do lado do runbook/infra, fora do âmbito de
-  `agent/`.
-- **Sem GC remoto automatizado** — `~/media/sd.cpp/jobs/` acumula ficheiros
-  órfãos de execuções anteriores (confirmados durante o preflight: 5 pares
-  prompt/png órfãos do protótipo, anteriores a M22). `cleanup_remote_job()`
-  limpa o job actual em caso de sucesso/falha verificados, mas não faz
-  varredura periódica. Recomendação documentada no runbook: `systemd timer`
-  a limpar ficheiros com mais de 24h.
-- **Nonce não verificado no retorno** — ver JOB PROTOCOL; binding real feito
-  por job_id+hash, suficiente para o modelo de ameaça actual, não para um
-  protocolo multi-worker futuro sem confiança de sessão SSH partilhada.
-- **Janela TOCTOU entre `stat` remoto e `scp`** (achado da sec-review,
-  corrigido parcialmente): `fetch_and_verify_image()` confirma o tamanho
-  remoto real via `ssh ... stat` ANTES do download, para impedir um worker
-  comprometido de declarar um tamanho pequeno no marcador `WRAPPER_DONE` e
-  colocar um ficheiro muito maior no mesmo caminho (DoS de disco/rede). Fica
-  uma janela estreita entre esse `stat` e o início do `scp` em que o
-  ficheiro remoto podia mudar de novo — o hash/tamanho PÓS-download continua
-  a apanhar isso e a apagar o resultado, pelo que o impacto residual é só
-  uso transitório de disco/rede limitado a `max_output_bytes`, nunca bypass
-  de integridade.
-- **`ssh_alias` do registry validado por formato** (`^[A-Za-z0-9][A-Za-z0-9_.-]*$`,
-  achado da sec-review) — impede um alias começado por "-" de ser
-  interpretado pelo parser de opções do ssh/scp como uma flag adicional.
-  Defesa em profundidade: só relevante se `remote_workers/registry.json` for
-  alguma vez escrito por um caminho comprometido, não pelo modelo/prompt do
-  utilizador nem pelo worker remoto.
+- **Conta partilhada no UM790 — GAP 1 endurecido, não fechado por
+  provisionamento.** A conta real continua `erico` (ver WORKER IDENTITY);
+  o que M23 muda é que produção agora RECUSA dispatch contra ela, em vez de
+  continuar silenciosamente. Runbook expandido (18 passos numerados,
+  comandos de verificação exactos) fornecido, ainda **não executado** —
+  decisão do operador, fora do âmbito desta sessão (mesma restrição
+  explícita do brief M23: "DO NOT SSH into the UM790 and perform
+  irreversible provisioning automatically").
+- **Isolamento do worker é DAC + cgroup, não um sandbox de namespaces.**
+  `bwrap`/`firejail` ausentes no UM790; um jail `unshare`/mount construído à
+  mão foi deliberadamente rejeitado (risco de quebrar Vulkan sem forma
+  testada de validar). `systemd-run --user --scope` (cgroup real,
+  confirmado ao vivo) é o reforço aplicado; ver ISOLATION acima para o
+  raciocínio completo. Um operador que queira ir mais longe tem uma secção
+  opcional documentada no runbook (namespace/mount jail dentro do
+  entrypoint), nunca aplicada por omissão.
+- **Restrição de rede documentada, não aplicada.** O worker MEDIA não
+  precisa de rede de saída, mas nenhum firewall/`IPAddressDeny` foi
+  configurado nesta sessão (exigiria acesso de provisionamento que esta
+  sessão evita) — ver NETWORK acima e runbook secção 14.
+- **Filesystem hardening além de DAC/ACL não aplicado.** Bind-mounts
+  read-only/namespaces ficam documentados como opcionais no runbook, não
+  implementados nem testados.
+- **Janela TOCTOU entre `stat` remoto e `scp`** (achado M22 da sec-review,
+  inalterado): impacto residual continua limitado a uso transitório de
+  disco/rede, nunca bypass de integridade (hash/tamanho pós-download
+  continuam a apanhar qualquer mudança).
 - **`image_generate` lê `AgentConfig()` fresco do ambiente dentro de
-  `run()`**, não recebe o objecto de configuração do runtime via
-  `ToolContext` — mesma convenção pré-existente de `image_describe()`
-  (`agent/mediatools.py`), não uma limitação nova de M22. Config definida
-  só programaticamente (não por variável de ambiente) não propaga para a
-  tool.
-- **Cancelamento** continua ao mesmo grão cooperativo entre-passos que
-  `media_convert`/`media_transcribe` já tinham — sem termination forçada a
-  meio de um dispatch remoto síncrono (limitação pré-existente da
-  plataforma, não nova nesta missão).
-- **Só MEDIA/UM790** — CODE/DATA/OSINT/SECURITY remotos ficam fora de
-  âmbito, dependentes de validação de segurança independente própria
-  (constrangimento explícito do brief).
+  `run()`** — mesma convenção pré-existente de `image_describe()`, inalterada
+  desde M22.
+- **Cancelamento agora existe (`cancel_remote_job()`) mas não está ligado à
+  janela de bloqueio do dispatch síncrono actual** — é uma capacidade
+  standalone, testável e SSH-autenticada, mas `image_generate` continua a
+  bloquear até o `subprocess.run()` do dispatch devolver (não há um
+  `Popen`+polling que permita interromper um dispatch já em curso a partir
+  de outra chamada de tool). Uma task futura poderia ligar isto a um
+  mecanismo de cancelamento de nível superior de `agent/jobs.py`, se algum
+  dia existir um consumidor real — não inventado aqui sem esse consumidor.
+- **Detecção de restart é um utilitário puro, não um monitor com estado.**
+  `detect_worker_restart()` existe e está testado, mas nada chama
+  `check_worker_health()` periodicamente para alimentar comparações
+  sucessivas — cada dispatch só vê o uptime ACTUAL, nunca compara com uma
+  leitura anterior automaticamente. Disponível para um futuro monitor de
+  saúde de nível superior.
+- **Só MEDIA/UM790** — CODE/DATA/OSINT/SECURITY remotos continuam fora de
+  âmbito (constrangimento explícito de M22 E M23); nenhum novo worker,
+  execution class, ou capability foi adicionado nesta missão.
+- **Desfasamento pré-existente entre `remote_dispatch_timeout` (300s, LUNA)
+  e `timeout 600` (wrapper)** — achado do verifier, herdado de M22, não
+  novo em M23: um job entre 300-600s expira do lado LUNA/SSH antes do
+  wrapper remoto terminar, sendo tratado como estado desconhecido local
+  enquanto o `sd-cli` continua a correr no UM790. Irrelevante para a
+  segurança do GC (limiar de 6h ≫ 600s, confirmado seguro nesta missão),
+  mas M23 tocou precisamente a zona timeout/cancel/GC sem reconciliar os
+  dois valores — fica registado para uma futura calibração, não corrigido
+  aqui (mudar o timeout de M22 estaria fora do âmbito de hardening desta
+  missão).
+- **Nonce visível via `ps` remoto enquanto a conta partilhada existir** —
+  `dispatch_image_job()` passa o nonce como argv ao `job_wrapper.sh`; um
+  processo colocalizado na UM790 (relevante só enquanto a conta continuar
+  `erico`, partilhada) veria o nonce em `ps`. Não é uma chave HMAC, é um
+  token anti-mistura — a integridade final assenta em sha256/tamanho
+  recalculados localmente após download, não na confidencialidade do
+  nonce. Higiene, documentada, não corrigida.

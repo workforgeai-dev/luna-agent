@@ -148,6 +148,15 @@ class AgentConfig:
         "AI_REMOTE_WORKER_REGISTRY", str(Path.home() / "ai" / "remote_workers" / "registry.json")))
     remote_connect_timeout: float = float(os.environ.get("AI_REMOTE_CONNECT_TIMEOUT", "10"))
     remote_dispatch_timeout: float = float(os.environ.get("AI_REMOTE_DISPATCH_TIMEOUT", "300"))
+    # --- M23: endurecimento do worker remoto. Ledger de replay (nunca 2º
+    # ArtifactStore — só job_id+nonce+worker_id já consumidos), limiar de GC
+    # (bem acima do pior caso possível: dispatch_timeout=300s / timeout do
+    # wrapper=600s — 6h dá margem larga sem arriscar apagar um job activo) e
+    # graça de cancelamento (SIGTERM -> confirmação -> SIGKILL). ---
+    remote_ledger_path: str = field(default_factory=lambda: os.environ.get(
+        "AI_REMOTE_LEDGER", str(Path.home() / "ai" / "state" / "remote_jobs" / "consumed.json")))
+    remote_gc_max_age_s: float = float(os.environ.get("AI_REMOTE_GC_MAX_AGE_S", "21600"))
+    remote_cancel_grace_s: float = float(os.environ.get("AI_REMOTE_CANCEL_GRACE_S", "5"))
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---

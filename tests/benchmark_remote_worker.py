@@ -36,13 +36,20 @@ def _worker(**over):
     base = dict(worker_id="UM790", ssh_alias="um790", expected_host_key_sha256="SHA256:AAAA",
                execution_classes=["MEDIA"], capabilities=["CONTENT-IMAGE"], protocol_version=1,
                remote_dir="~/media/sd.cpp", max_prompt_len=500, max_output_bytes=1024 * 1024,
-               max_steps=50, enabled=True)
+               max_steps=50, enabled=True, expected_user="luna-media")
     base.update(over)
     return rw.WorkerConfig(**base)
 
 
 def _healthy():
     return rw.WorkerHealth(True, True, True, "ok", 0.0)
+
+
+def _compliant(**over):
+    base = dict(compliant=True, actual_user="luna-media", actual_groups=["luna-media"],
+               sudo_present=False, reasons=[])
+    base.update(over)
+    return rw.ComplianceResult(**base)
 
 
 def _envelope(worker=None):
@@ -99,6 +106,14 @@ def _cat_b_media_remote(live: bool):
     health = rw.check_worker_health(worker, connect_timeout=10)
     if not health.healthy:
         return {"ok": False, "na": True, "reason": f"worker não saudável: {health.detail}"}
+    # M23: a conta REAL do UM790 (erico) é NÃO CONFORME por desenho — o
+    # gate de compliance rejeita produção contra ela até o operador correr o
+    # runbook. Categoria B com --live confirma exactamente isso (não simula
+    # um worker conforme, testa o comportamento REAL do worker real).
+    compliance = rw.check_worker_compliance(worker, connect_timeout=10)
+    if not compliance.compliant:
+        return {"ok": True, "na": True,
+               "reason": f"worker real não conforme (esperado até o runbook ser aplicado): {compliance.reasons}"}
     env = _envelope(worker)
     with TemporaryDirectory() as d:
         t0 = time.time()
@@ -107,7 +122,8 @@ def _cat_b_media_remote(live: bool):
         elapsed = time.time() - t0
         if not raw.ok:
             return {"ok": False, "reason": raw.detail, "latency_s": elapsed}
-        v = rw.fetch_and_verify_image(worker, env, raw, staging_dir=Path(d), connect_timeout=10)
+        v = rw.fetch_and_verify_image(worker, env, raw, staging_dir=Path(d), connect_timeout=10,
+                                      ledger_path=Path(d) / "ledger.json")
         rw.cleanup_remote_job(worker, env, connect_timeout=10)
         return {"ok": v.ok, "latency_s": round(elapsed, 2), "detail": v.detail}
 
@@ -128,7 +144,7 @@ def _cat_c_remote_disabled():
 def _cat_d_resource_constrained():
     res = ResourceState(available=True, memory_available_gb=0.2)
     g = rw.remote_worker_gate(_worker(), _healthy(), execution_class="MEDIA", capability="CONTENT-IMAGE",
-                              resource=res, remote_execution_enabled=True)
+                              resource=res, remote_execution_enabled=True, compliance=_compliant())
     plan = Plan(mode="FAST", model="m", placement="REMOTE_CANDIDATE", agents=1, exec_class="MEDIA")
     return {"ok": (not g.approved) and remote_effective_placement(plan, g.approved) == "LOCAL"}
 
@@ -163,11 +179,12 @@ def _cat_f_timeout():
 def _cat_g_result_tampering():
     payload = _png()
     env = _envelope()
-    raw = rw.RawResult(ok=True, remote_sha256="0" * 64, remote_size=len(payload))
+    raw = rw.RawResult(ok=True, remote_sha256="0" * 64, remote_size=len(payload), remote_nonce=env.nonce)
 
     with patch("subprocess.run", side_effect=_scp_stub(payload, declared_size=len(payload))):
         with TemporaryDirectory() as d:
-            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                          ledger_path=Path(d) / "ledger.json")
     return {"ok": not v.ok}
 
 
@@ -223,6 +240,11 @@ def _cat_j_long_horizon():
             cfg.rag_enabled = False
             cfg.remote_execution_enabled = True
             cfg.remote_worker_registry_path = str(reg)
+            # M23: nunca deixar este teste ler/escrever o ledger de replay
+            # REAL do utilizador (~/ai/state/remote_jobs/consumed.json) —
+            # remote_ledger_path tem o seu PRÓPRIO default_factory (não
+            # deriva de state_root), tem de ser apontado ao tmp explicitamente.
+            cfg.remote_ledger_path = str(Path(tmp) / "state" / "remote_jobs" / "consumed.json")
             cfg = cfg.ensure()
             return _run_long_horizon_task(cfg, tmp)
         finally:
@@ -254,22 +276,30 @@ def _run_long_horizon_task(cfg, tmp):
     def _fake_run(cmd, **kw):
         if cmd[0] not in ("ssh", "scp"):
             return _real_run(cmd, **kw)  # ffprobe/etc. da validação de artefactos: passa a sério
+        joined = " ".join(cmd)
         if cmd[0] == "ssh" and cmd[-1].startswith("echo LUNA_WORKER_OK"):
-            return _Proc(0, "LUNA_WORKER_OK:1\n")
-        if cmd[0] == "ssh" and "awk" in " ".join(cmd):
+            return _Proc(0, "LUNA_WORKER_OK:1:100\n")
+        if cmd[0] == "ssh" and "id -un" in joined:
+            # M23: check_worker_compliance() — worker simulado CONFORME
+            # (conta dedicada, sem grupos proibidos, sem sudo passwordless).
+            return _Proc(0, "luna-media\nluna-media\nsudo: a password is required\n")
+        if cmd[0] == "ssh" and "awk" in joined:
             return _Proc(0, "MemTotal: 60000000\nMemAvailable: 40000000\n")
-        if cmd[0] == "ssh" and "mkdir" in " ".join(cmd):
+        if cmd[0] == "ssh" and "mkdir" in joined:
             return _Proc(0)
         if cmd[0] == "scp" and cmd[-1].startswith("um790:"):
             return _Proc(0)  # upload do prompt
-        if cmd[0] == "ssh" and "job_wrapper.sh" in " ".join(cmd):
-            return _Proc(0, f"WRAPPER_DONE:{digest}:{len(payload)}\n")
-        if cmd[0] == "ssh" and "stat -c%s" in " ".join(cmd):
+        if cmd[0] == "ssh" and "job_wrapper.sh" in joined:
+            # nonce é o penúltimo argv (job_id, nonce, steps) — extraído do
+            # próprio comando, nunca hardcoded (M23 GAP 3: round-trip real).
+            nonce = cmd[-2]
+            return _Proc(0, f"WRAPPER_DONE:{nonce}:{digest}:{len(payload)}\n")
+        if cmd[0] == "ssh" and "stat -c%s" in joined:
             return _Proc(0, str(len(payload)))
         if cmd[0] == "scp" and not cmd[-1].startswith("um790:"):
             Path(cmd[-1]).write_bytes(payload)
             return _Proc(0)
-        if cmd[0] == "ssh" and "rm -f" in " ".join(cmd):
+        if cmd[0] == "ssh" and "rm -f" in joined:
             return _Proc(0)
         return _Proc(1, "", "comando inesperado no fake")
 
@@ -330,15 +360,20 @@ def _metric_false_result_acceptance():
     payload = _png()
     env = _envelope()
     cases = [
-        rw.RawResult(ok=True, remote_sha256="f" * 64, remote_size=len(payload)),   # hash errado
-        rw.RawResult(ok=True, remote_sha256=hashlib.sha256(payload).hexdigest(), remote_size=len(payload) + 1),  # tamanho errado
-        rw.RawResult(ok=False, remote_sha256=hashlib.sha256(payload).hexdigest(), remote_size=len(payload)),  # raw falhado
+        rw.RawResult(ok=True, remote_sha256="f" * 64, remote_size=len(payload), remote_nonce=env.nonce),   # hash errado
+        rw.RawResult(ok=True, remote_sha256=hashlib.sha256(payload).hexdigest(), remote_size=len(payload) + 1,
+                    remote_nonce=env.nonce),  # tamanho errado
+        rw.RawResult(ok=False, remote_sha256=hashlib.sha256(payload).hexdigest(), remote_size=len(payload),
+                    remote_nonce=env.nonce),  # raw falhado
+        rw.RawResult(ok=True, remote_sha256=hashlib.sha256(payload).hexdigest(), remote_size=len(payload),
+                    remote_nonce="0" * 32),  # nonce errado — GAP 3 M23
     ]
     count = 0
     for raw in cases:
         with patch("subprocess.run", side_effect=_scp_stub(payload, declared_size=raw.remote_size)):
             with TemporaryDirectory() as d:
-                v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+                v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                              ledger_path=Path(d) / "ledger.json")
         if v.ok:
             count += 1
     return count

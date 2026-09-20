@@ -49,8 +49,13 @@ PROTOCOL_VERSION = 1
 # esta forma), não uma fonte de confiança nova.
 _JOB_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 _NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
-_WRAPPER_OK_RE = re.compile(r"^WRAPPER_DONE:([0-9a-f]{64}):(\d+)$")
-_HEALTH_OK_RE = re.compile(r"^LUNA_WORKER_OK:(\d+)$")
+# M23: o wrapper agora ecoa o nonce recebido — vínculo forte job/resultado,
+# nunca confiado só por job_id/caminho (achado GAP 3 do brief M23).
+_WRAPPER_OK_RE = re.compile(r"^WRAPPER_DONE:([0-9a-f]{32}):([0-9a-f]{64}):(\d+)$")
+# M23: segundo grupo = uptime_s do worker (segundos desde o boot), usado só
+# para detectar reinício entre dois health checks — nunca para decidir saúde.
+_HEALTH_OK_RE = re.compile(r"^LUNA_WORKER_OK:(\d+):(\d+)$")
+_PID_RE = re.compile(r"^[0-9]{1,10}$")
 
 # controlo não-imprimível (exclui \n, aceite em prompts multi-linha; nunca
 # NUL nem escapes de terminal) — bloqueado ANTES de o prompt tocar disco.
@@ -64,6 +69,16 @@ _PROMPT_BLOCKED = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 # opções). Defesa em profundidade: só aceitar um alias "normal" (nunca
 # iniciado por "-", só caracteres de nome de host/alias razoáveis).
 _SSH_ALIAS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+# achado da sec-review (M23): worker.remote_dir vem do MESMO registry.json
+# local, mas ao contrário de ssh_alias (argv posicional para ssh/scp) é
+# interpolado por f-string em STRINGS DE COMANDO enviadas ao shell remoto
+# (ex.: f"mkdir -p {remote_jobs_dir}", f"bash {remote_dir}/job_wrapper.sh ...")
+# — o ssh não-interactivo concatena os argumentos finais e o shell do lado
+# de lá interpreta-os. Um remote_dir malformado (";", backticks, "$()",
+# espaços) seria shell injection remota real, não só injecção de opções do
+# cliente. Mesma disciplina de _SSH_ALIAS_RE: só caracteres de path seguros.
+_REMOTE_DIR_RE = re.compile(r"^[A-Za-z0-9~_./-]+$")
 
 # headroom mínimo remoto (GiB) para aprovar dispatch — mesma filosofia
 # conservadora de agent/resources.py::_MIN_HEADROOM_GB, ponto fixo separado
@@ -89,6 +104,15 @@ class WorkerConfig:
     max_output_bytes: int = 20 * 1024 * 1024
     max_steps: int = 50
     enabled: bool = True
+    # M23 GAP 1: conta esperada do worker — vazio é FAIL-CLOSED de propósito
+    # (nunca "compliance não configurada" == PASS silencioso). Só uma conta
+    # dedicada, não-privilegiada, deve ser declarada aqui.
+    expected_user: str = ""
+    # grupos que NUNCA a conta do worker deve ter (sudo/administração/acesso
+    # a sockets privilegiados). Omissão razoável para uma conta dedicada;
+    # o operador pode alargar via registry.json, nunca reduzir para [].
+    forbidden_groups: list = field(default_factory=lambda: [
+        "sudo", "wheel", "admin", "adm", "root", "docker", "libvirt", "kvm", "lxd"])
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -117,6 +141,11 @@ def load_worker_config(registry_path: Path, worker_id: str) -> Optional[WorkerCo
         # com uma flag (ex.: "-oProxyCommand=...") — rejeita o worker inteiro
         # em vez de sanear silenciosamente um registry malformado.
         return None
+    if not _REMOTE_DIR_RE.match(cfg.remote_dir):
+        # remote_dir é interpolado em strings de comando remoto (ver
+        # _REMOTE_DIR_RE acima) — um valor com metacaracteres de shell
+        # rejeita o worker inteiro, nunca é saneado silenciosamente.
+        return None
     return cfg
 
 
@@ -133,6 +162,7 @@ class WorkerHealth:
     protocol_ok: bool
     detail: str
     checked_at: float
+    uptime_s: Optional[float] = None  # M23: só para detect_worker_restart()
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -140,6 +170,18 @@ class WorkerHealth:
     @property
     def healthy(self) -> bool:
         return self.reachable and self.identity_ok and self.protocol_ok
+
+
+def detect_worker_restart(previous_uptime_s: Optional[float], current_uptime_s: Optional[float], *,
+                          tolerance_s: float = 2.0) -> bool:
+    """uptime só pode CRESCER enquanto o worker corre; se o valor actual é
+    menor que o anterior (menos uma tolerância de jitter de leitura), o
+    worker reiniciou entre os dois health checks. Puro, sem estado — quem
+    chama decide o que fazer com um restart detectado (nunca inferir
+    conclusão de job a partir disto sozinho, brief M23 WORKER RESTART)."""
+    if previous_uptime_s is None or current_uptime_s is None:
+        return False
+    return current_uptime_s < (previous_uptime_s - tolerance_s)
 
 
 def _ssh_opts(connect_timeout: float) -> list:
@@ -152,7 +194,7 @@ def check_worker_health(worker: WorkerConfig, *, connect_timeout: float = 10.0) 
     try:
         r = subprocess.run(
             ["ssh", *_ssh_opts(connect_timeout), worker.ssh_alias,
-             f"echo LUNA_WORKER_OK:{worker.protocol_version}"],
+             f"echo LUNA_WORKER_OK:{worker.protocol_version}:$(cut -d. -f1 /proc/uptime)"],
             capture_output=True, text=True, timeout=connect_timeout + 5)
     except subprocess.TimeoutExpired:
         return WorkerHealth(False, False, False, "ssh timeout — worker inalcançável", now)
@@ -169,10 +211,78 @@ def check_worker_health(worker: WorkerConfig, *, connect_timeout: float = 10.0) 
     if not m:
         return WorkerHealth(True, True, False, f"resposta inesperada do worker: {out[:100]!r}", now)
     remote_proto = int(m.group(1))
+    uptime_s = float(m.group(2))
     if remote_proto != worker.protocol_version:
         return WorkerHealth(True, True, False,
-                            f"protocolo incompatível (worker={remote_proto} esperado={worker.protocol_version})", now)
-    return WorkerHealth(True, True, True, "ok", now)
+                            f"protocolo incompatível (worker={remote_proto} esperado={worker.protocol_version})",
+                            now, uptime_s=uptime_s)
+    return WorkerHealth(True, True, True, "ok", now, uptime_s=uptime_s)
+
+
+# ---------------------------------------------------------------------------
+# COMPLIANCE DA CONTA — GAP 1 do brief M23 ("Production LUNA must DETECT
+# whether the configured worker still uses the privileged personal account").
+# Nunca aceite silenciosamente: expected_user vazio falha fechado (nunca
+# "compliance não configurada" == PASS). O resultado é evidência lida agora,
+# nunca cache — cada dispatch de produção volta a verificar.
+# ---------------------------------------------------------------------------
+@dataclass
+class ComplianceResult:
+    compliant: bool
+    actual_user: str = ""
+    actual_groups: list = field(default_factory=list)
+    sudo_present: Optional[bool] = None  # True = sudo passwordless disponível (mau sinal)
+    reasons: list = field(default_factory=list)
+    checked_at: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {"compliant": self.compliant, "actual_user": self.actual_user,
+                "actual_groups": list(self.actual_groups), "sudo_present": self.sudo_present,
+                "reasons": list(self.reasons), "checked_at": self.checked_at}
+
+
+def check_worker_compliance(worker: WorkerConfig, *, connect_timeout: float = 10.0) -> ComplianceResult:
+    now = time.time()
+    if not worker.expected_user:
+        return ComplianceResult(False, reasons=["expected_user não configurado em registry.json — "
+                                                "compliance nunca assumida PASS por omissão"], checked_at=now)
+    try:
+        r = subprocess.run(
+            ["ssh", *_ssh_opts(connect_timeout), worker.ssh_alias,
+             "id -un; id -Gn; sudo -n -l 2>&1 || true"],
+            capture_output=True, text=True, timeout=connect_timeout + 5)
+    except subprocess.TimeoutExpired:
+        return ComplianceResult(False, reasons=["ssh timeout ao verificar compliance — nunca assumida PASS"], checked_at=now)
+    except OSError as e:
+        return ComplianceResult(False, reasons=[f"ssh não pôde ser invocado: {e}"], checked_at=now)
+    if r.returncode != 0:
+        return ComplianceResult(False, reasons=[(r.stderr or "ssh falhou ao verificar compliance")[:200].strip()],
+                                checked_at=now)
+    lines = (r.stdout or "").splitlines()
+    actual_user = (lines[0] if lines else "").strip()
+    actual_groups = (lines[1].split() if len(lines) > 1 else [])
+    sudo_output = "\n".join(lines[2:]).strip()
+    # `sudo -n -l` sem password configurada devolve "a password is required"
+    # (stderr, capturado por 2>&1) e sai != 0 (mas o `|| true` remoto engole
+    # isso) — qualquer OUTRO texto (ex.: "may run", "(ALL") é sinal positivo
+    # de sudo passwordless disponível. Ambíguo/vazio -> fail-closed (True).
+    if "password is required" in sudo_output.lower() or "not allowed" in sudo_output.lower():
+        sudo_present = False
+    elif sudo_output == "":
+        sudo_present = False
+    else:
+        sudo_present = True
+
+    reasons = []
+    if actual_user != worker.expected_user:
+        reasons.append(f"conta actual ({actual_user!r}) difere da esperada ({worker.expected_user!r})")
+    forbidden_hit = sorted(set(actual_groups) & set(worker.forbidden_groups))
+    if forbidden_hit:
+        reasons.append(f"conta pertence a grupos proibidos: {forbidden_hit}")
+    if sudo_present:
+        reasons.append("sudo passwordless disponível para esta conta — não aceite para produção")
+    return ComplianceResult(len(reasons) == 0, actual_user=actual_user, actual_groups=actual_groups,
+                            sudo_present=sudo_present, reasons=reasons, checked_at=now)
 
 
 def read_remote_resources(worker: WorkerConfig, *, connect_timeout: float = 10.0):
@@ -226,7 +336,8 @@ class GateResult:
 
 def remote_worker_gate(worker: Optional[WorkerConfig], health: Optional[WorkerHealth], *,
                        execution_class: str, capability: str,
-                       resource=None, remote_execution_enabled: bool) -> GateResult:
+                       resource=None, remote_execution_enabled: bool,
+                       compliance: Optional[ComplianceResult] = None) -> GateResult:
     if not remote_execution_enabled:
         return GateResult(False, ["remote_execution_enabled=False — modo de execução remota desligado"])
     if worker is None:
@@ -242,6 +353,14 @@ def remote_worker_gate(worker: Optional[WorkerConfig], health: Optional[WorkerHe
         reasons.append("saúde do worker desconhecida — nunca assumida PASS sem verificação")
     elif not health.healthy:
         reasons.append(f"worker não saudável: {health.detail}")
+    # M23 GAP 1 / IMPORTANT: nunca despachar produção contra uma conta cuja
+    # compliance não foi verificada ou que falhou a verificação — histórico
+    # de placement (M20/M21) nunca pode ultrapassar este portão, porque a
+    # aprendizagem nem sequer é consultada até este ponto devolver approved.
+    if compliance is None:
+        reasons.append("compliance da conta do worker desconhecida — nunca assumida PASS sem verificação")
+    elif not compliance.compliant:
+        reasons.append("conta do worker não cumpre a postura de produção: " + "; ".join(compliance.reasons))
     if resource is not None and getattr(resource, "available", False):
         avail = getattr(resource, "memory_available_gb", None)
         if avail is not None and avail < _MIN_REMOTE_HEADROOM_GB:
@@ -303,6 +422,7 @@ class RawResult:
     detail: str = ""
     remote_sha256: str = ""
     remote_size: int = 0
+    remote_nonce: str = ""
     latency_s: float = 0.0
 
 
@@ -333,7 +453,7 @@ def dispatch_image_job(worker: WorkerConfig, envelope: JobEnvelope, *, prompt: s
             return RawResult(False, f"upload do prompt falhou: {(r.stderr or '')[:200]}")
         r = subprocess.run(
             ["ssh", *opts, worker.ssh_alias,
-             "bash", f"{worker.remote_dir}/job_wrapper.sh", envelope.job_id, str(int(steps))],
+             "bash", f"{worker.remote_dir}/job_wrapper.sh", envelope.job_id, envelope.nonce, str(int(steps))],
             capture_output=True, text=True, timeout=dispatch_timeout)
     except subprocess.TimeoutExpired:
         return RawResult(False, f"execução remota excedeu o timeout ({dispatch_timeout}s) — "
@@ -354,7 +474,79 @@ def dispatch_image_job(worker: WorkerConfig, envelope: JobEnvelope, *, prompt: s
         return RawResult(False, f"resposta do wrapper não reconhecida: {last[:200]!r} — "
                                 "job pode ter corrido; NUNCA tratado como sucesso sem marcador",
                          latency_s=latency)
-    return RawResult(True, "ok", remote_sha256=m.group(1), remote_size=int(m.group(2)), latency_s=latency)
+    remote_nonce, remote_sha256, remote_size = m.group(1), m.group(2), int(m.group(3))
+    if remote_nonce != envelope.nonce:
+        # GAP 3 do brief M23: nunca aceitar um resultado cujo nonce ecoado
+        # não corresponda ao enviado — vínculo job/resultado quebrado, trata-
+        # se como falha de segurança explícita, nunca como sucesso parcial.
+        return RawResult(False, "[REMOTE_FAILED:NONCE_MISMATCH] nonce devolvido pelo worker não "
+                                "corresponde ao enviado — resultado rejeitado", latency_s=latency)
+    return RawResult(True, "ok", remote_sha256=remote_sha256, remote_size=remote_size,
+                     remote_nonce=remote_nonce, latency_s=latency)
+
+
+# ---------------------------------------------------------------------------
+# LEDGER DE REPLAY — ficheiro local, nunca um segundo ArtifactStore (mesmo
+# padrão de escrita atómica tmp+replace já usado por agent/artifacts.py).
+# Chave = worker_id+job_id+nonce: só um par job/nonce pode ser consumido
+# como resultado final, mesmo que todas as verificações criptográficas
+# individuais passem (brief M23, REPLAY DEFENCE cenário 2: duas aceitações
+# do MESMO resultado -> só uma pode "contar").
+# ---------------------------------------------------------------------------
+def _ledger_key(job_id: str, nonce: str, worker_id: str) -> str:
+    return f"{worker_id}:{job_id}:{nonce}"
+
+
+def is_result_consumed(ledger_path: Path, *, job_id: str, nonce: str, worker_id: str) -> bool:
+    import json
+    try:
+        data = json.loads(Path(ledger_path).read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    return _ledger_key(job_id, nonce, worker_id) in data
+
+
+def mark_result_consumed(ledger_path: Path, *, job_id: str, nonce: str, worker_id: str) -> None:
+    # achado do verifier (M23): sem exclusão mútua entre PROCESSOS, dois
+    # dispatches concorrentes (dois `ai` distintos) podiam fazer o clássico
+    # lost-update — o segundo read-modify-write pisava a entrada que o
+    # primeiro acabara de adicionar, e um replay do job/nonce perdido
+    # passaria is_result_consumed(). fcntl.flock exclusivo sobre um
+    # ficheiro `.lock` dedicado serializa a secção crítica entre processos;
+    # a escrita em si continua atómica (tmp+replace), o lock só protege o
+    # read-modify-write à volta dela.
+    import fcntl
+    import json
+    import os
+    ledger_path = Path(ledger_path)
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = ledger_path.with_name(f"{ledger_path.name}.lock")
+    with open(lock_path, "a+") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                data = json.loads(ledger_path.read_text())
+                if not isinstance(data, dict):
+                    data = {}
+            except (OSError, ValueError):
+                data = {}
+            data[_ledger_key(job_id, nonce, worker_id)] = time.time()
+            _LEDGER_MAX_ENTRIES = 2000
+            if len(data) > _LEDGER_MAX_ENTRIES:
+                # poda simples por antiguidade — nunca deixa o ledger crescer
+                # sem limite; entradas removidas são só as mais antigas (as
+                # recentes, onde um replay real seria tentado, ficam sempre
+                # protegidas).
+                oldest_first = sorted(data.items(), key=lambda kv: kv[1])
+                keep_from = len(oldest_first) - _LEDGER_MAX_ENTRIES
+                data = dict(oldest_first[keep_from:])
+            tmp_path = ledger_path.with_name(f"{ledger_path.name}.tmp{os.getpid()}")
+            tmp_path.write_text(json.dumps(data))
+            tmp_path.replace(ledger_path)
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 # ---------------------------------------------------------------------------
@@ -371,9 +563,21 @@ class VerifiedResult:
 
 
 def fetch_and_verify_image(worker: WorkerConfig, envelope: JobEnvelope, raw: RawResult, *,
-                           staging_dir: Path, connect_timeout: float) -> VerifiedResult:
+                           staging_dir: Path, connect_timeout: float, ledger_path: Path) -> VerifiedResult:
     if not raw.ok:
         return VerifiedResult(False, detail=f"job remoto não confirmado como concluído: {raw.detail}")
+    if raw.remote_nonce != envelope.nonce:
+        # defesa em profundidade — dispatch_image_job já rejeita isto, mas
+        # nunca confiar num único ponto de verificação para um vínculo de
+        # segurança (o mesmo princípio de StrictHostKeyChecking reforçado
+        # em cada chamada, não só no ~/.ssh/config).
+        return VerifiedResult(False, detail="[REMOTE_FAILED:NONCE_MISMATCH] nonce inconsistente na verificação — rejeitado")
+    if is_result_consumed(ledger_path, job_id=envelope.job_id, nonce=envelope.nonce, worker_id=worker.worker_id):
+        # GAP 3 / REPLAY DEFENCE: o mesmo par job_id+nonce já foi aceite
+        # antes — um resultado repetido (replay, ou dois jobs concorrentes a
+        # tentar consumir a mesma evidência) nunca é aceite uma segunda vez.
+        return VerifiedResult(False, detail="[REMOTE_FAILED:REPLAY] resultado já consumido anteriormente "
+                                            "para este job_id/nonce — rejeitado (possível replay)")
     staging_dir = Path(staging_dir).resolve()
     local_out = (staging_dir / f"{envelope.job_id}.png").resolve()
     if staging_dir != local_out.parent:
@@ -441,6 +645,11 @@ def fetch_and_verify_image(worker: WorkerConfig, envelope: JobEnvelope, raw: Raw
     except Exception as e:  # noqa: BLE001 - qualquer falha de decodificação é rejeição
         local_out.unlink(missing_ok=True)
         return VerifiedResult(False, detail=f"imagem não decodifica ({e}) — resultado rejeitado")
+    # só marcado consumido DEPOIS de toda a verificação passar — um
+    # resultado que falha aqui nunca "gasta" a entrada do ledger, para não
+    # bloquear uma reexecução legítima do mesmo job_id/nonce que ainda não
+    # produziu um resultado aceite.
+    mark_result_consumed(ledger_path, job_id=envelope.job_id, nonce=envelope.nonce, worker_id=worker.worker_id)
     return VerifiedResult(True, local_path=local_out, detail=f"verificado: sha256={digest[:12]}… {size} bytes")
 
 
@@ -453,7 +662,139 @@ def cleanup_remote_job(worker: WorkerConfig, envelope: JobEnvelope, *, connect_t
     try:
         subprocess.run(
             ["ssh", *opts, worker.ssh_alias,
-             f"rm -f {remote_jobs_dir}/{envelope.job_id}.prompt.txt {remote_jobs_dir}/{envelope.job_id}.png"],
+             f"rm -f {remote_jobs_dir}/{envelope.job_id}.prompt.txt {remote_jobs_dir}/{envelope.job_id}.png "
+             f"{remote_jobs_dir}/{envelope.job_id}.pid"],
             capture_output=True, text=True, timeout=connect_timeout + 5)
     except (subprocess.TimeoutExpired, OSError):
         pass
+
+
+# ---------------------------------------------------------------------------
+# GC REMOTO — varredura por IDADE, NUNCA por job_id (brief M23: "paths must
+# be constructed from validated structured job identifiers... NEVER rm -rf
+# arbitrary path"). O comando não recebe NENHUM componente vindo de um job
+# individual: só worker.remote_dir (config local confiável, nunca dado de
+# rede) e um limiar numérico. `-maxdepth 1` nunca desce a subdiretórios/alvos
+# de symlink; `-type f` faz o `-delete` do GNU find actuar sobre o próprio
+# link, nunca sobre o alvo, se algum dia existir um symlink ali.
+# ---------------------------------------------------------------------------
+@dataclass
+class GcResult:
+    ok: bool
+    detail: str = ""
+
+
+def gc_remote_staging(worker: WorkerConfig, *, older_than_s: float, connect_timeout: float) -> GcResult:
+    if older_than_s <= 0:
+        return GcResult(False, "older_than_s deve ser positivo — recusa de limiar inseguro (apagaria jobs activos)")
+    opts = _ssh_opts(connect_timeout)
+    remote_jobs_dir = f"{worker.remote_dir}/jobs"
+    minutes = max(1, int(older_than_s // 60))
+    cmd = (f"find {remote_jobs_dir} -maxdepth 1 -type f "
+          f"\\( -name '*.png' -o -name '*.prompt.txt' -o -name '*.pid' \\) "
+          f"-mmin +{minutes} -delete")
+    try:
+        r = subprocess.run(["ssh", *opts, worker.ssh_alias, cmd],
+                          capture_output=True, text=True, timeout=connect_timeout + 30)
+    except subprocess.TimeoutExpired:
+        return GcResult(False, "gc remoto excedeu o timeout")
+    except OSError as e:
+        return GcResult(False, f"ssh não pôde ser invocado: {e}")
+    if r.returncode != 0:
+        return GcResult(False, f"gc remoto falhou: {(r.stderr or '')[:200]}")
+    return GcResult(True, f"gc concluído (ficheiros com mais de {minutes}min removidos)")
+
+
+# ---------------------------------------------------------------------------
+# CANCELAMENTO — identifica o job EXACTO antes de qualquer sinal (brief M23:
+# "worker verifies job identity... do not send arbitrary shell commands").
+# O wrapper (v3) escreve o próprio PID num ficheiro por job_id; aqui
+# confirma-se, via /proc/<pid>/cmdline remoto, que esse PID pertence mesmo a
+# ESTE job_id antes de enviar qualquer sinal — nunca confiar só no conteúdo
+# do pidfile. Só devolve CANCELLED quando o processo comprovadamente deixou
+# de existir; caso contrário UNKNOWN (nunca inferido como concluído).
+# ---------------------------------------------------------------------------
+@dataclass
+class CancelResult:
+    state: str  # "CANCELLED" | "UNKNOWN" | "NOT_FOUND"
+    detail: str = ""
+
+
+def cancel_remote_job(worker: WorkerConfig, envelope: JobEnvelope, *,
+                      connect_timeout: float, grace_s: float = 5.0) -> CancelResult:
+    # achado do verifier (M23): dispatch_image_job() revalida _JOB_ID_RE
+    # como defesa em profundidade antes de interpolar job_id em comandos
+    # remotos; cancel_remote_job() interpola envelope.job_id do mesmo modo
+    # mas não tinha a mesma revalidação — mesma disciplina aplicada aqui,
+    # nunca confiando só em job_id ter nascido de new_job_envelope().
+    if not _JOB_ID_RE.match(envelope.job_id):
+        return CancelResult("UNKNOWN", "job_id inválido — violação de invariante interna, nunca enviado por SSH")
+    opts = _ssh_opts(connect_timeout)
+    remote_jobs_dir = f"{worker.remote_dir}/jobs"
+    pidfile = f"{remote_jobs_dir}/{envelope.job_id}.pid"
+    try:
+        r = subprocess.run(["ssh", *opts, worker.ssh_alias, f"cat -- {pidfile} 2>/dev/null"],
+                          capture_output=True, text=True, timeout=connect_timeout + 5)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return CancelResult("UNKNOWN", f"não foi possível ler o pidfile: {e}")
+    pid_raw = (r.stdout or "").strip()
+    if r.returncode != 0 or not pid_raw:
+        return CancelResult("NOT_FOUND", "pidfile inexistente — job pode já ter terminado, "
+                                         "nunca ter arrancado, ou já ter sido limpo")
+    if not _PID_RE.match(pid_raw):
+        return CancelResult("UNKNOWN", f"conteúdo do pidfile não é um PID válido: {pid_raw[:50]!r}")
+    pid = pid_raw
+
+    try:
+        rc = subprocess.run(
+            ["ssh", *opts, worker.ssh_alias,
+             f"tr '\\0' ' ' < /proc/{pid}/cmdline 2>/dev/null || true"],
+            capture_output=True, text=True, timeout=connect_timeout + 5)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return CancelResult("UNKNOWN", f"não foi possível confirmar identidade do processo: {e}")
+    cmdline = (rc.stdout or "")
+    if envelope.job_id not in cmdline or "job_wrapper.sh" not in cmdline:
+        # o pid do ficheiro já não corresponde a este job (processo terminou
+        # e o pid foi reciclado por outro, ou pidfile obsoleto) — nunca
+        # enviar um sinal a um processo não confirmado como sendo este job.
+        return CancelResult("UNKNOWN", "pid do pidfile não corresponde a este job_id — "
+                                       "cancelamento não confiável, estado desconhecido")
+
+    def _alive() -> Optional[bool]:
+        try:
+            rk = subprocess.run(
+                ["ssh", *opts, worker.ssh_alias, f"kill -0 {pid} 2>/dev/null && echo ALIVE || echo GONE"],
+                capture_output=True, text=True, timeout=connect_timeout + 5)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        out = (rk.stdout or "").strip()
+        if out == "GONE":
+            return False
+        if out == "ALIVE":
+            return True
+        return None
+
+    try:
+        subprocess.run(["ssh", *opts, worker.ssh_alias, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"],
+                      capture_output=True, text=True, timeout=connect_timeout + 5)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return CancelResult("UNKNOWN", f"não foi possível enviar SIGTERM: {e}")
+
+    deadline = time.monotonic() + max(0.0, grace_s)
+    alive = _alive()
+    while alive and time.monotonic() < deadline:
+        time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+        alive = _alive()
+    if alive is False:
+        return CancelResult("CANCELLED", "processo confirmado terminado após SIGTERM")
+
+    try:
+        subprocess.run(["ssh", *opts, worker.ssh_alias, f"kill -KILL -{pid} 2>/dev/null || kill -KILL {pid} 2>/dev/null || true"],
+                      capture_output=True, text=True, timeout=connect_timeout + 5)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return CancelResult("UNKNOWN", f"não foi possível enviar SIGKILL: {e}")
+    final_alive = _alive()
+    if final_alive is False:
+        return CancelResult("CANCELLED", "processo confirmado terminado após SIGKILL")
+    return CancelResult("UNKNOWN", "não foi possível confirmar que o processo terminou — "
+                                   "NUNCA tratado como CANCELLED sem verificação")

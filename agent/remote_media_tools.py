@@ -69,20 +69,27 @@ def _image_generate(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", f"[REMOTE_FAILED] prompt inválido: {e}"
 
     resource = rw.read_remote_resources(worker, connect_timeout=config.remote_connect_timeout)
+    # GAP 1 M23: compliance é verificada AGORA, sempre, antes de qualquer
+    # decisão de placement/dispatch — histórico de aprendizagem (M20/M21)
+    # nunca é sequer consultado até o gate abaixo devolver approved.
+    compliance = rw.check_worker_compliance(worker, connect_timeout=config.remote_connect_timeout)
     gate = rw.remote_worker_gate(worker, health, execution_class="MEDIA", capability="CONTENT-IMAGE",
-                                 resource=resource, remote_execution_enabled=config.remote_execution_enabled)
+                                 resource=resource, remote_execution_enabled=config.remote_execution_enabled,
+                                 compliance=compliance)
     if not gate.approved:
-        return False, "", "[REMOTE_FAILED] gate rejeitou o dispatch: " + "; ".join(gate.reasons)
+        return False, "", "[REMOTE_FAILED:GATE] gate rejeitou o dispatch: " + "; ".join(gate.reasons)
 
     envelope = rw.new_job_envelope(
         task_id="", project_id=ctx.working_directory.name, worker=worker,
         execution_class="MEDIA", capability="CONTENT-IMAGE", operation="image_generate")
     staging = ctx.working_directory / _STAGING_SUBDIR
+    ledger_path = Path(config.remote_ledger_path)
     raw = rw.dispatch_image_job(
         worker, envelope, prompt=prompt, steps=steps, staging_dir=staging,
         connect_timeout=config.remote_connect_timeout, dispatch_timeout=config.remote_dispatch_timeout)
     verified = rw.fetch_and_verify_image(
-        worker, envelope, raw, staging_dir=staging, connect_timeout=config.remote_connect_timeout)
+        worker, envelope, raw, staging_dir=staging, connect_timeout=config.remote_connect_timeout,
+        ledger_path=ledger_path)
     rw.cleanup_remote_job(worker, envelope, connect_timeout=config.remote_connect_timeout)
     if not verified.ok:
         return False, "", "[REMOTE_FAILED] " + verified.detail

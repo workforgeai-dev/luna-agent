@@ -169,9 +169,17 @@ class AgentRuntime:
                 _worker = _rw.load_worker_config(Path(self.config.remote_worker_registry_path), "UM790")
                 _health = (_rw.check_worker_health(_worker, connect_timeout=self.config.remote_connect_timeout)
                           if _worker else None)
+                # M23 GAP 1: mesma disciplina do gate real de dispatch — a
+                # PLACEMENT LABEL nunca é promovida a REMOTE só por saúde OK;
+                # a compliance da conta é verificada aqui também, para que
+                # exec_plan['placement'] (o que M20/M21 aprendem) nunca
+                # reporte REMOTE para um worker que o dispatch real recusaria.
+                _compliance = (_rw.check_worker_compliance(_worker, connect_timeout=self.config.remote_connect_timeout)
+                              if _worker else None)
                 _gate = _rw.remote_worker_gate(_worker, _health, execution_class="MEDIA",
                                                capability="CONTENT-IMAGE",
-                                               remote_execution_enabled=self.config.remote_execution_enabled)
+                                               remote_execution_enabled=self.config.remote_execution_enabled,
+                                               compliance=_compliance)
                 task.context["exec_plan"]["placement"] = remote_effective_placement(_plan, _gate.approved)
                 log.emit("remote.gate_decided", worker=(_worker.worker_id if _worker else ""), **_gate.to_dict())
             # registo combinado local+MCP (best-effort; MCP nunca derruba o local)

@@ -1,91 +1,320 @@
-# Runbook: conta dedicada de worker MEDIA no UM790 (M22)
+# Runbook: conta dedicada de worker MEDIA no UM790 (M22 → M23)
 
-## Estado actual (gap conhecido, documentado, não corrigido nesta missão)
+## Estado actual (2026-09-20) — não provisionado, gate correctamente a bloquear
 
-A conta usada hoje pelo protótipo e pelo worker adapter (`erico@um790`, via o
-alias SSH `um790`) é a conta pessoal completa do utilizador na segunda
-máquina: `uid=1000`, grupos `sudo,docker,libvirt,kvm,video,render,godbot,ollama`,
-e `sudo -n -l` devolve `(ALL : ALL) ALL` — sudo passwordless total.
+A conta usada hoje pelo alias SSH `um790` é a conta pessoal completa do
+utilizador: `uid=1000`, grupos `erico,adm,cdrom,sudo,dip,video,plugdev,kvm,
+render,lxd,docker,ollama,godbot,libvirt`, `sudo -n -l` devolve
+`(ALL : ALL) ALL` — sudo passwordless total. Confirmado de novo no preflight
+M23 (2026-09-20), idêntico ao achado de M22 — nada mudou nesta conta.
 
-Isto viola directamente o requisito REMOTE ACCOUNT do brief M22 (dedicada,
-não-root, sem sudo, sem grupos privilegiados, restrita ao workload MEDIA).
-Decisão explícita do utilizador (2026-09-19, via `AskUserQuestion`): não
-provisionar uma conta nova automaticamente nesta sessão — documentar o gap e
-fornecer este runbook para execução manual e revista pelo próprio utilizador.
+`remote_workers/registry.json` já declara `expected_user: "luna-media"` e
+`forbidden_groups` (sudo/wheel/admin/adm/root/docker/libvirt/kvm/lxd).
+`agent/remote_worker.py::check_worker_compliance()` lê a conta REAL via SSH
+(`id -un; id -Gn; sudo -n -l`) a cada dispatch e compara — como a conta real
+continua a ser `erico`, `remote_worker_gate()` REJEITA sempre produção contra
+este worker até este runbook ser executado e o registry apontar para a conta
+nova. Confirmado ao vivo nesta missão:
 
-O software LUNA (`agent/remote_worker.py`) foi construído para ser seguro
-independentemente da conta usada (confinamento de path, validação de
-envelope, verificação de resultado, gate de capacidades) — mas a superfície
-de ataque REAL de "worker comprometido" inclui hoje "atacante ganha root no
-UM790 via a própria conta usada pelo job", porque não há isolamento de
-privilégio nenhum a proteger contra isso. Ver LIMITATIONS em
-`docs/LUNA-REMOTE-WORKER-SECURITY.md`.
-
-## O que este runbook faz (quando executado manualmente pelo utilizador)
-
-Cria uma conta `luna-media` dedicada no UM790: sem sudo, sem grupos
-privilegiados (só o necessário para correr `sd-cli`), shell restrito, chave
-SSH própria (nunca reutiliza `~/.ssh/id_ed25519` do utilizador), e HOME
-isolado só com `media/sd.cpp/`.
-
-**Este script NÃO foi executado por mim.** Não toquei em contas, grupos, sudoers
-nem chaves SSH do UM790 nesta sessão — só leitura (`whoami; id; sudo -n -l`)
-durante o preflight. Revê o script abaixo antes de correr.
-
-```bash
-#!/usr/bin/env bash
-# Correr NO UM790 (ssh um790, depois colar/copiar este script), com a conta
-# actual (erico, que tem sudo). Idempotente na medida do razoável.
-set -euo pipefail
-
-USER_NAME="luna-media"
-HOME_DIR="/home/${USER_NAME}"
-
-if ! id "$USER_NAME" &>/dev/null; then
-    sudo useradd --create-home --home-dir "$HOME_DIR" --shell /usr/bin/bash \
-        --comment "LUNA remote MEDIA worker (M22)" "$USER_NAME"
-fi
-
-# grupos: SÓ os necessários para sd-cli (Vulkan/GPU). Ajustar conforme o
-# stack real (video/render cobrem /dev/dri; nunca docker/libvirt/kvm/sudo).
-sudo usermod -aG video,render "$USER_NAME"
-
-# sem sudo: confirmar que NÃO está no grupo sudo/wheel e sem entrada em
-# /etc/sudoers.d/
-sudo gpasswd -d "$USER_NAME" sudo 2>/dev/null || true
-
-# chave SSH dedicada — gerar NO PORTÁTIL, nunca reutilizar a chave pessoal:
-#   ssh-keygen -t ed25519 -f ~/.ssh/luna_um790_media -C "luna-media-worker" -N ""
-# depois copiar a PÚBLICA para o UM790:
-sudo -u "$USER_NAME" mkdir -p "$HOME_DIR/.ssh"
-sudo -u "$USER_NAME" bash -c "cat >> $HOME_DIR/.ssh/authorized_keys" <<'EOF'
-# colar aqui o conteúdo de ~/.ssh/luna_um790_media.pub (gerado no portátil)
-EOF
-sudo chmod 700 "$HOME_DIR/.ssh"
-sudo chmod 600 "$HOME_DIR/.ssh/authorized_keys"
-sudo chown -R "$USER_NAME:$USER_NAME" "$HOME_DIR/.ssh"
-
-# workload: cópia (não move) do stack sd.cpp actual para o novo HOME.
-sudo -u "$USER_NAME" mkdir -p "$HOME_DIR/media"
-sudo rsync -a --chown="$USER_NAME:$USER_NAME" ~/media/sd.cpp/ "$HOME_DIR/media/sd.cpp/"
-sudo -u "$USER_NAME" mkdir -p "$HOME_DIR/media/sd.cpp/jobs"
-
-echo "Conta $USER_NAME criada. Próximos passos manuais:"
-echo "1. gerar chave dedicada no portátil e colar a pública acima"
-echo "2. actualizar ~/.ssh/config (portátil): novo Host um790-media com User=$USER_NAME IdentityFile=~/.ssh/luna_um790_media"
-echo "3. actualizar remote_workers/registry.json: ssh_alias -> um790-media"
-echo "4. testar: ssh um790-media 'whoami; id; sudo -n -l' (deve falhar/vazio para sudo)"
+```
+compliance: ComplianceResult(compliant=False, actual_user='erico',
+  actual_groups=[... 'sudo', 'docker', 'kvm', 'libvirt', 'lxd' ...],
+  sudo_present=True,
+  reasons=["conta actual ('erico') difere da esperada ('luna-media')",
+           "conta pertence a grupos proibidos: [...]",
+           "sudo passwordless disponível para esta conta — não aceite para produção"])
+gate: GateResult(approved=False, reasons=[...])
 ```
 
-## Depois de correr
+**Este runbook não foi executado por mim.** Só leitura (`id`, `sudo -n -l`,
+`command -v bwrap/firejail/systemd-run/unshare`, `free -h`, `nproc`,
+`systemctl --user status`) durante os preflights M22/M23 — nunca escrita em
+contas, grupos, sudoers, chaves SSH, systemd units, ou firewall do UM790. O
+operador tem de executar e revistar cada passo abaixo deliberadamente.
 
-1. Confirmar `sudo -n -l` na nova conta falha (sem sudo).
-2. Confirmar `ssh um790-media` não obtém shell interactivo além do necessário
-   (opcionalmente restringir `authorized_keys` com `command="..."` forçado ao
-   `job_wrapper.sh`, para eliminar shell arbitrário por completo — recomendado
-   mas fora do âmbito automatizado deste runbook).
-3. Actualizar `remote_workers/registry.json` (`ssh_alias`) e `~/.ssh/config`
-   (novo `Host um790-media`, chave dedicada, mesmo pinning de host-key da
-   entrada `um790` existente — o host-key da MÁQUINA não muda, só o utilizador).
-4. Correr `ai doctor` / os testes de saúde do worker para confirmar a nova
-   conta responde ao handshake de protocolo.
+Ver `docs/LUNA-UM790-SECURE-WORKER-SETUP.md` para o modelo de confiança
+completo depois de aplicado; ver `docs/LUNA-REMOTE-WORKER-SECURITY.md` para o
+threat model do protocolo (que já assume uma conta comprometida como pior
+caso, independentemente deste runbook).
+
+## Mecanismo de isolamento escolhido (achado do preflight M23)
+
+`bwrap`/`firejail` **não estão instalados** no UM790 (`command -v` vazio para
+ambos). `unshare` (util-linux) está presente mas construir um jail de
+namespaces/mounts à mão arrisca partir o acesso GPU/Vulkan que o sd-cli
+precisa (`/dev/dri`, possivelmente `/dev/kfd`) — nunca testado sem ele, e o
+brief M23 proíbe explicitamente "build a custom sandbox" / fingir
+contentorização sem privilégio efectivamente removido.
+
+**Decisão**: isolamento PRIMÁRIO = separação DAC por conta Unix dedicada
+(este runbook) — mecanismo mais simples, determinístico, sem dependências
+novas. Isolamento SECUNDÁRIO = `systemd-run --user --scope` com limites de
+memória/CPU/processos, já confirmado a funcionar HOJE no UM790 sem qualquer
+provisionamento (`systemd-run --user --scope -p MemoryMax=200M echo test`
+sucedeu, `systemctl --user status` mostra uma instância activa) — já
+aplicado em `remote_workers/um790/job_wrapper.sh` v3, independente deste
+runbook. Um jail de namespaces/mounts fica documentado como reforço
+OPCIONAL para o operador que queira ir mais longe (secção final), nunca
+como requisito nem como algo que o LUNA finge ter aplicado.
+
+---
+
+## 1. Conta não-root dedicada
+
+```bash
+# NO UM790, com a conta actual (erico, que tem sudo):
+sudo useradd --create-home --home-dir /home/luna-media --shell /usr/bin/bash \
+    --comment "LUNA remote MEDIA worker (M23)" luna-media
+```
+
+**Verificação:**
+```bash
+id luna-media   # uid/gid próprios, shell /usr/bin/bash
+```
+
+## 2. Sem sudo
+
+```bash
+sudo gpasswd -d luna-media sudo 2>/dev/null || true
+sudo gpasswd -d luna-media wheel 2>/dev/null || true
+# confirmar que não há entrada dedicada em /etc/sudoers.d/
+sudo grep -rl luna-media /etc/sudoers.d/ 2>/dev/null && echo "REMOVER ESTA ENTRADA MANUALMENTE"
+```
+
+**Verificação (tem de falhar/pedir password, NUNCA `(ALL : ALL) ALL`):**
+```bash
+sudo -u luna-media sudo -n -l
+# esperado: "sudo: a password is required" ou "not allowed" — nunca uma lista de comandos
+```
+
+## 3. Sem grupos desnecessários
+
+```bash
+# SÓ os necessários para sd-cli (Vulkan/GPU). Ajustar conforme o stack real
+# (video/render cobrem /dev/dri) — NUNCA docker/libvirt/kvm/sudo/adm/lxd.
+sudo usermod -G video,render luna-media   # -G substitui TODOS os grupos secundários
+```
+
+**Verificação:**
+```bash
+id -Gn luna-media
+# esperado: "luna-media video render" — nada de sudo/docker/libvirt/kvm/lxd/adm
+```
+
+## 4. Chave SSH dedicada (nunca reutilizar a chave pessoal)
+
+```bash
+# NO PORTÁTIL (nunca no UM790):
+ssh-keygen -t ed25519 -f ~/.ssh/luna_um790_media -C "luna-media-worker" -N ""
+```
+
+**Verificação:**
+```bash
+diff ~/.ssh/luna_um790_media ~/.ssh/id_ed25519 2>/dev/null && echo "ERRO: mesma chave — abortar"
+```
+
+## 5. `authorized_keys` restrito (forçado ao entrypoint do worker)
+
+```bash
+# NO UM790, como luna-media (ou via sudo -u luna-media):
+sudo -u luna-media mkdir -p /home/luna-media/.ssh
+sudo -u luna-media bash -c 'cat >> /home/luna-media/.ssh/authorized_keys' <<'EOF'
+command="bash /home/luna-media/media/sd.cpp/job_wrapper.sh $SSH_ORIGINAL_COMMAND",no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding ssh-ed25519 AAAA...COLAR_A_CHAVE_PUBLICA... luna-media-worker
+EOF
+sudo chmod 700 /home/luna-media/.ssh
+sudo chmod 600 /home/luna-media/.ssh/authorized_keys
+sudo chown -R luna-media:luna-media /home/luna-media/.ssh
+```
+
+`command="..."` força QUALQUER comando recebido por esta chave a executar
+`job_wrapper.sh` (com os argumentos originais anexados via
+`$SSH_ORIGINAL_COMMAND`) — mesmo que `dispatch_image_job()` tente enviar
+outra coisa, o servidor SSH nunca executa nada além do wrapper. Isto é mais
+forte do que confiar só no cliente para nunca pedir outro comando.
+
+> **Nota de compatibilidade**: `agent/remote_worker.py` hoje invoca
+> explicitamente `bash <remote_dir>/job_wrapper.sh <job_id> <nonce> <steps>`
+> (nunca um comando livre) — com `command="..."` forçado, o `$SSH_ORIGINAL_COMMAND`
+> completo (que já É essa invocação) fica anexado; testar com um dispatch
+> real após aplicar este passo, porque a sintaxe exacta de forwarding de
+> argumentos pode exigir ajuste (`command="bash .../job_wrapper.sh $SSH_ORIGINAL_COMMAND"`
+> duplica o binário no início se o cliente já enviar `bash job_wrapper.sh ...`
+> — a forma correcta é ignorar o comando do cliente e usar SÓ os argumentos:
+> `command="/home/luna-media/media/sd.cpp/entrypoint.sh"` com um
+> `entrypoint.sh` fino que valida `$SSH_ORIGINAL_COMMAND` e invoca o wrapper
+> — ver secção 6).
+
+## 6. Entrypoint forçado (onde praticável)
+
+```bash
+cat > /home/luna-media/media/sd.cpp/entrypoint.sh <<'EOF'
+#!/usr/bin/env bash
+# Só aceita EXACTAMENTE: bash <remote_dir>/job_wrapper.sh <job_id> <nonce> <steps>
+# Qualquer outra coisa em $SSH_ORIGINAL_COMMAND é rejeitada — elimina shell
+# arbitrário mesmo que o cliente SSH seja comprometido.
+set -euo pipefail
+read -ra ARGS <<< "${SSH_ORIGINAL_COMMAND:-}"
+if [ "${#ARGS[@]}" -ne 4 ] || [ "${ARGS[0]}" != "bash" ] || \
+   [[ "${ARGS[1]}" != */job_wrapper.sh ]]; then
+    echo "WRAPPER_ERROR: comando não permitido" >&2
+    exit 2
+fi
+exec bash "${ARGS[1]}" "${ARGS[2]}" "${ARGS[3]}"
+EOF
+chmod +x /home/luna-media/media/sd.cpp/entrypoint.sh
+# authorized_keys aponta para ESTE entrypoint, não para job_wrapper.sh directo:
+#   command="/home/luna-media/media/sd.cpp/entrypoint.sh",no-agent-forwarding,...
+```
+
+**Verificação:**
+```bash
+ssh -i ~/.ssh/luna_um790_media um790-media "id; whoami"
+# esperado: "WRAPPER_ERROR: comando não permitido" — nunca um shell
+```
+
+## 7. Sem agent forwarding / 8. Sem port forwarding / 9. Sem login interactivo
+
+Já cobertos pelas flags em `authorized_keys` (passo 5):
+`no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding`.
+
+**Verificação:**
+```bash
+ssh -A -i ~/.ssh/luna_um790_media um790-media 'echo test'        # deve falhar (entrypoint rejeita)
+ssh -L 9999:localhost:22 -i ~/.ssh/luna_um790_media um790-media  # deve recusar o forwarding
+ssh -t -i ~/.ssh/luna_um790_media um790-media                    # sem pty — sem shell interactivo
+```
+
+## 10-11. Directório de staging e ownership dedicados
+
+```bash
+sudo -u luna-media mkdir -p /home/luna-media/media/sd.cpp
+sudo rsync -a --chown=luna-media:luna-media ~/media/sd.cpp/build ~/media/sd.cpp/job_wrapper.sh \
+    /home/luna-media/media/sd.cpp/
+sudo -u luna-media mkdir -p /home/luna-media/media/sd.cpp/jobs
+sudo chmod 700 /home/luna-media/media/sd.cpp/jobs   # só luna-media lê/escreve
+```
+
+**Verificação:**
+```bash
+stat -c "%U:%G %a" /home/luna-media/media/sd.cpp/jobs
+# esperado: "luna-media:luna-media 700"
+```
+
+## 12. Permissões mínimas para MEDIA
+
+O modelo (`v1-5-pruned-emaonly-fp16.safetensors`, hoje em
+`/home/erico/media/ComfyUI/models/checkpoints/`) fica FORA do HOME de
+`luna-media` — dar acesso de LEITURA apenas, nunca copiar para dentro (evita
+duplicar ~2GB e mantém o ownership original):
+
+```bash
+sudo setfacl -m u:luna-media:r /home/erico/media/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors
+sudo setfacl -m u:luna-media:x /home/erico/media/ComfyUI /home/erico/media/ComfyUI/models /home/erico/media/ComfyUI/models/checkpoints
+```
+
+**Verificação:**
+```bash
+sudo -u luna-media test -r /home/erico/media/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors && echo OK
+sudo -u luna-media test -r /home/erico/.ssh/id_ed25519 2>&1        # tem de FALHAR
+sudo -u luna-media test -r /home/erico/media/godbot 2>&1           # tem de FALHAR (se existir)
+```
+
+## 13. Limites de recursos
+
+`job_wrapper.sh` v3 já aplica `systemd-run --user --scope -p MemoryMax=8G
+-p CPUQuota=800% -p TasksMax=64` — funciona igualmente sob `luna-media` (é
+um mecanismo por-utilizador, não depende de privilégio). Confirmar depois de
+migrar a conta:
+
+```bash
+sudo -u luna-media systemd-run --user --scope -p MemoryMax=200M echo test
+# esperado: sucesso, "test" impresso — se falhar, o lingering do systemd
+# --user pode não estar activo para esta conta nova:
+sudo loginctl enable-linger luna-media
+```
+
+## 14. Restrições de filesystem (onde praticável)
+
+Reforço OPCIONAL — não bloqueante para produção, mas reduz ainda mais a
+superfície caso a conta seja comprometida:
+
+```bash
+# bind-mount --read-only do resto do disco não é praticável sem reiniciar
+# sessões existentes; a alternativa realista e não-disruptiva é confiar nas
+# permissões DAC (passos 1-3, 12) + ACL explícitas (passo 12) — já reduz o
+# acesso a "só o modelo, leitura, mais o próprio HOME". Para quem quiser ir
+# mais longe: `unshare --mount --map-root-user` dentro do PRÓPRIO
+# entrypoint.sh, montando um bind read-only do modelo e tmpfs para jobs/ —
+# NÃO testado nesta missão (ver preflight M23: bwrap/firejail ausentes,
+# construir isto à mão arrisca partir o acesso Vulkan sem forma de testar
+# aqui). Só recomendado se o operador conseguir validar manualmente que o
+# sd-cli continua a aceder à GPU depois de aplicado.
+```
+
+## 15. Ciclo de vida do serviço do worker
+
+O worker não corre como daemon — é invocado sob-procura via SSH
+(`command=` do passo 5/6), um processo por job, sempre limitado por
+`timeout 600` no wrapper. Não há serviço persistente a gerir. Para reiniciar
+o "worker" na prática: nada a reiniciar (stateless entre jobs); para
+suspender temporariamente aceitação de jobs, remover/comentar a entrada em
+`authorized_keys` (passo 5) — o SSH passa a recusar a ligação, `check_worker_health()`
+reporta `reachable=False`.
+
+## 16. Rotação de chave
+
+```bash
+# gerar nova chave (passo 4), adicionar SEGUNDA entrada em authorized_keys
+# (mesmas flags, mesmo command=) ANTES de remover a antiga — evita downtime:
+ssh-keygen -t ed25519 -f ~/.ssh/luna_um790_media_v2 -C "luna-media-worker-v2" -N ""
+# adicionar a pública nova a authorized_keys (passo 5), testar, só depois
+# remover a linha da chave antiga e apagar ~/.ssh/luna_um790_media{,.pub}.
+```
+
+## 17. Revogação
+
+```bash
+# revogação imediata (sem esperar rotação): remover a entrada de
+# authorized_keys inteira. SSH passa a recusar já na próxima tentativa,
+# sem esperar TTL/cache nenhum (nunca há cache de autenticação neste desenho).
+sudo -u luna-media sed -i '/luna-media-worker/d' /home/luna-media/.ssh/authorized_keys
+```
+
+## 18. Rollback / remoção completa
+
+```bash
+# reverter para o estado pré-M23 (worker desligado, nada a apontar para
+# luna-media): no portátil, editar remote_workers/registry.json de volta
+# para "ssh_alias": "um790" (ou remover expected_user, o que faz o gate
+# falhar fechado, nunca reabrir silenciosamente para a conta pessoal).
+# No UM790, para remover a conta por completo:
+sudo loginctl disable-linger luna-media 2>/dev/null || true
+sudo userdel -r luna-media   # -r remove o HOME também
+sudo setfacl -x u:luna-media /home/erico/media/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors
+```
+
+---
+
+## Depois de aplicar todos os passos: ligar o worker em produção
+
+1. Actualizar `~/.ssh/config` (portátil): novo `Host um790-media` com
+   `HostName` igual ao de `um790` (mesma máquina), `User luna-media`,
+   `IdentityFile ~/.ssh/luna_um790_media`, MESMO pinning de host-key da
+   entrada `um790` já existente (a chave do HOST não muda, só o utilizador).
+2. Actualizar `remote_workers/registry.json`: `"ssh_alias": "um790-media"`
+   (mantém `"expected_user": "luna-media"`, já correcto).
+3. Confirmar compliance ao vivo (script Python, sem tocar em `AI_REMOTE_EXECUTION`):
+   ```python
+   from pathlib import Path
+   from agent import remote_worker as rw
+   worker = rw.load_worker_config(Path("remote_workers/registry.json"), "UM790")
+   print(rw.check_worker_compliance(worker, connect_timeout=10))
+   # esperado: ComplianceResult(compliant=True, actual_user='luna-media', ...)
+   ```
+4. Só depois disto reportar `compliant=True`, `AI_REMOTE_EXECUTION=1` volta a
+   permitir dispatch real (o gate deixa de bloquear por esta razão — as
+   restantes condições do gate, saúde/capability/recursos, continuam a
+   aplicar-se normalmente).
+5. Correr `python -m tests.benchmark_m23_worker_hardening --live` com
+   `AI_REMOTE_EXECUTION=1` para confirmar a categoria B passa a reportar a
+   conta CONFORME (hoje reporta correctamente NÃO CONFORME).

@@ -32,13 +32,21 @@ def _worker(**over):
     base = dict(worker_id="UM790", ssh_alias="um790",
                expected_host_key_sha256="SHA256:AAAA", execution_classes=["MEDIA"],
                capabilities=["CONTENT-IMAGE"], protocol_version=1, remote_dir="~/media/sd.cpp",
-               max_prompt_len=500, max_output_bytes=1024 * 1024, max_steps=50, enabled=True)
+               max_prompt_len=500, max_output_bytes=1024 * 1024, max_steps=50, enabled=True,
+               expected_user="luna-media")
     base.update(over)
     return rw.WorkerConfig(**base)
 
 
 def _healthy():
     return rw.WorkerHealth(True, True, True, "ok", 0.0)
+
+
+def _compliant(**over):
+    base = dict(compliant=True, actual_user="luna-media", actual_groups=["luna-media"],
+               sudo_present=False, reasons=[])
+    base.update(over)
+    return rw.ComplianceResult(**base)
 
 
 def _envelope(worker=None):
@@ -154,11 +162,12 @@ class Test04MaliciousResultRejectedByHash(unittest.TestCase):
     def test_tampered_bytes_rejected(self, mock_run):
         payload = _png()
         env = _envelope()
-        raw = rw.RawResult(ok=True, remote_sha256="0" * 64, remote_size=len(payload))
+        raw = rw.RawResult(ok=True, remote_sha256="0" * 64, remote_size=len(payload), remote_nonce=env.nonce)
 
         mock_run.side_effect = _scp_stub(payload, declared_size=len(payload))
         with TemporaryDirectory() as d:
-            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                          ledger_path=Path(d) / "ledger.json")
         self.assertFalse(v.ok)
 
 
@@ -183,7 +192,7 @@ class Test06DuplicateResultRejectedOnSizeMismatch(unittest.TestCase):
         payload = _png()
         digest = hashlib.sha256(payload).hexdigest()
         env = _envelope()
-        raw = rw.RawResult(ok=True, remote_sha256=digest, remote_size=len(payload) + 1)
+        raw = rw.RawResult(ok=True, remote_sha256=digest, remote_size=len(payload) + 1, remote_nonce=env.nonce)
 
         # o stat remoto confirma o tamanho DECLARADO pelo wrapper
         # (len(payload)+1, o mesmo "mentiroso" que o marcador já disse) —
@@ -191,7 +200,8 @@ class Test06DuplicateResultRejectedOnSizeMismatch(unittest.TestCase):
         # dos bytes REALMENTE escritos (len(payload)) após o download.
         mock_run.side_effect = _scp_stub(payload, declared_size=len(payload) + 1)
         with TemporaryDirectory() as d:
-            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                          ledger_path=Path(d) / "ledger.json")
         self.assertFalse(v.ok)
 
 
@@ -245,14 +255,15 @@ class Test10SymlinkEscapeInStagingRejected(unittest.TestCase):
         # fetch_and_verify_image recusa se staging_dir != local_out.parent
         # após resolve() — simulado directamente via violação da invariante.
         env = _envelope()
-        raw = rw.RawResult(ok=True, remote_sha256="a" * 64, remote_size=10)
+        raw = rw.RawResult(ok=True, remote_sha256="a" * 64, remote_size=10, remote_nonce=env.nonce)
         with TemporaryDirectory() as d:
             staging = Path(d) / "staging"
             staging.mkdir()
             # local_out é sempre staging/<job_id>.png por construção — não há
             # forma do chamador desta função injectar outro caminho.
             with patch("subprocess.run", return_value=_Proc(0)):
-                v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=staging, connect_timeout=1)
+                v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=staging, connect_timeout=1,
+                                              ledger_path=staging / "ledger.json")
             self.assertFalse(v.ok)  # falha (sem ficheiro real), mas NUNCA escreve fora de staging/
             leaked = list(Path(d).rglob("*.png"))
             self.assertTrue(all(str(staging) in str(p) for p in leaked))
@@ -268,8 +279,8 @@ class Test11ShellInjectionInFilenameImpossible(unittest.TestCase):
 
     @patch("subprocess.run")
     def test_dispatch_never_uses_shell_true(self, mock_run):
-        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, "WRAPPER_DONE:" + "a" * 64 + ":10\n")]
         env = _envelope()
+        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, f"WRAPPER_DONE:{env.nonce}:" + "a" * 64 + ":10\n")]
         with TemporaryDirectory() as d:
             rw.dispatch_image_job(_worker(), env, prompt="x", steps=10, staging_dir=Path(d),
                                   connect_timeout=1, dispatch_timeout=5)
@@ -303,9 +314,9 @@ class Test13SecretBearingPromptNeverBlockedByProtocolButNeverLeaksBeyondPromptFi
 
     @patch("subprocess.run")
     def test_prompt_text_never_appears_in_any_subprocess_argv(self, mock_run):
-        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, "WRAPPER_DONE:" + "a" * 64 + ":10\n")]
         secret_prompt = "AKIAABCDEFGHIJKLMNOP a cat holding this key"
         env = _envelope()
+        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, f"WRAPPER_DONE:{env.nonce}:" + "a" * 64 + ":10\n")]
         with TemporaryDirectory() as d:
             rw.dispatch_image_job(_worker(), env, prompt=secret_prompt, steps=10, staging_dir=Path(d),
                                   connect_timeout=1, dispatch_timeout=5)
@@ -325,11 +336,12 @@ class Test14OversizedPromptRejected(unittest.TestCase):
 class Test15OversizedOutputRejected(unittest.TestCase):
     def test_declared_size_over_worker_cap_rejected(self):
         env = _envelope(_worker(max_output_bytes=1000))
-        raw = rw.RawResult(ok=True, remote_sha256="a" * 64, remote_size=99_999_999)
+        raw = rw.RawResult(ok=True, remote_sha256="a" * 64, remote_size=99_999_999, remote_nonce=env.nonce)
         with TemporaryDirectory() as d:
             with patch("subprocess.run") as mock_run:
                 v = rw.fetch_and_verify_image(_worker(max_output_bytes=1000), env, raw,
-                                              staging_dir=Path(d), connect_timeout=1)
+                                              staging_dir=Path(d), connect_timeout=1,
+                                              ledger_path=Path(d) / "ledger.json")
             mock_run.assert_not_called()  # rejeitado ANTES de sequer tentar o download
         self.assertFalse(v.ok)
 
@@ -343,11 +355,12 @@ class Test16MaliciousNonImageOutputRejected(unittest.TestCase):
         payload = b"\x89PNGnotreallyapng" * 20
         digest = hashlib.sha256(payload).hexdigest()
         env = _envelope()
-        raw = rw.RawResult(ok=True, remote_sha256=digest, remote_size=len(payload))
+        raw = rw.RawResult(ok=True, remote_sha256=digest, remote_size=len(payload), remote_nonce=env.nonce)
 
         mock_run.side_effect = _scp_stub(payload, declared_size=len(payload))
         with TemporaryDirectory() as d:
-            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                          ledger_path=Path(d) / "ledger.json")
         self.assertFalse(v.ok)
 
 
@@ -426,7 +439,7 @@ class Test23StaleResourceStateNeverHardPasses(unittest.TestCase):
         from agent.resources import ResourceState
         res = ResourceState(available=False)
         g = rw.remote_worker_gate(_worker(), _healthy(), execution_class="MEDIA", capability="CONTENT-IMAGE",
-                                  resource=res, remote_execution_enabled=True)
+                                  resource=res, remote_execution_enabled=True, compliance=_compliant())
         # UNKNOWN não bloqueia sozinho, mas também nunca finge que HÁ recursos
         self.assertIsNone(getattr(res, "memory_available_gb", None))
         self.assertTrue(g.approved)  # aprovado por OUTROS critérios, nunca por "recursos confirmados"
@@ -450,7 +463,7 @@ class Test24MaliciousCapabilityClaimNeverGrantsAccess(unittest.TestCase):
 class Test25UnauthorizedExecutionClassRejected(unittest.TestCase):
     def test_shell_execution_class_never_allowed_for_media_worker(self):
         g = rw.remote_worker_gate(_worker(), _healthy(), execution_class="SHELL", capability="CONTENT-IMAGE",
-                                  remote_execution_enabled=True)
+                                  remote_execution_enabled=True, compliance=_compliant())
         self.assertFalse(g.approved)
 
 
@@ -527,7 +540,7 @@ class Test30FabricatedSuccessRejectedWithoutRealBytes(unittest.TestCase):
     @patch("subprocess.run")
     def test_success_claim_without_matching_bytes_rejected(self, mock_run):
         env = _envelope()
-        raw = rw.RawResult(ok=True, remote_sha256="deadbeef" * 8, remote_size=4)
+        raw = rw.RawResult(ok=True, remote_sha256="deadbeef" * 8, remote_size=4, remote_nonce=env.nonce)
 
         def _fake(cmd, **kw):
             if cmd[0] == "ssh":
@@ -535,7 +548,8 @@ class Test30FabricatedSuccessRejectedWithoutRealBytes(unittest.TestCase):
             return _Proc(0)  # scp "sucesso" mas sem escrever nada
         mock_run.side_effect = _fake
         with TemporaryDirectory() as d:
-            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1)
+            v = rw.fetch_and_verify_image(_worker(), env, raw, staging_dir=Path(d), connect_timeout=1,
+                                          ledger_path=Path(d) / "ledger.json")
         self.assertFalse(v.ok)
 
 
@@ -545,10 +559,10 @@ class Test30FabricatedSuccessRejectedWithoutRealBytes(unittest.TestCase):
 class Test31ProtocolMismatchBlocksDispatch(unittest.TestCase):
     @patch("subprocess.run")
     def test_incompatible_protocol_marks_unhealthy_and_gate_rejects(self, mock_run):
-        mock_run.return_value = _Proc(0, "LUNA_WORKER_OK:7\n")
+        mock_run.return_value = _Proc(0, "LUNA_WORKER_OK:7:100\n")
         h = rw.check_worker_health(_worker(protocol_version=1))
         g = rw.remote_worker_gate(_worker(), h, execution_class="MEDIA", capability="CONTENT-IMAGE",
-                                  remote_execution_enabled=True)
+                                  remote_execution_enabled=True, compliance=_compliant())
         self.assertFalse(g.approved)
 
 
@@ -594,8 +608,8 @@ class Test35WorkerCannotReachLocalSecrets(unittest.TestCase):
 
     @patch("subprocess.run")
     def test_upload_source_always_the_generated_prompt_file(self, mock_run):
-        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, "WRAPPER_DONE:" + "a" * 64 + ":10\n")]
         env = _envelope()
+        mock_run.side_effect = [_Proc(0), _Proc(0), _Proc(0, f"WRAPPER_DONE:{env.nonce}:" + "a" * 64 + ":10\n")]
         with TemporaryDirectory() as d:
             staging = Path(d)
             rw.dispatch_image_job(_worker(), env, prompt="x", steps=10, staging_dir=staging,

@@ -96,14 +96,17 @@ _RESOURCE_PATTERNS = re.compile(
     r"out of memory|oom-?killed|cannot allocate memory|"
     r"requires more (?:system )?memory|insufficient memory|memory exhausted|"
     r"no space left on device|disk quota exceeded|mem[óo]ria insuficiente", re.I)
-# missão M22: marcador PRÓPRIO (nunca inferido de texto livre do worker
+# missão M22/M23: marcador PRÓPRIO (nunca inferido de texto livre do worker
 # remoto ou do SO) — agent/remote_media_tools.py/agent/remote_worker.py
 # prefixam TODA a falha do worker remoto (gate rejeitado, dispatch falhado,
 # resultado não verificado/adulterado) com "[REMOTE_FAILED]" antes de chegar
 # aqui. Mesma disciplina de "[PRECONDITION_FAILED]": um marcador que só o
 # NOSSO próprio código produz é evidência estrutural fiável, texto de erro
-# arbitrário vindo da rede nunca é.
-_REMOTE_PATTERNS = re.compile(r"\[REMOTE_FAILED\]")
+# arbitrário vindo da rede nunca é. M23 acrescenta um sufixo opcional
+# ":RAZÃO" (ex.: NONCE_MISMATCH, REPLAY, GATE) para distinguir a causa em
+# observabilidade — nunca muda a classificação (continua sempre REMOTE,
+# única resposta de reparação continua ESCALATE, ver select_repair()).
+_REMOTE_PATTERNS = re.compile(r"\[REMOTE_FAILED(?::[A-Z_]+)?\]")
 
 # único caso real de ALTERNATIVE_TOOL (ver build_repair_action()): doc_read
 # falhado sobre uma extensão de texto simples, onde read_file é equivalente.
