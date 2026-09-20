@@ -322,3 +322,165 @@ def test_no_remote_for_simple_chat():
     # (routing), mas placement remote NUNCA em FAST; perguntas sem sinais são FAST/LOCAL.
     for txt in ("olá", "obrigado", "bom dia"):
         assert _d(txt).placement == "LOCAL" and _d(txt).mode == "FAST"
+
+
+# ---------------------------------------------------------------------------
+# RESOURCE-AWARE PLACEMENT (missão M21) — decide() continua 0-I/O; estes
+# testes cobrem resource_aware_placement()/requirement_class_for()/
+# migration_gate(), sempre com WorldSnapshot/ModelCatalog fabricados
+# (nunca I/O real, nunca rede).
+# ---------------------------------------------------------------------------
+class _FakeCatalog:
+    def __init__(self, models):
+        self.models = models
+
+
+def _model(id_, *, capabilities, memory_gb, status="PRIMARY"):
+    return {"id": id_, "version": "1", "quantization": "Q4_K", "node": "LAPTOP",
+           "capabilities": capabilities, "latency": "n/a", "quality": "n/a",
+           "memory_gb": memory_gb, "status": status, "source": "test fixture"}
+
+
+def _snap_with_headroom(gb):
+    from agent.world import MachineState, WorldSnapshot
+    from agent.resources import ResourceState
+    laptop = MachineState(id="LAPTOP", availability="AVAILABLE",
+                          resources=ResourceState(available=True, memory_available_gb=gb))
+    um790 = MachineState(id="UM790", availability="AVAILABLE", resources=None)
+    return WorldSnapshot(machines={"LAPTOP": laptop, "UM790": um790}, observed_at=1.0)
+
+
+def _snap_unknown():
+    from agent.world import MachineState, WorldSnapshot
+    laptop = MachineState(id="LAPTOP", availability="AVAILABLE", resources=None)
+    return WorldSnapshot(machines={"LAPTOP": laptop}, observed_at=1.0)
+
+
+def test_requirement_class_for_media_is_high():
+    from agent.broker import requirement_class_for
+    p = Plan(mode="DEEP", model=GEN, placement="REMOTE_CANDIDATE", agents=1, exec_class="MEDIA")
+    assert requirement_class_for(p) == "HIGH"
+
+
+def test_requirement_class_for_parallel_candidate_is_high():
+    from agent.broker import requirement_class_for
+    p = Plan(mode="DEEP", model=GEN, placement="PARALLEL_CANDIDATE", agents=2)
+    assert requirement_class_for(p) == "HIGH"
+
+
+def test_requirement_class_for_deep_is_moderate():
+    from agent.broker import requirement_class_for
+    p = Plan(mode="DEEP", model=GEN, placement="LOCAL", agents=1)
+    assert requirement_class_for(p) == "MODERATE"
+
+
+def test_requirement_class_for_fast_is_low():
+    from agent.broker import requirement_class_for
+    p = Plan(mode="FAST", model=GEN, placement="LOCAL", agents=1)
+    assert requirement_class_for(p) == "LOW"
+
+
+def test_resource_aware_placement_fits_with_plenty_of_headroom():
+    from agent.broker import resource_aware_placement
+    cat = _FakeCatalog([_model(GEN, capabilities=["GENERAL"], memory_gb=22)])
+    p = Plan(mode="FAST", model=GEN, placement="LOCAL", agents=1, capabilities=["GENERAL"])
+    dec = resource_aware_placement(p, _snap_with_headroom(50.0), catalog=cat)
+    assert dec.fits is True and not dec.hard_blocked and not dec.downgraded
+    assert dec.model == GEN
+
+
+def test_resource_aware_placement_unknown_when_no_resource_reading():
+    from agent.broker import resource_aware_placement
+    cat = _FakeCatalog([_model(GEN, capabilities=["GENERAL"], memory_gb=22)])
+    p = Plan(mode="FAST", model=GEN, placement="LOCAL", agents=1, capabilities=["GENERAL"])
+    dec = resource_aware_placement(p, _snap_unknown(), catalog=cat)
+    assert dec.fits is None and not dec.hard_blocked
+    assert dec.model == GEN, "sem leitura fiável -- decisão original do broker mantida"
+
+
+def test_resource_aware_placement_unknown_when_model_not_in_catalog():
+    from agent.broker import resource_aware_placement
+    cat = _FakeCatalog([])
+    p = Plan(mode="FAST", model="modelo-fora-do-catalogo:1b", placement="LOCAL", agents=1,
+             capabilities=["GENERAL"])
+    dec = resource_aware_placement(p, _snap_with_headroom(50.0), catalog=cat)
+    assert dec.fits is None
+
+
+def test_resource_aware_placement_downgrades_to_lighter_model_same_capability():
+    from agent.broker import resource_aware_placement
+    heavy = _model("heavy:30b", capabilities=["GENERAL"], memory_gb=25, status="PRIMARY")
+    light = _model("light:3b", capabilities=["GENERAL"], memory_gb=4, status="SECONDARY")
+    cat = _FakeCatalog([heavy, light])
+    p = Plan(mode="FAST", model="heavy:30b", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+    dec = resource_aware_placement(p, _snap_with_headroom(10.0), catalog=cat)
+    assert dec.downgraded is True
+    assert dec.model == "light:3b"
+    assert dec.hard_blocked is False
+
+
+def test_resource_aware_placement_never_downgrades_to_different_capability():
+    from agent.broker import resource_aware_placement
+    heavy = _model("heavy:30b", capabilities=["SECURITY"], memory_gb=25)
+    unrelated_light = _model("light:3b", capabilities=["GENERAL"], memory_gb=2)
+    cat = _FakeCatalog([heavy, unrelated_light])
+    p = Plan(mode="DEEP", model="heavy:30b", placement="LOCAL", agents=1, capabilities=["SECURITY"])
+    dec = resource_aware_placement(p, _snap_with_headroom(6.0), catalog=cat)
+    assert dec.hard_blocked is True
+    assert dec.model == "heavy:30b", "nunca troca de capability -- fica bloqueado, nunca outra capability"
+
+
+def test_resource_aware_placement_hard_blocked_when_nothing_fits():
+    from agent.broker import resource_aware_placement
+    only = _model("only:30b", capabilities=["SECURITY"], memory_gb=25)
+    cat = _FakeCatalog([only])
+    p = Plan(mode="DEEP", model="only:30b", placement="LOCAL", agents=1, capabilities=["SECURITY"])
+    dec = resource_aware_placement(p, _snap_with_headroom(2.0), catalog=cat)
+    assert dec.hard_blocked is True and dec.fits is False and not dec.downgraded
+
+
+def test_resource_aware_placement_explicit_model_never_silently_swapped():
+    from agent.broker import resource_aware_placement
+    heavy = _model("heavy:30b", capabilities=["GENERAL"], memory_gb=25)
+    light = _model("light:3b", capabilities=["GENERAL"], memory_gb=4)
+    cat = _FakeCatalog([heavy, light])
+    p = Plan(mode="FAST", model="heavy:30b", placement="LOCAL", agents=1, capabilities=["GENERAL"])
+    dec = resource_aware_placement(p, _snap_with_headroom(6.0), catalog=cat, model_explicit=True)
+    assert dec.hard_blocked is True
+    assert dec.model == "heavy:30b", "modelo pinado pelo operador nunca é trocado silenciosamente"
+    assert dec.downgraded is False
+
+
+def test_resource_aware_placement_respects_configured_reserve():
+    from agent.broker import resource_aware_placement
+    class _Cfg:
+        resource_headroom_reserve_gb = 20.0
+    cat = _FakeCatalog([_model(GEN, capabilities=["GENERAL"], memory_gb=22)])
+    p = Plan(mode="FAST", model=GEN, placement="LOCAL", agents=1, capabilities=["GENERAL"])
+    # 25GB headroom - 20GB reserva = 5GB, insuficiente para os 22GB do modelo
+    dec = resource_aware_placement(p, _snap_with_headroom(25.0), catalog=cat, config=_Cfg())
+    assert dec.fits is False
+
+
+def test_migration_gate_never_approves_without_live_second_placement():
+    from agent.broker import migration_gate
+    class _FakeTask:
+        steps = []
+    gate = migration_gate(_FakeTask(), destination="UM790")
+    assert gate["approved"] is False
+    assert gate["reason"] == "no_live_second_placement"
+
+
+def test_migration_gate_blocks_on_ambiguous_prepared_not_committed_transaction():
+    from agent.broker import migration_gate
+
+    class _Step:
+        n = 3
+        transaction = {"prepared": True, "committed": None}
+
+    class _FakeTask:
+        steps = [_Step()]
+
+    gate = migration_gate(_FakeTask(), destination="UM790")
+    assert gate["approved"] is False
+    assert "PREPARED" in gate["reason"]

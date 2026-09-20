@@ -83,6 +83,38 @@ class TestClassifyFailure(unittest.TestCase):
         s = _step(error="connection refused ao endpoint")
         self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "INFRASTRUCTURE")
 
+    # -- missão M21: RESOURCE (evidence-backed, nunca de texto vago) --------
+    def test_resource_pattern_ollama_out_of_memory(self):
+        t = _task()
+        s = _step(error="model requires more system memory (32.0 GiB) than is available (12.1 GiB)")
+        self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "RESOURCE")
+
+    def test_resource_pattern_out_of_memory(self):
+        t = _task()
+        s = _step(error="Killed: out of memory")
+        self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "RESOURCE")
+
+    def test_resource_pattern_no_space_left_on_device(self):
+        t = _task()
+        s = _step(error="write failed: no space left on device")
+        self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "RESOURCE")
+
+    def test_resource_pattern_checked_before_infrastructure(self):
+        """RESOURCE é mais específico e verificado ANTES de INFRASTRUCTURE —
+        nunca deve haver colisão real (nenhum padrão RESOURCE contém
+        'timeout'/'connection refused'/etc.), mas o teste fixa a ordem."""
+        t = _task()
+        s = _step(error="cannot allocate memory: connection refused depois")
+        self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "RESOURCE")
+
+    def test_generic_timeout_stays_infrastructure_never_resource(self):
+        """Nunca classifica 'timeout' genérico como RESOURCE só por texto
+        vago (brief M21: 'do not classify all failures as resource failures
+        based on vague wording')."""
+        t = _task()
+        s = _step(error="request timeout after 30s")
+        self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "INFRASTRUCTURE")
+
     def test_argument_pattern_in_error(self):
         t = _task()
         s = _step(error="argumento inválido: campo obrigatório em falta")
@@ -259,6 +291,16 @@ class TestSelectRepair(unittest.TestCase):
         s = _step()
         d = fi.select_repair(t, s, "INFRASTRUCTURE", {"status": "UNKNOWN"}, config=self.cfg,
                              spec=_spec(read_only=False, idempotent=None))
+        self.assertEqual(d["strategy"], "REFRESH_STATE")
+
+    def test_resource_always_refreshes_state_even_for_readonly_tool(self):
+        """RESOURCE nunca RETRY cego (brief M21: 'never blindly retry on the
+        same saturated placement') — ao contrário de INFRASTRUCTURE, nem
+        sequer para uma tool read-only/idempotente."""
+        t = _task()
+        s = _step()
+        d = fi.select_repair(t, s, "RESOURCE", {"status": "UNKNOWN"}, config=self.cfg,
+                             spec=_spec(read_only=True))
         self.assertEqual(d["strategy"], "REFRESH_STATE")
 
     def test_precondition_confirmed_corrects_arguments(self):

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 import traceback
 from pathlib import Path
@@ -83,7 +84,7 @@ class AgentRuntime:
             # de derrubar o processo antes de sequer começar a executar.
             from .routing import route
             from .broker import decide
-            from .catalog import resolve_models
+            from .catalog import resolve_models, _SLOT_ENV_DEFAULT
             # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
             # persistida em context['surface'] para sobreviver a resume
             surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
@@ -97,6 +98,54 @@ class AgentRuntime:
             self.llm.set_model_overrides({"planning": general_m, "security": security_m})
             _plan = decide(self._exec_route, general=general_m, security=security_m,
                            text=task.request, surface=surface)
+            # missão M21: extensão PURA sobre o Plan já decidido (decide()
+            # continua 0-I/O). SÓ observa o World Model (mesmo cache/TTL de
+            # sempre) quando a task não é trivial (brief: "only observe at
+            # meaningful boundaries", "never add seconds of overhead to
+            # trivial tasks") — a maioria das tasks é FAST/LOW e cabe sempre
+            # (máquina de 58GB, maior modelo do catálogo tem 29GB), pelo que
+            # pagar um sweep de `ai doctor` (LLM/EMBED/QDRANT/SPARSE/RERANK/
+            # TUNEL) por cada pergunta simples violaria o mesmo princípio de
+            # "não fazer polling excessivo" que agent/world.py já segue.
+            #
+            # DELIBERADAMENTE OBSERVACIONAL (achado ao ligar isto ao runtime
+            # real): trocar automaticamente o modelo EM EXECUÇÃO a partir de
+            # memória medida ao vivo introduziria uma fonte de não-
+            # determinismo numa pipeline que hoje é inteiramente determinista
+            # e testada como tal (task.model == cfg.model_security, byte-a-
+            # byte, em vários testes existentes) — um sandbox com memória
+            # disponível baixa passaria a mudar SILENCIOSAMENTE qual modelo
+            # corre, sem cobertura de regressão dedicada a essa superfície
+            # nova. A decisão fica calculada, registada em
+            # task.context['resource_placement'] e no event log (consumida
+            # por agent/outcome_learning.py::build_outcome_record(), missão
+            # M21) para dar sinal real de aprendizagem — promovê-la a trocar
+            # o modelo activo é o passo seguinte natural, só depois de
+            # evidência operacional própria (ver LIMITATIONS em
+            # docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md).
+            from .broker import requirement_class_for
+            if requirement_class_for(_plan) != "LOW":
+                from . import world as _world
+                from .broker import resource_aware_placement
+                _snap = _world.snapshot(self.config)
+                # model_explicit=True quando o utilizador pinou o slot via
+                # ENV/AgentConfig (mesmo teste de
+                # catalog.model_overrides_from_catalog()) — informativo aqui
+                # (a decisão nunca é aplicada automaticamente nesta missão).
+                _slot = "security" if _plan.model == security_m else "general"
+                _model_explicit = (os.environ.get(f"AI_MODEL_{_slot.upper()}") is not None
+                                   or getattr(self.config, f"model_{_slot}", "") != _SLOT_ENV_DEFAULT[_slot])
+                _resource_decision = resource_aware_placement(_plan, _snap, config=self.config,
+                                                               model_explicit=_model_explicit)
+                task.context["resource_placement"] = _resource_decision.to_dict()
+                log.emit("resource.placement_decided", **_resource_decision.to_dict())
+                if _resource_decision.hard_blocked:
+                    # sem alternativa da mesma capability que caiba: a
+                    # decisão M19 (agent/failure_intelligence.py::RESOURCE,
+                    # REFRESH_STATE) apanha reactivamente se isto de facto
+                    # causar uma falha real de execução.
+                    log.emit("resource.placement_hard_blocked", model=_plan.model,
+                            reason=_resource_decision.reason)
             self._broker_plan = _plan            # missão M8: team.py lê o mesmo Plan do broker
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]

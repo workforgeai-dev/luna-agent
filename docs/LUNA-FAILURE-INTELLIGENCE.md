@@ -87,7 +87,7 @@ OBSERVED FAILURE  (step.ok is False — um facto)
         |                     ToolSpec.idempotent); texto livre do erro
         |                     só como ÚLTIMO recurso, nunca autoritativo
         v
-  DIAGNOSIS (failure_class, 18 classes)
+  DIAGNOSIS (failure_class, 19 classes)
         |
         v
       diagnose()           -- regista/actualiza um Claim epistémico
@@ -118,7 +118,7 @@ Cada seta é uma função pura e testável isoladamente
 (`tests/test_failure_intelligence.py`); nenhuma etapa promove sozinha uma
 crença para o nível seguinte sem passar pela função da seta.
 
-## Taxonomia de falha (18 classes)
+## Taxonomia de falha (19 classes)
 
 Nível do **PASSO** (`classify_failure()`, sinais estruturais):
 
@@ -131,6 +131,7 @@ Nível do **PASSO** (`classify_failure()`, sinais estruturais):
 | `TRANSACTION` | `step.transaction.verification.ok is False` | APPLY_COMPENSATION (se disponível) ou ESCALATE |
 | `IDEMPOTENCY` | `spec.idempotent is False` + chamada idêntica já tentada | ESCALATE — nunca um 2º RETRY às cegas |
 | `INFRASTRUCTURE` | padrão de erro (timeout/connection refused/DNS/...) | RETRY (read-only/idempotente) ou REFRESH_STATE |
+| `RESOURCE` (M21) | padrão de erro (out of memory/cannot allocate/no space left on device/...) — ver `agent/resources.py` | REFRESH_STATE — nunca RETRY cego no mesmo placement saturado |
 | `ARGUMENT` | padrão de erro (argumento inválido/obrigatório em falta/...) | CORRECT_ARGUMENTS |
 | `TOOL` | `spec is None` (tool desconhecida para quem chama) | ALTERNATIVE_TOOL |
 | `TRANSIENT` | mesmo tratamento de `INFRASTRUCTURE` em `select_repair()` | RETRY/REFRESH_STATE |
@@ -139,6 +140,13 @@ Nível do **PASSO** (`classify_failure()`, sinais estruturais):
 | `CONCURRENCY` | **sem detector** (ver Limitações) | REFRESH_STATE, se algum dia detectada |
 | `MODEL` | **sem detector** (ver Limitações — regressão corrigida) | RETRY, se algum dia detectada com sinal fiável |
 | `UNKNOWN` | nenhum dos anteriores | RESEARCH (1ª tentativa) -> ESCALATE |
+
+`RESOURCE` é diferente de `CONCURRENCY`/`MODEL`: tem detector dedicado
+(`_RESOURCE_PATTERNS`) para o subconjunto de falhas de recurso com texto de
+erro estável (esgotamento de memória/disco). "Acelerador indisponível" e
+"worker desligado" (vocabulário do brief M21) continuam sem detector nesta
+plataforma de single-machine — caem em `UNKNOWN`, nunca adivinhados. Ver
+`docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md`.
 
 Nível da **TASK** (`classify_task_failure_class()`, wrapper fino sobre
 `adaptive_planner.classify_outcome()` — nunca uma 2ª taxonomia):
@@ -315,7 +323,7 @@ inalterado) quando a task completa e valida.
 `TeamCoordinator` nunca é invocado directamente por `failure_intelligence.py`.
 A única ligação é o sinal durável `team_force` descrito acima em
 TEAM_REVIEW — nunca consenso-por-repetição, nunca reunião de equipa para
-falhas deterministas simples (a maioria das 18 classes nunca chega perto
+falhas deterministas simples (a maioria das 19 classes nunca chega perto
 de `TEAM_REVIEW`: só `EVIDENCE` com `attempts>=1` o escolhe).
 
 ## Recuperação histórica (consultiva, nunca execução cega)
@@ -354,7 +362,7 @@ a passar por `classify_failure()`/`select_repair()` sobre o ESTADO ACTUAL
 16. `team_mode` nunca é trocado a meio de task por `TEAM_REVIEW`.
 17. Candidatos de memória só de reparações validadas — nunca de
     `UNVERIFIED`/`FAILED`.
-18. Matriz exaustiva: as 18 classes × 4 estados epistémicos × 3 níveis de
+18. Matriz exaustiva: as 19 classes × 4 estados epistémicos × 3 níveis de
     tentativa nunca produzem uma estratégia fora de `REPAIR_STRATEGY`; as
     2 `_NEVER_REPAIR_CLASSES` são sempre `STOP`.
 

@@ -36,23 +36,31 @@ from typing import Any, Optional
 from .contracts import Decision, StepStatus
 
 # ---------------------------------------------------------------------------
-# Taxonomia de falha (brief M19) — 18 classes, cada uma com uma diferença
-# REAL de comportamento de reparação (ver select_repair()). CONCURRENCY e
-# MODEL não têm detector dedicado nesta plataforma: CONCURRENCY porque o
-# runtime é de um único processo por task (sem sinal real de concorrência);
-# MODEL porque o único sinal candidato ("stderr vazio") se revelou um falso
-# positivo para tools legítimas como `run` (ver correcção em
+# Taxonomia de falha (brief M19, +RESOURCE na M21) — 19 classes, cada uma com
+# uma diferença REAL de comportamento de reparação (ver select_repair()).
+# CONCURRENCY e MODEL não têm detector dedicado nesta plataforma: CONCURRENCY
+# porque o runtime é de um único processo por task (sem sinal real de
+# concorrência); MODEL porque o único sinal candidato ("stderr vazio") se
+# revelou um falso positivo para tools legítimas como `run` (ver correcção em
 # classify_failure()) — sem um sinal estrutural fiável, uma falha "sem erro
 # de tool" cai em UNKNOWN, nunca é adivinhada como MODEL. Ambas mantidas no
 # vocabulário porque o brief as exige explicitamente e para que um futuro
 # detector tenha um nome estável para escrever — ver LIMITATIONS em
 # docs/LUNA-FAILURE-INTELLIGENCE.md.
+#
+# RESOURCE (M21) É diferente de MODEL/CONCURRENCY: TEM um sinal estrutural
+# fiável para um subconjunto real de falhas de recurso — mensagens de
+# esgotamento de memória/disco que o Ollama/SO devolvem em texto estável
+# (ver _RESOURCE_PATTERNS). Fora desse subconjunto (acelerador indisponível,
+# worker desligado — conceitos sem sonda viva nesta plataforma de single-
+# machine, ver docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md) não há detector: cai
+# em UNKNOWN, nunca é adivinhada como RESOURCE só por texto vago.
 # ---------------------------------------------------------------------------
 FAILURE_CLASS = (
-    "TRANSIENT", "INFRASTRUCTURE", "TOOL", "MODEL", "ARGUMENT", "PRECONDITION",
-    "AUTHORIZATION", "CONFIRMATION", "VALIDATION", "EVIDENCE", "STALE_STATE",
-    "CONCURRENCY", "IDEMPOTENCY", "PROCEDURAL", "PLAN", "TRANSACTION",
-    "EXTERNAL_STATE", "UNKNOWN",
+    "TRANSIENT", "INFRASTRUCTURE", "RESOURCE", "TOOL", "MODEL", "ARGUMENT",
+    "PRECONDITION", "AUTHORIZATION", "CONFIRMATION", "VALIDATION", "EVIDENCE",
+    "STALE_STATE", "CONCURRENCY", "IDEMPOTENCY", "PROCEDURAL", "PLAN",
+    "TRANSACTION", "EXTERNAL_STATE", "UNKNOWN",
 )
 
 REPAIR_STRATEGY = (
@@ -76,6 +84,18 @@ _INFRA_PATTERNS = re.compile(
 _ARG_PATTERNS = re.compile(
     r"n[ãa]o [ée] ficheiro|not a file|invalid argument|argumento inv[áa]lido|"
     r"missing required|obrigat[óo]rio|fora do projeto|fora do projecto", re.I)
+# subconjunto NARROW e evidence-backed de falha de recurso (brief M21: "Do
+# not classify all failures as resource failures based on vague wording.
+# Only use evidence-backed classifications.") — mensagens reais de
+# esgotamento de memória/disco (Ollama devolve "model requires more system
+# memory..." quando o modelo não cabe; o OOM-killer do kernel devolve
+# "signal: killed"), nunca inferida de "timeout" genérico (isso continua
+# INFRASTRUCTURE) nem de "acelerador indisponível"/"worker desligado" (sem
+# sonda viva nesta plataforma — ver comentário do FAILURE_CLASS acima).
+_RESOURCE_PATTERNS = re.compile(
+    r"out of memory|oom-?killed|cannot allocate memory|"
+    r"requires more (?:system )?memory|insufficient memory|memory exhausted|"
+    r"no space left on device|disk quota exceeded|mem[óo]ria insuficiente", re.I)
 
 # único caso real de ALTERNATIVE_TOOL (ver build_repair_action()): doc_read
 # falhado sobre uma extensão de texto simples, onde read_file é equivalente.
@@ -139,6 +159,8 @@ def classify_failure(task, step, *, spec=None) -> str:
     if step.ok is False and getattr(spec, "idempotent", None) is False and _same_call_attempted_before(task, step):
         return "IDEMPOTENCY"
     err = (step.error or "")
+    if _RESOURCE_PATTERNS.search(err):
+        return "RESOURCE"
     if _INFRA_PATTERNS.search(err):
         return "INFRASTRUCTURE"
     if _ARG_PATTERNS.search(err):
@@ -222,7 +244,7 @@ def gather_evidence(task, step, failure_class: str, *, spec, tctx) -> list[dict]
             provenance={"exists": exists})
         evidence_ids.append(ev["id"])
 
-    if failure_class in ("TOOL", "INFRASTRUCTURE") and "tool_result" not in gathered_kinds \
+    if failure_class in ("TOOL", "INFRASTRUCTURE", "RESOURCE") and "tool_result" not in gathered_kinds \
             and len(gathered_kinds) < _MAX_EVIDENCE_PER_STEP:
         gathered_kinds.append("tool_result")
         ev = epistemic.evidence_from_tool_result(task, step)
@@ -344,6 +366,14 @@ def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, sp
 
     if failure_class == "CONCURRENCY":
         return {"strategy": "REFRESH_STATE", "reason": "possível alteração concorrente — revalida antes de repetir"}
+
+    if failure_class == "RESOURCE":
+        # nunca RETRY cego (brief M21: "never blindly retry on the same
+        # saturated placement") — REFRESH_STATE força uma nova leitura do
+        # snapshot de recursos (agent/resources.py) antes de qualquer
+        # repetição, mesmo para tools read-only/idempotentes.
+        return {"strategy": "REFRESH_STATE",
+               "reason": "possível esgotamento de recursos — revalida headroom antes de repetir"}
 
     # UNKNOWN
     if strength == "UNRESOLVED" and attempts == 0:

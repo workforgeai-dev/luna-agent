@@ -223,17 +223,22 @@ sempre a partir do estado REAL desta execução, mesmo que o histórico de
 - **MODEL**: o campo `model` existe no registo e é agregável
   (`tests/benchmark_outcome_learning.py::H`) — observacional, nunca
   reordena o catálogo/Broker sozinho.
-- **TOOL / PLACEMENT**: **fora do âmbito desta iteração, por decisão
-  deliberada, não por esquecimento.** `agent/broker.py::decide()` é
-  deliberadamente puro/sem estado (comentário no código: "decisão ~0ms,
-  auditável por teste") — não existe hoje nenhum ponto de escrita viva
-  nesse caminho, e o brief M20 proíbe explicitamente mutar `ToolSpec`
-  automaticamente ou blacklistar de uma falha. Criar um campo de
-  identidade de tool/placement por task sem um consumidor real violaria
-  "avoid dimensional explosion" e "do not blindly implement all fields" —
-  o registo mantém-se deliberadamente mínimo
-  (`tests/benchmark_outcome_learning.py::G` confirma que nenhum campo
-  `tool`/`tools`/`placement` existe). Ver LIMITATIONS.
+- **PLACEMENT**: fechado na missão M21 (`agent/outcome_learning.py::
+  placement_learning_preference()`, ver
+  docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md) — `build_outcome_record()`
+  passou a incluir `placement`/`resource_class`/`resource_downgraded`/
+  `resource_failure`, agregáveis pelo MESMO `aggregate()` genérico desta
+  missão, nunca uma segunda store. Continua SOFT PREFERENCE apenas: nunca
+  vence um HARD CONSTRAINT actual de `agent/broker.py::
+  resource_aware_placement()` nem aprova migração
+  (`agent/broker.py::migration_gate()`).
+- **TOOL**: continua **fora do âmbito, por decisão deliberada**. `agent/
+  broker.py::decide()` continua puro/sem estado para efeitos de
+  ROTEAMENTO (decisão ~0ms, auditável por teste) — não existe um ponto de
+  escrita viva para identidade de tool por task, e criar um sem consumidor
+  real violaria "avoid dimensional explosion". O registo mantém
+  `tool_calls` como contagem bounded, nunca uma lista de tools por task
+  (`tests/benchmark_outcome_learning.py::G` confirma). Ver LIMITATIONS.
 
 ## Causality — vocabulário fechado, nunca causalidade fabricada
 
@@ -345,10 +350,12 @@ várias execuções completas da suite seguidas).
 
 ## Limitations
 
-- **TOOL/PLACEMENT LEARNING**: não implementado nem observacionalmente
-  nesta iteração — `broker.py::decide()` é puro/sem estado por desenho, e
-  não há hoje consumidor real para um campo de identidade de tool/placement
-  por task. Decisão deliberada, documentada, não uma omissão silenciosa.
+- **TOOL LEARNING**: continua não implementado — `broker.py::decide()`
+  continua puro/sem estado por desenho para roteamento de tools, e não há
+  hoje consumidor real para um campo de identidade de tool por task.
+  Decisão deliberada, documentada, não uma omissão silenciosa.
+  **PLACEMENT LEARNING**: fechado na missão M21 — ver
+  docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md.
 - **REHEARSAL (M18) avoided-failure evidence**: não há um campo dedicado
   distinguindo "rehearsal evitou uma falha" de "não houve falha" — a
   aproximação disponível é `repair_used`/`repair_strategies` (M19), que

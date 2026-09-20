@@ -129,6 +129,14 @@ class AgentConfig:
     # os health checks de `ai doctor` a cada pergunta ("não fazer polling
     # excessivo"). Passado este tempo, snapshot() refresca antes de devolver.
     world_snapshot_ttl_seconds: float = float(os.environ.get("AI_WORLD_TTL_SECONDS", "30"))
+    # missão M21: reserva de memória (GiB) subtraída ao headroom observado
+    # (agent/resources.py) antes de comparar com memory_gb do catálogo —
+    # nunca decide sozinho tratar "cabe exactamente" como seguro (o próprio
+    # SO/Ollama/outros processos também precisam de margem). Único knob
+    # novo desta missão ("avoid exposing dozens of tunables", brief) — a
+    # reserva é o ÚNICO grau de liberdade; o resto (limiares LOW/MODERATE/
+    # HIGH) fica fixo em agent/resources.py, não configurável.
+    resource_headroom_reserve_gb: float = float(os.environ.get("AI_RESOURCE_HEADROOM_RESERVE_GB", "4"))
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---

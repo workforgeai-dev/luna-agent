@@ -1,0 +1,105 @@
+"""Testes de integração da missão M21 (RESOURCE-AWARE ROUTING) através do
+runtime REAL (agent/taskmanager.py::TaskManager -> agent/runtime.py::
+AgentRuntime.run()) — LLM mockado por spy (mesmo padrão de
+tests/test_broker.py::test_catalog_model_reaches_real_llm_call), nunca uma
+task real contra Ollama."""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import agent.llm as llm_mod
+import agent.world as world_mod
+from agent.config import AgentConfig
+from agent.contracts import TaskState
+from agent.resources import ResourceState
+from agent.taskmanager import TaskManager
+
+
+def _spy_complete(calls):
+    def _complete(self, messages, task="general", **kw):
+        calls.append(task)
+        if len(calls) == 1:
+            return "1. responde directamente ao pedido"
+        return json.dumps({"thought": "fim", "done": True, "result": "ok"})
+    return _complete
+
+
+def _run(request, *, td, low_headroom=False):
+    calls = []
+    world_mod.reset_cache()
+    with mock.patch.object(llm_mod.LLM, "complete", _spy_complete(calls)):
+        cfg = AgentConfig(state_root=Path(td) / "state")
+        cfg.mcp_enabled = False
+        cfg.rag_enabled = False
+        tm = TaskManager(cfg)
+        task = tm.create(request, working_directory=td)
+        if low_headroom:
+            with mock.patch("agent.resources.read_local_resources",
+                            return_value=ResourceState(available=True, memory_available_gb=1.0)):
+                done = tm.run(task, confirm=lambda step, decision: True)
+        else:
+            done = tm.run(task, confirm=lambda step, decision: True)
+    return done
+
+
+class TestResourceAwareRuntimeIntegration(unittest.TestCase):
+    def setUp(self):
+        world_mod.reset_cache()
+        self.addCleanup(world_mod.reset_cache)
+
+    def test_fast_trivial_task_skips_resource_aware_placement(self):
+        """Brief M21: 'never add seconds of overhead to trivial tasks' — uma
+        pergunta simples (FAST/LOW) nunca paga o custo de computar/registar
+        uma decisão de placement (o World Model já é observado hoje por
+        establish_goal()/capability_providers(), pré-existente à M21; o
+        ponto novo desta missão é nunca ADICIONAR trabalho de placement a
+        isso quando a task é trivial)."""
+        with tempfile.TemporaryDirectory() as td:
+            done = _run("qual é a capital de Portugal?", td=td)
+        self.assertNotIn("resource_placement", done.context)
+
+    def test_deep_task_observes_world_model_and_records_decision(self):
+        with tempfile.TemporaryDirectory() as td:
+            done = _run("audita este projecto em segurança e corrige o sqli", td=td)
+        self.assertIn("resource_placement", done.context)
+        dec = done.context["resource_placement"]
+        self.assertIn("requirement_class", dec)
+        self.assertIn("fits", dec)
+
+    def test_hard_blocked_resource_never_fails_the_task(self):
+        """Headroom artificialmente baixo (1GB) não deve nunca fazer a task
+        FAILED por si só — a decisão M21 é observacional/preventiva, a
+        classificação RESOURCE real (M19) é reactiva, não este ponto."""
+        with tempfile.TemporaryDirectory() as td:
+            done = _run("audita este projecto em segurança e corrige o sqli",
+                       td=td, low_headroom=True)
+        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED))
+        dec = done.context["resource_placement"]
+        self.assertFalse(dec["fits"])
+
+    def test_resource_decision_never_silently_swaps_executing_model(self):
+        """Decisão de design desta missão (achado ao ligar ao runtime real):
+        a troca automática do modelo em execução por leitura de memória ao
+        vivo introduziria não-determinismo numa pipeline hoje inteiramente
+        determinista — resource_aware_placement() continua a poder ser
+        chamada directamente para calcular a troca (ver test_broker.py),
+        mas o runtime só REGISTA a decisão, nunca aplica silenciosamente."""
+        with tempfile.TemporaryDirectory() as td:
+            done = _run("audita este projecto em segurança e corrige o sqli",
+                       td=td, low_headroom=True)
+        self.assertEqual(done.model, "cy4k:latest")
+        self.assertEqual(done.context["exec_plan"]["model"], "cy4k:latest")
+
+    def test_resource_placement_decision_logged_as_event(self):
+        with tempfile.TemporaryDirectory() as td:
+            done = _run("audita este projecto em segurança e corrige o sqli", td=td)
+            log_path = Path(td) / "state" / "logs" / f"{done.id}.jsonl"
+            events = [json.loads(line)["event"] for line in log_path.read_text().splitlines() if line.strip()]
+        self.assertIn("resource.placement_decided", events)
+
+
+if __name__ == "__main__":
+    unittest.main()

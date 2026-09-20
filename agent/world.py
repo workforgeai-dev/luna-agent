@@ -20,7 +20,15 @@ conhecimento (auditoria M11 Fase 0). Estado efémero, com proveniência e
 frescura em cada facto; NUNCA escreve em agent/memory.py — World State
 ("UM790 está online") não é Memory ("este projecto usa Python"), mesma
 fronteira que a M10 já estabeleceu entre Cognitive State e Memory (Fase 2).
-"""
+
+Estado de recursos (missão M21): `MachineState.resources` observa
+agent/resources.py::read_local_resources() SÓ para a máquina local
+("LAPTOP") — dentro do MESMO ciclo READ→CACHE→USE→EXPIRE desta função
+(`snapshot()`), nunca um segundo poller. UM790 não tem sonda viva (nenhuma
+infra de execução remota ligada nesta missão — ver
+docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md); o seu `resources` fica None
+(UNKNOWN), nunca inferido do estado dos serviços de conhecimento que já
+reporta (QDRANT/SPARSE/RERANK são saúde de serviço, não headroom)."""
 from __future__ import annotations
 
 import time
@@ -55,9 +63,13 @@ class MachineState:
     services: list[str] = field(default_factory=list)
     source: str = "doctor"
     observed_at: float = 0.0
+    # M21: None = UNKNOWN (sem sonda para esta máquina — ver docstring do
+    # módulo). Nunca confundido com ResourceState(available=False), que
+    # significa "sonda correu mas falhou" — aqui nem sequer há sonda.
+    resources: Any = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return asdict(self)  # asdict() já recursa em ResourceState (dataclass)
 
 
 @dataclass
@@ -112,6 +124,7 @@ def snapshot(config, *, force_refresh: bool = False) -> WorldSnapshot:
         return _cache
     from .doctor import run_checks, installed_models
     from .knowledge import redact_secrets
+    from .resources import read_local_resources
     checks = run_checks(config)
     # Fase 21 (privacy): o snapshot fica em cache no processo e pode acabar
     # em --verbose/logs — mesma redacção defensiva que a M10 já aplicou ao
@@ -121,9 +134,13 @@ def snapshot(config, *, force_refresh: bool = False) -> WorldSnapshot:
     services = {c.name: ServiceState(id=c.name, state=c.state, detail=redact_secrets(c.detail),
                                      source="doctor", observed_at=now)
                for c in checks}
+    # M21: só a máquina local tem sonda de recursos (agent/resources.py);
+    # UM790 fica resources=None (UNKNOWN) — ver docstring do módulo.
+    local_resources = read_local_resources(working_directory=str(getattr(config, "state_root", ".")))
     machines = {mid: MachineState(id=mid, availability=_machine_availability(services, svc_ids),
                                   services=[s for s in svc_ids if s in services],
-                                  source="doctor", observed_at=now)
+                                  source="doctor", observed_at=now,
+                                  resources=local_resources if mid == "LAPTOP" else None)
                for mid, svc_ids in _MACHINE_SERVICES.items()}
     snap = WorldSnapshot(services=services, machines=machines,
                          installed_models=installed_models(config), observed_at=now,

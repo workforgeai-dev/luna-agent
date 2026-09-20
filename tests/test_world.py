@@ -111,6 +111,55 @@ class TestSnapshot(unittest.TestCase):
         self.assertTrue(snap.to_dict()["stale"])
 
 
+class TestResourceState(unittest.TestCase):
+    """Missão M21: MachineState.resources — só a máquina local tem sonda
+    (agent/resources.py); UM790 fica sempre UNKNOWN (None), nunca inferido
+    do estado dos serviços de conhecimento que já reporta."""
+    def setUp(self):
+        reset_cache()
+        self.addCleanup(reset_cache)
+
+    def test_laptop_gets_resource_state_um790_stays_unknown(self):
+        from agent.resources import ResourceState
+        fake = ResourceState(available=True, cpu_count=8, memory_available_gb=20.0)
+        with mock.patch("agent.doctor.run_checks", return_value=_checks()), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.resources.read_local_resources", return_value=fake):
+            snap = snapshot(_cfg())
+        self.assertEqual(snap.machines["LAPTOP"].resources.memory_available_gb, 20.0)
+        self.assertIsNone(snap.machines["UM790"].resources)
+
+    def test_resource_read_failure_is_unknown_not_zero(self):
+        from agent.resources import ResourceState
+        with mock.patch("agent.doctor.run_checks", return_value=_checks()), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.resources.read_local_resources", return_value=ResourceState(available=False)):
+            snap = snapshot(_cfg())
+        self.assertFalse(snap.machines["LAPTOP"].resources.available)
+        self.assertIsNone(snap.machines["LAPTOP"].resources.memory_available_gb)
+
+    def test_to_dict_serializes_nested_resource_state(self):
+        from agent.resources import ResourceState
+        fake = ResourceState(available=True, memory_available_gb=12.5)
+        with mock.patch("agent.doctor.run_checks", return_value=_checks()), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.resources.read_local_resources", return_value=fake):
+            snap = snapshot(_cfg())
+        d = snap.machines["LAPTOP"].to_dict()
+        self.assertEqual(d["resources"]["memory_available_gb"], 12.5)
+        self.assertIsNone(snap.machines["UM790"].to_dict()["resources"])
+
+    def test_resource_probe_reuses_same_cache_never_a_second_ttl(self):
+        from agent.resources import ResourceState
+        fake = ResourceState(available=True, memory_available_gb=10.0)
+        with mock.patch("agent.doctor.run_checks", return_value=_checks()), \
+             mock.patch("agent.doctor.installed_models", return_value=[]), \
+             mock.patch("agent.resources.read_local_resources", return_value=fake) as rlr:
+            snapshot(_cfg(ttl=999))
+            snapshot(_cfg(ttl=999))
+        self.assertEqual(rlr.call_count, 1, "mesmo TTL do World Model — nunca um 2º poller")
+
+
 class _FakeCatalog:
     def __init__(self, models):
         self.models = models

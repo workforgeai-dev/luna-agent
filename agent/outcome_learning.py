@@ -133,9 +133,19 @@ def build_outcome_record(task, *, trust: str) -> dict:
     from . import execution_controller as execctl
     from . import failure_intelligence as fi
     planning = (task.context.get("planning") or {}) if isinstance(task.context, dict) else {}
+    exec_plan = (task.context.get("exec_plan") or {}) if isinstance(task.context, dict) else {}
+    resource_placement = (task.context.get("resource_placement") or {}) if isinstance(task.context, dict) else {}
     ex_state = execctl.state(task)
-    repairs = fi.state(task).get("repairs", []) if isinstance(task.context, dict) else []
+    fi_state = fi.state(task) if isinstance(task.context, dict) else {}
+    repairs = fi_state.get("repairs", [])
     validated_repairs = [r for r in repairs if r.get("outcome") in ("REPAIR_CONFIRMED", "REPAIR_SUPPORTED")]
+    # lê o diagnóstico JÁ feito por _on_step_failure() (spec real, ver
+    # classify_failure()) — nunca reclassifica aqui com spec=None, que
+    # devolveria sempre "TOOL" (achado ao desenhar este campo: spec=None
+    # faz classify_failure() retornar cedo, nunca chegando ao regex de
+    # RESOURCE) e mascararia todas as falhas de recurso reais.
+    resource_failure = any(d.get("failure_class") == "RESOURCE"
+                           for d in fi_state.get("diagnoses", {}).values())
     latency = None
     if task.started_at and task.finished_at:
         latency = round(task.finished_at - task.started_at, 3)
@@ -147,6 +157,17 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "skill_id": planning.get("skill_id", ""),
         "skill_action": planning.get("skill_action", ""),
         "model": task.model or "",
+        # missão M21: primeiro sinal REAL de desfecho por placement — M20
+        # (docs/LUNA-OUTCOME-LEARNING.md, LIMITATIONS) explicitamente não
+        # tinha consumidor para isto. `placement` é o LABEL do broker
+        # (LOCAL/REMOTE_CANDIDATE/PARALLEL_CANDIDATE, ver agent/broker.py::
+        # Plan) — nesta missão só LOCAL corresponde a execução real (decisão
+        # do utilizador de não ligar um 2º placement vivo), mas o campo
+        # regista o que foi PLANEADO, não uma promessa de execução remota.
+        "placement": exec_plan.get("placement", ""),
+        "resource_class": resource_placement.get("requirement_class", ""),
+        "resource_downgraded": bool(resource_placement.get("downgraded", False)),
+        "resource_failure": resource_failure,
         "verification_level": planning.get("verification_level", ""),
         "replans": len(planning.get("history", [])),
         "consecutive_failures_peak": ex_state.get("total_failures", 0),
@@ -362,4 +383,41 @@ def skill_learning_adjustment(task, *, skill_id: str, route, store, config) -> t
     if profile["success_rate"] <= 0.5 - min_effect:
         explanation["decision"] = "FAVOR_BASELINE"
         return "FAVOR_BASELINE", explanation
+    return None, explanation
+
+
+def placement_learning_preference(task, *, route, resource_class: str, store, config) -> tuple[Optional[str], Optional[dict]]:
+    """Missão M21 — fecha o gap que M20 deixou explícito em LIMITATIONS
+    ("TOOL/PLACEMENT LEARNING: não implementado"). Devolve (placement
+    preferido | None, explicação): SOFT PREFERENCE apenas — nunca aprova
+    migração real (isso é agent/broker.py::migration_gate(), que nesta
+    missão devolve sempre approved=False por não haver 2º placement vivo) e
+    NUNCA vence um HARD CONSTRAINT de agent/broker.py::
+    resource_aware_placement() (memória insuficiente AGORA vence sempre um
+    histórico bom — brief: "historical UM790 performance good but current
+    insufficient memory must not force UM790"). Compara desfechos por
+    placement no MESMO contexto (domain+resource_class) — nunca cria um
+    "melhor placement" global; exige gate SUPPORTED/STRONG e ICs de Wilson
+    NÃO sobrepostos dos dois lados (mesmo rigor de classify_effect_claim()),
+    nunca "o que tem taxa mais alta" sem base estatística."""
+    if store is None:
+        return None, None
+    project_id = getattr(task, "project", "") or ""
+    if not project_id:
+        return None, None
+    filters_base = {"domain": route.intent, "resource_class": resource_class}
+    profiles = {p: aggregate(store, project_id, filters={**filters_base, "placement": p}, config=config)
+               for p in ("LOCAL", "REMOTE_CANDIDATE", "PARALLEL_CANDIDATE")}
+    explanation = {"dimension": "placement", "context": filters_base, "profiles": profiles}
+    candidates = [(p, prof) for p, prof in profiles.items() if prof["gate"] in ("SUPPORTED", "STRONG")]
+    if len(candidates) < 2:
+        return None, explanation
+    ranked = sorted(candidates, key=lambda pc: pc[1]["success_rate"], reverse=True)
+    best, second = ranked[0], ranked[1]
+    min_effect = getattr(config, "outcome_learning_min_effect", 0.15)
+    lo_best, _hi_best = best[1]["ci"]
+    _lo_second, hi_second = second[1]["ci"]
+    if best[1]["success_rate"] - second[1]["success_rate"] >= min_effect and lo_best > hi_second:
+        explanation["decision"] = best[0]
+        return best[0], explanation
     return None, explanation

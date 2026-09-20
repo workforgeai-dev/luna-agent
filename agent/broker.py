@@ -28,10 +28,25 @@ exec_class (NOVO, missão §22/§23):
                utilizável (fila local de jobs, agent/jobs.py).
 
 Determinístico e offline (sem LLM router): decisão ~0ms, auditável por teste.
-"""
+
+RESOURCE-AWARE PLACEMENT (missão M21): `decide()` continua PURA/0-I/O —
+NUNCA lê recursos. `resource_aware_placement()` é uma segunda função pura,
+separada, que recebe um `Plan` já decidido MAIS um WorldSnapshot já
+observado pelo chamador (runtime.py faz o I/O via agent/world.py::
+snapshot(), o mesmo cache/TTL de sempre) e decide se o MODELO escolhido cabe
+no headroom actual — nunca decide capability, nunca troca de placement por
+si (LOCAL continua a única máquina de execução real nesta missão: decisão
+explícita do utilizador de não ligar `experiments/media-worker-um790/` a
+`agent/` core — ver docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md, LIMITATIONS).
+Falta de memória conhecida é HARD CONSTRAINT (nunca ultrapassada); dentro
+disso, trocar para um modelo mais leve da MESMA capability é SOFT
+PREFERENCE — nunca aplicada quando o modelo foi pinado explicitamente pelo
+operador (`model_explicit=True`, ver `agent/catalog.py::
+model_overrides_from_catalog()`)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Optional
 
 from .routing import Route
 
@@ -146,3 +161,147 @@ def decide(route: Route, *, general: str, security: str,
     return Plan(mode=mode, model=model, placement=placement, agents=agents,
                 capabilities=caps, reason=reason,
                 exec_class=exec_class_for(intent, mode, surface))
+
+
+# ---------------------------------------------------------------------------
+# RESOURCE-AWARE PLACEMENT (missão M21) — ver docstring do módulo. Nunca
+# chamado por decide() nem de dentro dele; sempre uma segunda chamada
+# explícita do runtime, DEPOIS de decide() e DEPOIS de observar o World
+# Model (I/O sempre no chamador, nunca aqui).
+# ---------------------------------------------------------------------------
+_STATUS_TIERS = ("PRIMARY", "SECONDARY", "SPECIALIST")
+
+
+@dataclass
+class PlacementDecision:
+    model: str                    # modelo final (pode ter sido rebaixado por falta de headroom)
+    requirement_class: str        # LOW | MODERATE | HIGH (agent/resources.py::REQUIREMENT_CLASS)
+    fits: Optional[bool]          # None = UNKNOWN (sem leitura de recursos ou modelo fora do catálogo)
+    hard_blocked: bool            # True = falta memória conhecida e nenhum alternativo da mesma capability cabe
+    downgraded: bool              # True = modelo trocado por um mais leve da MESMA capability (soft preference)
+    reason: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def requirement_class_for(plan: Plan) -> str:
+    """Categoria GROSSEIRA de recurso da TASK (brief M21: nunca inventar um
+    nº exacto de GB por task) — a partir só de campos que o Plan já tem,
+    nunca uma segunda estimativa de complexidade. MEDIA e PARALLEL_CANDIDATE
+    (>=3 capabilities compostas em DEEP) são as únicas formas conhecidas de
+    carga pesada nesta plataforma; DEEP simples é moderado; FAST é leve."""
+    if plan.exec_class == "MEDIA" or plan.placement == "PARALLEL_CANDIDATE":
+        return "HIGH"
+    if plan.mode == "DEEP":
+        return "MODERATE"
+    return "LOW"
+
+
+def _lighter_alternative(models: list[dict], capability: str, *, exclude_id: str,
+                         max_memory_gb: float) -> Optional[dict]:
+    """Réplica LOCAL da ordem PRIMARY->SECONDARY->SPECIALIST de
+    ModelCatalog.for_capability() (que devolve só o MELHOR, nunca uma
+    lista) — precisamos de iterar candidatos até encontrar um que caiba,
+    nunca o primeiro cego. EXPERIMENTAL fica de fora por omissão, mesma
+    postura conservadora do catálogo ('nunca por acidente')."""
+    cap = capability.upper()
+    for tier in _STATUS_TIERS:
+        for m in models:
+            if m["id"] == exclude_id or m["status"] != tier:
+                continue
+            if cap not in [c.upper() for c in m["capabilities"]]:
+                continue
+            mem = m.get("memory_gb")
+            if mem is not None and mem <= max_memory_gb:
+                return m
+    return None
+
+
+def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
+                             model_explicit: bool = False) -> PlacementDecision:
+    """Extensão PURA sobre um Plan já decidido — recebe o WorldSnapshot já
+    observado pelo chamador (nunca observa de novo aqui: um único ponto de
+    leitura por decisão, o mesmo TTL de agent/world.py::snapshot()).
+
+    HARD CONSTRAINT: memória mínima conhecida insuficiente para o modelo
+    escolhido. Só troca entre modelos da MESMA capability (plan.capabilities)
+    — nunca muda de capability, nunca escolhe outro placement, nunca usa
+    headroom como razão para ignorar uma capability em falta (o inverso
+    disso nunca acontece aqui: esta função não decide capability).
+
+    model_explicit=True (operador pinou o modelo via --model/ENV, ver
+    agent/catalog.py::model_overrides_from_catalog()): NUNCA troca
+    silenciosamente — hard_blocked=True com o modelo original intacto; o
+    chamador decide (falhar claramente ou avançar com aviso), nunca move
+    trabalho para um modelo diferente do que o operador pediu.
+
+    Sem leitura fiável de recursos (snapshot sem MachineState.resources,
+    resources.available=False, ou modelo fora do catálogo): fits=None
+    (UNKNOWN) — decisão original do broker mantida intacta, NUNCA tratado
+    como "cabe" nem "não cabe" (nunca inventar escassez nem abundância)."""
+    from .catalog import ModelCatalog
+    req_class = requirement_class_for(plan)
+    reserve_gb = float(getattr(config, "resource_headroom_reserve_gb", 4.0)) if config is not None else 4.0
+
+    laptop = snap.machines.get("LAPTOP") if hasattr(snap, "machines") else None
+    resources = getattr(laptop, "resources", None) if laptop is not None else None
+    available_gb = getattr(resources, "memory_available_gb", None) if resources is not None else None
+
+    cat = catalog or ModelCatalog()
+    entry = next((m for m in cat.models if m["id"] == plan.model), None)
+    needed_gb = entry.get("memory_gb") if entry else None
+
+    if available_gb is None or needed_gb is None:
+        return PlacementDecision(
+            model=plan.model, requirement_class=req_class, fits=None,
+            hard_blocked=False, downgraded=False,
+            reason="sem leitura fiável de recursos ou modelo fora do catálogo — UNKNOWN, decisão original mantida")
+
+    fits = (available_gb - reserve_gb) >= needed_gb
+    if fits:
+        return PlacementDecision(
+            model=plan.model, requirement_class=req_class, fits=True,
+            hard_blocked=False, downgraded=False,
+            reason=f"headroom suficiente ({available_gb:.1f}GB - {reserve_gb:.1f}GB reserva >= {needed_gb}GB)")
+
+    if model_explicit:
+        return PlacementDecision(
+            model=plan.model, requirement_class=req_class, fits=False,
+            hard_blocked=True, downgraded=False,
+            reason=f"modelo pinado explicitamente ({plan.model}) não cabe no headroom actual — nunca trocado silenciosamente")
+
+    max_gb = available_gb - reserve_gb
+    for cap in plan.capabilities:
+        alt = _lighter_alternative(cat.models, cap, exclude_id=plan.model, max_memory_gb=max_gb)
+        if alt is not None:
+            return PlacementDecision(
+                model=alt["id"], requirement_class=req_class, fits=True,
+                hard_blocked=False, downgraded=True,
+                reason=(f"{plan.model} não cabia ({needed_gb}GB > headroom disponível) — "
+                       f"rebaixado para {alt['id']} ({alt['memory_gb']}GB) na mesma capability {cap}"))
+
+    return PlacementDecision(
+        model=plan.model, requirement_class=req_class, fits=False,
+        hard_blocked=True, downgraded=False,
+        reason=f"{plan.model} não cabe no headroom actual ({needed_gb}GB necessários) e nenhum alternativo da mesma capability cabe")
+
+
+def migration_gate(task, *, destination: str = "") -> dict:
+    """Portão de segurança para migração de placement (brief M21). Decisão
+    explícita do utilizador nesta missão: não existe uma segunda infra de
+    execução ligada a `agent/` core (`experiments/media-worker-um790/` fica
+    prototype isolado — ver docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md,
+    LIMITATIONS). Por isso esta função NUNCA aprova migração real hoje —
+    devolve sempre approved=False — mas a lógica de segurança real (M18:
+    nunca reexecutar um efeito PREPARED-mas-não-COMMITTED noutro lado) já
+    corre e é testada, para que a FORMA da decisão já exista quando/se uma
+    segunda infra for ligada numa missão futura, sem fingir uma capacidade
+    que não existe agora."""
+    for step in getattr(task, "steps", None) or []:
+        txn = getattr(step, "transaction", None) or {}
+        if txn.get("prepared") and txn.get("committed") is None:
+            return {"approved": False, "destination": destination,
+                   "reason": f"passo {step.n}: transacção PREPARED sem COMMIT — estado ambíguo, "
+                             f"nunca replay directo noutro placement (M18)"}
+    return {"approved": False, "destination": destination, "reason": "no_live_second_placement"}

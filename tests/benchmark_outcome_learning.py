@@ -249,21 +249,26 @@ def _cat_repair():
 _case("F.RepairLearningSubordinateToCurrentStateValidation", _cat_repair)
 
 
-# G. TOOL/PLACEMENT — âmbito FORA desta iteração, DOCUMENTADO: nenhum campo
-# de identidade de tool nem de placement existe no registo (broker.py::
-# decide() é deliberadamente puro/sem estado; ver docs/LUNA-OUTCOME-LEARNING.md
-# secção LIMITATIONS) — este teste confirma que o registo continua MÍNIMO
-# (só tool_calls, uma contagem, nunca uma lista de tools/placements por task,
-# que seria dimensão especulativa sem consumidor) ----------------------------
+# G. TOOL/PLACEMENT — TOOL continua FORA do âmbito (sem identidade de tool
+# por task, só a contagem bounded tool_calls); PLACEMENT deixou de estar
+# fora do âmbito na missão M21, que fechou o gap aqui documentado
+# (agent/broker.py::Plan.placement passa a ser agregável pelo MESMO
+# aggregate() genérico, ver agent/outcome_learning.py::
+# placement_learning_preference() e docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md)
+# — este teste confirma que TOOL continua deliberadamente ausente (nunca
+# uma lista de tools por task, dimensão especulativa sem consumidor) e que
+# PLACEMENT/resource_class agora existem, sempre como STRING/campo escalar,
+# nunca uma lista/estrutura nova. ---------------------------------------
 def _cat_tool_placement_scoped_out():
     t = _completed(trust_hint="success")
     record = ol.build_outcome_record(t, trust="VERIFIED_SUCCESS")
-    no_tool_identity_field = "tool" not in record and "tools" not in record and "placement" not in record
+    no_tool_identity_field = "tool" not in record and "tools" not in record
     has_bounded_count_only = isinstance(record["tool_calls"], int)
-    return no_tool_identity_field and has_bounded_count_only
+    placement_field_exists_m21 = "placement" in record and "resource_class" in record
+    return no_tool_identity_field and has_bounded_count_only and placement_field_exists_m21
 
 
-_case("G.ToolPlacementLearningScopedOutObservationalOnly", _cat_tool_placement_scoped_out)
+_case("G.ToolScopedOutPlacementLearningAddedInM21", _cat_tool_placement_scoped_out)
 
 
 # H. MODEL — campo `model` existe e é agregável (observacional; nunca

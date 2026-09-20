@@ -223,6 +223,43 @@ class TestBuildOutcomeRecord:
         assert rec["repair_used"] is True
         assert rec["repair_strategies"] == ["RETRY"]
 
+    # -- missão M21: placement/resource_class -------------------------------
+    def test_placement_and_resource_class_default_empty_without_exec_plan(self):
+        t = make_task()
+        t.status = TaskState.FAILED
+        rec = ol.build_outcome_record(t, trust="VERIFIED_PARTIAL")
+        assert rec["placement"] == ""
+        assert rec["resource_class"] == ""
+        assert rec["resource_downgraded"] is False
+        assert rec["resource_failure"] is False
+
+    def test_placement_read_from_exec_plan(self):
+        t = make_completed_task(trust_hint="success")
+        t.context["exec_plan"] = {"placement": "REMOTE_CANDIDATE"}
+        rec = ol.build_outcome_record(t, trust="VERIFIED_SUCCESS")
+        assert rec["placement"] == "REMOTE_CANDIDATE"
+
+    def test_resource_class_and_downgraded_read_from_resource_placement(self):
+        t = make_completed_task(trust_hint="success")
+        t.context["resource_placement"] = {"requirement_class": "HIGH", "downgraded": True}
+        rec = ol.build_outcome_record(t, trust="VERIFIED_SUCCESS")
+        assert rec["resource_class"] == "HIGH"
+        assert rec["resource_downgraded"] is True
+
+    def test_resource_failure_true_only_when_diagnosis_says_resource(self):
+        from agent import failure_intelligence as fi
+        t = make_completed_task(trust_hint="failure")
+        fi.state(t)["diagnoses"] = {"1": {"failure_class": "RESOURCE", "status": "FACT"}}
+        rec = ol.build_outcome_record(t, trust="VERIFIED_FAILURE")
+        assert rec["resource_failure"] is True
+
+    def test_resource_failure_false_for_other_failure_classes(self):
+        from agent import failure_intelligence as fi
+        t = make_completed_task(trust_hint="failure")
+        fi.state(t)["diagnoses"] = {"1": {"failure_class": "INFRASTRUCTURE", "status": "FACT"}}
+        rec = ol.build_outcome_record(t, trust="VERIFIED_FAILURE")
+        assert rec["resource_failure"] is False
+
 
 class TestSupersedePreservesMeta:
     """Achado do verifier M20: promote() no ramo SUPERSEDE tinha de encaminhar
@@ -558,3 +595,84 @@ class TestSkillLearningAdjustment:
         action, expl = ol.skill_learning_adjustment(probe, skill_id="skill-3", route=FakeRoute("GENERAL"),
                                                      store=store, config=FakeConfig())
         assert action is None
+
+
+class TestPlacementLearningPreference:
+    """Missão M21 — fecha o gap que M20 deixou explícito em LIMITATIONS
+    ("TOOL/PLACEMENT LEARNING: não implementado"). SOFT PREFERENCE apenas:
+    nunca aprova migração real (isso é agent/broker.py::migration_gate()) e
+    nunca vence um HARD CONSTRAINT actual (isso é
+    agent/broker.py::resource_aware_placement()) — testado aqui só como
+    sinal PURO de agregação, com dados sintéticos (nesta plataforma real só
+    LOCAL tem execução ao vivo, ver docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md)."""
+
+    @staticmethod
+    def _record(project, *, placement, resource_class, trust_hint, domain="RESEARCH"):
+        t = make_completed_task(trust_hint=trust_hint, project=project, domain=domain)
+        t.context["exec_plan"] = {"placement": placement}
+        t.context["resource_placement"] = {"requirement_class": resource_class}
+        return t
+
+    def test_store_none_is_none(self):
+        t = make_task()
+        pref, expl = ol.placement_learning_preference(t, route=FakeRoute(), resource_class="LOW",
+                                                       store=None, config=FakeConfig())
+        assert pref is None and expl is None
+
+    def test_no_project_is_none(self):
+        t = make_task(project="")
+        pref, expl = ol.placement_learning_preference(t, route=FakeRoute(), resource_class="LOW",
+                                                       store=FakeMemoryStore(), config=FakeConfig())
+        assert pref is None and expl is None
+
+    def test_insufficient_data_returns_none(self):
+        store = FakeMemoryStore()
+        project = "proj-placement-thin"
+        t = self._record(project, placement="LOCAL", resource_class="MODERATE", trust_hint="success")
+        ol.record_outcome(t, store)
+        probe = make_task(project=project)
+        pref, expl = ol.placement_learning_preference(probe, route=FakeRoute("RESEARCH"),
+                                                       resource_class="MODERATE",
+                                                       store=store, config=FakeConfig())
+        assert pref is None
+        assert all(p["gate"] == "INSUFFICIENT_DATA" for p in expl["profiles"].values())
+
+    def test_clearly_better_placement_with_non_overlapping_ci_is_preferred(self):
+        store = FakeMemoryStore()
+        project = "proj-placement-clear"
+        for _ in range(30):
+            ol.record_outcome(self._record(project, placement="LOCAL", resource_class="MODERATE",
+                                           trust_hint="success"), store)
+        for i in range(30):
+            hint = "success" if i < 10 else "failure"
+            ol.record_outcome(self._record(project, placement="REMOTE_CANDIDATE",
+                                           resource_class="MODERATE", trust_hint=hint), store)
+        probe = make_task(project=project)
+        pref, expl = ol.placement_learning_preference(probe, route=FakeRoute("RESEARCH"),
+                                                       resource_class="MODERATE",
+                                                       store=store, config=FakeConfig())
+        assert pref == "LOCAL"
+        assert expl["decision"] == "LOCAL"
+
+    def test_never_reads_latency(self):
+        """Mesma disciplina QUALITY VS LATENCY de team_learning_adjustment()."""
+        import inspect
+        src = inspect.getsource(ol.placement_learning_preference)
+        assert "latency" not in src
+
+    def test_close_success_rates_return_none(self):
+        store = FakeMemoryStore()
+        project = "proj-placement-close"
+        for i in range(30):
+            hint = "success" if i < 16 else "failure"
+            ol.record_outcome(self._record(project, placement="LOCAL", resource_class="LOW",
+                                           trust_hint=hint), store)
+        for i in range(30):
+            hint = "success" if i < 15 else "failure"
+            ol.record_outcome(self._record(project, placement="REMOTE_CANDIDATE",
+                                           resource_class="LOW", trust_hint=hint), store)
+        probe = make_task(project=project)
+        pref, expl = ol.placement_learning_preference(probe, route=FakeRoute("RESEARCH"),
+                                                       resource_class="LOW",
+                                                       store=store, config=FakeConfig())
+        assert pref is None
