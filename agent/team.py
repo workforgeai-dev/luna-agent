@@ -627,6 +627,11 @@ class TeamCoordinator:
                 role="COORDINATOR", message_type="DECISION",
                 content=f"conflito \"{c['claim'][:100]}\" -> {c['status']}: {c['resolution']}",
                 confidence=0.9 if c["status"] == "RESOLVED" else 0.3))
+            # missão M13 Fase 5: reusa o MESMO conflito do Team Kernel — nunca
+            # um segundo evidence board — como claim epistémico explicável.
+            if isinstance(task.context, dict):
+                from .epistemic import claim_from_team_conflict
+                claim_from_team_conflict(task, c, v.verdict)
         self.rt.progress("team_round", round="verification", status="done")
 
     def _round_synthesizer(self, task: Task, log) -> None:
@@ -646,6 +651,16 @@ class TeamCoordinator:
             task="planning", temperature=0.2)
         team["synthesis"] = result
         task.result = result
+        # missão M13 Fase 3/4/5: mesma ligação do caminho single-agent
+        # (runtime.py::_execute), aqui para a síntese final da equipa —
+        # subject/value idênticos, gated pela mesma lista de capabilities
+        # factuais, sem chamada LLM extra.
+        if isinstance(task.context, dict):
+            from .epistemic import register_answer_claim
+            route = getattr(self.rt, "_exec_route", None)
+            if route is not None:
+                register_answer_claim(task, intent=route.intent, capabilities=route.capabilities,
+                                      subject=task.request, value=result)
         self._publish(task, AgentMessage(role="SYNTHESIZER", message_type="DECISION",
                      content="síntese final produzida", confidence=0.8))
         self.rt.progress("team_round", round="synthesis", status="done")

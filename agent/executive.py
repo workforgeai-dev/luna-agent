@@ -119,20 +119,39 @@ def establish_goal(task, route) -> dict:
     return st
 
 
+# missão M13 Fase 6/7: status epistémico (agent/epistemic.py) do claim da
+# resposta final -> vocabulário de incerteza do Executive (M10). Não é um
+# segundo mecanismo: é a mesma escala (KNOWN/SUPPORTED/INFERRED/UNCERTAIN/
+# UNKNOWN/CONFLICTING) já usada abaixo para o veredicto de validate(), só que
+# mais específica (reflecte se a RESPOSTA em si tem evidência real, não só se
+# os passos correram sem falhar).
+_EPISTEMIC_TO_UNCERTAINTY = {
+    "FACT": "KNOWN", "EVIDENCE_SUPPORTED": "SUPPORTED", "INFERENCE": "INFERRED",
+    "ASSUMPTION": "UNCERTAIN", "UNCERTAIN": "UNCERTAIN", "UNKNOWN": "UNKNOWN",
+    "CONFLICTING": "CONFLICTING",
+}
+
+
 def assess_uncertainty(task) -> str:
     """Missão M10 Fase 10: incerteza estruturada, derivada do que JÁ existe
     (conflitos da equipa, confiança do goal, veredicto de validate()) — nunca
     um número de confiança inventado sem base real. Ordem de severidade:
-    conflito aberto > goal desconhecido > goal ambíguo/pergunta em aberto >
-    veredicto de validação."""
+    conflito aberto (equipa OU epistémico) > goal desconhecido > goal
+    ambíguo/pergunta em aberto > claim epistémico da resposta final (M13,
+    quando existe — mais específico) > veredicto de validate() (fallback)."""
     st = state(task)
     conflicts = (task.context.get("team") or {}).get("conflicts", [])
-    if any(c.get("status") == "OPEN" for c in conflicts):
+    from .epistemic import find_claim
+    answer_claim = find_claim(task, subject=task.request)
+    if (any(c.get("status") == "OPEN" for c in conflicts)
+            or (answer_claim and answer_claim["status"] == "CONFLICTING")):
         return "CONFLICTING"
     if st.get("goal_confidence") == "UNKNOWN":
         return "UNKNOWN"
     if st.get("goal_confidence") == "AMBIGUOUS" or st.get("open_questions"):
         return "UNCERTAIN"
+    if answer_claim:
+        return _EPISTEMIC_TO_UNCERTAINTY.get(answer_claim["status"], "UNCERTAIN")
     verdict = (task.validation or {}).get("verdict", "")
     return {"PASS": "KNOWN", "EXECUTED": "SUPPORTED", "PARTIAL": "INFERRED",
            "FAIL": "UNCERTAIN"}.get(verdict, st.get("uncertainty", "UNKNOWN"))
@@ -356,7 +375,14 @@ def sync_completion_from_task(task) -> None:
         # downgrade anterior.
         if st["completion_state"] == "COMPLETE":
             conflicts = (task.context.get("team") or {}).get("conflicts", [])
-            if any(c.get("status") == "OPEN" for c in conflicts):
+            # missão M13 Fase 7 (final answer gate): uma resposta cuja claim
+            # epistémica ficou CONFLICTING nunca é COMPLETE em silêncio —
+            # mesmo downgrade que já existia para conflitos da equipa, agora
+            # também para o claim da própria resposta final.
+            from .epistemic import find_claim
+            answer_claim = find_claim(task, subject=task.request)
+            if (any(c.get("status") == "OPEN" for c in conflicts)
+                    or (answer_claim and answer_claim["status"] == "CONFLICTING")):
                 st["completion_state"] = "CONFLICTING"
             elif st.get("open_questions"):
                 st["completion_state"] = "UNCERTAIN"

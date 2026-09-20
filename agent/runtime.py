@@ -295,6 +295,21 @@ class AgentRuntime:
                                   **_kw))
             if action.get("done"):
                 task.result = action.get("result", "").strip()
+                # missão M13 Fase 2/3/4: a resposta final entra epistemicamente
+                # como MODEL_INFERENCE (nunca FACT sozinha, claim_from_llm já
+                # garante isso) e ganha evidência das fontes RAG/memória/
+                # documento já recolhidas (task.context['retrieved_sources'],
+                # ContextProvider.gather() na Fase de planeamento) e dos
+                # últimos passos de tool bem-sucedidos — só para capabilities
+                # factuais (RESEARCH/OSINT/SECURITY/DATA/DOCS/STUDY), nunca
+                # para conversa simples/CODING/CONTENT (Fase 6: não avaliar
+                # tudo, só o relevante; sem chamada LLM extra).
+                if isinstance(task.context, dict):
+                    from .epistemic import register_answer_claim
+                    register_answer_claim(
+                        task, intent=self._exec_route.intent,
+                        capabilities=self._exec_route.capabilities,
+                        subject=task.request, value=task.result)
                 break
 
             tool_name = action.get("tool", "")
@@ -421,6 +436,20 @@ class AgentRuntime:
         task.validation = v.to_dict()
         log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
         self.progress("validated", verdict=v.verdict)
+        # missão M13 Fase 1: liga validate() (já a matriz de verificação
+        # existente, nunca reimplementada) ao Epistemic Layer — UM claim por
+        # check, subject scoped ao pedido real (nunca "o software está
+        # correcto" universalmente, só "este check, para este pedido").
+        # Único sítio: validate() corre sempre aqui (single-agent E team,
+        # runtime.py::run() chama isto incondicionalmente), por isso NÃO se
+        # repete em team.py::_round_verifier (que já chama validate() outra
+        # vez por razões próprias — instrumentar os dois duplicaria o mesmo
+        # veredicto em dois claims).
+        if isinstance(task.context, dict):
+            from .epistemic import claim_from_validation
+            for check in v.checks:
+                claim_from_validation(task, check,
+                                      subject=f"{task.request} — {check.get('check', '')}")
 
     def _executor_context(self) -> str:
         """Conhecimento recuperado (MEMÓRIA/DOCUMENTO/RAG), fenced, para injectar no

@@ -124,10 +124,18 @@ def register_claim(task, *, subject: str, value: str = "", evidence_ids=(),
                    valid_from: Optional[float] = None, valid_until: Optional[float] = None) -> dict:
     """Fase 1: status NUNCA é passado directamente por quem chama — é sempre
     recomputado por evaluate_claim() a partir da evidência (Fase 21: nenhum
-    caminho de código pode atribuir FACT a um claim sem evidência real)."""
+    caminho de código pode atribuir FACT a um claim sem evidência real).
+
+    M13 Fase 10/11: `subject`/`value` agora podem vir de produção real
+    (task.request/task.result, texto do utilizador/LLM) em vez de só valores
+    de teste controlados — passam por redact_secrets() pela mesma razão de
+    register_evidence() (defesa em profundidade, nunca persistir uma
+    credencial ecoada por um tool/RAG/LLM)."""
+    from .knowledge import redact_secrets
     st = state(task)
     now = time.time()
-    claim = Claim(id=_new_id("cl", st["claims"]), subject=subject, value=value,
+    claim = Claim(id=_new_id("cl", st["claims"]), subject=redact_secrets(subject),
+                 value=redact_secrets(value),
                  basis=basis, evidence_ids=list(evidence_ids), scope=scope or {},
                  valid_from=valid_from, valid_until=valid_until,
                  observed_at=now, created_at=now)
@@ -327,13 +335,31 @@ def claim_from_validation(task, check: dict, *, subject: str) -> dict:
     UNVERIFIED a FACT/EVIDENCE_SUPPORTED quando `ok` e `level=='content'`
     (verificação independente); `level=='execution'` só sobe a
     EVIDENCE_SUPPORTED (correu sem erro, conteúdo não provado — mesma
-    semântica honesta de agent/validation.py)."""
+    semântica honesta de agent/validation.py).
+
+    Idempotente por subject (M13 Fase 1): validate() pode correr mais que
+    uma vez para a MESMA task (self-review repara e revalida) — uma segunda
+    chamada com um `value` diferente (ex.: FAIL -> PASS depois de reparado)
+    ACTUALIZA a mesma claim em vez de criar uma segunda que contradiria a
+    primeira (seria um falso CONFLICTING: não são dois checks a discordar,
+    é o MESMO check reavaliado depois de uma correcção real, Fase 9)."""
     quality = "PRIMARY_SOURCE" if check.get("level") == "content" else "RELIABLE_SECONDARY"
+    value = "PASS" if check.get("ok") else "FAIL"
+    existing = find_claim(task, subject=subject)
+    if existing:
+        if existing["value"] == value:
+            return existing
+        existing["value"] = value
+        existing["evidence_ids"] = []
+        ev = register_evidence(task, type="DETERMINISTIC_CHECK",
+                               source=f"validation:{check.get('check', '')}",
+                               source_quality=quality,
+                               provenance={"level": check.get("level", ""), "ok": check.get("ok")})
+        return add_evidence_to_claim(task, existing["id"], ev["id"])
     ev = register_evidence(task, type="DETERMINISTIC_CHECK",
                            source=f"validation:{check.get('check', '')}",
                            source_quality=quality,
                            provenance={"level": check.get("level", ""), "ok": check.get("ok")})
-    value = "PASS" if check.get("ok") else "FAIL"
     return register_claim(task, subject=subject, value=value, evidence_ids=[ev["id"]], basis="OBSERVED")
 
 
@@ -350,33 +376,123 @@ def claim_from_llm(task, *, subject: str, value: str, basis: str = "INFERRED") -
     return register_claim(task, subject=subject, value=value, evidence_ids=[ev["id"]], basis=basis)
 
 
-def claim_from_chunk(task, chunk_provenance: dict, *, subject: str, value: str) -> dict:
+def evidence_from_chunk(task, chunk_provenance: dict) -> dict:
     """Fase 3/14: RAG/memória/documento -> evidência, reusando
     Chunk.provenance() directamente (nunca copiado/reinventado). Confiança
     de memória (CONFIRMED/USER_STATED/INFERRED/MODEL_INFERRED, M10) mapeia
-    para source_quality — só um FACTOR, nunca decide o status por si (Fase 4)."""
+    para source_quality — só um FACTOR, nunca decide o status por si (Fase 4).
+    Extraída de claim_from_chunk() na M13 para ser reutilizável quando várias
+    fontes corroboram o MESMO claim (register_answer_claim), sem duplicar
+    esta lógica de classificação."""
     label = chunk_provenance.get("collection", "")
     ev_type = "MEMORY" if chunk_provenance.get("confidence") else (
         "DOCUMENT" if chunk_provenance.get("source_path") else "RAG_RESULT")
     quality = _MEMORY_CONFIDENCE_TO_QUALITY.get(chunk_provenance.get("confidence", ""), "SECONDARY")
-    ev = register_evidence(task, type=ev_type, source=f"{ev_type.lower()}:{label}",
-                           reference=chunk_provenance.get("chunk_id", ""),
-                           source_quality=quality, provenance=dict(chunk_provenance))
+    return register_evidence(task, type=ev_type, source=f"{ev_type.lower()}:{label}",
+                             reference=chunk_provenance.get("chunk_id", ""),
+                             source_quality=quality, provenance=dict(chunk_provenance))
+
+
+def claim_from_chunk(task, chunk_provenance: dict, *, subject: str, value: str) -> dict:
+    ev = evidence_from_chunk(task, chunk_provenance)
     return register_claim(task, subject=subject, value=value, evidence_ids=[ev["id"]], basis="OBSERVED")
+
+
+def evidence_from_tool_result(task, step) -> dict:
+    """Fase 2/15: resultado de tool -> evidência TOOL_RESULT, por REFERÊNCIA
+    ao Step (task_id + índice), nunca copiando Step.output. Extraída de
+    claim_from_tool_result() na M13 pela mesma razão de evidence_from_chunk()."""
+    ok = getattr(step, "ok", None)
+    quality = "PRIMARY_SOURCE" if ok else ("SECONDARY" if ok is None else "UNVERIFIED")
+    return register_evidence(task, type="TOOL_RESULT", source=f"tool:{getattr(step, 'tool', '')}",
+                             reference=f"task:{task.id}#step:{getattr(step, 'n', '')}",
+                             source_quality=quality, provenance={"ok": ok})
 
 
 def claim_from_tool_result(task, step, *, subject: str, value: str) -> dict:
-    """Fase 15: resultado de tool -> evidência TOOL_RESULT, por REFERÊNCIA ao
-    Step (task_id + índice), nunca copiando Step.output. Tool output não
-    altera o truth state directamente: só entra como evidência a favor de UM
-    claim explícito, sempre passado por evaluate_claim() (nunca 'se a tool
-    disse ok, o claim é FACT' sem passar pela agregação)."""
-    ok = getattr(step, "ok", None)
-    quality = "PRIMARY_SOURCE" if ok else ("SECONDARY" if ok is None else "UNVERIFIED")
-    ev = register_evidence(task, type="TOOL_RESULT", source=f"tool:{getattr(step, 'tool', '')}",
-                           reference=f"task:{task.id}#step:{getattr(step, 'n', '')}",
-                           source_quality=quality, provenance={"ok": ok})
+    """Tool output não altera o truth state directamente: só entra como
+    evidência a favor de UM claim explícito, sempre passado por
+    evaluate_claim() (nunca 'se a tool disse ok, o claim é FACT' sem passar
+    pela agregação)."""
+    ev = evidence_from_tool_result(task, step)
     return register_claim(task, subject=subject, value=value, evidence_ids=[ev["id"]], basis="OBSERVED")
+
+
+# Fase 3/4/7 (M13): capabilities cujo output vale a pena avaliar
+# epistemicamente — nunca GENERAL/CONTENT/CODING/PM/OPS/VISION puros (Fase 6:
+# "não executar avaliação epistemológica para todos os tokens de uma
+# conversa", só claims relevantes).
+_FACTUAL_CAPABILITIES = {"RESEARCH", "OSINT", "SECURITY", "DATA", "DOCS", "STUDY"}
+
+
+def register_answer_claim(task, *, intent: str, capabilities, subject: str, value: str,
+                          max_sources: int = 20, max_tool_evidence: int = 5) -> Optional[dict]:
+    """Fase 3/4/7: liga RAG/research (Fase 3) e output do modelo (Fase 4) a
+    UMA claim por task — nunca uma por chunk/frase (Fase 15 do brief: evitar
+    "claim explosion"). `subject` é sempre `task.request` (mesma disciplina
+    do M10: USER WORDING imutável); `value` é a resposta final do LLM, que
+    nunca entra como FACT (claim_from_llm força INFERENCE/ASSUMPTION) — só
+    sobe a EVIDENCE_SUPPORTED/FACT se `task.context['retrieved_sources']`
+    (já recolhido por ContextProvider.gather(), Fase 3) ou os últimos passos
+    de tool bem-sucedidos (Fase 2) tiverem qualidade suficiente.
+
+    Idempotente por desenho (mesmo princípio de
+    executive.py::_register_machine_claims, M12): se a claim já existe com o
+    MESMO value (ex.: _self_review() volta a chamar isto sem o resultado ter
+    mudado), não duplica evidência; só actualiza `value` in-place quando o
+    LLM revê a resposta (mesma claim evolui, nunca um segundo claim
+    "conflituoso" consigo própria — Fase 9). Quando o value MUDA, a evidência
+    antiga é descartada em vez de mantida: evidência RAG/tool associada ao
+    value anterior não pode continuar a "apoiar" um value diferente — a claim
+    revista reconstrói a sua evidência a partir do estado ACTUAL da task,
+    exactamente como uma claim nova."""
+    if not value or not ((intent in _FACTUAL_CAPABILITIES) or (set(capabilities) & _FACTUAL_CAPABILITIES)):
+        return None
+    existing = find_claim(task, subject=subject)
+    if existing and existing["value"] == value:
+        return existing
+    if existing:
+        existing["value"] = value
+        existing["evidence_ids"] = []
+        ev = register_evidence(task, type="MODEL_INFERENCE", source="llm:resposta-revista",
+                               source_quality="UNVERIFIED")
+        add_evidence_to_claim(task, existing["id"], ev["id"])
+        claim = existing
+    else:
+        claim = claim_from_llm(task, subject=subject, value=value, basis="INFERRED")
+    for src in (task.context.get("retrieved_sources") or [])[:max_sources]:
+        ev = evidence_from_chunk(task, src)
+        add_evidence_to_claim(task, claim["id"], ev["id"])
+    recent_ok_steps = [s for s in task.steps if getattr(s, "ok", None)][-max_tool_evidence:]
+    for step in recent_ok_steps:
+        ev = evidence_from_tool_result(task, step)
+        add_evidence_to_claim(task, claim["id"], ev["id"])
+    return state(task)["claims"][claim["id"]]
+
+
+def claim_from_team_conflict(task, conflict: dict, verdict: str) -> dict:
+    """Fase 5: reusa o motor de contradição do Team Kernel
+    (agent/team.py::task.context['team']['conflicts']) — nunca cria um
+    segundo evidence board. Cada conflito que o VERIFIER resolve com
+    validate() (nunca por consenso/votação, mesma regra de
+    team.py::_round_verifier) vira um claim epistémico explicável: subject =
+    o texto do conflito já escrito pelo CRITIC, value = RESOLVED/UNKNOWN
+    (campo `conflict["status"]`, já decidido pelo team.py). Um verdict PASS
+    é tratado como verificação determinística independente (PRIMARY_SOURCE);
+    qualquer outro verdict fica sem evidência qualificada (UNVERIFIED) — "sem
+    evidência suficiente para resolver", tal como o próprio Team Kernel já
+    diz."""
+    quality = "PRIMARY_SOURCE" if verdict == "PASS" else "UNVERIFIED"
+    ev = register_evidence(task, type="DETERMINISTIC_CHECK", source="team:verifier",
+                           source_quality=quality, provenance={"verdict": verdict})
+    subject = f"conflito: {conflict['claim'][:120]}"
+    existing = find_claim(task, subject=subject)
+    if existing:
+        existing["value"] = conflict["status"]
+        existing["evidence_ids"] = []
+        return add_evidence_to_claim(task, existing["id"], ev["id"])
+    return register_claim(task, subject=subject, value=conflict["status"],
+                          evidence_ids=[ev["id"]], basis="OBSERVED")
 
 
 def explain(task, claim_id: str) -> dict:

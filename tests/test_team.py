@@ -796,6 +796,101 @@ class TestTeamRounds(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# Missão M13 Fase 5: Team Kernel -> Epistemic Layer (agent/epistemic.py),
+# reusando findings/conflicts/verification já existentes, nunca um segundo
+# evidence board. Fase 12 do brief M13, itens 8 (team finding -> claim) e
+# 10 (verifier result updates claim).
+# ---------------------------------------------------------------------------
+class TestEpistemicTeamIntegration(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+
+    def test_team_finding_becomes_answer_claim_via_synthesis(self):
+        """8: um "achado da equipa" chega à claim epistémica através da
+        síntese final (_round_synthesizer) — a resposta que o SYNTHESIZER
+        produz a partir dos findings É o que vira claim, mesma disciplina do
+        caminho single-agent (register_answer_claim)."""
+        from agent.epistemic import find_claim, state as epi_state
+        rt, cfg, _ = make_team_runtime(self.td.name, synth_text="Lisboa é a capital",
+                                       capabilities=("RESEARCH",))
+        task = make_task(self.td.name, request="qual a capital de Portugal")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_synthesizer(task, log)
+        claim = find_claim(task, subject=task.request)
+        self.assertIsNotNone(claim)
+        self.assertEqual(claim["value"], "Lisboa é a capital")
+        self.assertEqual(claim["status"], "INFERENCE")   # só LLM, sem evidência RAG/tool aqui
+
+    def test_synthesis_for_non_factual_capability_registers_no_claim(self):
+        from agent.epistemic import state as epi_state
+        rt, cfg, _ = make_team_runtime(self.td.name, synth_text="código corrigido",
+                                       capabilities=("CODING",))
+        task = make_task(self.td.name, request="corrige o bug X")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_synthesizer(task, log)
+        self.assertEqual(epi_state(task)["claims"], {})
+
+    def test_verifier_pass_resolves_conflict_into_fact_claim(self):
+        """10: verifier result updates claim — resolução PASS vira claim
+        FACT (verificação determinística independente, mesma regra do M12)."""
+        from agent.epistemic import state as epi_state
+        critic_json = '[{"message_type":"CONTRADICTION","content":"X vs Y","confidence":0.5}]'
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_critic(task)
+        team = task.context["team"]
+        team["agents"] = [{"role": "VERIFIER", "capability": "CODING"}]
+        with mock.patch("agent.team.validate") as fake_validate:
+            fake_validate.return_value = mock.Mock(
+                verdict="PASS", checks=[], limitations=[],
+                to_dict=lambda: {"verdict": "PASS", "checks": [], "limitations": []})
+            coord._round_verifier(task, log)
+        claims = list(epi_state(task)["claims"].values())
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0]["value"], "RESOLVED")
+        self.assertEqual(claims[0]["status"], "FACT")
+
+    def test_verifier_unresolved_conflict_updates_same_claim_not_a_new_one(self):
+        """Resolver o MESMO conflito duas vezes (ex.: duas rondas de
+        verificação) actualiza a claim existente — nunca cria uma segunda que
+        ficaria CONFLICTING consigo própria."""
+        from agent.epistemic import find_claim, state as epi_state
+        critic_json = '[{"message_type":"CONTRADICTION","content":"X vs Y","confidence":0.5}]'
+        rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+        task = make_task(self.td.name)
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        coord._round_planner(task, log, decide_team(rt._exec_route, rt._broker_plan))
+        coord._round_critic(task)
+        team = task.context["team"]
+        team["agents"] = [{"role": "VERIFIER", "capability": "CODING"}]
+        with mock.patch("agent.team.validate") as fake_validate:
+            fake_validate.return_value = mock.Mock(
+                verdict="FAIL", checks=[], limitations=[],
+                to_dict=lambda: {"verdict": "FAIL", "checks": [], "limitations": []})
+            coord._round_verifier(task, log)
+        team["conflicts"][0]["status"] = "OPEN"     # reabre para uma 2ª ronda
+        with mock.patch("agent.team.validate") as fake_validate:
+            fake_validate.return_value = mock.Mock(
+                verdict="PASS", checks=[], limitations=[],
+                to_dict=lambda: {"verdict": "PASS", "checks": [], "limitations": []})
+            coord._round_verifier(task, log)
+        subject = f"conflito: {team['conflicts'][0]['claim'][:120]}"
+        claim = find_claim(task, subject=subject)
+        self.assertEqual(claim["value"], "RESOLVED")
+        self.assertEqual(claim["status"], "FACT")
+        self.assertEqual(len(epi_state(task)["claims"]), 1, "nunca uma segunda claim para o mesmo conflito")
+
+
+# ---------------------------------------------------------------------------
 # Missão M9 Fase 3/5/6: comunicação estruturada completa (10 tipos), cross-
 # review real do Critic (QUESTION com alvo), deliberação multi-ronda bounded.
 # ---------------------------------------------------------------------------
