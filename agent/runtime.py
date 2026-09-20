@@ -236,6 +236,11 @@ class AgentRuntime:
             # resolvida/lição validada (agent/memory_governance.py).
             from .memory_governance import consider_task_outcome
             consider_task_outcome(task, self.memory_store)
+            # M19: mesmo ponto único — reparações VALIDADAS (REPAIR_CONFIRMED/
+            # REPAIR_SUPPORTED) podem gerar um candidato EPISODIC governado
+            # pelo MESMO pipeline acima; nunca um segundo escritor de memória.
+            from .failure_intelligence import consider_failure_outcomes
+            consider_failure_outcomes(task, self.memory_store)
             # M15 Fase 3/16/19: mesmo ponto único — desfecho real da task
             # reforça/degrada a skill recomendada e, se validada, gera/reforça
             # um candidato. A rota vem de task.context["routed"] (persistida
@@ -462,15 +467,24 @@ class AgentRuntime:
                     from .executive import update_phase
                     update_phase(task, "EXECUTING")
                 continue
-            knowledge = self._executor_context()
-            # task_type do broker: kwarg só quando difere do default — stubs de teste
-            # (fake_next(llm, req, plan, reg, hist)) mantêm a assinatura base
-            _tt = _llm_task_for(self._exec_route.intent)
-            _kw = {"task_type": _tt} if _tt != "planning" else {}
-            action = (next_action(self.llm, task.request, task.plan, self.registry, history,
-                                  knowledge=knowledge, **_kw) if knowledge else
-                      next_action(self.llm, task.request, task.plan, self.registry, history,
-                                  **_kw))
+            # missão M19: uma reparação determinística (RETRY/CORRECT_ARGUMENTS/
+            # REVALIDATE/REFRESH_STATE/ALTERNATIVE_TOOL) já decidida por
+            # _on_step_failure() substitui a chamada ao LLM desta iteração —
+            # a acção corre pelo MESMO caminho de simulate->policy->execute
+            # de qualquer outra (linhas abaixo, inalteradas), nunca um
+            # executor paralelo.
+            from . import failure_intelligence as fi
+            action = fi.consume_pending_repair_action(task) if isinstance(task.context, dict) else None
+            if action is None:
+                knowledge = self._executor_context()
+                # task_type do broker: kwarg só quando difere do default — stubs de teste
+                # (fake_next(llm, req, plan, reg, hist)) mantêm a assinatura base
+                _tt = _llm_task_for(self._exec_route.intent)
+                _kw = {"task_type": _tt} if _tt != "planning" else {}
+                action = (next_action(self.llm, task.request, task.plan, self.registry, history,
+                                      knowledge=knowledge, **_kw) if knowledge else
+                          next_action(self.llm, task.request, task.plan, self.registry, history,
+                                      **_kw))
             if action.get("done"):
                 task.result = action.get("result", "").strip()
                 # missão M13 Fase 2/3/4: a resposta final entra epistemicamente
@@ -505,6 +519,8 @@ class AgentRuntime:
                 task.steps.append(step)
                 history.append(self._hist(step))
                 execctl.record_step_outcome(task, step)
+                from . import failure_intelligence as fi
+                fi.resolve_pending_repair_verification(task, step)
                 self.store.save(task)
                 continue
 
@@ -538,6 +554,9 @@ class AgentRuntime:
                              reason=step.error[:200])
                     task.steps.append(step); history.append(self._hist(step))
                     execctl.record_step_outcome(task, step)
+                    from . import failure_intelligence as fi
+                    fi.resolve_pending_repair_verification(task, step)
+                    self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
                     self.store.save(task)
                     continue
             elif rehearsal == sim.REHEARSAL_UNSUPPORTED:
@@ -566,6 +585,8 @@ class AgentRuntime:
                     log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason=decision.reason)
                 task.steps.append(step); history.append(self._hist(step))
                 execctl.record_step_outcome(task, step)
+                from . import failure_intelligence as fi
+                fi.resolve_pending_repair_verification(task, step)
                 self.store.save(task)
                 continue
 
@@ -596,6 +617,8 @@ class AgentRuntime:
                         log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason="utilizador recusou")
                     task.steps.append(step); history.append(self._hist(step))
                     execctl.record_step_outcome(task, step)
+                    from . import failure_intelligence as fi
+                    fi.resolve_pending_repair_verification(task, step)
                     self.store.save(task)
                     continue
                 log.emit("tool.approved", n=n, tool=tool_name)
@@ -654,6 +677,10 @@ class AgentRuntime:
             task.current_step = len(task.steps)
             history.append(self._hist(step))
             execctl.record_step_outcome(task, step)
+            from . import failure_intelligence as fi
+            fi.resolve_pending_repair_verification(task, step)
+            if not ok:
+                self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
             self.store.save(task)
             # missão M17: checkpoint estruturado numa fronteira significativa
             # (passo real executado, não DENY/SKIPPED triviais) — a
@@ -665,6 +692,47 @@ class AgentRuntime:
 
         if not task.result:
             task.result = f"executados {len([s for s in task.steps if s.status==StepStatus.DONE])} passos."
+
+    def _on_step_failure(self, task: Task, step: Step, *, spec, tctx: ToolContext, log: EventLog) -> None:
+        """Missão M19: ponto único de failure intelligence — classifica,
+        diagnostica (epistémico) e selecciona reparação para um Step que
+        acabou de falhar. NUNCA chamado nos ramos DENY/confirmação recusada/
+        tool desconhecida (ver agent/failure_intelligence.py, secção
+        ORQUESTRAÇÃO) — a fronteira "reparação nunca contorna policy/
+        confirmação" fica garantida por AUSÊNCIA de call site aí, não só por
+        um `if` interno. Reparações leves (RETRY/REVALIDATE/...) ficam
+        prontas para a PRÓXIMA iteração do loop (mesmo caminho policy->
+        simulate->execute de qualquer acção); reparações que mudam a
+        abordagem (MODIFY_PLAN/TEAM_REVIEW) chamam self._replan(), o MESMO
+        mecanismo do M17 — nunca um segundo planeador."""
+        from . import failure_intelligence as fi
+        outcome = fi.after_step_failure(task, step, spec=spec, tctx=tctx, config=self.config)
+        if outcome.get("strategy") == "NONE":
+            return
+        log.emit("failure.diagnosed", n=step.n, tool=step.tool,
+                 failure_class=outcome.get("failure_class", ""), strategy=outcome.get("strategy", ""),
+                 cause_strength=outcome.get("cause_strength", ""), reason=outcome.get("reason", "")[:200])
+        if outcome.get("strategy") == "TEAM_REVIEW":
+            # missão M17 (invariante já testado): task.context['team_mode'] —
+            # o ramo REAL de execução (single-agent vs TeamCoordinator) —
+            # nunca muda a meio de uma task já iniciada; só é lido UMA vez, à
+            # entrada de run(). team_force aqui NUNCA reencaminha esta task
+            # para TeamCoordinator a meio da execução — fica como sinal
+            # durável (planning.team_mode recalculado por _replan() abaixo,
+            # e disponível a um resume/nova task) de que uma causa ambígua
+            # beneficiaria de revisão independente. Honesto: TEAM_REVIEW
+            # nesta task é, na prática, um ESCALATE com esse sinal registado
+            # — nunca finge que uma equipa reviu a falha quando não reviu.
+            task.context["team_force"] = True
+        if outcome.get("strategy") in ("MODIFY_PLAN", "TEAM_REVIEW"):
+            self._replan(task, log, trigger="repair", reason=outcome.get("reason", ""))
+        elif outcome.get("strategy") == "APPLY_COMPENSATION":
+            from . import simulation as sim
+            result = sim.rollback_transaction(
+                step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
+                wd=tctx.working_directory, task=task, confirm=self.confirm)
+            log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),
+                     reason=result.get("reason", "")[:200])
 
     def _replan(self, task: Task, log: EventLog, *, trigger: str, reason: str) -> dict:
         """Missão M17: replaneamento REAL. Recomputa a decisão de estratégia

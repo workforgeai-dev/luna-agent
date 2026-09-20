@@ -44,6 +44,13 @@ class AgentConfig:
     # consecutivas), mesma convenção de env var dos limites acima.
     max_replans: int = int(os.environ.get("AI_MAX_REPLANS", "3"))
     max_consecutive_failures: int = int(os.environ.get("AI_MAX_CONSECUTIVE_FAILURES", "3"))
+    # missão M19: orçamento de reparação POR CAUSA DIAGNOSTICADA — distinto de
+    # max_consecutive_failures (assinatura crua tool:erro[:120]), que nunca
+    # detecta reparações que mudam os ARGUMENTOS a cada tentativa (ex.:
+    # CORRECT_ARGUMENTS) — duas tentativas com args diferentes da MESMA causa
+    # nunca disparariam a estagnação de M17. Ponto de calibração inicial
+    # (2), não um valor empiricamente optimizado — ver docs/LUNA-FAILURE-INTELLIGENCE.md.
+    max_repair_attempts_per_cause: int = int(os.environ.get("AI_MAX_REPAIR_ATTEMPTS", "2"))
     # tecto de threads concorrentes para papéis independentes de UMA equipa
     # (missão M9 Fase 4: SPECIALIST/RESEARCHER/OPERATOR sem dependências entre
     # si, dentro do MESMO processo/Task — não é um segundo scheduler). Baixo

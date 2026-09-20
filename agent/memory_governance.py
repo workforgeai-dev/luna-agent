@@ -274,6 +274,30 @@ def candidate_from_lesson(task, *, failure: str, recovery: str, source: str = "s
         rationale="self-review reparou e revalidou com sucesso (verdict PASS/EXECUTED)")
 
 
+def candidate_from_repair_outcome(task, *, failure_class: str, strategy: str, outcome: str,
+                                  step_n: int, source: str = "system") -> Optional[MemoryCandidate]:
+    """Missão M19: ponte entre agent/failure_intelligence.py e a memória
+    governada — o MESMO gate (dedup/segredo/scope) de qualquer outro
+    candidato, nunca um caminho de escrita paralelo. Só chamado pelo
+    chamador (failure_intelligence.consider_failure_outcomes()) para
+    reparações já REPAIR_CONFIRMED/REPAIR_SUPPORTED — confidence reflecte
+    directamente essa força (nunca CONFIRMED para um outcome só SUPPORTED).
+    Scope de projecto: uma lição de reparação é específica ao comportamento
+    OBSERVADO desta tool+causa neste projecto, nunca generalizada
+    globalmente a partir de uma única instância (brief: "avoid
+    overgeneralisation")."""
+    project_id = getattr(task, "project", "") or ""
+    if not project_id:
+        return None
+    confidence = "CONFIRMED" if outcome == "REPAIR_CONFIRMED" else "USER_STATED"
+    content = (f"Falha '{failure_class}' no passo {step_n} (tool associada) reparada com "
+              f"estratégia '{strategy}'; verificação: {outcome}.")
+    return MemoryCandidate(
+        content=content, project_id=project_id, subject=f"reparação: {failure_class}:{strategy}",
+        type="EPISODIC", source=source, confidence=confidence, scope=Scope.PROJECT,
+        rationale=f"m19 repair outcome={outcome}")
+
+
 def candidate_from_team_decision(task, claim_id: str, *, source: str = "system") -> Optional[MemoryCandidate]:
     """Fase 18: conflito da equipa RESOLVIDO (claim_from_team_conflict, M13)
     -> candidato DECISION, nunca o transcript da equipa inteiro."""
