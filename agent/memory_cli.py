@@ -7,10 +7,13 @@
   ai memory forget    [--project P] <id>
   ai memory invalidate[--project P] <id>
   ai memory purge     [--project P] [--yes]
+  ai memory audit     [--project P]
+  ai memory consolidate [--project P] [--dry-run]
   ai memory health
 
 Comandos mutantes passam por confirmação quando destrutivos. Segredos são rejeitados.
-"""
+`audit`/`consolidate`: M14 — consolidação determinística (dedup/conflito por
+confiança/expiração), invocação SEMPRE explícita, nunca em background."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +23,7 @@ from pathlib import Path
 from .config import AgentConfig
 from .context import default_project_id
 from .knowledge import KnowledgeUnavailable, Scope
-from .memory import CONFIDENCE, SecretRejected, TYPES, build_memory_store
+from .memory import CONFIDENCE, SecretRejected, TYPES, build_memory_store, freshness as _freshness
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -41,7 +44,8 @@ def _store(cfg):
 
 
 def _row(pl: dict) -> str:
-    mark = {"ACTIVE": GRN("●"), "SUPERSEDED": DIM("○"), "INVALIDATED": RED("✗")}.get(pl.get("status"), " ")
+    mark = {"ACTIVE": GRN("●"), "SUPERSEDED": DIM("○"), "INVALIDATED": RED("✗"),
+           "EXPIRED": YEL("⏱")}.get(pl.get("status"), " ")
     return (f"{mark} {DIM(pl.get('mem_id','')[:12]):12} {BOLD(pl.get('type','')):13} "
             f"{DIM(pl.get('confidence','')):13} {pl.get('content','')[:70]}")
 
@@ -71,6 +75,8 @@ def _dispatch(argv) -> int:
     p = sub.add_parser("forget"); p.add_argument("mem_id")
     p = sub.add_parser("invalidate"); p.add_argument("mem_id")
     p = sub.add_parser("purge"); p.add_argument("--yes", action="store_true")
+    sub.add_parser("audit")
+    p = sub.add_parser("consolidate"); p.add_argument("--dry-run", action="store_true")
     sub.add_parser("health")
 
     args = ap.parse_args(argv)
@@ -137,4 +143,27 @@ def _dispatch(argv) -> int:
                 print(DIM("cancelado")); return 0
         n = st.purge(pid)
         print(GRN(f"purga: {n} memórias removidas de {pid}")); return 0
+    if args.cmd == "audit":
+        rows = st.list(pid, status=None, limit=1000)
+        by_status, by_type, fresh_count = {}, {}, {"FRESH": 0, "AGING": 0, "STALE": 0}
+        for pl in rows:
+            by_status[pl.get("status", "?")] = by_status.get(pl.get("status", "?"), 0) + 1
+            by_type[pl.get("type", "?")] = by_type.get(pl.get("type", "?"), 0) + 1
+            fresh_count[_freshness(pl)] = fresh_count.get(_freshness(pl), 0) + 1
+        print(BOLD(f"auditoria de memória · projeto={pid} · {len(rows)} itens"))
+        print(DIM("  por estado: ") + ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())))
+        print(DIM("  por tipo:   ") + ", ".join(f"{k}={v}" for k, v in sorted(by_type.items())))
+        print(DIM("  freshness:  ") + ", ".join(f"{k}={v}" for k, v in fresh_count.items()))
+        return 0
+    if args.cmd == "consolidate":
+        from .memory_governance import consolidate
+        summary = consolidate(st, pid, dry_run=args.dry_run)
+        label = DIM("(dry-run, nada escrito) ") if args.dry_run else ""
+        print(BOLD(f"consolidação {label}· projeto={pid}"))
+        print(f"  expirados: {summary['expired']}  duplicados_invalidados: {summary['duplicates_invalidated']}  "
+              f"conflitos_resolvidos: {summary['conflicts_resolved']}  "
+              f"conflitos_por_resolver: {summary['conflicts_unresolved']}")
+        for d in summary["details"]:
+            print(DIM(f"    {d}"))
+        return 0
     return 2

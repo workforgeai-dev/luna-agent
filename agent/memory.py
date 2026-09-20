@@ -17,12 +17,18 @@ from typing import Optional
 from .knowledge import Chunk, QdrantKnowledge, Scope, looks_secret
 from .qstore import QdrantWriter
 
-# categorias (tipo de memória)
-TYPES = ("FACT", "DECISION", "PREFERENCE", "CONSTRAINT", "PROJECT_STATE", "TODO", "REFERENCE")
+# categorias (tipo de memória). EPISODIC/LESSON: missão M14 — acontecimentos
+# relevantes de tasks (Fase 16) e preparação para aprendizagem procedural
+# futura (Fase 17, NÃO um Skill System ainda).
+TYPES = ("FACT", "DECISION", "PREFERENCE", "CONSTRAINT", "PROJECT_STATE", "TODO", "REFERENCE",
+        "EPISODIC", "LESSON")
 # confiança — nunca converter MODEL_INFERRED em CONFIRMED automaticamente
 CONFIDENCE = ("CONFIRMED", "USER_STATED", "INFERRED", "MODEL_INFERRED")
-# estado — o passado mantém-se com histórico
-ACTIVE, SUPERSEDED, INVALIDATED = "ACTIVE", "SUPERSEDED", "INVALIDATED"
+# estado — o passado mantém-se com histórico. EXPIRED (M14 Fase 12): TTL
+# venceu (agent/memory_governance.py::consolidate()), distinto de INVALIDATED
+# (alguém decidiu que estava errado) e de SUPERSEDED (substituído por algo
+# novo) — a RAZÃO da saída de circulação fica sempre explícita.
+ACTIVE, SUPERSEDED, INVALIDATED, EXPIRED = "ACTIVE", "SUPERSEDED", "INVALIDATED", "EXPIRED"
 
 
 class MemoryError_(RuntimeError):
@@ -45,6 +51,10 @@ class MemoryItem:
     tags: list = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     supersedes: str = ""
+    # M14: chave curta opcional para dedup/conflito por ASSUNTO em vez de só
+    # por semelhança textual (agent/memory_governance.py) — "" para memórias
+    # manuais (`ai memory add`) continua válido, dedup cai para texto.
+    subject: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     expires_at: Optional[float] = None
@@ -53,8 +63,8 @@ class MemoryItem:
         return {"text": self.content, "content": self.content, "project_id": self.project_id,
                 "type": self.type, "source": self.source, "confidence": self.confidence,
                 "scope": self.scope, "status": self.status, "tags": self.tags,
-                "mem_id": self.id, "supersedes": self.supersedes, "trust": "MEMORY",
-                "content_type": self.type, "created_at": self.created_at,
+                "mem_id": self.id, "supersedes": self.supersedes, "subject": self.subject,
+                "trust": "MEMORY", "content_type": self.type, "created_at": self.created_at,
                 "updated_at": self.updated_at, "expires_at": self.expires_at}
 
 
@@ -92,7 +102,8 @@ class MemoryStore:
     def add(self, content: str, *, project_id: str, type: Optional[str] = None,
             source: str = "user", confidence: str = "USER_STATED",
             scope: str = Scope.PROJECT, tags: Optional[list] = None,
-            supersedes: str = "") -> MemoryItem:
+            supersedes: str = "", subject: str = "",
+            expires_at: Optional[float] = None) -> MemoryItem:
         content = content.strip()
         if not content:
             raise MemoryError_("memória vazia")
@@ -104,7 +115,7 @@ class MemoryStore:
         item = MemoryItem(content=content, project_id=project_id,
                           type=(type or classify_type(content)), source=source,
                           confidence=confidence, scope=scope, tags=tags or [],
-                          supersedes=supersedes)
+                          supersedes=supersedes, subject=subject, expires_at=expires_at)
         self.writer.ensure_collection(self.collection)
         vec = self.writer.embed(content)
         self.writer.upsert(self.collection, [{"id": _uuid(item.project_id, item.id), "vector": vec,
@@ -112,7 +123,9 @@ class MemoryStore:
         return item
 
     def supersede(self, old_id: str, new_content: str, *, project_id: str,
-                  type: Optional[str] = None, confidence: str = "USER_STATED") -> MemoryItem:
+                  type: Optional[str] = None, confidence: str = "USER_STATED",
+                  subject: str = "", scope: str = Scope.PROJECT,
+                  tags: Optional[list] = None, expires_at: Optional[float] = None) -> MemoryItem:
         """Nova informação contraditória: marca a antiga SUPERSEDED (histórico) e cria
         a nova a apontar para ela. NÃO apaga o passado."""
         old = self.inspect(old_id, project_id=project_id)
@@ -120,7 +133,8 @@ class MemoryStore:
             raise MemoryError_(f"memória {old_id} não encontrada neste projeto")
         self._set_status(old_id, project_id, SUPERSEDED)
         return self.add(new_content, project_id=project_id, type=type,
-                        confidence=confidence, supersedes=old_id)
+                        confidence=confidence, scope=scope, tags=tags,
+                        supersedes=old_id, subject=subject, expires_at=expires_at)
 
     def forget(self, mem_id: str, *, project_id: str) -> bool:
         if self.inspect(mem_id, project_id=project_id) is None:
@@ -140,6 +154,24 @@ class MemoryStore:
         n = self.writer.count(self.collection, self._proj_filter(project_id))
         self.writer.delete_by_filter(self.collection, self._proj_filter(project_id))
         return n
+
+    def sweep_expired(self, project_id: str) -> int:
+        """M14 Fase 12/14: transições ACTIVE -> EXPIRED para itens cujo TTL
+        (definido na promoção automática, agent/memory_governance.py) já
+        passou. Histórico preservado — nunca apaga, só marca (mesmo princípio
+        de invalidate()). `search()`/`list()` (status=ACTIVE por omissão) já
+        excluem EXPIRED sem precisar de filtro extra por tempo em cada leitura
+        — a aplicação da TTL acontece aqui, explicitamente, não passivamente."""
+        n = 0
+        for pl in self.list(project_id, status=ACTIVE, limit=1000):
+            if is_expired(pl):
+                self._set_status(pl["mem_id"], project_id, EXPIRED)
+                n += 1
+        return n
+
+    def count_expired(self, project_id: str) -> int:
+        """Fase 14 dry-run: quantos itens sweep_expired() marcaria, sem escrever."""
+        return sum(1 for pl in self.list(project_id, status=ACTIVE, limit=1000) if is_expired(pl))
 
     def _set_status(self, mem_id: str, project_id: str, status: str) -> None:
         pts = self.writer.scroll(self.collection, {"must": [
@@ -186,6 +218,38 @@ class MemoryStore:
 
     def _proj_filter(self, project_id: str) -> dict:
         return {"must": [{"key": "project_id", "match": {"value": project_id}}]}
+
+
+def is_expired(payload: dict, *, now: Optional[float] = None) -> bool:
+    """M14 Fase 12: True só quando expires_at está definido E passou. Itens
+    sem expires_at (todo o histórico pré-M14 + tudo escrito manualmente via
+    `ai memory add`) nunca expiram por tempo."""
+    exp = payload.get("expires_at")
+    if not exp:
+        return False
+    return (now if now is not None else time.time()) >= exp
+
+
+def freshness(payload: dict, *, now: Optional[float] = None) -> str:
+    """M14 Fase 12/13: FRESH/AGING/STALE — propriedade de LEITURA, não requer
+    consolidação prévia (ao contrário de sweep_expired(), que só corre
+    explicitamente). status!=ACTIVE é sempre STALE (já saiu de circulação,
+    por expiração/invalidação/substituição — a razão fica no próprio
+    `status`)."""
+    if payload.get("status") != ACTIVE:
+        return "STALE"
+    now = now if now is not None else time.time()
+    exp = payload.get("expires_at")
+    if not exp:
+        return "FRESH"
+    if now >= exp:
+        return "STALE"
+    created = payload.get("created_at", now)
+    total = exp - created
+    remaining = exp - now
+    if total > 0 and (remaining / total) < 0.25:
+        return "AGING"
+    return "FRESH"
 
 
 def _uuid(project_id: str, short: str) -> str:

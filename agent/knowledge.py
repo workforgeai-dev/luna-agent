@@ -56,6 +56,14 @@ class Chunk:
     section: str = ""
     source_path: str = ""
     filename: str = ""
+    # M14: campos de MemoryItem (agent/memory.py) necessários para calcular
+    # freshness() de fora do MemoryStore (agent/executive.py::recall_memory())
+    # — mesmo padrão da correção da M12 para `confidence` (escrito no payload,
+    # agora também lido de volta). Vazio/None para RAG/documentos, que não têm
+    # este conceito.
+    created_at: float = 0.0
+    expires_at: Optional[float] = None
+    mem_status: str = ""
 
     def provenance(self) -> dict:
         p = {"source": self.source, "scope": self.scope, "project_id": self.project_id,
@@ -64,11 +72,15 @@ class Chunk:
         # só declara localização quando existe mesmo (não inventar)
         for k, v in (("source_path", self.source_path), ("filename", self.filename),
                      ("section", self.section), ("chunk_id", self.chunk_id),
-                     ("confidence", self.confidence)):
+                     ("confidence", self.confidence), ("mem_status", self.mem_status)):
             if v:
                 p[k] = v
         if self.page is not None:
             p["page"] = self.page
+        if self.created_at:
+            p["created_at"] = self.created_at
+        if self.expires_at is not None:
+            p["expires_at"] = self.expires_at
         return p
 
 
@@ -293,7 +305,9 @@ class QdrantKnowledge(KnowledgeProvider):
                 content_type=pl.get("content_type", "text"),
                 tags=pl.get("tags", []) or [],
                 page=pl.get("page"), section=pl.get("section", "") or "",
-                source_path=pl.get("source_path", "") or "", filename=pl.get("filename", "") or ""))
+                source_path=pl.get("source_path", "") or "", filename=pl.get("filename", "") or "",
+                created_at=float(pl.get("created_at") or 0.0), expires_at=pl.get("expires_at"),
+                mem_status=pl.get("status", "") or ""))
         # Defesa: numa colecção NÃO-scoped não há filtro Qdrant; se algum ponto
         # declarar scope não-GLOBAL (ingestão errada, reuso futuro), descarta-o em
         # código em vez de depender só da disciplina operacional.

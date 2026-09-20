@@ -61,6 +61,20 @@ class TestOffline(unittest.TestCase):
         with self.assertRaises(SecretRejected):
             st.add("nota inofensiva", project_id="p", tags=["normal", "ghp_ABCDEFghijkl0123456789ABCDEFghij"])
 
+    def test_add_rejects_mixed_prose_secret_despite_redact_regex_gap(self):
+        # M14 Fase 7: a missão M13 encontrou um gap em
+        # agent/knowledge.py::redact_secrets() — para frases mistas
+        # ("a password ... é DB_PASSWORD=valor"), a SUBSTITUIÇÃO corta no
+        # nome da variável, deixando o valor exposto no texto REDIGIDO.
+        # agent/memory.py nunca usa esse caminho: usa looks_secret() (mesma
+        # regex, modo REJEITA-e-nunca-escreve, não redige-e-guarda) — por
+        # isso o mesmo gap de redacção não é um gap de persistência aqui.
+        # Esta é a MESMA frase que expôs o gap na M13.
+        st = MemoryStore(qdrant_url="http://127.0.0.1:9", embed_endpoint="http://127.0.0.1:9/x",
+                         embed_model="bge-m3", timeout=0.3)
+        with self.assertRaises(SecretRejected):
+            st.add("a password da base de dados é DB_PASSWORD=hunter2hunter2hunter2", project_id="p")
+
     def test_filter_extra_must_never_drops_isolation(self):
         # regressão (verifier): extra_must NÃO pode substituir a cláusula de isolamento
         from agent.knowledge import QdrantKnowledge

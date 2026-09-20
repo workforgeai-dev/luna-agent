@@ -396,3 +396,34 @@ def sync_completion_from_task(task) -> None:
         st["completion_state"] = "IN_PROGRESS"
     st["uncertainty"] = assess_uncertainty(task)
     st["last_updated"] = time.time()
+
+
+def recall_memory(task, memory_store, *, query: str = "") -> list[dict]:
+    """M14 Fase 20: "o que já sabemos?" sem chamada LLM — consulta
+    directamente a MESMA agent/memory.py::MemoryStore do runtime, scoped ao
+    projecto da task (nunca outro projecto). `query` por omissão é o pedido
+    actual. Cada entrada inclui `freshness` (agent/memory.py::freshness()),
+    para o Executive/CLI distinguirem "ainda válido" de "provavelmente
+    desactualizado" sem reimplementar a lógica de expiração."""
+    if memory_store is None:
+        return []
+    project_id = getattr(task, "project", "") or ""
+    if not project_id:
+        return []
+    from .memory import freshness as _freshness
+    try:
+        chunks = memory_store.search(query or task.request, project_id=project_id)
+    except Exception:
+        return []
+    out = []
+    for c in chunks:
+        prov = c.provenance()
+        # search() só devolve status=ACTIVE (agent/memory.py::MemoryStore.search()
+        # já filtra), por isso mem_status vazio (RAG/documentos, sem este
+        # conceito) é tratado como ACTIVE para efeitos de freshness — nunca
+        # como STALE por omissão de um campo que não se aplica.
+        pl = {"created_at": c.created_at, "expires_at": c.expires_at,
+             "status": prov.get("mem_status") or "ACTIVE"}
+        out.append({"content": c.text, "confidence": prov.get("confidence", ""),
+                   "freshness": _freshness(pl), "provenance": prov})
+    return out

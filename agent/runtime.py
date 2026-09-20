@@ -195,6 +195,15 @@ class AgentRuntime:
             if isinstance(task.context, dict) and "executive" in task.context:
                 from .executive import sync_completion_from_task
                 sync_completion_from_task(task)
+            # M14 Fase 20: único ponto de promoção automática para memória —
+            # depois de sync_completion_from_task (para respeitar CONFLICTING
+            # já reflectido), único sítio (single-agent E team_mode passam
+            # por aqui, mesmo princípio da M13 Fase 1 para claim_from_validation).
+            # DO NOT STORE BY DEFAULT: a maioria das tasks não gera promoção
+            # nenhuma — só quando há claim epistémica forte/decisão de equipa
+            # resolvida/lição validada (agent/memory_governance.py).
+            from .memory_governance import consider_task_outcome
+            consider_task_outcome(task, self.memory_store)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
