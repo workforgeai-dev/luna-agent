@@ -811,3 +811,62 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - **O ramo CAUSALLY_SUPPORTED só foi exercitado por FIXTURE DECLARADA.** A
   evidência real do LUNA continua a ser NO_CLEAR_EFFECT. Qualquer número da
   parte B do cenário é do gerador de fixtures, não eficácia medida.
+
+## M34 — Integração de longo horizonte e fiabilidade (2026-09-21)
+
+Ver `docs/LUNA-LONG-HORIZON-INTEGRATION.md`. Sem camada conceptual nova:
+cinco tarefas longas em runtime real, ataques cruzados entre camadas, e a
+lista do que se partiu.
+
+- **Preflight: 380 símbolos públicos, 305 alcançáveis do runtime.** O que não
+  é alcançável muda o que se pode afirmar: `evolution.consider/propose/apply`
+  e `activation_gate` **não têm call site no runtime** (o runtime só
+  monitoriza), por isso §13 teve de ser conduzido por script. `hierarchy.
+  mark_failed` também não é chamado por ninguém — nenhum nó é alguma vez
+  marcado FAILED pelo runtime. E seis construtores de evidência independente
+  (`adversarial`, `cross_source`, `differential`, `model_critic`,
+  `team_agreement`, `world`) não têm consumidor: a verificação real fica quase
+  sempre com uma via só.
+- **ARMADILHA REAL: um `finally` engole `run()` inteiro.** O pós-processamento
+  de aprendizagem vive num `finally`; uma excepção de store externa escapava
+  aos dois `except` de `run()`, `self.store.save(task)` nunca corria e o
+  REGISTO DA TASK DESAPARECIA. Reproduzido com o túnel do UM790 em baixo.
+- **Guarda tudo-ou-nada apaga aprendizagem possível.** A primeira correcção
+  envolvia o bloco inteiro num `try`: a store de skills em baixo impedia o
+  registo do desfecho na store de memória, que estava boa. Passou a
+  `_etapa(nome, fn)` — cada consumidor do desfecho falha sozinho, com `stage=`
+  no evento. Foram os testes de M20 que apanharam isto, não a leitura.
+- **`INSUFFICIENT_DATA` é sobre o MUNDO; `UNAVAILABLE` é sobre a
+  INFRAESTRUTURA.** O planeador dizia a primeira quando devia dizer a segunda.
+  Mesma lição de M33, aplicada uma camada abaixo.
+- **404 de colecção inexistente NÃO é indisponibilidade.** Projecto novo ->
+  colecção que nunca foi escrita -> 404 -> cinco tasks seguidas a registar
+  "infraestrutura em baixo" com o Qdrant de pé, e a aprendizagem toda
+  descartada. Só se devolve vazio depois de CONFIRMAR que o servidor responde
+  e a colecção não existe. Efeito medido: 9 erros de infra -> 0; 2 eventos de
+  aprendizagem -> 12; 2/5 conclusões correctas -> 4/5.
+- **`media_probe` recusava `.png`** com o ffprobe por baixo a ler PNG desde
+  sempre. A restrição era da lista (`MEDIA_IN_EXT`), não da ferramenta.
+  Alargado só na INSPECÇÃO; converter/transcrever/extrair frames continuam
+  restritos a vídeo e áudio.
+- **FALSO FRACASSO 1/5, não corrigido de propósito.** Numa tarefa cujo produto
+  É reportar que um ficheiro não abre, a falha de descodificação conta como
+  "entregável quebrado" e a task fica FAILED com os cinco critérios
+  deterministas VERIFIED. Corrigir isto é mexer no critério de conclusão de
+  M29, e M34 não altera M29.
+- **Repetir uma LEITURA não é desperdício.** A primeira versão do benchmark
+  contava `run pytest` duas vezes como passo duplicado e falhava um alvo a
+  zero. Correr a suite outra vez depois de corrigir é o comportamento certo; o
+  alvo a zero é sobre ESCRITAS repetidas.
+- **Cinco tarefas não fazem amostra, e o gate diz isso.** A proposta de
+  evolução real chumbou em `proveniencia_suficiente` (2/3),
+  `amostra_da_versao_actual` (0/3) e `tasks_distintas` (2/3), com os
+  predicados de M33 todos a passar. Nenhuma policy activou, nenhum rollback
+  real aconteceu nesta corrida.
+- **RERANK: o aviso era do túnel, não da plataforma.** 8091/8092 chegam pelo
+  UM790 como o Qdrant. Com túnel aberto: PLATAFORMA SAUDÁVEL. O
+  `reranker.service` local (porta 8192) é outro serviço e não substitui aquele.
+- **Veredicto**: ARCHITECTURE INTEGRATION *demonstrada*; LONG-HORIZON
+  RELIABILITY *parcial*; SECURITY INTEGRITY *demonstrada*; REAL-WORLD EFFICACY
+  **NÃO estabelecida** — o sistema comporta-se bem, não está demonstrado que
+  aprende a fazer melhor.

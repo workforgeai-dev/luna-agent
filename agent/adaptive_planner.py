@@ -140,6 +140,22 @@ def _significant_words(text: str) -> set:
            if len(w) >= 5 and w not in _SKILL_BOILERPLATE_WORDS}
 
 
+def _indisponivel(e: Exception) -> dict:
+    """M34: a store de desfechos não respondeu.
+
+    NÃO é o mesmo que "não há evidência", e é por isso que não se devolve um
+    perfil vazio: um perfil vazio faz o planeador concluir INSUFFICIENT_DATA,
+    que é uma afirmação sobre o MUNDO. Isto é uma afirmação sobre a
+    INFRAESTRUTURA, e fica registada como tal na decisão.
+
+    Medido: com o túnel do UM790 em baixo (Qdrant inacessível),
+    `decide_strategy` levantava `KnowledgeUnavailable` e TODAS as tasks
+    falhavam no planeamento — apesar de o `ai doctor` anunciar que o RAG
+    degrada para vazio. A degradação existia na leitura de RAG, não aqui."""
+    return {"unavailable": True, "gate": "UNAVAILABLE",
+            "error": f"{type(e).__name__}: {e}"[:200]}
+
+
 def _evaluate_skill_reuse(task, *, route, registry, complexity: str,
                           memory_store=None, config=None) -> tuple[Optional[dict], str, list, dict]:
     """Missão M16 Fase 4: avalia a skill ACTIVE já candidatada por
@@ -185,8 +201,13 @@ def _evaluate_skill_reuse(task, *, route, registry, complexity: str,
     learning = {}
     if memory_store is not None and config is not None:
         from .outcome_learning import skill_learning_adjustment
-        adjustment, learning = skill_learning_adjustment(
-            task, skill_id=skill.get("skill_id", ""), route=route, store=memory_store, config=config)
+        try:
+            adjustment, learning = skill_learning_adjustment(
+                task, skill_id=skill.get("skill_id", ""), route=route, store=memory_store,
+                config=config)
+        except Exception as e:  # noqa: BLE001 - ver _indisponivel()
+            adjustment, learning = "", _indisponivel(e)
+            reasons.append(f"M34: evidência de skill não consultável ({type(e).__name__})")
         if adjustment == "FAVOR_ADOPT" and action == "BASELINE":
             action = "ADOPT"
             reasons.append("M20: evidência contextual SUPORTADA favorece adopção")
@@ -221,8 +242,11 @@ def _decide_team(task, *, route, broker_plan, complexity: str, ambiguous: bool,
     learning = {}
     if memory_store is not None and config is not None:
         from .outcome_learning import team_learning_adjustment
-        delta, learning = team_learning_adjustment(
-            task, route=route, complexity=complexity, store=memory_store, config=config)
+        try:
+            delta, learning = team_learning_adjustment(
+                task, route=route, complexity=complexity, store=memory_store, config=config)
+        except Exception as e:  # noqa: BLE001 - ver _indisponivel()
+            delta, learning = 0.0, _indisponivel(e)
         quality_gain = max(0.0, quality_gain + delta)
     verification_gain = {"COMPLEX": 0.3, "MODERATE": 0.15, "LIGHT": 0.0}[complexity]
     completeness_gain = (0.2 if ambiguous else 0.0) + (0.2 if skill_action in ("", "REJECT") else 0.0)

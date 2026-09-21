@@ -69,6 +69,14 @@ class AgentRuntime:
         # reescrito).
         from .mediatools import register_media_tools
         register_media_tools(self.local_registry)
+        # missão M-A (bridge capability→tool): tools de segurança/OSINT do HOST
+        # já instaladas — registo ADITIVO pelo mesmo padrão; ausente no sistema =
+        # não registada (nunca erro a meio de task). AI_SECTOOLS=0 desliga.
+        if config.sectools_enabled:
+            from .sectools import register_sectools
+            self.sectools_registered = register_sectools(self.local_registry)
+        else:
+            self.sectools_registered = []
         # M23.2: a GERAÇÃO de media (tool de imagem + worker remoto UM790)
         # foi retirada do core — não há registo condicional nenhum aqui. O que
         # fica é PERCEPÇÃO (probe/convert/transcribe/frames/image_describe),
@@ -343,6 +351,36 @@ class AgentRuntime:
             if isinstance(task.context, dict) and "executive" in task.context:
                 from .executive import sync_completion_from_task
                 sync_completion_from_task(task)
+            # M34: TUDO o que se segue depende de stores EXTERNAS (Qdrant para
+            # memória/skills). Estava sem guarda, e como está num `finally`
+            # uma excepção aqui escapava aos dois `except` de run() — a task
+            # nunca era marcada, `self.store.save(task)` no fim deste bloco
+            # nunca corria, e o registo da task DESAPARECIA. Medido com o
+            # túnel do UM790 em baixo: `consider_task_outcome` ->
+            # `memory.list` -> `qstore.scroll` -> ConnectionRefused, e a
+            # excepção saiu de `TaskManager.run()` a matar o chamador.
+            #
+            # Não se engole: fica no event log e nos erros da task. E não se
+            # marca a task FAILED por isto — o trabalho pode ter corrido bem;
+            # uma store de aprendizagem em baixo não é uma falha da tarefa, e
+            # chamar-lhe isso seria produzir uma falha falsa.
+            def _etapa(nome, fn):
+                """M34: cada consumidor do desfecho falha SOZINHO.
+
+                Uma primeira versão desta guarda envolvia o bloco todo, e isso
+                tinha um efeito que só se vê com a infraestrutura meio em baixo:
+                a store de SKILLS indisponível impedia o registo do desfecho na
+                store de MEMÓRIA, que estava boa. Uma dependência em baixo
+                apagava aprendizagem que era perfeitamente possível guardar."""
+                try:
+                    return fn()
+                except Exception as e:  # noqa: BLE001 - ver comentário acima
+                    detalhe = redact_secrets(f"{type(e).__name__}: {e}")[:300]
+                    task.record_error("infrastructure", f"{nome} falhou: {detalhe}")
+                    log.emit("task.postprocess_failed", stage=nome, error=detalhe,
+                             status=task.status.value)
+                    return None
+
             # M14 Fase 20: único ponto de promoção automática para memória —
             # depois de sync_completion_from_task (para respeitar CONFLICTING
             # já reflectido), único sítio (single-agent E team_mode passam
@@ -351,12 +389,14 @@ class AgentRuntime:
             # nenhuma — só quando há claim epistémica forte/decisão de equipa
             # resolvida/lição validada (agent/memory_governance.py).
             from .memory_governance import consider_task_outcome
-            consider_task_outcome(task, self.memory_store)
+            _etapa("promoção para memória",
+                   lambda: consider_task_outcome(task, self.memory_store))
             # M19: mesmo ponto único — reparações VALIDADAS (REPAIR_CONFIRMED/
             # REPAIR_SUPPORTED) podem gerar um candidato EPISODIC governado
             # pelo MESMO pipeline acima; nunca um segundo escritor de memória.
             from .failure_intelligence import consider_failure_outcomes
-            consider_failure_outcomes(task, self.memory_store)
+            _etapa("aprendizagem de falhas",
+                   lambda: consider_failure_outcomes(task, self.memory_store))
             # M15 Fase 3/16/19: mesmo ponto único — desfecho real da task
             # reforça/degrada a skill recomendada e, se validada, gera/reforça
             # um candidato. A rota vem de task.context["routed"] (persistida
@@ -369,7 +409,9 @@ class AgentRuntime:
                             capabilities=_routed.get("capabilities", ["GENERAL"])) \
                 if _routed else _Route(intent="GENERAL", capabilities=["GENERAL"])
             from .skill_governance import consider_skill_outcome
-            skill_outcome = consider_skill_outcome(task, self.skill_registry, route=_route)
+            skill_outcome = _etapa(
+                "desfecho de skill",
+                lambda: consider_skill_outcome(task, self.skill_registry, route=_route))
             # Fase 31: só metadados estruturados (id/domínio/estado/contadores)
             # — nunca o procedimento/validação em si nem raciocínio do LLM.
             if skill_outcome:
@@ -400,7 +442,8 @@ class AgentRuntime:
             # UNVERIFIED/CONFLICTING); "learning.outcome" fica sempre visível
             # para observabilidade, mesmo quando não promovido.
             from .outcome_learning import record_outcome
-            outcome = record_outcome(task, self.memory_store)
+            outcome = _etapa("registo de desfecho",
+                             lambda: record_outcome(task, self.memory_store))
             if outcome:
                 log.emit("learning.outcome", trust=outcome["trust"], promoted=outcome["promoted"],
                          strategy=outcome["record"].get("strategy", ""))
@@ -411,15 +454,18 @@ class AgentRuntime:
                 # pós-activação, com rollback se houver regressão) e, quando
                 # há evidência nova suficiente, propõe candidatas para a
                 # próxima decisão. Determinístico: zero chamadas de modelo.
-                self._decision_policy(task, outcome["record"], log)
+                _etapa("policy de decisão",
+                       lambda: self._decision_policy(task, outcome["record"], log))
                 # M31: e o nível acima — o MECANISMO que tomou a decisão deve
                 # ser alterado? Só monitorização aqui: propor uma evolução
                 # exige uma amostra que uma task não tem, e propor a partir de
                 # uma task é exactamente o defeito que M31 veio corrigir.
-                self._evolution(task, outcome["record"], log)
+                _etapa("monitorização de evolução",
+                       lambda: self._evolution(task, outcome["record"], log))
                 # M32: e a experiência que atribuiu esta task, se houver —
                 # evidência controlada, nunca autoridade.
-                self._experiment(task, outcome["record"], log)
+                _etapa("atribuição de experiência",
+                       lambda: self._experiment(task, outcome["record"], log))
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"

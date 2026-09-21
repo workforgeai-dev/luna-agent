@@ -52,10 +52,17 @@ def _rel(ctx: ToolContext, p: Path) -> str:
         return Path(p).name
 
 
-def _media_path(ctx: ToolContext, raw: str) -> Path:
-    """Resolve um caminho de media dentro do workspace (rejeita fuga)."""
+def _media_path(ctx: ToolContext, raw: str, *, extra_ext=frozenset()) -> Path:
+    """Resolve um caminho de media dentro do workspace (rejeita fuga).
+
+    M34: `extra_ext` existe porque a INSPECÇÃO e a TRANSFORMAÇÃO não têm de
+    aceitar o mesmo conjunto. Uma corrida real pediu as dimensões de um PNG e
+    levou com "formato de media não suportado" — o ffprobe lê PNG desde
+    sempre, quem não o deixava passar era esta lista. Só `media_probe` (que é
+    READ_ONLY e não escreve nada) é que a alarga; converter, transcrever e
+    extrair frames continuam restritos a vídeo/áudio."""
     p = ctx.resolve(raw)
-    if p.suffix.lower() not in MEDIA_IN_EXT:
+    if p.suffix.lower() not in (MEDIA_IN_EXT | set(extra_ext)):
         raise ToolError(f"formato de media não suportado: {p.suffix!r}")
     return p
 
@@ -101,7 +108,7 @@ def _duration(info: dict, kind: str = "") -> float | None:
 def _media_probe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     """ffprobe JSON: container, duração, streams (codecs, fps, bitrates)."""
     try:
-        p = _media_path(ctx, str(args.get("path", "")))
+        p = _media_path(ctx, str(args.get("path", "")), extra_ext=IMAGE_EXT)
     except ToolError as e:
         return False, "", str(e)
     if not p.is_file():
@@ -598,8 +605,9 @@ def register_media_tools(registry: dict[str, ToolSpec]) -> None:
     """Registo aditivo (o core tools.py permanece intacto — missão: não reescrever
     o FROZEN CORE, estender)."""
     specs = [
-        ToolSpec("media_probe", "Inspeciona ficheiro de media (ffprobe): container, "
-                                "duração, codecs, resolução, fps, bitrate. Read-only.",
+        ToolSpec("media_probe", "Inspeciona ficheiro de media ou imagem (ffprobe): "
+                                "container, duração, codecs, resolução (LARGURAxALTURA), "
+                                "fps, bitrate. Read-only.",
                  RiskLevel.READ_ONLY, True, _media_probe,
                  input_schema={"path": "str"}, timeout=60),
         ToolSpec("media_convert", "Converte/extrai media com ffmpeg (transcode, áudio "

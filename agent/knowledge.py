@@ -264,8 +264,30 @@ class QdrantKnowledge(KnowledgeProvider):
             body = {"query": dense, "limit": limit, "with_payload": True}
         if flt:
             body["filter"] = flt
-        res = _post(f"{self.qdrant_url}/collections/{self.collection}/points/query", body, self.timeout)
+        try:
+            res = _post(f"{self.qdrant_url}/collections/{self.collection}/points/query",
+                        body, self.timeout)
+        except KnowledgeUnavailable:
+            # M34: mesma distinção do `scroll` em qstore.py — uma colecção que
+            # ainda não foi escrita está VAZIA, e um projecto novo não pode
+            # parecer infraestrutura em baixo. Só devolve vazio depois de
+            # confirmar que o servidor responde e a colecção não existe.
+            if self._collection_missing():
+                return []
+            raise
         return res["result"]["points"]
+
+    def _collection_missing(self) -> bool:
+        try:
+            _get(f"{self.qdrant_url}/collections/{self.collection}", self.timeout)
+            return False
+        except KnowledgeUnavailable:
+            pass
+        try:
+            _get(f"{self.qdrant_url}/collections", self.timeout)
+            return True          # servidor vivo, colecção é que não existe
+        except KnowledgeUnavailable:
+            return False         # servidor em baixo: isso é indisponibilidade
 
     # -- API ---------------------------------------------------------------
     def health(self) -> dict:

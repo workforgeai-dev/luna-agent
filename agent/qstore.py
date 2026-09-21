@@ -76,8 +76,30 @@ class QdrantWriter:
         body = {"limit": limit, "with_payload": True, "with_vector": with_vector}
         if flt:
             body["filter"] = flt
-        res = self._req("POST", f"/collections/{collection}/points/scroll", body)
+        try:
+            res = self._req("POST", f"/collections/{collection}/points/scroll", body)
+        except KnowledgeUnavailable:
+            # M34: colecção que nunca foi escrita responde 404, e isso NÃO é
+            # indisponibilidade — é o arranque a frio de um projecto novo, onde
+            # a resposta certa é "não há nada". Medido numa corrida real: cinco
+            # tasks seguidas a registar "infraestrutura em baixo" com o Qdrant
+            # perfeitamente de pé. Confundir vazio com inalcançável é o mesmo
+            # erro que M33 combate do lado da evidência; só se devolve vazio
+            # depois de CONFIRMAR que o servidor responde e a colecção não
+            # existe. Qualquer outra falha continua a propagar.
+            if not self.exists(collection) and self.alive():
+                return []
+            raise
         return res.get("result", {}).get("points", [])
+
+    def alive(self) -> bool:
+        """O servidor responde? Distingue 'colecção não existe' de 'Qdrant em
+        baixo', que é a diferença entre não ter dados e não saber."""
+        try:
+            _get(f"{self.qdrant_url}/collections", self.timeout)
+            return True
+        except KnowledgeUnavailable:
+            return False
 
     def count(self, collection: str, flt: dict | None = None) -> int:
         body = {"exact": True}
