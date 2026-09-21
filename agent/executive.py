@@ -235,6 +235,36 @@ def quality_gate_summary(task) -> dict:
     }
 
 
+def note_world_model_gap(task, facts: dict) -> str:
+    """Missão M27: uma dependência conhecida do projeto que está EM BAIXO, ou
+    cujo estado deixou de ser conhecido, vira pergunta em aberto.
+
+    Mesmo mecanismo e mesma razão de note_modality_gap(): é `open_questions`,
+    não um segundo sistema de bloqueio. O que se evita aqui é o falso estado
+    corrente a entrar em silêncio no plano — uma dependência observada
+    disponível há três dias não é uma dependência disponível, e planear como
+    se fosse é exactamente o erro que M27 tem de tornar visível.
+
+    Devolve a nota registada, ou "" quando não há lacuna."""
+    if not facts or not facts.get("known"):
+        return ""
+    partes = []
+    if facts.get("blocked"):
+        partes.append("indisponível: " + ", ".join(sorted(d["name"] for d in facts["blocked"])))
+    if facts.get("unknown"):
+        partes.append("estado desconhecido: " +
+                      ", ".join(sorted(d["name"] for d in facts["unknown"])))
+    if not partes:
+        return ""
+    nota = ("dependências do projeto por confirmar (" + "; ".join(partes) +
+            ") — o que depender delas fica por verificar")
+    st = state(task)
+    if nota not in st["open_questions"]:
+        st["open_questions"].append(nota)
+        st["last_updated"] = time.time()
+    return nota
+
+
 def note_modality_gap(task, modality_plan: dict) -> str:
     """Missão M26.1: uma modalidade EXIGIDA sem extractor disponível vira uma
     pergunta em aberto do Executive.

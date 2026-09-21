@@ -162,9 +162,13 @@ def _find_match(candidate: MemoryCandidate, existing_items: list[dict]) -> Optio
 
 
 def evaluate_candidate(candidate: MemoryCandidate, store: MemoryStore, *,
-                       directive: Optional[str] = None) -> PromotionDecision:
+                       directive: Optional[str] = None, world=None) -> PromotionDecision:
     """Fase 5: pipeline completo. NUNCA chama store.add()/supersede() — só
-    decide. `promote()` é quem executa a decisão."""
+    decide. `promote()` é quem executa a decisão.
+
+    M27: `world` (um entities.WorldModelStore) é opcional e serve a separação
+    de posse — estrutura é do World Model, texto é da memória. Sem ele, o
+    comportamento é exactamente o de sempre."""
     if directive == "DO_NOT_STORE":
         return PromotionDecision("SKIP", "utilizador pediu para não guardar (Fase 23)", candidate)
     if directive == "TEMPORARY":
@@ -189,6 +193,20 @@ def evaluate_candidate(candidate: MemoryCandidate, store: MemoryStore, *,
 
     if not candidate.content.strip():
         return PromotionDecision("REJECT", "conteúdo vazio", candidate)
+
+    # M27: se o candidato é só "existe uma entidade com este nome", isso já
+    # está representado no World Model com proveniência e validade temporal.
+    # Guardá-lo outra vez como texto cria duas verdades que divergem, e é a
+    # de texto que fica sem saber quando deixou de ser verdade.
+    if world is not None and directive != "EXPLICIT_STORE":
+        from .entities import duplicate_of_world_model
+        dono = duplicate_of_world_model(world, subject=candidate.subject,
+                                        project_id=candidate.project_id,
+                                        type=candidate.type)
+        if dono is not None:
+            return PromotionDecision(
+                "SKIP", f"estrutura pertence ao World Model ({dono['type']} {dono['entity_id']})",
+                candidate)
 
     # Fase 10/11: dedup/conflito contra o que já está ACTIVE no mesmo tipo E
     # no MESMO scope — scope é uma fronteira de isolamento (agent/knowledge.py

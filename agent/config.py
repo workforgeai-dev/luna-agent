@@ -209,6 +209,19 @@ class AgentConfig:
         return self.state_root / "watches" / "watches.json"
 
     @property
+    def world_model_path(self) -> Path:
+        """M27: entidades + relações + atributos, com proveniência e validade
+        temporal. Um JSON atómico dentro do state_root, pelas mesmas razões de
+        research_store_path/watch_store_path — e explicitamente NÃO uma base de
+        dados de grafos: as consultas reais são de 1-2 saltos sobre escala
+        pessoal, e índices invertidos em memória resolvem-nas em O(grau).
+
+        Não duplica nada: guarda referências a identidades que já existem
+        (project_id, artifact_id, document_id, source_id, skill_id), nunca o
+        conteúdo delas."""
+        return self.state_root / "world" / "entities.json"
+
+    @property
     def projects_dir(self) -> Path:
         # raiz dos workspaces por projeto (artefactos + metadata). NÃO duplica
         # tasks/logs (globais por id) nem memória (Qdrant) nem manifestos de documentos.

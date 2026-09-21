@@ -182,8 +182,43 @@ class TaskManager:
         task = runtime.run(task, surface=surface)
         self._finalize_artifacts(task, store)
         self._note_proactive_writes(task)
+        self._note_world_model(task, store)
         self.clear_control(task.id)
         return task
+
+    def _note_world_model(self, task: Task, store: ArtifactStore) -> None:
+        """M27: o que esta task estabeleceu de ESTRUTURAL — o projeto existe,
+        estes artefactos existem e pertencem-lhe, e estas ferramentas foram
+        mesmo usadas com sucesso. Nada de texto: o texto continua a ser da
+        memória governada (M14) e dos chunks.
+
+        A linhagem dos artefactos NÃO é copiada para cá: fica no ArtifactStore
+        e lê-se com entities.lineage_of(). Duas cópias de "isto derivou
+        daquilo" seriam duas respostas possíveis à pergunta de independência
+        de fontes, e M26 fechou essa porta.
+
+        Nunca derruba uma task (mesmo contrato de _note_proactive_writes)."""
+        try:
+            from . import entities as wm
+            from .project import ProjectIdentity
+            wstore = wm.store_for(self.config)
+            wm.entity_from_project(
+                wstore, ProjectIdentity(project_id=task.project,
+                                        root=task.working_directory or ""))
+            for aid in task.artifact_ids or []:
+                art = store.get(aid)
+                if art is not None:
+                    wm.entity_from_artifact(wstore, art)
+            record = ((task.context.get("learning") or {}).get("record") or {}) \
+                if isinstance(task.context, dict) else {}
+            if record:
+                for nome in dict.fromkeys(task.tools or []):
+                    wm.entity_from_tool(wstore, nome, {"source": "task"})
+                wm.relations_from_outcome(wstore, record, project_id=task.project,
+                                          tools=list(task.tools or []))
+        except Exception as e:  # noqa: BLE001
+            EventLog(self.config.logs_dir, task.id).emit(
+                "world_model.note_failed", error=f"{type(e).__name__}: {e}")
 
     def _note_proactive_writes(self, task: Task) -> None:
         """M24: se esta task nasceu de um watch, regista no watch os ficheiros

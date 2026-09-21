@@ -219,6 +219,31 @@ class AgentRuntime:
                     nota = note_modality_gap(task, planning.modality)
                     if nota:
                         log.emit("modality.blocked", reason=nota[:200])
+                # M27: dependências conhecidas deste projeto, com estado
+                # corrente real. Só olha para o scope do projeto (+ GLOBAL) —
+                # nunca varre o modelo inteiro — e o que está em baixo ou
+                # deixou de ser conhecido vira pergunta em aberto, pelo mesmo
+                # mecanismo da modalidade.
+                try:
+                    from . import entities as wm
+                    facts = wm.planning_facts(wm.store_for(self.config),
+                                              project_id=task.project)
+                except Exception as e:  # noqa: BLE001 - nunca derruba a task
+                    facts = {}
+                    log.emit("world_model.facts_failed", error=f"{type(e).__name__}: {e}")
+                if facts.get("known") and (facts["dependencies"] or facts["blocked"]):
+                    task.context["world_model"] = {
+                        "dependencies": len(facts["dependencies"]),
+                        "blocked": [d["name"] for d in facts["blocked"]],
+                        "unknown": [d["name"] for d in facts["unknown"]]}
+                    log.emit("planning.world_model", dependencias=len(facts["dependencies"]),
+                             bloqueadas=len(facts["blocked"]),
+                             desconhecidas=len(facts["unknown"]))
+                    if (facts["blocked"] or facts["unknown"]) and "executive" in task.context:
+                        from .executive import note_world_model_gap
+                        nota = note_world_model_gap(task, facts)
+                        if nota:
+                            log.emit("world_model.gap", reason=nota[:200])
                 # missão M20: só emite quando de facto houve ajuste (nunca
                 # ruído em todas as tasks — a maioria não tem evidência
                 # suficiente, o que é o caso normal, não um problema).
@@ -463,6 +488,20 @@ class AgentRuntime:
             ctx.setdefault("tiered", []).extend(media_ctx)
             log.emit("context.modality", blocos=len(media_ctx),
                      fontes=sum(len(e["sources"]) for e in media_ctx))
+        # M27: entidades e relações DESTE projeto (e GLOBAL), com estado
+        # corrente e frescura. Delimitado por scope e por limite: nunca se
+        # despeja o modelo do mundo inteiro no prompt, e entidades de outros
+        # projetos não são sequer consultadas (o índice por scope é que faz a
+        # consulta, não um filtro depois de varrer tudo).
+        try:
+            from . import entities as wm
+            world_ctx = wm.context_blocks(wm.store_for(self.config), project_id=task.project)
+        except Exception as e:  # noqa: BLE001 - contexto nunca derruba a task
+            world_ctx = []
+            log.emit("world_model.context_failed", error=f"{type(e).__name__}: {e}")
+        if world_ctx:
+            ctx.setdefault("tiered", []).extend(world_ctx)
+            log.emit("context.world_model", entidades=len(world_ctx[0]["sources"]))
         from .executive import state as executive_state
         from .context_compiler import compile_context
         compiled = compile_context(executive_state(task), ctx,

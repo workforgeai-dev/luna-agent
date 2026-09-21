@@ -252,15 +252,15 @@ def _confidence_label(*, verified: bool, supporting: int, contradicting: int,
     return {"label": "none", "why": "sem evidência"}
 
 
-def _status_from_evidence(task, claim_id: str, *, now: Optional[float] = None) -> dict:
-    """Recomputa status+explicação de UM claim a partir da SUA evidência e
-    do SEU campo `contradictions` já actualizado — nunca chama
-    detect_contradictions() (isso é global, feito uma vez por
-    evaluate_claim(), nunca por claim)."""
-    st = state(task)
-    claim = st["claims"][claim_id]
-    evidences = [st["evidence"][eid] for eid in claim["evidence_ids"] if eid in st["evidence"]]
-    contradicting = len(claim["contradictions"])
+def status_from_evidence_list(evidences: list, *, basis: str = "OBSERVED",
+                              contradicting: int = 0, now: Optional[float] = None) -> dict:
+    """Mesmas regras de _status_from_evidence(), sobre uma lista de evidência
+    solta em vez de um claim dentro de uma task.
+
+    Existe porque o World Model (M27) é PERSISTENTE e o epistemic é efémero
+    por task: sem isto, M27 teria de reimplementar estas regras e passaria a
+    haver duas taxonomias de confiança a divergir com o tempo. Aqui há uma só,
+    e é esta. Função pura: não escreve em lado nenhum."""
     supporting = len(evidences)
     verified = any(e["type"] == "DETERMINISTIC_CHECK"
                   and e["source_quality"] in ("DIRECT_OBSERVATION", "PRIMARY_SOURCE")
@@ -282,25 +282,36 @@ def _status_from_evidence(task, claim_id: str, *, now: Optional[float] = None) -
     elif only_model_inference:
         # Fase 13 (obrigatório): output de LLM nunca é FACT — fica sempre
         # INFERENCE/ASSUMPTION, independentemente de quantas vezes se repita.
-        status = "ASSUMPTION" if claim["basis"] == "ASSUMED" else "INFERENCE"
+        status = "ASSUMPTION" if basis == "ASSUMED" else "INFERENCE"
     elif (verified and direct) or (verified and quality_ok):
         status = "FACT"
     elif verified or quality_ok:
         status = "EVIDENCE_SUPPORTED"
-    elif claim["basis"] == "ASSUMED":
+    elif basis == "ASSUMED":
         status = "ASSUMPTION"
-    elif claim["basis"] == "INFERRED":
+    elif basis == "INFERRED":
         status = "INFERENCE"
     else:
         status = "UNCERTAIN"
 
-    claim["status"] = status
     confidence = _confidence_label(verified=verified, supporting=supporting,
                                    contradicting=contradicting, quality_ok=quality_ok, direct=direct)
-    result = {"claim_id": claim_id, "status": status, "supporting": supporting,
-             "contradicting": contradicting, "verified": verified,
-             "freshness": freshness, "confidence": confidence}
-    return result
+    return {"status": status, "supporting": supporting, "contradicting": contradicting,
+            "verified": verified, "freshness": freshness, "confidence": confidence}
+
+
+def _status_from_evidence(task, claim_id: str, *, now: Optional[float] = None) -> dict:
+    """Recomputa status+explicação de UM claim a partir da SUA evidência e
+    do SEU campo `contradictions` já actualizado — nunca chama
+    detect_contradictions() (isso é global, feito uma vez por
+    evaluate_claim(), nunca por claim)."""
+    st = state(task)
+    claim = st["claims"][claim_id]
+    evidences = [st["evidence"][eid] for eid in claim["evidence_ids"] if eid in st["evidence"]]
+    result = status_from_evidence_list(evidences, basis=claim["basis"],
+                                       contradicting=len(claim["contradictions"]), now=now)
+    claim["status"] = result["status"]
+    return {"claim_id": claim_id, **result}
 
 
 def evaluate_claim(task, claim_id: str, *, now: Optional[float] = None) -> dict:

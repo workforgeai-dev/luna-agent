@@ -346,3 +346,42 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - `tesseract-data-por` continua por instalar (`sudo pacman -S
   tesseract-data-por`, 5,67 MiB de `extra`). Dois testes de OCR em português
   ficam SKIPPED até lá.
+
+## M27 MODELO DO MUNDO PESSOAL — 2026-09-21 (decisões e armadilhas)
+
+- **Decisão registada: SEM base de dados de grafos.** As consultas reais são de
+  1-2 saltos (vizinhos, relações por predicado, corrente vs histórico) sobre
+  escala pessoal. Dict + índices invertidos: 0,035 ms e 2,0 acessos por
+  consulta com 802 entidades. Um graph store traria daemon, dependência e uma
+  SEGUNDA fonte de verdade para proveniência. Rever só com travessias de
+  profundidade arbitrária, padrões de subgrafo, ou >10k entidades.
+- **`epistemic.status_from_evidence_list()` foi extraída de
+  `_status_from_evidence()`** para o World Model (persistente) reutilizar as
+  regras do epistemic (efémero por task). Sem isto haveria duas taxonomias de
+  confiança a divergir. Comportamento idêntico, 74 testes de epistemic intactos.
+- **Proveniência tem a forma EXACTA de uma evidência do epistemic** (`type`,
+  `source`, `source_quality`, `observed_at`). É isso que permite chamar
+  `freshness_of()` directamente sobre ela, sem conversão.
+- **Dois eixos de tempo, nunca confundidos:** `first_seen`/`last_seen` = quando
+  se SOUBE (sempre conhecido); `valid_from`/`valid_until` = quando era VERDADE
+  (`None` = desconhecido, nunca preenchido com "agora").
+- **`temporal_state()` devolve UNKNOWN quando a evidência está STALE.** É a
+  linha que mata o falso estado corrente: um serviço visto disponível há três
+  dias não é um serviço disponível. E o TTL vem do TIPO DE EVIDÊNCIA
+  (WORLD_OBSERVATION 30s vs USER_STATEMENT 7 dias), nunca um TTL universal.
+- **Fusão não reescreve arestas.** O perdedor fica MERGED com `merged_into`;
+  as relações continuam a apontar para o id antigo e `resolve()` reencaminha em
+  consulta. Reescrever as arestas destruiria a auditoria.
+- **O bloco de contexto só inclui entidades que trazem informação** (relação,
+  atributo, ou estado notável). Uma entidade que só diz "existo" ocupa
+  orçamento sem informar — e foi isso que partiu
+  `test_task_seguinte_continua_a_funcionar_apos_o_crash`: o bloco vazio fazia
+  `next_action` passar a receber `knowledge=`, que o fake do teste não aceitava.
+- **Custo de escrita é O(tamanho do store): 18,6 ms com 802 entidades.** Cada
+  mutação relê sob flock e reescreve. A ~10k entidades passa dos 200 ms e a
+  persistência tem de mudar (append-only + compactação, NÃO um graph store).
+- **`attribute_from_failure()` e `entities_from_world()` existem e são testadas
+  mas NÃO estão ligadas ao runtime.** A primeira porque `classify_failure()`
+  devolve só a classe, sem id de serviço; a segunda porque chamar
+  `world.snapshot()` (TTL 30s) por task seria pagar uma sonda por estrutura que
+  muda raramente. Documentado em LIMITAÇÕES, não escondido.
