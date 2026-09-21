@@ -73,7 +73,10 @@ class TestWorkerConfigLoading(unittest.TestCase):
     def test_real_registry_loads(self):
         w = rw.load_worker_config(Path("remote_workers/registry.json"), "UM790")
         self.assertIsNotNone(w)
-        self.assertEqual(w.ssh_alias, "um790")
+        # M23.1 (2026-09-20): production path migrado do alias partilhado 'um790'
+        # (conta pessoal erico) para o alias dedicado 'um790-media' (conta
+        # luna-media, sem privilégios) — ver remote_workers/um790/setup_runbook.md.
+        self.assertEqual(w.ssh_alias, "um790-media")
         self.assertIn("MEDIA", w.execution_classes)
 
     def test_real_registry_declares_expected_user(self):

@@ -1,9 +1,9 @@
 {
   "_comment": "LUNA M22/M23 — registo explícito de remote workers. Nunca descoberta automática de rede: um worker só existe para o agente se estiver aqui, com enabled=true. O kill-switch GLOBAL é AgentConfig.remote_execution_enabled (env AI_REMOTE_EXECUTION), que fica a 0 por omissão independentemente deste ficheiro.",
-  "_m23_compliance_note": "expected_user='luna-media' é a conta dedicada descrita em remote_workers/um790/setup_runbook.md — AINDA NÃO PROVISIONADA (ver docs/LUNA-UM790-SECURE-WORKER-SETUP.md, secção ACCOUNT). Até o operador completar o runbook, a conta SSH real do alias 'um790' continua a ser 'erico' (pessoal, com sudo), que check_worker_compliance() detecta como NÃO CONFORME de propósito — dispatch de produção fica DENY até a conta dedicada existir e o alias SSH apontar para ela.",
+  "_m23_compliance_note": "PROVISIONADO 2026-09-20 (M23.1): conta dedicada 'luna-media' criada no UM790 (uid 1001, grupos SÓ video+render, sem sudo/docker/etc), chave SSH dedicada ~/.ssh/luna_um790_media, alias 'um790-media' (User luna-media), staging /home/luna-media/media/sd.cpp (jobs/ 700), modelo por cópia restrita (root:luna-media 640) em /srv/luna-media/models (sem acesso ao home do erico; wrapper do erico não tocado), systemd-run --user com linger. O alias 'um790'=erico (admin) NÃO foi tocado. check_worker_compliance() passa a reportar compliant=True. O kill-switch AI_REMOTE_EXECUTION continua a 0 por omissão — dispatch real só quando o operador o activar.",
   "workers": {
     "UM790": {
-      "ssh_alias": "um790",
+      "ssh_alias": "um790-media",
       "expected_host_key_sha256": "SHA256:DXkKcVtXtzkmHB3MQ0i7BZgKGiu5TEhHJvA7OA5vbd4",
       "execution_classes": ["MEDIA"],
       "capabilities": ["CONTENT-IMAGE"],

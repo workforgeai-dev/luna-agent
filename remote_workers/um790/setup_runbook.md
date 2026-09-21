@@ -1,6 +1,37 @@
 # Runbook: conta dedicada de worker MEDIA no UM790 (M22 → M23)
 
-## Estado actual (2026-09-20) — não provisionado, gate correctamente a bloquear
+## Estado (2026-09-20, M23.1) — PROVISIONADO E VALIDADO
+
+Aplicado por SSH (conta `erico`, sudo). `luna-media` criado (uid 1001, grupos SÓ
+`video,render`, sem sudo), staging `/home/luna-media/media/sd.cpp` (jobs/ 700),
+chave dedicada `~/.ssh/luna_um790_media`, alias `um790-media` (o alias `um790`=erico
+ficou INTACTO), `enable-linger`. Gates ao vivo: `compliant=True`, `health=True`,
+`gate approved=True`; E2E real gerou 512×512 em 11.7s (sha256 ponta-a-ponta OK, PIL
+decode OK); 127 testes + benchmark M23 12/12. `AI_REMOTE_EXECUTION` fica **OFF** —
+o interruptor final é do operador. Backups + CHANGELOG em `backups/<ts>/`.
+
+**Duas divergências deliberadas deste runbook (com motivo):**
+1. **`command=`/entrypoint (passos 5-6) NÃO aplicado.** Provado empiricamente que
+   quebra o protocolo: o `dispatch`/`fetch`/`health`/`compliance`/`gc`/`cancel` usam
+   o canal SSH para ~8 comandos distintos (echo, id, awk, mkdir, `scp -t`, `scp -f`,
+   stat, rm, find, cat, kill) — um `command=` forçado só deixa passar `bash
+   job_wrapper.sh` (health devolve vazio, scp dá `Connection closed`). O isolamento
+   PRIMÁRIO é a conta DAC (como esta secção do runbook já define); o reforço aplicado
+   é flags `no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,no-pty`
+   + `systemd-run` cgroups + staging 700 + StrictHostKeyChecking + chave dedicada.
+2. **Modelo NÃO por ACL dentro do home do erico (passo 12), mas por cópia restrita em
+   `/srv/luna-media/models/`.** Dar `x` de traverse a `/home/erico` expunha ficheiros
+   world-readable do erico (ex.: `.bashrc`) ao worker — viola "sem acesso aos dados
+   pessoais de erico". Um primeiro hardlink resolvia o traverse mas partilhava o inode
+   com o ficheiro do erico (world-readable, owner erico). Solução final: **cópia
+   independente** `root:luna-media 640` (só luna-media lê; não escreve — root é dono;
+   erico nem lê a cópia). Custa ~2GB, mas o ficheiro do erico fica 100% intacto e o
+   least-privilege é limpo. Wrapper do luna-media `-m` aponta para /srv; o wrapper do
+   erico NÃO é tocado (continua a apontar para /home/erico/media/ComfyUI/...).
+
+---
+
+## Estado anterior (M22/M23, histórico) — não provisionado, gate a bloquear
 
 A conta usada hoje pelo alias SSH `um790` é a conta pessoal completa do
 utilizador: `uid=1000`, grupos `erico,adm,cdrom,sudo,dip,video,plugdev,kvm,

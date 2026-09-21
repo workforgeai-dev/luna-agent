@@ -94,7 +94,7 @@ fi
 # nohup de propósito: se a ligação SSH cair, o processo deve morrer com ela
 # (SIGHUP), não continuar órfão em background.
 timeout 600 "${RUN_PREFIX[@]}" ./build/bin/sd-cli -M img_gen \
-  -m /home/erico/media/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors \
+  -m /srv/luna-media/models/v1-5-pruned-emaonly-fp16.safetensors \
   -p "$PROMPT" --cfg-scale 7.0 --steps "$STEPS" -H 512 -W 512 -s 123 \
   --backend vulkan0 -o "$OUT_FILE" >/dev/null 2>&1 || true
 
