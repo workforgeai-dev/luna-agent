@@ -135,6 +135,18 @@ class AgentConfig:
     # HIGH) fica fixo em agent/resources.py, não configurável.
     resource_headroom_reserve_gb: float = float(os.environ.get("AI_RESOURCE_HEADROOM_RESERVE_GB", "4"))
 
+    # --- Proactive Intelligence (missão M24). Quatro knobs, de propósito: os
+    # limites por watch (cooldown, interval, max_triggers) vivem no próprio
+    # watch, onde o operador os vê em `ai watch show`. Aqui ficam só os tectos
+    # GLOBAIS, que um watch não pode subir, e o interruptor duro.
+    # AI_PROACTIVE=0 é o kill-switch: `tick()` devolve imediatamente e nenhuma
+    # observação é feita — mais forte do que a pausa persistida, que o operador
+    # controla por `ai watch pause --all`. Com zero watches definidos, todo o
+    # subsistema é inerte: não há thread, não há daemon, não há polling. ---
+    proactive_enabled: bool = field(default_factory=lambda: os.environ.get("AI_PROACTIVE", "1") != "0")
+    proactive_max_tasks_per_tick: int = int(os.environ.get("AI_PROACTIVE_MAX_PER_TICK", "3"))
+    proactive_max_tasks_per_day: int = int(os.environ.get("AI_PROACTIVE_MAX_PER_DAY", "20"))
+
     # --- Remote Worker Plane (M22/M23/M23.1): RETIRADO na M23.2. As sete
     # variáveis AI_REMOTE_* (EXECUTION, WORKER_REGISTRY, CONNECT_TIMEOUT,
     # DISPATCH_TIMEOUT, LEDGER, GC_MAX_AGE_S, CANCEL_GRACE_S) deixaram de
@@ -178,6 +190,13 @@ class AgentConfig:
     @property
     def documents_dir(self) -> Path:
         return self.state_root / "documents"
+
+    @property
+    def watch_store_path(self) -> Path:
+        """M24: definições + estado observacional dos watches. Um único JSON
+        atómico dentro do state_root já existente — a persistência que faz um
+        watch sobreviver a restart é a mesma que guarda tasks e artefactos."""
+        return self.state_root / "watches" / "watches.json"
 
     @property
     def projects_dir(self) -> Path:

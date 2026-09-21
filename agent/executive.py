@@ -182,6 +182,23 @@ def attention_reason(task) -> str:
     return ""
 
 
+def proactive_origin(task) -> dict:
+    """Missão M24: esta task nasceu de um watch? Devolve a proveniência
+    estruturada (watch_id, tipo, gatilho, tipo de evidência, authority) ou {}
+    para uma task do utilizador.
+
+    Leitura pura de `task.context['proactive']`, escrito por agent/watch.py na
+    criação — não é um segundo estado nem altera a semântica do goal: o goal
+    continua a ser o pedido da task (M10 Fase 2). O que isto acrescenta é a
+    resposta a "porque é que estou a fazer isto sem ninguém mo ter pedido
+    agora", que o Executive precisa de saber para avaliar a incerteza com
+    honestidade (a condição observada está em open_questions, e a evidência
+    correspondente em agent/epistemic.py)."""
+    ctx = task.context if isinstance(task.context, dict) else {}
+    prov = ctx.get("proactive") or {}
+    return dict(prov) if prov.get("origin") == "PROACTIVE" else {}
+
+
 def should_stop(task) -> tuple[bool, str]:
     """Missão M10 Fase 15: pergunta directa — a LUNA deve parar agora? Não
     decide nada novo: lê TaskState.terminal (o mecanismo real de paragem já

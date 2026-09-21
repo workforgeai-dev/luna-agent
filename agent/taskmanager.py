@@ -163,8 +163,24 @@ class TaskManager:
         surface = task.context.get("surface", "ai") if isinstance(task.context, dict) else "ai"
         task = runtime.run(task, surface=surface)
         self._finalize_artifacts(task, store)
+        self._note_proactive_writes(task)
         self.clear_control(task.id)
         return task
+
+    def _note_proactive_writes(self, task: Task) -> None:
+        """M24: se esta task nasceu de um watch, regista no watch os ficheiros
+        que ela escreveu. É isto que impede o ciclo `watch -> task -> task
+        altera o alvo -> watch dispara outra vez`. No-op (e nunca derruba a
+        task) para as tasks normais, que são a esmagadora maioria."""
+        ctx = task.context if isinstance(task.context, dict) else {}
+        if not (ctx.get("proactive") or {}).get("watch_id"):
+            return
+        try:
+            from . import watch as watch_mod
+            watch_mod.note_task_writes(self.config, task)
+        except Exception as e:  # noqa: BLE001 - contabilidade de watch nunca falha uma task
+            EventLog(self.config.logs_dir, task.id).emit(
+                "watch.note_failed", error=f"{type(e).__name__}: {e}")
 
     def _finalize_artifacts(self, task: Task, store: ArtifactStore) -> None:
         log = EventLog(self.config.logs_dir, task.id)
