@@ -625,3 +625,68 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   existir. Nenhuma policy activada em produção. Colecção Qdrant `m30_1_exp`
   isolada; `ai_memory` sem desfechos da experiência.
 - Baseline 2213 -> 2260 testes, zero regressões. Benchmarks 20/20 e 40/40.
+
+## M31 — Evolução controlada do sistema
+
+- **UM alvo activo, dois declarados e recusados.** `SKILL_PROCEDURE` é o único
+  que cumpre as seis propriedades exigidas (schema, versão, validação,
+  reversão, valores limitados, dono existente). `DECISION_POLICY` fica
+  `DELEGATED` (M30 já governa isso; duplicá-lo seriam duas respostas à mesma
+  pergunta) e `PLANNER_CONFIG` fica `INELIGIBLE` (sem versão nem reversão
+  próprias). Declarar e recusar, em vez de omitir ou inventar simetria.
+- **`agent/evolution.py` é um módulo, não uma camada.** Stdlib apenas, zero
+  LLM, zero rede, zero processos. Reusa `aggregate()` de M20 e
+  `utility()`/`compare()`/`regression_check()`/`regression_axes()` de M30 em
+  vez de reimplementar aritmética.
+- **`capabilities_after <= capabilities_before`, sem excepção.** Nenhum modo
+  de aprovação resgata uma proposta que expanda autoridade. Evoluir muda COMO
+  se escolhe, nunca O QUE se está autorizado a fazer.
+- **ARMADILHA: identidade da proposta.** Sem a impressão digital sha256 da
+  mudança (e do scope) no `proposal_id`, duas hipóteses diferentes para a mesma
+  versão do mesmo alvo colidiam e a segunda escrevia por cima da primeira,
+  levando com ela estado e histórico. `put()` também passou a preservar campos
+  de estado e a recusar reescrever propostas ACTIVE ou terminais. Encontrado
+  pela bateria adversarial, não em revisão.
+- **ARMADILHA: `PARTIAL` era invisível.** Em `verification.py::outcome_fields`,
+  um critério `PARTIAL` (evidência positiva que não chega à profundidade
+  exigida) não entrava em `verified`, `failed`, `conflicting` nem
+  `insufficient`. Resultado: `verification_unproven == 0` — "nada ficou por
+  provar" — exactamente quando tinha ficado. A elegibilidade já os recusava por
+  outra via, mas a MEDIDA mentia, e é a medida que M30.1 e M31 lêem para
+  decidir reversões. `PARTIAL` passou a contar em `verification_unproven`, mais
+  um contador próprio `verification_partial`.
+- **`verifiable_rate` entrou na ordem lexicográfica da sombra**, logo a seguir
+  a `correctness` e nunca acima dela (`_decide()`). Sem isso M31 revertia uma
+  evolução por degradar a taxa de verificabilidade e nunca a activava por a
+  melhorar. Medido em runtime real: um procedimento que manda não correr os
+  testes não baixa a correcção da amostra, faz desaparecer metade da amostra
+  (`correctness=1.00` nos dois lados, `verifiable_rate` 0.667 vs 1.000).
+- **ARMADILHA: observação duplicada.** O runtime observa no `finally` e quem
+  varre a memória a seguir volta a observar: a amostra pós-activação duplicava.
+  As taxas não mudavam mas `n` inflacionava, e é `n` que decide se já há
+  amostra. `record_post_activation` passou a ser idempotente por `task_id`.
+- **Sombra é observacional e fica rotulada:** `causal: False`,
+  `evidence_mode: OBSERVATIONAL`. Uma versão nova de um procedimento não tem
+  histórico próprio — se tivesse, já não era nova.
+- **Reversão in place, mesma identidade.** `SkillRegistry.evolve()` altera o
+  procedimento da MESMA skill com versão declarada, em vez de criar uma nova
+  que supersede. Reverter tem de repor a mesma identidade, senão provenance,
+  desfechos de M20 e `supersedes` passam a apontar para outra coisa.
+- **Runtime real (Ollama, estado isolado por corrida):** ciclo completo
+  observado — champion n=4/descartados=2/`verifiable_rate` 0.667, challenger
+  n=4/descartados=0/1.000, sombra CHALLENGER por `verifiable_rate`, gate 13/13,
+  SHADOW -> APPROVED -> ACTIVE, 4 tasks reais depois -> RETAIN. **Mecanismo
+  demonstrado, eficácia NÃO estabelecida estatisticamente:** o efeito do
+  procedimento fraco não aparece em todas as repetições e nessas o gate recusa,
+  que é o comportamento correcto.
+- **Armadilha da experiência:** sem fixar status/procedimento/versão da skill
+  antes de cada task, o próprio M15 versiona-a a meio (caminho `VERSION`) e a
+  variável independente deixa de estar fixa. M31 detecta o conflito e expira,
+  mas não coordena os dois caminhos.
+- **`AgentRuntime` monitoriza, não propõe.** Propor exige uma amostra que uma
+  task não tem.
+- **Segurança de produção:** `state/evolution/proposals.json` não existe em
+  produção; nenhuma skill activada globalmente; colecções Qdrant da experiência
+  isoladas (`m31_exp*`); `ai_memory` e `ai_skills` sem dados da experiência.
+- Baseline 2260 -> 2355 testes, zero regressões. Benchmarks 20/20 (M29),
+  40/40 (M30) e 35/35 (M31), todos os alvos a zero.

@@ -858,6 +858,29 @@ def post_activation_profile(policy: dict) -> dict:
             "verifiable_rate": round(n / (n + descartados), 3) if (n + descartados) else 0.0}
 
 
+MONITOR_AXES = ("correctness", "verifiable_rate", "verification_integrity",
+                "verification_independence")
+
+
+def regression_axes(drops: dict) -> list[tuple]:
+    """Eixos em regressão material, pela ordem em que decidem.
+
+    Público e partilhado: M31 monitoriza evoluções com EXACTAMENTE estes
+    limiares. Dois conjuntos de limiares divergiriam, e a divergência
+    apareceria como "a evolução foi retida mas a policy equivalente foi
+    revertida" — o tipo de incoerência que é impossível de explicar depois.
+
+    `verifiable_rate` vem primeiro dentro do eixo de verificação: quem faz a
+    verificação deixar de acontecer não tem boas métricas, tem uma amostra
+    apagada, e silêncio não é aprovação."""
+    limites = {"correctness": _REGRESSION_DROP,
+               "verifiable_rate": _MATERIAL["verification_integrity"],
+               "verification_integrity": _MATERIAL["verification_integrity"],
+               "verification_independence": _MATERIAL["verification_integrity"]}
+    return [(eixo, drops[eixo], limites[eixo]) for eixo in MONITOR_AXES
+            if drops.get(eixo, 0.0) >= limites[eixo]]
+
+
 def monitor(policy: dict, store: PolicyStore, *, now: Optional[float] = None) -> dict:
     """Depois de activa, uma policy continua sob observação.
 
@@ -920,18 +943,7 @@ def monitor(policy: dict, store: PolicyStore, *, now: Optional[float] = None) ->
                          "verifiable_rate": round(prometida_verificavel, 3)},
             "drops": {k: round(v, 3) for k, v in quedas.items()}}
 
-    danos = []
-    if quedas["correctness"] >= _REGRESSION_DROP:
-        danos.append(("correctness", quedas["correctness"], _REGRESSION_DROP))
-    limite_v = _MATERIAL["verification_integrity"]
-    # `verifiable_rate` primeiro dentro do eixo de verificação: uma policy que
-    # faz a verificação deixar de acontecer não é uma policy com boas
-    # métricas, é uma policy sem amostra — e sem amostra não há saúde para
-    # observar, só silêncio a ser lido como aprovação.
-    for eixo in ("verifiable_rate", "verification_integrity",
-                 "verification_independence"):
-        if quedas[eixo] >= limite_v:
-            danos.append((eixo, quedas[eixo], limite_v))
+    danos = regression_axes(quedas)
     if danos:
         eixo, queda, limite = danos[0]      # ordem lexicográfica: o primeiro manda
         razao = (f"regressão pós-activação em {eixo}: "

@@ -335,6 +335,26 @@ class TestPropagacao(unittest.TestCase):
         registo = build_outcome_record(t, trust=classify_outcome_trust(t))
         self.assertFalse(eligible_for_optimization(registo))
 
+    def test_i02b_criterio_partial_conta_como_por_provar(self):
+        """PARTIAL é evidência positiva que não chega à profundidade exigida.
+
+        Apanhado em runtime real: ficava fora de TODOS os contadores, e o
+        registo dizia `verification_unproven == 0` — "nada ficou por provar"
+        — precisamente quando tinha ficado. A elegibilidade já o recusava por
+        outra via, mas a MEDIDA mentia, e é a medida que M30.1 e M31 lêem
+        para decidir reversões."""
+        from agent.decision_policy import eligible_for_optimization
+        t = nova()
+        t.status = TaskState.COMPLETED
+        r = estado(t, TESTES, [V.evidence_from_check(check("pytest", ok=True))],
+                   depth="HIGH")
+        self.assertEqual(r["status"], "PARTIAL")
+        campos = V.outcome_fields(t)
+        self.assertEqual(campos["verification_partial"], 1)
+        self.assertEqual(campos["verification_unproven"], 1)
+        self.assertFalse(eligible_for_optimization(campos | {
+            "trust": "VERIFIED_PARTIAL", "task_id": "t1"}))
+
     def test_i03_falha_de_pre_requisito_nao_e_replaneada_como_conflito(self):
         t = nova()
         estado(t, TESTES, [V.evidence_from_check(check("py_compile", ok=True)),

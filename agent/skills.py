@@ -145,6 +145,44 @@ class SkillRegistry:
     def set_status(self, skill_id: str, project_id: str, status: str) -> Optional[dict]:
         return self._set_fields(skill_id, project_id, status=status)
 
+    def evolve(self, skill_id: str, project_id: str, *, version: int,
+               procedure: list, validation: str = "",
+               required_tools: Optional[list] = None,
+               required_capabilities: Optional[list] = None) -> Optional[dict]:
+        """M31: altera o PROCEDIMENTO de uma skill existente, IN PLACE e com
+        versão declarada, em vez de criar uma skill nova que supersede a
+        anterior.
+
+        Porquê in place, e não o caminho `VERSION` que já existia: reverter
+        para o procedimento anterior tem de repor a MESMA identidade, senão
+        quem já a referencia (provenance, desfechos de M20, `supersedes`)
+        passa a apontar para outra coisa. Reversão exacta significa mesma
+        skill, procedimento anterior, versão anterior.
+
+        Recusa segredos pelo MESMO varrimento de sempre e nunca toca em
+        `status`, `scope`, `provenance` nem contadores — quem os governa é o
+        `skill_governance`, não quem evolui o procedimento."""
+        passos = [str(s) for s in (procedure or []) if str(s).strip()]
+        if not passos:
+            raise SkillError("evolução sem procedimento")
+        actual = self.inspect(skill_id, project_id=project_id)
+        if actual is None:
+            return None
+        sonda = Skill(name=str(actual.get("name", "")),
+                      description=str(actual.get("description", "")),
+                      procedure=passos, validation=str(validation or ""),
+                      prerequisites=list(actual.get("prerequisites") or []))
+        if looks_like_secret_in_skill(sonda):
+            raise SecretInSkill("procedimento evoluído contém padrão de segredo; recusado")
+        campos = {"procedure": passos, "version": int(version)}
+        if validation:
+            campos["validation"] = str(validation)
+        if required_tools is not None:
+            campos["required_tools"] = list(required_tools)
+        if required_capabilities is not None:
+            campos["required_capabilities"] = list(required_capabilities)
+        return self._set_fields(skill_id, project_id, **campos)
+
     def reinforce(self, skill_id: str, project_id: str, *, task_id: str) -> Optional[dict]:
         """Fase 5/16: reforço por reutilização validada — nunca reescreve o
         procedimento, só os contadores/provenance/last_used."""

@@ -411,6 +411,11 @@ class AgentRuntime:
                 # há evidência nova suficiente, propõe candidatas para a
                 # próxima decisão. Determinístico: zero chamadas de modelo.
                 self._decision_policy(task, outcome["record"], log)
+                # M31: e o nível acima — o MECANISMO que tomou a decisão deve
+                # ser alterado? Só monitorização aqui: propor uma evolução
+                # exige uma amostra que uma task não tem, e propor a partir de
+                # uma task é exactamente o defeito que M31 veio corrigir.
+                self._evolution(task, outcome["record"], log)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -1064,6 +1069,44 @@ class AgentRuntime:
         except Exception:  # noqa: BLE001 - nunca derruba a task
             self._policy_store_cache = None
         return self._policy_store_cache
+
+    def _evolution_store(self):
+        """EvolutionStore de M31, ou None quando o estado não é acessível.
+
+        None é o caminho seguro e é o comportamento pré-M31: sem store, nada
+        evolui e nada é monitorizado. Falhar a abrir um ficheiro nunca pode
+        derrubar uma task."""
+        if getattr(self, "_evolution_store_cache", None) is not None:
+            return self._evolution_store_cache
+        try:
+            from .evolution import store_for
+            self._evolution_store_cache = store_for(self.config)
+        except Exception:  # noqa: BLE001 - nunca derruba a task
+            self._evolution_store_cache = None
+        return self._evolution_store_cache
+
+    def _evolution(self, task: Task, record: dict, log: EventLog) -> None:
+        """M31: monitorização pós-activação das evoluções ACTIVAS.
+
+        Deliberadamente SÓ monitorização. Uma proposta de evolução nasce de um
+        padrão sobre vários desfechos verificados, nunca de um; gerá-la aqui,
+        a cada task, reintroduziria o defeito que M31 existe para corrigir —
+        `apply_skill_decision("VERSION")` mudava o procedimento a partir de
+        UMA task. Propor é um acto deliberado, feito com a amostra à frente."""
+        store = self._evolution_store()
+        if store is None or not store.active():
+            return
+        try:
+            from . import evolution as ev
+            for accao in ev.observe_outcome(store, record, registry=self.skill_registry):
+                log.emit("evolution.monitor", proposal=accao["proposal_id"],
+                         action=accao["action"], reason=accao.get("reason", "")[:160])
+                if accao["action"] == "ROLLED_BACK":
+                    log.emit("evolution.rolled_back", proposal=accao["proposal_id"],
+                             decided_by=accao.get("decided_by", ""),
+                             observed=accao.get("observed"), expected=accao.get("expected"))
+        except Exception as e:  # noqa: BLE001 - evolução nunca derruba a task
+            log.emit("evolution.failed", error=f"{type(e).__name__}: {e}")
 
     def _decision_policy(self, task: Task, record: dict, log: EventLog) -> None:
         """M30: fecha o ciclo DECIDIR -> VERIFICAR -> APRENDER -> DECIDIR.

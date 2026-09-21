@@ -217,6 +217,13 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "team_mode": bool(planning.get("team_mode", False)),
         "skill_id": planning.get("skill_id", ""),
         "skill_action": planning.get("skill_action", ""),
+        # missão M31: QUE VERSÃO do procedimento correu. Sem isto, uma
+        # evolução de skill não consegue separar os desfechos da versão nova
+        # dos da antiga, e justificava-se com a amostra que ela própria
+        # substituiu. Mesma razão e mesma forma que `policy_version` de M30.
+        "skill_version": int(((task.context.get("skill") or {}).get("recommended") or {})
+                             .get("version", 0) or 0)
+                         if isinstance(task.context, dict) else 0,
         "model": task.model or "",
         # missão M21: primeiro sinal REAL de desfecho por placement — M20
         # (docs/LUNA-OUTCOME-LEARNING.md, LIMITATIONS) explicitamente não

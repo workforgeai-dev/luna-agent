@@ -1148,11 +1148,25 @@ def outcome_fields(task) -> dict:
         "verification_conflicting": sum(1 for r in resultados if r["status"] == "CONFLICTING"),
         "verification_insufficient": sum(1 for r in resultados
                                          if r["status"] in ("INSUFFICIENT", "UNAVAILABLE")),
+        "verification_partial": sum(1 for r in resultados if r["status"] == "PARTIAL"),
         # dos que TINHAM caminho de prova, quantos ficaram por provar: é este
         # que significa "não se foi buscar a evidência", e é o que bloqueia
-        # aprendizagem em M30
+        # aprendizagem em M30.
+        #
+        # M31 — PARTIAL conta aqui, e é um bug apanhado em runtime real, não
+        # uma hipótese. PARTIAL significa "há evidência positiva mas não
+        # chega à profundidade exigida" (sem caminho independente, ou abaixo
+        # do nível mínimo): é um critério com caminho de prova que ficou SEM
+        # veredicto. Não estando em nenhum contador, um procedimento que
+        # fizesse a verificação ficar sistematicamente aquém produzia
+        # registos onde `unproven` era 0 — ou seja, o sistema declarava
+        # "nada ficou por provar" exactamente quando tinha ficado. A
+        # elegibilidade já os recusava (por `verificados + falhados <
+        # provaveis`), mas a MEDIDA mentia, e é a medida que M30.1 e M31 lêem
+        # para decidir reversões.
         "verification_unproven": sum(1 for r in resultados
-                                     if r["status"] in ("INSUFFICIENT", "UNAVAILABLE")
+                                     if r["status"] in ("INSUFFICIENT", "UNAVAILABLE",
+                                                        "PARTIAL")
                                      and direct_evidence(r["criterion"])),
         "verification_independent": sum(1 for r in resultados if r["independent"]),
         "verification_min_level": min(niveis, key=lambda l: _LEVEL_RANK[l]),

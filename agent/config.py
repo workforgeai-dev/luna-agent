@@ -233,6 +233,17 @@ class AgentConfig:
         return self.state_root / "policies" / "decisions.json"
 
     @property
+    def evolution_path(self) -> Path:
+        """M31: propostas de evolução, com o histórico completo de rejeições,
+        sombras, activações e reversões. Mesmo JSON atómico dentro do
+        state_root, pelas mesmas razões de decision_policy_path.
+
+        Não é uma terceira memória: os desfechos continuam no MemoryStore, as
+        decisões em `policies/decisions.json`, e isto guarda apenas as
+        ALTERAÇÕES DE MECANISMO propostas sobre uns e outras."""
+        return self.state_root / "evolution" / "proposals.json"
+
+    @property
     def projects_dir(self) -> Path:
         # raiz dos workspaces por projeto (artefactos + metadata). NÃO duplica
         # tasks/logs (globais por id) nem memória (Qdrant) nem manifestos de documentos.
