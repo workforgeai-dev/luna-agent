@@ -33,7 +33,7 @@ SOURCE_QUALITY = ("DIRECT_OBSERVATION", "PRIMARY_SOURCE", "RELIABLE_SECONDARY",
 # enumeração gigante do brief. Novo tipo só quando houver um produtor real.
 EVIDENCE_TYPE = ("USER_STATEMENT", "WORLD_OBSERVATION", "TOOL_RESULT",
                  "DETERMINISTIC_CHECK", "RAG_RESULT", "DOCUMENT", "MEMORY",
-                 "MODEL_INFERENCE")
+                 "MODEL_INFERENCE", "WEB_SOURCE")
 FRESHNESS = ("FRESH", "AGING", "STALE", "UNKNOWN")
 
 # TTL por tipo (Fase 11: "não aplicar TTL universal") — segundos até AGING;
@@ -45,6 +45,12 @@ _TTL_SECONDS = {
     "WORLD_OBSERVATION": 30, "TOOL_RESULT": 3600, "DETERMINISTIC_CHECK": 3600,
     "RAG_RESULT": 86400, "DOCUMENT": 86400, "MEMORY": 604800,
     "USER_STATEMENT": 604800, "MODEL_INFERENCE": 1800,
+    # M25: uma fonte externa envelhece na escala de um documento. O que impede
+    # a falsa actualidade não é este TTL — é `observed_at` ser a data de
+    # PUBLICAÇÃO (agent/research.py::Source.observed_at), pelo que uma página
+    # antiga lida hoje entra já como STALE, e uma sem data conhecida como
+    # UNKNOWN. Nunca FRESH por ter sido descarregada agora.
+    "WEB_SOURCE": 86400,
 }
 _AGING_FACTOR = 3
 

@@ -192,6 +192,16 @@ class AgentConfig:
         return self.state_root / "documents"
 
     @property
+    def research_store_path(self) -> Path:
+        """M25: objectivos de investigação contínua + registo de fontes já
+        vistas (desduplicação e saturação entre ciclos). Um JSON atómico dentro
+        do state_root — evidência e claims continuam onde sempre estiveram, em
+        task.context['epistemic'], e o conhecimento validado na memória
+        governada. Isto não é uma terceira base de dados: é o índice que faz um
+        objectivo saber o que já viu."""
+        return self.state_root / "research" / "objectives.json"
+
+    @property
     def watch_store_path(self) -> Path:
         """M24: definições + estado observacional dos watches. Um único JSON
         atómico dentro do state_root já existente — a persistência que faz um

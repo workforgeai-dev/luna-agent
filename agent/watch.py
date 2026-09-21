@@ -50,7 +50,12 @@ from .knowledge import Scope
 # ---------------------------------------------------------------------------
 # Vocabulário fechado
 # ---------------------------------------------------------------------------
-WATCH_TYPES = ("SCHEDULE", "FILE", "WORLD", "DOCUMENTS", "TASK_FOLLOWUP")
+# RESEARCH (M25) é o único tipo acrescentado desde a M24, e só porque a
+# alternativa duplicava estado: um SCHEDULE com o mesmo período teria a cadência
+# escrita em dois sítios (no watch e no objectivo), que é o mecanismo clássico
+# de divergirem. Este observador lê a cadência ao objectivo, que é a fonte
+# única, e continua a ser determinístico: compara `next_due` com o relógio.
+WATCH_TYPES = ("SCHEDULE", "FILE", "WORLD", "DOCUMENTS", "TASK_FOLLOWUP", "RESEARCH")
 
 # Authority: o que o watch pode PROVOCAR. Mínimo derivado do que a arquitectura
 # já distingue — cada modo mapeia para mecanismos EXISTENTES, nenhum é novo.
@@ -76,7 +81,7 @@ WATCH_STATES = ("HEALTHY", "DEGRADED", "PAUSED", "FAILED")
 _EVIDENCE_TYPE = {
     "SCHEDULE": "DETERMINISTIC_CHECK", "FILE": "DETERMINISTIC_CHECK",
     "WORLD": "WORLD_OBSERVATION", "DOCUMENTS": "DETERMINISTIC_CHECK",
-    "TASK_FOLLOWUP": "DETERMINISTIC_CHECK",
+    "TASK_FOLLOWUP": "DETERMINISTIC_CHECK", "RESEARCH": "DETERMINISTIC_CHECK",
 }
 
 _WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,31}$")
@@ -181,6 +186,14 @@ ACTION_TEMPLATES = {
             f"Revisão periódica agendada deste projecto: verifica o estado do "
             f"trabalho em curso, o que ficou por fechar e o que merece atenção."),
         "describe": "revisão periódica do projecto",
+    },
+    "refresh_research": {
+        "types": ("RESEARCH",),
+        # O pedido vem de agent/research.py::research_request(), construído a
+        # partir da PERGUNTA que o operador escreveu no objectivo. Nenhuma
+        # fonte observada participa na sua formulação.
+        "render": lambda w, obs: obs.detail_value,
+        "describe": "revalidação de um objectivo de investigação contínua",
     },
     "followup": {
         "types": ("TASK_FOLLOWUP",),
@@ -464,6 +477,17 @@ def validate_watch(w: Watch) -> Watch:
                              "(ex.: QDRANT, LLM, EMBED) em maiúsculas")
         if w.condition not in ("OK", "WARN", "FAIL", "CHANGED"):
             raise WatchError("WORLD watch exige condition OK|WARN|FAIL|CHANGED")
+    elif w.type == "RESEARCH":
+        # O alvo é um research_id, validado com a MESMA gramática de ids do
+        # resto do sistema. A cadência não é declarada aqui de propósito: vive
+        # no objectivo, que é a fonte única (ver comentário em WATCH_TYPES).
+        from .research import _RESEARCH_ID_RE
+        if not _RESEARCH_ID_RE.match(w.target or ""):
+            raise WatchError("RESEARCH watch exige o id de um objectivo de investigação "
+                             "(3-32 chars [a-z0-9_-])")
+        if w.scope == Scope.GLOBAL:
+            raise WatchError("RESEARCH watch não aceita scope GLOBAL — conhecimento de "
+                             "investigação não se generaliza por efeito lateral")
     elif w.type in ("SCHEDULE", "DOCUMENTS", "TASK_FOLLOWUP"):
         if w.target:
             raise WatchError(f"{w.type} watch não usa alvo (o âmbito é o projecto)")
@@ -617,9 +641,46 @@ def _observe_followup(w: Watch, config, *, now: float) -> Observation:
                        detail=f"task {t.id} registou seguimento", detail_value=t.id)
 
 
+def _observe_research(w: Watch, config, *, now: float) -> Observation:
+    """M25: o objectivo de investigação `w.target` já está a pedir revalidação?
+
+    Determinístico e barato: compara `next_due` (derivado da cadência que o
+    operador declarou no objectivo) com o relógio. Não recolhe nada, não vai à
+    rede, não toca em fontes — isso é trabalho da TASK que este watch propõe,
+    sujeita à autoridade normal.
+
+    `detail_value` leva o pedido já renderizado por research_request(), a
+    partir da PERGUNTA do objectivo. Conteúdo de fonte nenhuma participa."""
+    try:
+        from . import research
+        obj = research.store_for(config).get(w.target)
+    except Exception as e:  # noqa: BLE001
+        return Observation(False, "", _EVIDENCE_TYPE["RESEARCH"], error=f"{type(e).__name__}: {e}")
+    if obj is None:
+        return Observation(False, "", _EVIDENCE_TYPE["RESEARCH"],
+                           error=f"objectivo de investigação desconhecido: {w.target!r}")
+    if obj.project != w.project:
+        return Observation(False, "", _EVIDENCE_TYPE["RESEARCH"],
+                           error=f"objectivo {w.target!r} é do projecto {obj.project!r}, "
+                                 f"não de {w.project!r} — isolamento de scope")
+    if not research.is_due(obj, now=now):
+        return Observation(False, _sig("RESEARCH", w.target, obj.cycles, "NOT_DUE"),
+                           _EVIDENCE_TYPE["RESEARCH"],
+                           detail=f"{w.target}: próxima revalidação em "
+                                  f"{max(0, int(research.due_at(obj, now=now) - now))}s "
+                                  f"(cadência {obj.cadence})")
+    return Observation(changed=True,
+                       signature=_sig("RESEARCH", w.target, obj.cycles, int(obj.next_due)),
+                       evidence_type=_EVIDENCE_TYPE["RESEARCH"],
+                       detail=f"{w.target}: revalidação devida (cadência {obj.cadence}, "
+                              f"ciclo {obj.cycles + 1})",
+                       detail_value=research.research_request(obj))
+
+
 _OBSERVERS = {
     "SCHEDULE": _observe_schedule, "FILE": _observe_file, "WORLD": _observe_world,
     "DOCUMENTS": _observe_documents, "TASK_FOLLOWUP": _observe_followup,
+    "RESEARCH": _observe_research,
 }
 
 
