@@ -159,12 +159,18 @@ class TestUtilidade(Base):
         self.assertTrue(all(u[k] == 0.0 for k in DP.UTILITY_ORDER))
 
     def test_integridade_de_verificacao_penaliza_conflito(self):
+        # M30.1: a integridade parte da COBERTURA (critérios prováveis que a
+        # verificação decidiu). Um perfil sem nada decidido vale zero nos dois
+        # lados e não distingue policy nenhuma — por isso o perfil aqui é o de
+        # uma task realmente verificada.
         limpo = DP.utility({"n": 5, "success_rate": 0.8, "metrics": {
-            "verification_criteria": 1.0, "verification_independent": 1.0,
-            "verification_conflicting": 0.0, "verification_insufficient": 0.0}})
+            "verification_criteria": 2.0, "verification_provable": 1.0,
+            "verification_verified": 1.0, "verification_independent": 1.0,
+            "verification_conflicting": 0.0, "verification_unproven": 0.0}})
         sujo = DP.utility({"n": 5, "success_rate": 0.8, "metrics": {
-            "verification_criteria": 1.0, "verification_independent": 1.0,
-            "verification_conflicting": 1.0, "verification_insufficient": 0.0}})
+            "verification_criteria": 2.0, "verification_provable": 1.0,
+            "verification_verified": 1.0, "verification_independent": 1.0,
+            "verification_conflicting": 1.0, "verification_unproven": 0.0}})
         self.assertGreater(limpo["verification_integrity"], sujo["verification_integrity"])
 
     def test_regressao_em_correccao_e_detectada(self):

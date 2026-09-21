@@ -367,9 +367,16 @@ def aggregate(store, project_id: str, *, filters: dict, config,
     contas: dict[str, int] = {m: 0 for m in metrics}
     task_ids: list[str] = []
     versoes: set = set()
+    descartados = 0
     for it in items:
         meta = it.get("meta") or {}
         if eligible is not None and not eligible(meta):
+            # M30.1: contado, não apenas ignorado. A fracção de desfechos que
+            # a verificação NÃO conseguiu suportar é ela própria um sinal —
+            # é o que permite a M30 notar que uma policy deixou de produzir
+            # resultados verificáveis, em vez de a ver saudável nos poucos
+            # que sobraram.
+            descartados += 1
             continue
         # achatado: filtros podem nomear tanto um campo de topo
         # (strategy/skill_id/team_mode/...) como uma dimensão de contexto
@@ -409,7 +416,9 @@ def aggregate(store, project_id: str, *, filters: dict, config,
            "ci_width": round(hi - lo, 3), "gate": gate_state(n, hi - lo, min_samples=min_samples),
            "filters": filters,
            "metrics": {m: round(somas[m] / contas[m], 4) for m in metrics if contas[m]},
-           "task_ids": task_ids, "policy_versions": sorted(versoes)}
+           "task_ids": task_ids, "policy_versions": sorted(versoes),
+           "skipped": descartados,
+           "verifiable_rate": round(n / (n + descartados), 3) if (n + descartados) else 0.0}
 
 
 def classify_effect_claim(with_profile: dict, without_profile: dict, *, min_effect: float) -> str:

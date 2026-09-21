@@ -564,3 +564,64 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   (4,2 -> 13,5 us). `lru_cache` no classificador de critério devolve-o a
   3,6 us, abaixo do original. 0 LLM, 0 rede, 0 tools.
 - Baseline 2169 -> 2213 testes, zero regressões. Benchmarks 20/20 e 34/34.
+
+## M30.1 — integridade do ciclo de aprendizagem em runtime
+
+- **PREFLIGHT: o ciclo estava LIGADO MAS INERTE.** Todas as transições WIRED
+  (runtime chama `_verify_criteria`, `record_outcome`, `_decision_policy`;
+  planeador chama `consult()`), e mesmo assim ZERO desfechos reais chegavam a
+  M30. Não bastou auditar que as funções existem — foi preciso correr o
+  runtime real para ver.
+- **CAUSA:** `executive._SUCCESS_CRITERIA_BY_DOMAIN` declara para CODING
+  "testes automatizados passam" E "comportamento pedido funciona". O segundo
+  não tem `direct_evidence()` nenhum, logo fica INSUFFICIENT para sempre, logo
+  `eligible_for_optimization` (que exigia `insufficient == 0` e
+  `verificados + falhados >= criterios`) recusava TODAS as tasks de CODING.
+  O mesmo em RESEARCH, DOCS, SECURITY e no critério por omissão: 5 de 8
+  domínios com o learning estruturalmente morto.
+- **INVARIANTE NOVO:** a elegibilidade conta sobre os critérios PROVÁVEIS.
+  Campos novos, derivados do MESMO mapa de M29: `verification_provable`,
+  `verification_unprovable`, `verification_unproven`. Um critério sem caminho
+  de prova não é evidência em falta, está fora do que a verificação sabe dizer.
+  `verification_unproven > 0` (por provar TENDO prova possível) continua a
+  bloquear: a garantia de M29.1 fica inteira.
+- **NÃO se resolveu baixando o critério declarado.** Trocar "comportamento
+  pedido funciona" por algo provável seria declarar sucesso onde não se sabe.
+- **Medição pelo caminho de runtime, 30 projectos reais com pytest a sério:**
+  M30 (673c6a9) 0/30 elegíveis; M29.1 (9ce1f36) 0/30; M30.1 24/30. A medição
+  sintética de M29.1 usava UM critério e por isso não viu o bloqueador.
+- **`utility()` tinha uma dimensão a fingir que media.** `verification_
+  integrity` subtraía CONTAGENS absolutas a uma FRACÇÃO: um critério por provar
+  por task (garantido em CODING) punha o ruído a 1.0 e a dimensão a zero em
+  qualquer amostra. Agora é cobertura (decididos/prováveis) menos ruído
+  (conflito + por provar / prováveis), tudo em fracções.
+- **Independência saiu do escalar.** Fica como sinal próprio
+  (`verification_independence`), comparado em separado. Misturada, uma policy
+  podia trocar independência por cobertura sem ninguém ver.
+- **`monitor()` passou a ter eixos independentes, TODOS avaliados sempre:**
+  correctness (queda >= 0.15), verifiable_rate, verification_integrity e
+  verification_independence (queda >= 0.10). A ordem lexicográfica decide qual
+  dá o NOME à reversão, não quais são avaliados. Correcção a melhorar não salta
+  os eixos de verificação.
+- **ACHADO NA DEMONSTRAÇÃO, não em teoria: A AMOSTRA APAGADA.** Uma policy que
+  faz a verificação deixar de acontecer produz registos INELEGÍVEIS, que
+  `observe_outcome` descartava — e a policy ficava a ser julgada só pelos
+  poucos desfechos ainda verificáveis, onde parecia impecável. Fechado com
+  `record_unverifiable()` + `verifiable_rate` prometida vs observada. Uma
+  policy não melhora as métricas apagando a amostra.
+- **`observe_outcome` não respeitava o scope.** `active_choice()` já o
+  respeitava ao APLICAR; ao OBSERVAR não, e uma policy de CODING era julgada
+  por tasks de RESEARCH. Corrigido com `_context_matches`.
+- **Dois estados que não são regressão:** amostra dominada por menos de 3 tasks
+  distintas -> OBSERVE; desfecho mais recente fora de `_OUTCOME_TTL` (30 dias)
+  -> STALE. Não saber não é prova de regressão, e silêncio não é aprovação.
+- **Runtime real com Ollama, estado isolado:** testes verdes -> VERIFIED /
+  VERIFIED_SUCCESS; testes vermelhos -> FAILED / VERIFIED_FAILURE (0 conflitos);
+  sem testes -> INSUFFICIENT / VERIFIED_PARTIAL, inelegível. A primeira
+  tentativa de failure falhou porque o modelo hackeou a fixture
+  (`return a + b + (1 if a == 2 and b == 2 else 0)`); a segunda usou um teste
+  LOGICAMENTE INSATISFAZÍVEL e o modelo não lhe tocou.
+- **Segurança de produção:** `state/policies/decisions.json` continua a não
+  existir. Nenhuma policy activada em produção. Colecção Qdrant `m30_1_exp`
+  isolada; `ai_memory` sem desfechos da experiência.
+- Baseline 2213 -> 2260 testes, zero regressões. Benchmarks 20/20 e 40/40.

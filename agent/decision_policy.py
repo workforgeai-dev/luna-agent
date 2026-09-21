@@ -116,7 +116,12 @@ _MATERIAL = {"correctness": 0.10, "verification_integrity": 0.10,
 _COST_METRICS = ("replans", "repair_used", "consecutive_failures_peak", "latency_s",
                  "tool_calls", "team_mode", "verification_insufficient",
                  "verification_conflicting", "verification_failed",
-                 "verification_independent", "verification_criteria")
+                 "verification_independent", "verification_criteria",
+                 # M30.1: cobertura sobre o que TEM como ser provado, e o que
+                 # ficou por provar TENDO caminho de prova. Mesma amostra,
+                 # mesmo varrimento — não é um segundo conjunto de métricas.
+                 "verification_provable", "verification_verified",
+                 "verification_unproven")
 
 # ---------------------------------------------------------------------------
 # GATES — todos os números que decidem alguma coisa estão aqui, nomeados.
@@ -131,6 +136,8 @@ _MAX_ACTIVE_PER_DIM = 1       # uma policy activa por dimensão e scope
 _EXPLORATION_BUDGET = 12      # activações por projecto, contadas e auditáveis
 _MONITOR_WINDOW = 6           # desfechos pós-activação antes de julgar
 _REGRESSION_DROP = 0.15       # queda de correctness que força rollback
+_MONITOR_MIN_TASKS = 3        # tasks distintas antes de julgar pós-activação
+_OUTCOME_TTL = 30 * 86400     # desfecho mais velho do que isto não sustenta retenção
 
 # Riscos onde NUNCA há exploração automática. Valores reais de
 # agent/contracts.py::RiskLevel — sem segunda taxonomia de risco.
@@ -171,16 +178,39 @@ def eligible_for_optimization(record: dict) -> bool:
         return False
     if record.get("verification_conflicting", 0):
         return False
-    if record.get("verification_insufficient", 0):
-        return False
     criterios = int(record.get("verification_criteria", 0) or 0)
     verificados = int(record.get("verification_verified", 0) or 0)
     falhados = int(record.get("verification_failed", 0) or 0)
     if criterios == 0:
         return False
+    # M30.1 — CONTA-SE SOBRE OS CRITÉRIOS QUE TÊM COMO SER PROVADOS.
+    #
+    # Medido em runtime real: `executive` declara para CODING "testes
+    # automatizados passam" E "comportamento pedido funciona". O segundo não
+    # tem caminho de prova nenhum, logo fica INSUFFICIENT para sempre, e a
+    # regra antiga (`insufficient > 0` e `verificados + falhados < criterios`)
+    # tornava TODAS as tasks de CODING permanentemente inelegíveis. O mesmo
+    # em RESEARCH, DOCS, SECURITY e no critério por omissão: 5 de 8 domínios
+    # com o ciclo de aprendizagem estruturalmente morto.
+    #
+    # A resposta certa não é baixar o critério declarado — seria declarar
+    # sucesso onde não se sabe. É contar a cobertura sobre o que a
+    # verificação PODE decidir, e continuar a recusar tudo o que ela podia ter
+    # decidido e não decidiu.
+    provaveis = record.get("verification_provable")
+    provaveis = criterios if provaveis is None else int(provaveis or 0)
+    if provaveis == 0:
+        return False
+    # por provar TENDO caminho de prova: é aqui que "não fomos buscar os
+    # testes" continua a bloquear a aprendizagem, exactamente como em M29.1
+    por_provar = record.get("verification_unproven")
+    if por_provar is None:
+        por_provar = record.get("verification_insufficient", 0)
+    if int(por_provar or 0):
+        return False
     # um desfecho VERIFIED_FAILURE é elegível — saber que falhou é informação
     # tão boa como saber que passou; o que não é elegível é não saber
-    if verificados + falhados < criterios:
+    if verificados + falhados < provaveis:
         return False
     metodos = set(record.get("verification_methods") or [])
     if metodos and not (metodos & {"DETERMINISTIC", "STRUCTURAL", "WORLD_STATE",
@@ -216,14 +246,33 @@ def utility(profile: dict) -> dict:
         return {k: 0.0 for k in UTILITY_ORDER} | {"n": 0}
     m = profile.get("metrics") or {}
     criterios = max(m.get("verification_criteria", 0.0), 1e-9)
+    # M30.1: a base é o que TEM como ser provado. Registos anteriores não
+    # trazem o campo e caem para o total, que é o comportamento de sempre.
+    provaveis = max(m.get("verification_provable", criterios), 1e-9)
 
     correctness = profile.get("success_rate", 0.0)
 
-    # integridade da verificação: fracção de critérios com caminho
-    # independente, penalizada por qualquer conflito ou insuficiência
-    independente = min(1.0, m.get("verification_independent", 0.0) / criterios)
-    ruido = m.get("verification_conflicting", 0.0) + m.get("verification_insufficient", 0.0)
-    verification_integrity = max(0.0, independente - min(1.0, ruido))
+    # INTEGRIDADE DA VERIFICAÇÃO — fracções, não contagens.
+    #
+    # A versão anterior subtraía CONTAGENS absolutas a uma FRACÇÃO. Medido em
+    # runtime real: bastava um critério por provar por task (e o critério
+    # "comportamento pedido funciona" garante-o em todas as de CODING) para o
+    # ruído valer 1.0 e a dimensão colapsar a zero em qualquer amostra. Uma
+    # dimensão que vale sempre zero não distingue policy nenhuma — era uma
+    # gate a fingir que media.
+    #
+    # Cobertura: dos critérios que a verificação PODIA decidir, quantos
+    # decidiu (VERIFIED ou FAILED — saber que falhou também é decidir).
+    decididos = min(1.0, (m.get("verification_verified", 0.0)
+                          + m.get("verification_failed", 0.0)) / provaveis)
+    # Ruído: conflito por resolver, e por provar TENDO caminho de prova.
+    por_provar = m.get("verification_unproven", m.get("verification_insufficient", 0.0))
+    ruido = min(1.0, (m.get("verification_conflicting", 0.0) + por_provar) / provaveis)
+    verification_integrity = max(0.0, decididos - ruido)
+    # Independência fica como sinal PRÓPRIO, não misturada no escalar: é
+    # comparada em separado pela monitorização pós-activação. Misturá-la
+    # deixaria uma policy trocar independência por cobertura sem ninguém ver.
+    independencia = min(1.0, m.get("verification_independent", 0.0) / provaveis)
 
     # fiabilidade: quanto trabalho foi preciso repetir
     atrito = m.get("replans", 0.0) + m.get("repair_used", 0.0) \
@@ -238,7 +287,9 @@ def utility(profile: dict) -> dict:
     return {"correctness": round(correctness, 4),
             "verification_integrity": round(verification_integrity, 4),
             "reliability": round(reliability, 4),
-            "efficiency": round(efficiency, 4), "n": n}
+            "efficiency": round(efficiency, 4),
+            "verification_independence": round(independencia, 4),
+            "verification_coverage": round(decididos, 4), "n": n}
 
 
 def compare(challenger: dict, champion: dict) -> dict:
@@ -467,13 +518,60 @@ class PolicyStore:
             pa.setdefault("n", 0)
             pa.setdefault("successes", 0)
             pa.setdefault("task_ids", [])
+            # M30.1: as MESMAS métricas que `aggregate()` recolhe antes da
+            # activação, somadas aqui, para que a utilidade pós-activação
+            # saia da mesma função `utility()`. Sem isto, o monitor só via
+            # correcção e uma policy podia degradar a verificação em paz.
+            pa.setdefault("metrics", {})
             p["post_activation"] = pa
             pa["n"] += 1
             if record.get("trust") == "VERIFIED_SUCCESS":
                 pa["successes"] += 1
             if record.get("task_id") and record["task_id"] not in pa["task_ids"]:
                 pa["task_ids"].append(record["task_id"])
-            pa["last_at"] = time.time() if now is None else now
+            for chave in _COST_METRICS:
+                v = record.get(chave)
+                if isinstance(v, bool):
+                    v = 1.0 if v else 0.0
+                if isinstance(v, (int, float)):
+                    acc = pa["metrics"].setdefault(chave, {"sum": 0.0, "n": 0})
+                    acc["sum"] += float(v)
+                    acc["n"] += 1
+            agora = time.time() if now is None else now
+            pa["last_at"] = agora
+            # instante do DESFECHO, não da observação: é o que permite recusar
+            # reter uma policy com base em evidência velha
+            ts = record.get("ts")
+            pa["latest_outcome_ts"] = max(float(ts) if isinstance(ts, (int, float)) else agora,
+                                          float(pa.get("latest_outcome_ts", 0.0)))
+            return dict(p)
+
+    def record_unverifiable(self, pid: str, record: dict, *,
+                            now: Optional[float] = None) -> dict:
+        """Desfecho NO SCOPE da policy que a verificação não conseguiu
+        suportar.
+
+        M30.1, achado na demonstração do ciclo: uma policy que faz a
+        verificação deixar de acontecer produz registos inelegíveis, que o
+        monitor descartava — e depois via-se saudável nos poucos que
+        sobravam. Contar aqui é o que impede uma policy de melhorar as suas
+        próprias métricas apagando a amostra."""
+        with self._transaction():
+            p = self.policies.get(pid)
+            if p is None:
+                raise PolicyError(f"policy inexistente: {pid}")
+            pa = p.get("post_activation") or {}
+            pa.setdefault("n", 0)
+            pa.setdefault("successes", 0)
+            pa.setdefault("task_ids", [])
+            pa.setdefault("metrics", {})
+            pa["unverifiable"] = int(pa.get("unverifiable", 0) or 0) + 1
+            p["post_activation"] = pa
+            agora = time.time() if now is None else now
+            pa["last_at"] = agora
+            ts = record.get("ts")
+            pa["latest_outcome_ts"] = max(float(ts) if isinstance(ts, (int, float)) else agora,
+                                          float(pa.get("latest_outcome_ts", 0.0)))
             return dict(p)
 
 
@@ -746,32 +844,106 @@ def consider(candidate: PolicyCandidate, store: PolicyStore, memory_store,
             "shadow": sombra, "policy": p}
 
 
+def post_activation_profile(policy: dict) -> dict:
+    """Perfil pós-activação no MESMO formato que `aggregate()` devolve, para
+    que `utility()` o leia sem uma segunda função de utilidade."""
+    pa = policy.get("post_activation") or {}
+    n = int(pa.get("n", 0) or 0)
+    metricas = {k: v["sum"] / v["n"]
+                for k, v in (pa.get("metrics") or {}).items() if v.get("n")}
+    descartados = int(pa.get("unverifiable", 0) or 0)
+    return {"n": n, "successes": int(pa.get("successes", 0) or 0),
+            "success_rate": (pa.get("successes", 0) / n) if n else 0.0,
+            "metrics": metricas, "skipped": descartados,
+            "verifiable_rate": round(n / (n + descartados), 3) if (n + descartados) else 0.0}
+
+
 def monitor(policy: dict, store: PolicyStore, *, now: Optional[float] = None) -> dict:
     """Depois de activa, uma policy continua sob observação.
+
+    DOIS EIXOS INDEPENDENTES, na ordem lexicográfica de `UTILITY_ORDER`:
+    correcção e integridade da verificação. Os dois são avaliados sempre —
+    correcção a melhorar NÃO salta o segundo eixo. Uma policy que acerta mais
+    e verifica menos deixa de sobreviver: correcção não compra degradação
+    epistemológica, aqui pelas mesmas razões que não a compra no gate de
+    activação.
 
     Regressão pós-activação força ROLLBACK. Uma policy que passou o gate com
     evidência histórica e depois se porta pior no mundo real não fica activa
     porque "já tinha sido aprovada": a evidência que conta é sempre a mais
     recente."""
-    pa = policy.get("post_activation") or {}
-    n = pa.get("n", 0)
     if policy["status"] != "ACTIVE":
         return {"action": "NONE", "reason": f"policy em {policy['status']}"}
-    if n < _MONITOR_WINDOW:
-        return {"action": "OBSERVE", "reason": f"{n}/{_MONITOR_WINDOW} desfechos pós-activação"}
-    taxa_pos = pa["successes"] / n
-    esperado = policy["challenger_utility"].get("correctness", 0.0)
-    queda = esperado - taxa_pos
-    if queda >= _REGRESSION_DROP:
-        store.transition(policy["policy_id"], "ROLLED_BACK",
-                         reason=f"regressão pós-activação: {taxa_pos:.2f} observado vs "
-                                f"{esperado:.2f} esperado (queda {queda:.2f})", now=now)
-        return {"action": "ROLLED_BACK", "observed": round(taxa_pos, 3),
-                "expected": round(esperado, 3), "drop": round(queda, 3),
-                "reason": "correcção pós-activação abaixo do que a evidência prometia"}
-    return {"action": "RETAIN", "observed": round(taxa_pos, 3),
-            "expected": round(esperado, 3),
-            "reason": f"{n} desfechos, correcção {taxa_pos:.2f}"}
+    pa = policy.get("post_activation") or {}
+    n = int(pa.get("n", 0) or 0)
+    descartados = int(pa.get("unverifiable", 0) or 0)
+    if n + descartados < _MONITOR_WINDOW:
+        return {"action": "OBSERVE",
+                "reason": f"{n + descartados}/{_MONITOR_WINDOW} desfechos pós-activação"}
+    # AUTO-REFORÇO: seis desfechos da mesma task não são seis observações.
+    tasks = len(pa.get("task_ids") or [])
+    if tasks < _MONITOR_MIN_TASKS:
+        return {"action": "OBSERVE",
+                "reason": f"amostra dominada por {tasks} task(s) distinta(s), "
+                          f"mínimo {_MONITOR_MIN_TASKS}"}
+    # EVIDÊNCIA VELHA NÃO RETÉM: o mais recente que se observou já não diz
+    # nada sobre o estado actual, e o silêncio não confirma uma policy.
+    agora = time.time() if now is None else now
+    ultimo = float(pa.get("latest_outcome_ts", 0.0) or 0.0)
+    if ultimo and (agora - ultimo) > _OUTCOME_TTL:
+        return {"action": "STALE", "age_days": round((agora - ultimo) / 86400.0, 1),
+                "reason": "desfecho mais recente fora do TTL: não sustenta retenção"}
+
+    perfil = post_activation_profile(policy)
+    observado = utility(perfil)
+    prometido = policy["challenger_utility"]
+    # taxa de desfechos que a verificação conseguiu suportar, prometida pela
+    # amostra pré-activação e observada depois
+    observado["verifiable_rate"] = perfil["verifiable_rate"]
+    prometida_verificavel = float(
+        (policy.get("challenger_profile") or {}).get("verifiable_rate", 1.0) or 0.0)
+    quedas = {
+        "correctness": prometido.get("correctness", 0.0) - observado["correctness"],
+        "verification_integrity": prometido.get("verification_integrity", 0.0)
+                                  - observado["verification_integrity"],
+        "verification_independence": prometido.get("verification_independence", 0.0)
+                                     - observado["verification_independence"],
+        "verifiable_rate": prometida_verificavel - observado["verifiable_rate"],
+    }
+    base = {"observed": {k: observado[k] for k in
+                         ("correctness", "verification_integrity",
+                          "verification_independence", "verification_coverage",
+                          "verifiable_rate")},
+            "expected": {**{k: round(prometido.get(k, 0.0), 3) for k in
+                            ("correctness", "verification_integrity",
+                             "verification_independence")},
+                         "verifiable_rate": round(prometida_verificavel, 3)},
+            "drops": {k: round(v, 3) for k, v in quedas.items()}}
+
+    danos = []
+    if quedas["correctness"] >= _REGRESSION_DROP:
+        danos.append(("correctness", quedas["correctness"], _REGRESSION_DROP))
+    limite_v = _MATERIAL["verification_integrity"]
+    # `verifiable_rate` primeiro dentro do eixo de verificação: uma policy que
+    # faz a verificação deixar de acontecer não é uma policy com boas
+    # métricas, é uma policy sem amostra — e sem amostra não há saúde para
+    # observar, só silêncio a ser lido como aprovação.
+    for eixo in ("verifiable_rate", "verification_integrity",
+                 "verification_independence"):
+        if quedas[eixo] >= limite_v:
+            danos.append((eixo, quedas[eixo], limite_v))
+    if danos:
+        eixo, queda, limite = danos[0]      # ordem lexicográfica: o primeiro manda
+        razao = (f"regressão pós-activação em {eixo}: "
+                 f"{base['observed'][eixo]:.2f} observado vs "
+                 f"{base['expected'][eixo]:.2f} esperado (queda {queda:.2f} >= {limite})")
+        store.transition(policy["policy_id"], "ROLLED_BACK", reason=razao, now=now)
+        return {"action": "ROLLED_BACK", "decided_by": eixo, "drop": round(queda, 3),
+                "damage": [d[0] for d in danos], "reason": razao, **base}
+    return {"action": "RETAIN", "reason": f"{n} desfechos em {tasks} tasks, "
+                                          f"correcção {observado['correctness']:.2f}, "
+                                          f"integridade {observado['verification_integrity']:.2f}",
+            **base}
 
 
 def rollback(policy_id_: str, store: PolicyStore, *, reason: str,
@@ -846,12 +1018,25 @@ def observe_outcome(store: Optional[PolicyStore], record: dict, *,
     """Encaminha um desfecho verificado para as policies que o influenciaram,
     e corre a monitorização. Desfechos não elegíveis são ignorados: uma
     policy nunca é confirmada nem derrubada por evidência que não conta."""
-    if store is None or not eligible_for_optimization(record):
+    if store is None:
         return []
+    elegivel = eligible_for_optimization(record)
     accoes = []
+    contexto = record.get("context") or {}
     for p in store.active():
+        # M30.1 — CONTAMINAÇÃO ENTRE SCOPES: um desfecho de RESEARCH não
+        # confirma nem derruba uma policy de CODING. `active_choice()` já
+        # respeitava o scope ao APLICAR; ao OBSERVAR não respeitava, e uma
+        # policy era julgada por tasks onde nunca decidiu nada.
+        if not _context_matches(p, contexto):
+            continue
         if p["version"] and p["version"] <= int(record.get("policy_version", 0) or 0):
-            actualizada = store.record_observation(p["policy_id"], record, now=now)
+            # elegível alimenta as métricas; inelegível conta como desfecho
+            # que a verificação não suportou. Nunca o contrário: um desfecho
+            # por verificar não confirma nem reforça nada.
+            actualizada = (store.record_observation(p["policy_id"], record, now=now)
+                           if elegivel
+                           else store.record_unverifiable(p["policy_id"], record, now=now))
             accoes.append({"policy_id": p["policy_id"],
                            **monitor(actualizada, store, now=now)})
     return accoes
@@ -878,6 +1063,10 @@ def explain(store: Optional[PolicyStore], policy_id_: str) -> dict:
         "comparison": p["comparison"],
         "gate": [c for c in (p.get("gate") or {}).get("checks", [])],
         "post_activation": p.get("post_activation") or {},
+        # M30.1: o que as observações pós-activação DÃO, não só o que contam.
+        # Sem isto, responder "porque é que está retida?" obrigava a refazer
+        # a aritmética à mão a partir das somas.
+        "post_activation_utility": utility(post_activation_profile(p)),
         "history": p["history"], "reason": p["reason"],
     }
 

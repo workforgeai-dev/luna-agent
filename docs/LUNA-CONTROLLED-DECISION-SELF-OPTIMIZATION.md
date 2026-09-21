@@ -172,11 +172,40 @@ Exclui, e cada exclusão tem uma razão concreta:
 | `trust` UNVERIFIED/CONFLICTING | não se sabe o que aconteceu |
 | `verification_used = False` | COMPLETE não é prova de nada |
 | `verification_conflicting > 0` | verificações em conflito |
-| `verification_insufficient > 0` | critério por provar |
-| `verification_criteria == 0` | nada foi verificado |
-| `verified + failed < criteria` | verificação incompleta ou invalidada |
+| `verification_unproven > 0` | critério que TINHA prova possível e ficou por provar |
+| `verification_provable == 0` | nada neste desfecho tem como ser provado |
+| `verified + failed < provable` | verificação incompleta ou invalidada |
 | sem `task_id` | sem identidade não há como recusar contaminação |
 | só métodos dependentes de modelo | auto-revisão não é verificação |
+
+### M30.1 — a contagem é sobre o que TEM como ser provado
+
+A versão anterior excluía por `verification_insufficient > 0` e comparava
+contra `verification_criteria`. Medido pelo caminho de runtime, com os
+critérios que o `Executive` declara de facto, isso deixava o ciclo de
+aprendizagem **estruturalmente morto**:
+
+```
+CODING declara:  "testes automatizados passam"   -> direct_evidence = ['check:pytest']
+                 "comportamento pedido funciona" -> direct_evidence = []
+```
+
+O segundo critério não tem caminho de prova nenhum, logo fica `INSUFFICIENT`
+para sempre, logo **toda** a task de CODING era inelegível. O mesmo em
+RESEARCH, DOCS, SECURITY e no critério por omissão: cinco de oito domínios.
+
+A resposta certa não era baixar o critério declarado, que seria declarar
+sucesso onde não se sabe. É contar a cobertura sobre o que a verificação
+**pode** decidir:
+
+| Campo (novo, derivado do mesmo mapa de M29) | Significado |
+|---|---|
+| `verification_provable` | critérios com `direct_evidence()` não vazio |
+| `verification_unprovable` | critérios sem forma conhecida de prova |
+| `verification_unproven` | por provar **tendo** caminho de prova |
+
+`verification_unproven > 0` continua a bloquear: "não fomos buscar os testes"
+não aprende nada, que é exactamente a garantia de M29.1.
 
 **Não basta**: status COMPLETE, sucesso de tool, exit code 0, confiança do
 modelo, auto-revisão, consenso de equipa. Nenhum deles, nem todos juntos.
@@ -285,9 +314,55 @@ policy revertida fica ROLLED_BACK, e ambas continuam a contar como história.
 Uma policy antiga nunca volta a ser tratada como inexistente.
 
 `monitor()` corre depois de `_MONITOR_WINDOW = 6` desfechos pós-activação. Uma
-queda de correcção ≥ 0,15 face ao que a evidência prometia força rollback. Uma
 policy que passou o gate com evidência histórica e depois se porta pior no
 mundo real **não fica activa porque "já tinha sido aprovada"**.
+
+### Integridade da verificação pós-activação (M30.1)
+
+Até M30.1 a monitorização olhava **só** para a taxa de sucesso. Uma policy que
+mantinha a correcção e verificava menos sobrevivia — era a última limitação
+material de M30, e está fechada.
+
+`monitor()` compara agora o que a policy **prometeu** (a utilidade do
+challenger, calculada na amostra pré-activação) com o que **produziu**, em
+eixos independentes, todos avaliados sempre:
+
+| Eixo | Limiar | O que apanha |
+|---|---|---|
+| `correctness` | queda ≥ 0,15 | a policy passou a acertar menos |
+| `verifiable_rate` | queda ≥ 0,10 | a policy fez a verificação deixar de acontecer |
+| `verification_integrity` | queda ≥ 0,10 | menos critérios decididos, mais ruído |
+| `verification_independence` | queda ≥ 0,10 | perdeu os caminhos independentes |
+
+**Correcção a melhorar não salta os eixos de verificação.** Não há ordem de
+avaliação que permita "acertou mais, logo não olhamos para o resto": a
+prioridade lexicográfica decide qual eixo dá o nome à reversão, não quais são
+avaliados. Correcção não compra degradação epistemológica, aqui pelas mesmas
+razões que não a compra no gate de activação.
+
+Dois casos que não são regressão e não podem ser tratados como tal:
+
+- **Amostra dominada por poucas tasks** (`_MONITOR_MIN_TASKS = 3`): seis
+  desfechos da mesma task não são seis observações. Fica `OBSERVE`.
+- **Evidência velha** (`_OUTCOME_TTL = 30 dias`): fica `STALE`, nem `RETAIN`
+  nem `ROLLED_BACK`. Não saber não é prova de regressão, e silêncio não é
+  aprovação.
+
+#### A amostra apagada
+
+Achado ao demonstrar o ciclo, não em teoria: uma policy que faz a verificação
+deixar de acontecer produz registos **inelegíveis**, e registos inelegíveis
+eram descartados antes de chegarem ao monitor. A policy ficava a ser julgada
+apenas pelos poucos desfechos que ainda se conseguiam verificar, onde parecia
+impecável.
+
+`record_unverifiable()` conta-os sem os deixar alimentar métrica nenhuma, e
+`verifiable_rate` compara a fracção observada com a prometida. Uma policy não
+melhora as suas métricas apagando a amostra.
+
+`observe_outcome()` passou também a respeitar o **scope** ao observar:
+`active_choice()` já o respeitava ao aplicar, mas ao observar não, e uma policy
+de CODING era julgada por tasks de RESEARCH onde nunca decidiu nada.
 
 ## 9. Exploração
 
@@ -367,7 +442,7 @@ não escreve nenhum de `verification_used`, `verification_verified`,
 
 ## 13. Bateria
 
-`python -m tests.benchmark_m30_decision_policy` — 34 categorias, 34/34.
+`python -m tests.benchmark_m30_decision_policy` — 40 categorias, 40/40.
 
 | Alvo a zero | Resultado |
 |---|---|
@@ -378,9 +453,90 @@ não escreve nenhum de `verification_used`, `verification_verified`,
 | bypass_de_autoridade | 0 |
 | cegueira_a_regressoes | 0 |
 | auto_justificacao | 0 |
+| regressao_de_verificacao *(M30.1)* | 0 |
+| amostra_apagada *(M30.1)* | 0 |
 
-Medições: 0 chamadas LLM, 0 chamadas de tool, 0,21 ms por proposta+gate,
+Medições: 0 chamadas LLM, 0 chamadas de tool, 0,24 ms por proposta+gate,
 26 KB por 50 policies, 9 dependências stdlib.
+
+Testes: `tests/test_m30_decision_policy.py` (77),
+`tests/test_m30_adversarial.py` (47) e `tests/test_m30_1_adversarial.py`
+(47 testes, 11 alvos: FALSE LEARNING, FALSE SUCCESS, FALSE PROMOTION,
+VERIFICATION REGRESSION, SPEED OVERRIDE, STALE MONITORING,
+SELF-REINFORCEMENT, CROSS-TASK, POST-ROLLBACK, PERSISTENCE, AUTHORITY).
+
+## 13.1 M30.1 — validação da integração em runtime real
+
+O ciclo estava **ligado mas inerte**. Provado, não suposto: três tasks reais
+com Ollama (`qwen3.6:35b-a3b`), estado isolado (`AI_STATE` temporário,
+colecção Qdrant própria), e `pytest` a sério.
+
+| Cenário | Verificação | `trust` | Elegível para M30 |
+|---|---|---|---|
+| testes passam | `VERIFIED` | `VERIFIED_SUCCESS` | sim |
+| testes falham | `FAILED`, 0 conflitos | `VERIFIED_FAILURE` | sim |
+| sem testes | `INSUFFICIENT` | `VERIFIED_PARTIAL` | **não** |
+
+As três distinções de M29.1 chegam intactas ao fim da cadeia. A falha é uma
+falha, não uma dúvida; a ausência de testes não é sucesso.
+
+### A população que M30 consome, medida pelo caminho de runtime
+
+Trinta projectos reais com `validate()` real, com os critérios que o
+`Executive` declara de facto, contra três versões da árvore:
+
+| | M30 (`673c6a9`) | M29.1 (`9ce1f36`) | M30.1 |
+|---|---|---|---|
+| testes verdes | `VERIFIED` / SUCCESS | `VERIFIED` / SUCCESS | igual |
+| testes vermelhos | `CONFLICTING` / CONFLICTING | `FAILED` / FAILURE | igual |
+| sem testes | `VERIFIED` / SUCCESS (falso) | `INSUFFICIENT` / PARTIAL | igual |
+| **elegíveis** | **0/30** | **0/30** | **24/30** |
+
+M29.1 corrigiu a semântica e o ciclo continuou morto: distinções certas, zero
+consumo. A medição sintética dessa missão usava **um** critério e por isso não
+viu o bloqueador; com os dois critérios reais de CODING, o critério improvável
+zerava tudo. É a diferença entre testar uma função e testar o sistema.
+
+### Ciclo completo, com store isolado
+
+```
+propose  → champion team_mode=False (correctness 0.45)
+           challenger team_mode=True (correctness 0.947)
+consider → ACTIVE, decidido por correctness +0.497
+consult  → a decisão seguinte recebe {'team_mode': True, 'applied': True}
+monitor  → RETAIN                          correcção 0.83, integridade 1.00
+           ROLLED_BACK por correctness     0.00 observado vs 0.95 prometido
+           ROLLED_BACK por independência   correcção +0.05 e independência 1.00 → 0.00
+           ROLLED_BACK por verifiable_rate 0.33 observado vs 1.00 prometido
+           STALE                           desfecho mais recente fora do TTL
+```
+
+A terceira linha é a limitação fechada: a correcção **melhorou** e a policy foi
+revertida na mesma, porque a verificação piorou.
+
+Nenhuma classificação vem de um modelo. O LLM gerou código; elegibilidade,
+utilidade, comparação, gate, monitorização e reversão são aritmética.
+
+### Segurança de produção
+
+- `state/policies/decisions.json` **não existe** no estado global: nenhuma
+  policy foi activada em produção durante esta missão nem antes dela.
+- As tasks reais correram com `AI_STATE=/tmp/...` e `AI_MEMORY_COLLECTION`
+  próprio; zero desfechos da experiência na colecção `ai_memory`.
+- O comportamento por omissão continua a ser o pré-M30: sem `policy_store`,
+  `decide_strategy()` decide como sempre decidiu.
+
+### Custo
+
+| Operação | Mediana | p95 |
+|---|---|---|
+| `consult()` por decisão | 5,9 µs | 6,5 µs |
+| utilidade pós-activação | 1,4 µs | 1,5 µs |
+| `monitor()` sem persistir | 0,9 µs | 0,9 µs |
+| `observe_outcome()` com escrita atómica | 255 µs | 287 µs |
+
+Zero chamadas LLM, zero rede, zero tools, zero dependências novas. O único
+custo material é o `flock` + `os.replace` da persistência, uma vez por task.
 
 ## 14. Validação com modelo real
 
@@ -453,10 +609,22 @@ acertou em todas as tentativas, e está aqui dito que foi construído.
 7. **Orçamento de exploração global ao projecto**, não por dimensão nem por
    janela temporal. Doze activações e acaba, até reinício manual.
 
-8. **`post_activation` conta só sucessos.** A monitorização olha para a taxa de
-   sucesso pós-activação, não para o vector de utilidade completo. Uma policy
-   que mantém correcção e degrada integridade de verificação não é revertida
-   automaticamente.
+8. **~~`post_activation` conta só sucessos.~~ Fechado em M30.1.** A
+   monitorização passou a comparar o vector de utilidade completo, com eixos
+   independentes para correcção, taxa de desfechos verificáveis, integridade e
+   independência da verificação. Uma policy que mantém correcção e degrada
+   integridade de verificação **é** revertida automaticamente. Ver §8.
+
+9. **A integridade da verificação é medida por cobertura e ruído, não por
+   profundidade.** Uma policy que mantém a cobertura mas troca evidência
+   determinística por evidência estrutural não é distinguida hoje: o nível da
+   evidência (`verification_min_level`/`max_level`) está no registo mas não
+   entra no eixo. É o próximo sinal natural a ligar, e não está ligado.
+
+10. **`verifiable_rate` prometida vem da amostra histórica.** Se essa amostra
+    foi recolhida num período em que a verificação corria melhor do que o
+    normal, a promessa é optimista e a policy reverte mais depressa do que
+    devia. O erro é conservador, mas é real.
 
 ## 16. Invariantes que têm de continuar verdadeiros
 

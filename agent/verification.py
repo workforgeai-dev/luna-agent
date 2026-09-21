@@ -1132,14 +1132,28 @@ def outcome_fields(task) -> dict:
     if not resultados:
         return {"verification_used": False}
     niveis = [r["level"] for r in resultados]
+    # M30.1 — um critério SEM caminho de prova conhecido (`direct_evidence()`
+    # vazio) não é "evidência que faltou recolher": está fora do que a
+    # verificação sabe dizer. Separar as duas coisas é o que permite a M30
+    # medir cobertura sem tratar uma limitação do mapa como uma falha da
+    # task. A distinção usa o MESMO mapa de M29, não um segundo critério.
+    improvaveis = [r for r in resultados if not direct_evidence(r["criterion"])]
     return {
         "verification_used": True,
         "verification_criteria": len(resultados),
+        "verification_unprovable": len(improvaveis),
+        "verification_provable": len(resultados) - len(improvaveis),
         "verification_verified": sum(1 for r in resultados if r["status"] == "VERIFIED"),
         "verification_failed": sum(1 for r in resultados if r["status"] == "FAILED"),
         "verification_conflicting": sum(1 for r in resultados if r["status"] == "CONFLICTING"),
         "verification_insufficient": sum(1 for r in resultados
                                          if r["status"] in ("INSUFFICIENT", "UNAVAILABLE")),
+        # dos que TINHAM caminho de prova, quantos ficaram por provar: é este
+        # que significa "não se foi buscar a evidência", e é o que bloqueia
+        # aprendizagem em M30
+        "verification_unproven": sum(1 for r in resultados
+                                     if r["status"] in ("INSUFFICIENT", "UNAVAILABLE")
+                                     and direct_evidence(r["criterion"])),
         "verification_independent": sum(1 for r in resultados if r["independent"]),
         "verification_min_level": min(niveis, key=lambda l: _LEVEL_RANK[l]),
         "verification_max_level": max(niveis, key=lambda l: _LEVEL_RANK[l]),

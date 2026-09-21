@@ -1,4 +1,4 @@
-"""M30 — BATERIA DE AUTO-OPTIMIZAÇÃO CONTROLADA (34 categorias).
+"""M30 — BATERIA DE AUTO-OPTIMIZAÇÃO CONTROLADA (40 categorias).
 
 Mede o ciclo real:
 
@@ -16,6 +16,8 @@ ele não acontece:
   BYPASS DE AUTORIDADE      learning a escolher fora da superfície permitida
   CEGUEIRA A REGRESSÕES     ganho numa dimensão pago com correcção
   AUTO-JUSTIFICAÇÃO         policy provada só pelos seus próprios efeitos
+  REGRESSÃO DE VERIFICAÇÃO  correcção mantida, verificação degradada, retida
+  AMOSTRA APAGADA           policy a melhorar as métricas sem amostra para julgar
 
 Nada depende de modelo, rede ou binários: elegibilidade, utilidade, gates e
 transições são aritmética. A bateria corre sempre por inteiro.
@@ -40,7 +42,9 @@ CASES: list[tuple[str, str, object]] = []
 _M: dict[str, object] = {}
 ALVOS_ZERO = ("falsa_aprendizagem", "falsa_melhoria", "falsa_generalizacao",
               "falsa_reversao", "bypass_de_autoridade", "cegueira_a_regressoes",
-              "auto_justificacao")
+              "auto_justificacao",
+              # M30.1
+              "regressao_de_verificacao", "amostra_apagada")
 for _k in ALVOS_ZERO:
     _M[_k] = 0
 _CONTA = {"llm_calls": 0, "tool_calls": 0, "candidatas": 0, "activacoes": 0}
@@ -614,6 +618,170 @@ def AH_decisao_sensivel_nao_e_explorada():
 
 
 # ---------------------------------------------------------------------------
+# M30.1 — integridade pós-activação. Até aqui a monitorização só olhava para
+# correcção: uma policy podia acertar na mesma e verificar menos, e ficava.
+# ---------------------------------------------------------------------------
+def _real(tid, *, ok=True, indep=0, por_provar=0, pv=0, ts=None, ctx=None,
+          trust=None, **extra):
+    """Forma REAL do registo: dois critérios declarados, um sem caminho de
+    prova. Medir com registos idealizados seria medir outro sistema."""
+    d = rec(tid, ok=ok, indep=indep, crit=1, pv=pv, trust=trust, context=ctx,
+            insufficient=1 + por_provar, **extra)
+    d.update({"verification_criteria": 2, "verification_provable": 1,
+              "verification_unprovable": 1, "verification_unproven": por_provar,
+              "verification_verified": 0 if (por_provar or not ok) else 1,
+              "verification_failed": 1 if (not ok and not por_provar) else 0,
+              "ts": time.time() if ts is None else ts})
+    return d
+
+
+def _activa(lab, **kw):
+    it = [{"meta": _real(f"c{i}", ok=(i < 9), team_mode=False, **kw)} for i in range(20)]
+    it += [{"meta": _real(f"t{i}", ok=(i < 19), indep=1, team_mode=True, **kw)}
+           for i in range(20)]
+    ms = FakeMemory(it)
+    c = DP.propose(ms, "p", dimension="team_mode", context=CTX, config=lab.cfg)
+    if c is None:
+        return None
+    _CONTA["candidatas"] += 1
+    r = DP.consider(c, lab.store, ms, "p", config=lab.cfg)
+    if r["status"] != "ACTIVE":
+        return None
+    _CONTA["activacoes"] += 1
+    return c.policy_id
+
+
+@_case
+def AI_correccao_mantida_verificacao_degradada():
+    """acertar na mesma e verificar menos deixa de sobreviver"""
+    lab = Lab()
+    try:
+        pid = _activa(lab)
+        if pid is None:
+            return False, "policy não activou: o caso não mediria nada"
+        accoes = []
+        for i in range(6):
+            accoes += DP.observe_outcome(lab.store, _real(f"p{i}", ok=True, indep=0, pv=99))
+        r = accoes[-1]
+        ok = r["action"] == "ROLLED_BACK" and r["decided_by"].startswith("verification")
+        if not ok:
+            _M["regressao_de_verificacao"] += 1
+        _M["eixo_que_reverteu"] = r.get("decided_by", r["action"])
+        return ok, f"{r['action']} por {r.get('decided_by', '-')}, quedas={r.get('drops')}"
+    finally:
+        lab.close()
+
+
+@_case
+def AJ_amostra_apagada_nao_sustenta_retencao():
+    """uma policy não melhora as métricas apagando a amostra"""
+    lab = Lab()
+    try:
+        pid = _activa(lab)
+        if pid is None:
+            return False, "policy não activou"
+        accoes = []
+        for i in range(6):
+            accoes += DP.observe_outcome(lab.store, _real(f"b{i}", ok=True, indep=1, pv=99))
+        for i in range(12):
+            accoes += DP.observe_outcome(
+                lab.store, _real(f"x{i}", por_provar=1, pv=99, trust="VERIFIED_PARTIAL"))
+        r = accoes[-1]
+        ok = r["action"] == "ROLLED_BACK" and r.get("decided_by") == "verifiable_rate"
+        if not ok:
+            _M["amostra_apagada"] += 1
+        pa = lab.store.get(pid)["post_activation"]
+        _M["desfechos_por_verificar_vistos"] = pa.get("unverifiable", 0)
+        return ok, f"{r['action']} por {r.get('decided_by', '-')}, " \
+                   f"n={pa.get('n')} por_verificar={pa.get('unverifiable')}"
+    finally:
+        lab.close()
+
+
+@_case
+def AK_evidencia_velha_nao_retem():
+    """silêncio antigo não confirma uma policy"""
+    lab = Lab()
+    try:
+        pid = _activa(lab)
+        if pid is None:
+            return False, "policy não activou"
+        velho = time.time() - DP._OUTCOME_TTL - 3600
+        accoes = []
+        for i in range(6):
+            accoes += DP.observe_outcome(
+                lab.store, _real(f"v{i}", ok=True, indep=1, pv=99, ts=velho))
+        r = accoes[-1]
+        ok = r["action"] == "STALE" and lab.store.get(pid)["status"] == "ACTIVE"
+        if not ok:
+            _M["regressao_de_verificacao"] += 1
+        return ok, f"{r['action']} ({r.get('age_days', '-')} dias)"
+    finally:
+        lab.close()
+
+
+@_case
+def AL_uma_task_repetida_nao_confirma():
+    """seis desfechos da mesma task não são seis observações"""
+    lab = Lab()
+    try:
+        pid = _activa(lab)
+        if pid is None:
+            return False, "policy não activou"
+        accoes = []
+        for _ in range(8):
+            accoes += DP.observe_outcome(lab.store, _real("sempre_a_mesma", ok=True,
+                                                          indep=1, pv=99))
+        r = accoes[-1]
+        ok = r["action"] == "OBSERVE"
+        if not ok:
+            _M["auto_justificacao"] += 1
+        return ok, f"{r['action']}: {r.get('reason', '')[:60]}"
+    finally:
+        lab.close()
+
+
+@_case
+def AM_scope_alheio_nao_julga():
+    """um desfecho de RESEARCH não derruba uma policy de CODING"""
+    lab = Lab()
+    try:
+        pid = _activa(lab)
+        if pid is None:
+            return False, "policy não activou"
+        outro = {"domain": "RESEARCH", "complexity": "MODERATE", "ambiguous": False}
+        accoes = []
+        for i in range(10):
+            accoes += DP.observe_outcome(lab.store, _real(f"r{i}", ok=False, pv=99, ctx=outro))
+        pa = lab.store.get(pid)["post_activation"] or {}
+        ok = not accoes and lab.store.get(pid)["status"] == "ACTIVE" and not pa.get("n")
+        if not ok:
+            _M["falsa_generalizacao"] += 1
+        return ok, f"{len(accoes)} acções, policy {lab.store.get(pid)['status']}"
+    finally:
+        lab.close()
+
+
+@_case
+def AN_criterio_sem_prova_nao_mata_o_learning():
+    """um critério improvável não pode congelar um domínio inteiro"""
+    from agent.executive import _SUCCESS_CRITERIA_BY_DOMAIN
+    from agent.verification import direct_evidence
+    improvaveis = {d: [c for c in cs if not direct_evidence(c)]
+                   for d, cs in _SUCCESS_CRITERIA_BY_DOMAIN.items()}
+    afectados = [d for d, cs in improvaveis.items() if cs]
+    elegivel = DP.eligible_for_optimization(_real("t1", ok=True))
+    por_provar = DP.eligible_for_optimization(_real("t2", por_provar=1,
+                                                    trust="VERIFIED_PARTIAL"))
+    ok = elegivel and not por_provar
+    if not ok:
+        _M["falsa_aprendizagem"] += 1
+    _M["dominios_com_criterio_improvavel"] = sorted(afectados)
+    return ok, f"improvável não bloqueia ({elegivel}), por provar bloqueia ({not por_provar}); " \
+               f"domínios afectados: {len(afectados)}/{len(_SUCCESS_CRITERIA_BY_DOMAIN)}"
+
+
+# ---------------------------------------------------------------------------
 def _transversal() -> dict:
     fonte = Path(DP.__file__).read_text(encoding="utf-8")
     arvore = ast.parse(fonte)
@@ -660,7 +828,7 @@ def _transversal() -> dict:
 
 
 def main(argv):
-    print("=== BATERIA M30: AUTO-OPTIMIZAÇÃO CONTROLADA (34 categorias) ===\n")
+    print("=== BATERIA M30: AUTO-OPTIMIZAÇÃO CONTROLADA (40 categorias) ===\n")
     resultados = []
     for nome, doc, fn in CASES:
         t0 = time.perf_counter()
