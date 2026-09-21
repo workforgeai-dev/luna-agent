@@ -176,6 +176,13 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "tool_calls": len(task.steps),
         "latency_s": latency,
         "task_status": task.status.value,
+        # missão M26.1: que modalidades a task EXIGIU e se alguma ficou sem
+        # extractor. Dois campos, não a estrutura toda: é o suficiente para M20
+        # responder "tasks multimodais falham mais?" e "quanto custa uma
+        # modalidade bloqueada?", e o resto não teria consumidor.
+        "modalities": [m for m in (planning.get("modality") or {}).get("required", [])
+                       if m != "TEXT"],
+        "modality_blocked": bool((planning.get("modality") or {}).get("blocked")),
         "ts": time.time(),
     }
 

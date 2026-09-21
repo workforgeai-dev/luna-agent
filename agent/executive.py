@@ -235,6 +235,30 @@ def quality_gate_summary(task) -> dict:
     }
 
 
+def note_modality_gap(task, modality_plan: dict) -> str:
+    """Missão M26.1: uma modalidade EXIGIDA sem extractor disponível vira uma
+    pergunta em aberto do Executive.
+
+    Não é um mecanismo novo: é o mesmo `open_questions` de sempre, e é isso que
+    faz `sync_completion_from_task()` recusar marcar COMPLETE em silêncio e
+    `attention_reason()` dizer porquê. Sem isto, uma task que precisa de ver uma
+    imagem e não tem com que a ler terminava como qualquer outra, e a resposta
+    passava a ser inferência apresentada como leitura — a substituição
+    silenciosa que o brief proíbe.
+
+    Devolve a nota registada, ou "" quando não há lacuna."""
+    if not modality_plan or not modality_plan.get("blocked"):
+        return ""
+    nota = ("modalidade sem extractor disponível: " +
+            (modality_plan.get("reason") or ", ".join(modality_plan["blocked"])) +
+            " — o que depender desta modalidade fica por verificar")
+    st = state(task)
+    if nota not in st["open_questions"]:
+        st["open_questions"].append(nota)
+        st["last_updated"] = time.time()
+    return nota
+
+
 def required_capabilities(task) -> list[str]:
     """Missão M10 Fase 14: o Executive só DECLARA/LÊ capabilities já resolvidas
     por agent/routing.py::route() (persistidas em task.context['routed'] por

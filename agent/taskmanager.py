@@ -146,18 +146,36 @@ class TaskManager:
         self.clear_control(task.id)
         store = self.artifact_store(task.project)
 
-        def on_artifact(path: str, tk: Task) -> Optional[str]:
+        def on_artifact(path: str, tk: Task, *, derived_from: str = "",
+                        derivation: str = "", source: str = "task:write_file",
+                        reuse: bool = False) -> Optional[str]:
             wd = Path(tk.working_directory).resolve()
             p = (wd / path).resolve() if not os.path.isabs(path) else Path(path).resolve()
             if wd != p and wd not in p.parents:      # produzido fora do cwd -> não regista
                 return None
             if not p.is_file():
                 return None
-            art = store.register_file(p, task_id=tk.id, source="task:write_file")
+            # M26.1: `reuse` serve a ponte multimodal, que vê o mesmo ficheiro
+            # em vários passos (probe -> frames -> OCR de cada frame). Registar
+            # de novo copiava os bytes e dava duas identidades ao mesmo
+            # material. A identidade é (caminho de origem, conteúdo): é isso que
+            # faz o OCR de `frames/frame_02.png` reencontrar o artefacto que o
+            # `media_frames` já criou, com o instante certo, em vez de criar uma
+            # raiz nova sem linhagem. `write_file` continua a versionar como
+            # sempre (reuse=False).
+            if reuse:
+                import hashlib
+                existente = store.find_by_origin(
+                    source, hashlib.sha256(p.read_bytes()).hexdigest())
+                if existente is not None:
+                    return existente.id
+            art = store.register_file(p, task_id=tk.id, source=source,
+                                      derived_from=derived_from, derivation=derivation)
             return art.id
 
         runtime = AgentRuntime(self.config, confirm, progress,
-                               control=self.read_control, on_artifact=on_artifact)
+                               control=self.read_control, on_artifact=on_artifact,
+                               artifact_store_for=lambda tk: self.artifact_store(tk.project))
         # surface (ai/hack/osint) da task é a MESMA decisão do broker na CLI:
         # uma fonte só — a decisão mostrada ao utilizador é a que o runtime aplica.
         surface = task.context.get("surface", "ai") if isinstance(task.context, dict) else "ai"

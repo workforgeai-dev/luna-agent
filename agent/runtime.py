@@ -9,7 +9,7 @@ import os
 import time
 import traceback
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
@@ -48,14 +48,20 @@ class AgentRuntime:
     def __init__(self, config: AgentConfig, confirm: ConfirmFn,
                  progress: Optional[ProgressFn] = None,
                  control: Optional[Callable[[str], Optional[str]]] = None,
-                 on_artifact: Optional[Callable[[str, Task], Optional[str]]] = None):
+                 on_artifact: Optional[Callable[..., Optional[str]]] = None,
+                 artifact_store_for: Optional[Callable[[Task], Any]] = None):
         self.config = config.ensure()
         self.confirm = confirm
         self.progress = progress or (lambda *a, **k: None)
         # control(task_id) -> "pause" | "cancel" | None (sinal cooperativo entre passos)
         self.control = control or (lambda tid: None)
-        # on_artifact(path, task) -> artifact_id (regista o ficheiro produzido no workspace)
+        # on_artifact(path, task, *, derived_from, derivation, source, reuse) -> artifact_id
+        # (regista o ficheiro produzido no workspace; os kwargs são M26.1 e têm
+        # default, logo um hook antigo posicional continua a servir write_file)
         self.on_artifact = on_artifact
+        # M26.1: LEITURA da store do projecto, para resolver linhagem de
+        # artefactos. É a MESMA store do TaskManager — nunca uma segunda.
+        self.artifact_store_for = artifact_store_for
         self.llm = LLM(config)
         self.local_registry = build_registry()
         # missão §3/§16/§17: tools de media (probe/convert/transcribe) — registo
@@ -199,6 +205,20 @@ class AgentRuntime:
                          depth=planning.planning_depth, team_mode=planning.team_mode,
                          skill_id=planning.skill_id, skill_action=planning.skill_action,
                          evidence_requirement=planning.evidence_requirement)
+                # M26.1: a decisão de modalidade deixa de ser estrutura passiva.
+                # Observável, e quando falta o extractor vira pergunta em aberto
+                # do Executive — que é o que impede terminar em silêncio a
+                # fingir que se viu.
+                if planning.modality.get("multimodal") or planning.modality.get("blocked"):
+                    log.emit("planning.modality", required=planning.modality["required"],
+                             blocked=planning.modality["blocked"],
+                             status=planning.modality["status"],
+                             verification=planning.verification_level)
+                if planning.modality.get("blocked") and "executive" in task.context:
+                    from .executive import note_modality_gap
+                    nota = note_modality_gap(task, planning.modality)
+                    if nota:
+                        log.emit("modality.blocked", reason=nota[:200])
                 # missão M20: só emite quando de facto houve ajuste (nunca
                 # ruído em todas as tasks — a maioria não tem evidência
                 # suficiente, o que é o caso normal, não um problema).
@@ -432,6 +452,17 @@ class AgentRuntime:
         # next_action do Executive) nunca é cortado; COLD (RAG partilhado)
         # cai primeiro quando o orçamento aperta, nunca o WARM (memória/
         # documentos/skill curados do próprio projecto).
+        # M26.1: a evidência multimodal já registada entra no MESMO orçamento e
+        # nos mesmos tiers. Não há contexto multimodal paralelo: as entradas são
+        # reconstruídas a partir da evidência epistémica da task, não de uma
+        # segunda cópia das observações. WARM para o que foi LIDO, COLD para o
+        # que um modelo ACHOU — se o orçamento apertar, cai a interpretação.
+        from .modality import context_entries_from_task
+        media_ctx = context_entries_from_task(task)
+        if media_ctx:
+            ctx.setdefault("tiered", []).extend(media_ctx)
+            log.emit("context.modality", blocos=len(media_ctx),
+                     fontes=sum(len(e["sources"]) for e in media_ctx))
         from .executive import state as executive_state
         from .context_compiler import compile_context
         compiled = compile_context(executive_state(task), ctx,
@@ -724,6 +755,13 @@ class AgentRuntime:
             step.output = redact_secrets(out[:8000])
             step.error = redact_secrets(err[:2000])
             step.status = StepStatus.DONE if ok else StepStatus.FAILED
+            # M26.1: drenar o canal estruturado SEMPRE, mesmo em falha. O mesmo
+            # ToolContext é partilhado por todos os passos da task; deixar
+            # resíduo fazia o passo seguinte herdar observações do anterior.
+            # Só se converte em evidência quando o passo correu bem.
+            emitted = tctx.take_structured()
+            if ok and emitted:
+                self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
             # missão M18: só verifica pós-condição/marca committed para passos
             # que passaram por prepare_transaction() (transaction não-vazio) —
             # nunca para ATOMIC/NON_TRANSACTIONAL/UNKNOWN, onde não há nada
@@ -775,6 +813,117 @@ class AgentRuntime:
 
         if not task.result:
             task.result = f"executados {len([s for s in task.steps if s.status==StepStatus.DONE])} passos."
+
+    def _wire_multimodal(self, task: Task, emitted: list, *, tctx: ToolContext,
+                         log: EventLog, step_n: int) -> None:
+        """Missão M26.1: ponto ÚNICO onde media estruturado entra no estado
+        epistémico da task.
+
+            tool -> resultado ESTRUTURADO -> Observation -> evidência -> task
+
+        O que este método deliberadamente NÃO faz:
+
+        - não lê `step.output`. Texto de tool nunca vira observação, por muito
+          que se pareça com a saída de um extractor. Só o canal estruturado
+          conta, e só as tools que o escrevem participam;
+        - não decide estatuto epistémico: `register_observations()` usa as
+          interfaces de sempre e `evaluate_claim()` continua a ser a autoridade;
+        - não cria artefactos duplicados: `reuse=True` reaproveita o artefacto
+          com o mesmo conteúdo em vez de copiar os bytes outra vez.
+
+        Nunca derruba a task: uma falha a registar evidência é observabilidade
+        perdida, não trabalho perdido."""
+        from . import modality as mod
+        try:
+            base = Path(task.working_directory).resolve()
+            store = self._artifact_lookup(task)
+
+            def _abs(rel: str):
+                try:
+                    return tctx.resolve(rel)
+                except Exception:      # noqa: BLE001 - fuga de workspace: descarta
+                    return None
+
+            # 1. linhagem de artefactos. Os derivados (frames, conversões) são
+            #    registados a apontar para a origem; sem isto, dois frames do
+            #    mesmo vídeo passavam por dois artefactos sem relação.
+            ids: dict[str, str] = {}
+
+            def _artifact_for(rel: str, *, derived_from: str = "", derivation: str = "") -> str:
+                if rel in ids:
+                    return ids[rel]
+                p = _abs(rel)
+                if p is None or not p.is_file() or not self.on_artifact:
+                    return ""
+                # `source` carrega o caminho de ORIGEM no workspace: é a chave
+                # de identidade que faz o OCR de um frame reencontrar o
+                # artefacto que o media_frames já criou, com o instante certo,
+                # em vez de fabricar uma raiz nova sem linhagem.
+                aid = self.on_artifact(rel, task, derived_from=derived_from,
+                                       derivation=derivation, source=f"media:{rel}",
+                                       reuse=True) or ""
+                if aid:
+                    ids[rel] = aid
+                    if aid not in task.artifact_ids:
+                        task.artifact_ids.append(aid)
+                return aid
+
+            for rec in emitted:
+                kind = rec.get("kind", "")
+                if kind == "derived":
+                    # aqui `path` é o PRODUTO e `source` a origem: registar o
+                    # produto primeiro como raiz perdia a ligação para sempre.
+                    pai = _artifact_for(rec.get("source", ""))
+                    if pai:
+                        _artifact_for(rec.get("path", ""), derived_from=pai,
+                                      derivation=rec.get("derivation", "convert"))
+                    continue
+                origem = rec.get("path", "")
+                if not origem or not _artifact_for(origem):
+                    continue
+                if kind == "frames":
+                    raiz = _artifact_for(origem)
+                    for f in rec.get("frames") or []:
+                        _artifact_for(f.get("path", ""), derived_from=raiz,
+                                      derivation=mod.derivation_tag(
+                                          "frame", index=f.get("index"), t=f.get("t")))
+
+            # 2. referência com linhagem: é `Artifact.derived_from` que liga o
+            #    frame ao vídeo, e por isso o OCR de um frame feito noutro passo
+            #    continua a ser evidência SOBRE o vídeo.
+            antepassados: dict[str, object] = {}
+
+            def _ref_for(rel: str):
+                aid = ids.get(rel) or _artifact_for(rel)
+                if not aid or store is None:
+                    return None
+                art = store.get(aid)
+                if art is None:
+                    return None
+                cadeia = mod.lineage_refs(art, store=store)
+                # guardar a cadeia toda: é ela que permite responder "de onde
+                # veio esta evidência" sem parar no primeiro derivado.
+                for r in cadeia:
+                    antepassados[r.ref_id] = r
+                return cadeia[-1]
+
+            obs = mod.observations_from_emitted(emitted, ref_for=_ref_for, resolve_path=_abs)
+            if not obs:
+                return
+            claims = mod.register_observations(task, obs,
+                                               extra_refs=list(antepassados.values()))
+            log.emit("modality.observed", n=step_n,
+                     observations=len(obs), claims=len(claims),
+                     methods=sorted({o.method for o in obs}),
+                     sources=mod.independent_sources(obs))
+            self.progress("modality", observations=len(obs), claims=len(claims))
+        except Exception as e:  # noqa: BLE001 - evidência multimodal nunca derruba uma task
+            log.emit("modality.failed", n=step_n, error=f"{type(e).__name__}: {e}"[:200])
+
+    def _artifact_lookup(self, task: Task):
+        """ArtifactStore do projecto da task, se houver. É a MESMA store do
+        TaskManager (nunca uma segunda), obtida pelo hook já existente."""
+        return self.artifact_store_for(task) if self.artifact_store_for else None
 
     def _on_step_failure(self, task: Task, step: Step, *, spec, tctx: ToolContext, log: EventLog) -> None:
         """Missão M19: ponto único de failure intelligence — classifica,

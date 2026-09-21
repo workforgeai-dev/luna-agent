@@ -195,6 +195,31 @@ class ArtifactStore:
             return None
         return art
 
+    def find_by_origin(self, source: str, sha256: str) -> Optional[Artifact]:
+        """M26.1: o artefacto que já representa ESTE ficheiro de origem, se
+        existir e se o conteúdo não tiver mudado.
+
+        Único consumidor: a ponte multimodal, que vê o mesmo ficheiro em vários
+        passos (probe, depois frames, depois OCR de cada frame). Sem isto, cada
+        passagem copiava outra vez os bytes e dava uma identidade nova ao mesmo
+        material — e duas identidades para o mesmo material é como nasce
+        corroboração falsa.
+
+        A identidade é (CAMINHO DE ORIGEM, conteúdo), não o conteúdo sozinho.
+        Três frames de um vídeo estático têm bytes idênticos e são pontos
+        DIFERENTES do mesmo vídeo: colapsá-los pelo hash atribuiria a leitura do
+        frame 2 ao instante do frame 1, que é proveniência falsa. Conteúdo
+        diferente no mesmo caminho não casa, e o registo segue para uma versão
+        nova — que é o comportamento de versionamento de sempre."""
+        if not source or not sha256:
+            return None
+        for d in self._load()["artifacts"].values():
+            if (d.get("source") == source and d.get("sha256") == sha256
+                    and d.get("project_id") == self.project_id
+                    and d.get("status") != ArtifactStatus.DELETED.value):
+                return Artifact(**d)
+        return None
+
     def path_of(self, artifact_id: str) -> Optional[Path]:
         art = self.get(artifact_id)
         if not art:

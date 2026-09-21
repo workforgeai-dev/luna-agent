@@ -238,30 +238,72 @@ def derive(parent_ref: MediaRef, *, modality: str, locator: str,
                     rel_path=rel_path)
 
 
-def ref_from_artifact(art, *, store=None) -> MediaRef:
-    """Referência-raiz de um artefacto, respeitando `Artifact.derived_from`.
+def derivation_tag(kind: str, *, index: Optional[int] = None,
+                   t: Optional[float] = None) -> str:
+    """Etiqueta de derivação guardada em `Artifact.derivation`.
+
+    Formato NOSSO, escrito e lido pelo mesmo par de funções — não é reconstrução
+    de texto alheio. Existe porque a linhagem tem de sobreviver à fronteira do
+    artefacto: sem ela, o OCR de um frame feito três passos depois já não sabia
+    que falava dos 161,5 s daquele vídeo."""
+    out = kind
+    if index is not None:
+        out += f":{int(index)}"
+    if t is not None:
+        out += f"@{float(t):.3f}s"
+    return out
+
+
+_RE_DERIVATION = re.compile(r"^(?P<kind>[a-z_]+)(?::(?P<index>\d+))?(?:@(?P<t>[\d.]+)s)?$")
+
+
+def parse_derivation(tag: str) -> dict:
+    m = _RE_DERIVATION.match((tag or "").strip())
+    if not m:
+        return {"kind": "", "index": None, "t": None}
+    return {"kind": m.group("kind"),
+            "index": int(m.group("index")) if m.group("index") else None,
+            "t": float(m.group("t")) if m.group("t") else None}
+
+
+def lineage_refs(art, *, store=None, _seen=None) -> list[MediaRef]:
+    """Cadeia de referências de um artefacto, da RAIZ até ele, respeitando
+    `Artifact.derived_from`.
 
     Um frame que `media_frames` escreveu e que foi registado como artefacto
     próprio continua a DESCENDER do vídeo. Sem seguir `derived_from`, dois
     frames do mesmo vídeo apareceriam como dois artefactos sem relação — ou
     seja, como duas fontes independentes, que é precisamente a corroboração
-    falsa que a M26 tem de tornar impossível."""
+    falsa que a M26 tem de tornar impossível.
+
+    Devolve a cadeia inteira (e não só a folha) porque é ela que tem de ir para
+    o índice de linhagem: sem os antepassados lá, `lineage_path()` pára no
+    primeiro derivado e a resposta a "de onde veio esta evidência" fica pela
+    metade."""
+    _seen = _seen if _seen is not None else set()
     ref = MediaRef(artifact_id=art.id, modality=detect_modality(art.name, mime=art.mime_type),
                    rel_path=getattr(art, "rel_path", ""))
     pai_id = getattr(art, "derived_from", "")
-    if not pai_id:
-        return ref
+    if not pai_id or art.id in _seen:
+        return [ref]                      # raiz, ou `derived_from` em ciclo forjado
+    _seen.add(art.id)
+    tag = getattr(art, "derivation", "") or f"artifact:{art.id}"
+    d = parse_derivation(tag)
     pai = store.get(pai_id) if store is not None else None
     if pai is None:
         # o pai é conhecido por id mas não está acessível: a linhagem continua a
         # existir e fica declarada. Perder a ligação por não conseguir ler o pai
         # seria inflacionar independência por falha de leitura.
-        return MediaRef(artifact_id=pai_id, modality=ref.modality,
-                        locator=getattr(art, "derivation", "") or f"artifact:{art.id}",
-                        parent="", rel_path=ref.rel_path)
-    return derive(ref_from_artifact(pai, store=store), modality=ref.modality,
-                  locator=getattr(art, "derivation", "") or f"artifact:{art.id}",
-                  rel_path=ref.rel_path)
+        return [MediaRef(artifact_id=pai_id, modality=ref.modality, locator=tag,
+                         parent="", t_start=d["t"], rel_path=ref.rel_path)]
+    cadeia = lineage_refs(pai, store=store, _seen=_seen)
+    return cadeia + [derive(cadeia[-1], modality=ref.modality, locator=tag,
+                            t_start=d["t"], rel_path=ref.rel_path)]
+
+
+def ref_from_artifact(art, *, store=None) -> MediaRef:
+    """A folha da cadeia: a referência que identifica ESTE artefacto."""
+    return lineage_refs(art, store=store)[-1]
 
 
 def lineage_root(ref: MediaRef, index: dict[str, MediaRef]) -> str:
@@ -566,6 +608,177 @@ def observations_from_data(ref: MediaRef, path: Path, *,
 
 
 # ---------------------------------------------------------------------------
+# PONTE DO CANAL ESTRUTURADO (M26.1)
+# ---------------------------------------------------------------------------
+# Tectos por registo. Um PDF de 500 páginas ou um áudio de duas horas não podem
+# gerar 500/5000 afirmações: o corte é declarado em `confidence["truncated"]`,
+# nunca silencioso.
+_MAX_SEGMENTS = 120
+_MAX_PAGES = 64
+
+# Tipos que a ponte sabe converter. Um `kind` fora desta lista é IGNORADO — não
+# existe caminho genérico "texto de tool -> observação".
+EMIT_KINDS = ("probe", "ocr", "vision", "transcript", "frames", "document", "data", "derived")
+
+
+def observations_from_emitted(records: list[dict], *, ref_for, resolve_path=None,
+                              now: Optional[float] = None) -> list[Observation]:
+    """Converte o canal estruturado de `ToolContext` em observações.
+
+    `ref_for(rel_path) -> MediaRef | None` dá a referência com linhagem já
+    resolvida (o runtime sabe de artefactos; este módulo não). Devolver `None`
+    descarta o registo: um ficheiro que não é artefacto do projecto não gera
+    evidência.
+
+    O que NÃO acontece aqui: nenhum `kind` desconhecido produz observação, e
+    nenhum texto de tool é interpretado. Só estes oito produtores, e só porque
+    cada um tem estrutura genuína na origem."""
+    out: list[Observation] = []
+    for rec in records or []:
+        kind = rec.get("kind", "")
+        ref = ref_for(rec.get("path", "")) if rec.get("path") else None
+        if ref is None or kind not in EMIT_KINDS:
+            continue
+        if kind == "probe":
+            out += _obs_probe(ref, rec, now)
+        elif kind == "ocr":
+            out.append(observation_from_ocr_data(ref, rec, now=now))
+        elif kind == "vision":
+            out.append(observation_from_vision_data(ref, rec, now=now))
+        elif kind == "transcript":
+            out += _obs_transcript(ref, rec, now)
+        elif kind == "frames":
+            out += _obs_frames(ref, rec, now)
+        elif kind == "document":
+            out += _obs_document(ref, rec, now)
+        elif kind == "data" and resolve_path is not None:
+            p = resolve_path(rec["path"])
+            if p is not None:
+                try:
+                    out += observations_from_data(ref, p, now=now)
+                except ModalityError:
+                    continue          # ficheiro vazio/ilegível: sem observação, sem drama
+        # "derived" não produz observação: é só linhagem de artefacto, tratada
+        # pelo runtime antes de chegar aqui.
+    return out
+
+
+def _obs_probe(ref: MediaRef, rec: dict, now) -> list[Observation]:
+    out = []
+    if rec.get("duration"):
+        out.append(observe(ref, method="PROBE", subject=f"duração de {ref.artifact_id}",
+                           value=f"{float(rec['duration']):.2f}s", observed_at=now,
+                           confidence={"source": "ffprobe",
+                                       "container": rec.get("container", "")}))
+    for s in rec.get("streams", []):
+        if s.get("width") and s.get("height"):
+            out.append(observe(ref, method="PROBE",
+                               subject=f"dimensões de {ref.artifact_id}",
+                               value=f"{s['width']}x{s['height']}", observed_at=now,
+                               confidence={"source": "ffprobe", "codec": s.get("codec", ""),
+                                           "fps": s.get("fps")}))
+        elif s.get("sample_rate"):
+            out.append(observe(ref, method="PROBE",
+                               subject=f"áudio de {ref.artifact_id}",
+                               value=f"{s['sample_rate']}Hz {s.get('channels', '?')}ch",
+                               observed_at=now,
+                               confidence={"source": "ffprobe", "codec": s.get("codec", "")}))
+    return out
+
+
+def _obs_transcript(ref: MediaRef, rec: dict, now) -> list[Observation]:
+    """Um segmento com tempo = uma observação. O método só sobe a determinístico
+    quando a própria tool comparou contra referência conhecida e bateu."""
+    segs = rec.get("segments") or []
+    cortados = max(0, len(segs) - _MAX_SEGMENTS)
+    method = "TRANSCRIPT_VERIFIED" if rec.get("verified") else "TRANSCRIPT"
+    avisos = list(rec.get("warnings") or [])
+    if cortados:
+        avisos.append(f"{cortados} segmentos além do tecto de {_MAX_SEGMENTS} não observados")
+    out = []
+    for i, s in enumerate(segs[:_MAX_SEGMENTS]):
+        seg_ref = derive(ref, modality="AUDIO", locator=f"segment:{i}",
+                         t_start=s.get("start"), t_end=s.get("end"))
+        out.append(observe(seg_ref, method=method,
+                           subject=(f"fala em {ref.artifact_id} "
+                                    f"[{float(s.get('start', 0)):.2f}-{float(s.get('end', 0)):.2f}s]"),
+                           value=str(s.get("text", ""))[:200], text=str(s.get("text", "")),
+                           observed_at=now, warnings=avisos,
+                           confidence={"language": rec.get("language", ""),
+                                       "language_prob": rec.get("language_prob"),
+                                       "verified_ratio": rec.get("verified_ratio"),
+                                       "logprob": s.get("logprob"),
+                                       "no_speech": s.get("no_speech"),
+                                       "truncated": cortados or None}))
+    return out
+
+
+def _obs_frames(ref: MediaRef, rec: dict, now) -> list[Observation]:
+    out = []
+    for f in rec.get("frames") or []:
+        # MESMA etiqueta que o runtime grava em `Artifact.derivation`: é isso
+        # que faz o frame observado aqui e o frame lido mais tarde por OCR terem
+        # exactamente a mesma identidade de referência.
+        fr = derive(ref, modality="IMAGE",
+                    locator=derivation_tag("frame", index=f.get("index"), t=f.get("t")),
+                    t_start=f.get("t"), rel_path=f.get("path", ""))
+        out.append(observe(fr, method="FRAME",
+                           subject=f"frame {f.get('index', '?')} de {ref.artifact_id}",
+                           value=f"{float(f.get('t', 0)):.2f}s", observed_at=now,
+                           confidence={"source": "ffmpeg", "path": f.get("path", "")}))
+    return out
+
+
+def _obs_document(ref: MediaRef, rec: dict, now) -> list[Observation]:
+    """Uma página = uma observação. A página é a unidade de proveniência que o
+    docling já dá e que o utilizador consegue verificar a olho."""
+    pages = rec.get("pages") or []
+    cortadas = max(0, len(pages) - _MAX_PAGES)
+    out = []
+    for pg in pages[:_MAX_PAGES]:
+        n = pg.get("page")
+        doc_ref = derive(ref, modality="DOCUMENT",
+                         locator=f"page:{n}" if isinstance(n, int) else "body",
+                         page=n if isinstance(n, int) else None)
+        texto = str(pg.get("text", ""))
+        if not texto.strip():
+            continue
+        out.append(observe(doc_ref, method="DOC_PARSE",
+                           subject=(f"conteúdo de {ref.artifact_id}"
+                                    + (f" p.{n}" if isinstance(n, int) else "")),
+                           value=texto[:200], text=texto, observed_at=now,
+                           confidence={"source": "docling", "section": pg.get("section", ""),
+                                       "page": n, "truncated": cortadas or None},
+                           warnings=([f"{cortadas} páginas além do tecto de {_MAX_PAGES} "
+                                      "não observadas"] if cortadas else [])))
+    return out
+
+
+def observation_from_ocr_data(ref: MediaRef, rec: dict, *, subject: str = "",
+                              now: Optional[float] = None) -> Observation:
+    texto = str(rec.get("text", ""))
+    cmin = rec.get("conf_min")
+    return observe(ref, method="OCR", subject=subject or f"texto visível em {ref.describe()}",
+                   value=texto[:200], text=texto, observed_at=now,
+                   confidence={"source": "tesseract", "lang": rec.get("lang", ""),
+                               "words": rec.get("words"), "conf_mean": rec.get("conf_mean"),
+                               "conf_min": cmin},
+                   warnings=(["confiança mínima de palavra abaixo de 60"]
+                             if isinstance(cmin, (int, float)) and cmin < 60 else []))
+
+
+def observation_from_vision_data(ref: MediaRef, rec: dict, *, subject: str = "",
+                                 now: Optional[float] = None) -> Observation:
+    texto = str(rec.get("text", ""))
+    return observe(ref, method="VISION_MODEL",
+                   subject=subject or f"leitura visual de {ref.describe()}",
+                   value=texto[:200], text=texto, observed_at=now,
+                   confidence={"model": "vision", "deterministic": False,
+                               "question": str(rec.get("question", ""))[:200]},
+                   warnings=["interpretação de modelo: nunca é verificação"])
+
+
+# ---------------------------------------------------------------------------
 # INDEPENDÊNCIA POR LINHAGEM — onde morre a corroboração falsa multimodal
 # ---------------------------------------------------------------------------
 def build_index(observations: list[Observation], *,
@@ -615,7 +828,8 @@ def independent_sources(observations: list[Observation]) -> int:
 # PONTE PARA O EPISTÉMICO
 # ---------------------------------------------------------------------------
 def register_observations(task, observations: list[Observation], *,
-                          now: Optional[float] = None) -> dict[str, dict]:
+                          now: Optional[float] = None,
+                          extra_refs: Optional[list[MediaRef]] = None) -> dict[str, dict]:
     """Observações -> evidência e afirmações em agent/epistemic.py.
 
     Duas regras, e são as que sustentam os invariantes do brief:
@@ -635,7 +849,10 @@ def register_observations(task, observations: list[Observation], *,
     O status epistémico não é decidido aqui. É sempre `evaluate_claim()`."""
     from . import epistemic
     now = time.time() if now is None else now
-    index = build_index(observations)
+    # `extra_refs` traz os antepassados que não produziram observação própria
+    # (o vídeo de que só se leu um frame). Sem eles no índice, a cadeia de
+    # proveniência registada na evidência fica truncada no primeiro derivado.
+    index = build_index(observations, extra=extra_refs)
 
     # (raiz, método, ponto) -> id de evidência. Pré-carregado a partir do estado
     # da task: sem isto, observar o mesmo material outra vez criava evidência
@@ -663,6 +880,22 @@ def register_observations(task, observations: list[Observation], *,
         root, subject, value = key
         ev_type, quality = _METHOD_EPISTEMIC[o.method]
         methods = sorted(also[key])
+        existing = epistemic.find_claim(task, subject=subject, value=value)
+
+        # A afirmação já é apoiada por evidência DESTA mesma raiz? Então este
+        # método é mais um olhar sobre o MESMO material, não uma segunda fonte.
+        #
+        # Isto não é redundante com `best` acima: `best` só vê as observações
+        # desta chamada, e no runtime real o OCR chega num passo e a visão
+        # noutro. Sem esta verificação, a protecção da M26 evaporava-se assim
+        # que as duas leituras deixavam de vir juntas — e a ordem dos passos
+        # passava a mudar o resultado epistémico, que é um defeito por si só.
+        anterior = _same_root_evidence(task, existing, root) if existing else None
+        if anterior is not None:
+            _absorb_method(anterior, o, ev_type, quality)
+            claims[f"{subject}|{value}"] = existing
+            continue
+
         ekey = (root, o.method, o.ref.ref_id)
         eid = evidence_by.get(ekey)
         if eid is None:
@@ -689,18 +922,55 @@ def register_observations(task, observations: list[Observation], *,
             eid = ev["id"]
             evidence_by[ekey] = eid
 
-        existing = epistemic.find_claim(task, subject=subject, value=value)
         if existing is None:
             claims[f"{subject}|{value}"] = epistemic.register_claim(
                 task, subject=subject, value=value, evidence_ids=[eid],
                 scope=o.scope, basis="OBSERVED")
         else:
-            # mesma afirmação vinda de OUTRO artefacto: isso sim corrobora.
+            # mesma afirmação vinda de OUTRA raiz: isso sim corrobora.
             if eid not in existing["evidence_ids"]:
                 epistemic.add_evidence_to_claim(task, existing["id"], eid)
             claims[f"{subject}|{value}"] = existing
     st = epistemic.state(task)
     return {k: st["claims"][c["id"]] for k, c in claims.items()}
+
+
+def _same_root_evidence(task, claim: dict, root: str) -> Optional[dict]:
+    """A evidência que já apoia esta afirmação vinda da MESMA raiz, se houver."""
+    from . import epistemic
+    st = epistemic.state(task)
+    for eid in claim["evidence_ids"]:
+        ev = st["evidence"].get(eid)
+        if ev and (ev.get("provenance") or {}).get("lineage_root") == root:
+            return ev
+    return None
+
+
+def _absorb_method(evidence: dict, o: Observation, ev_type: str, quality: str) -> None:
+    """Regista que MAIS UM método olhou para o mesmo ponto do mesmo material.
+
+    Não é reescrever história: é completar o registo da mesma fonte à medida
+    que mais métodos a examinam. A proveniência passa a listar os dois, e o
+    número de apoios não mexe — que é o ponto.
+
+    Quando o método novo é mais forte (uma leitura determinística a chegar
+    depois de uma interpretação de modelo), o TIPO da evidência sobe. Sem isso,
+    a ordem de chegada dos passos decidia o estatuto epistémico: mesmo material,
+    mesmos métodos, resultado diferente conforme quem corresse primeiro."""
+    pv = evidence.setdefault("provenance", {})
+    anterior = pv.get("method", "")
+    if _METHOD_RANK.get(o.method, 99) < _METHOD_RANK.get(anterior, 99):
+        evidence["type"] = ev_type
+        evidence["source_quality"] = quality
+        evidence["source"] = f"modality:{o.ref.modality.lower()}:{o.method.lower()}"
+        pv["method"] = o.method
+        pv["deterministic"] = o.deterministic
+        pv["confidence"] = o.confidence
+        fraco = anterior
+    else:
+        fraco = o.method
+    if fraco and fraco != pv.get("method"):
+        pv["corroborating_methods"] = sorted(set(pv.get("corroborating_methods", []) + [fraco]))
 
 
 # ---------------------------------------------------------------------------
@@ -875,6 +1145,57 @@ def modality_plan(request: str, config, *, artifacts: Optional[list] = None) -> 
 # ---------------------------------------------------------------------------
 # CONTEXTO — referências estruturadas, nunca binários
 # ---------------------------------------------------------------------------
+def context_entries_from_task(task, *, focus_ref: str = "",
+                              budget_entries: int = 24) -> list[dict]:
+    """M26.1: as entradas de contexto reconstruídas a partir da EVIDÊNCIA já
+    registada na task, não de uma segunda cópia das observações.
+
+    A proveniência que `register_observations()` grava já tem tudo o que é
+    preciso: excerto capado, método, determinismo, modalidade e referência. Ler
+    daí evita manter contexto multimodal duplicado em `task.context`, que seria
+    um segundo armazém a divergir do primeiro."""
+    from . import epistemic
+    linhas = []
+    for ev in epistemic.state(task)["evidence"].values():
+        pv = ev.get("provenance") or {}
+        if not str(ev.get("source", "")).startswith("modality:") or not pv.get("method"):
+            continue
+        linhas.append({
+            "ref": ev.get("reference", ""), "method": pv["method"],
+            "deterministic": bool(pv.get("deterministic")),
+            "modality": pv.get("modality", ""), "ref_id": pv.get("ref_id", ""),
+            "artifact_id": pv.get("artifact_id", ""),
+            "text": pv.get("excerpt", "") or "", "observed_at": ev.get("observed_at", 0.0),
+        })
+    return _context_blocks(linhas, focus_ref=focus_ref, budget_entries=budget_entries)
+
+
+def _context_blocks(linhas: list[dict], *, focus_ref: str, budget_entries: int) -> list[dict]:
+    def em_foco(d):
+        return bool(focus_ref) and focus_ref in (d["ref_id"], d["artifact_id"])
+
+    warm, cold = [], []
+    for d in sorted(linhas, key=lambda d: (not em_foco(d), -d.get("observed_at", 0.0))):
+        linha = (f"[{d['ref']} · {d['method']}"
+                 f"{' · FOCO' if em_foco(d) else ''}] {d['text']}")[:_CONTEXT_SLICE]
+        (warm if d["deterministic"] else cold).append((d, linha))
+    out = []
+    for tier, label, bucket in (("WARM", "OBSERVAÇÕES DE MEDIA (lidas)", warm),
+                                ("COLD", "INTERPRETAÇÕES DE MEDIA (modelo)", cold)):
+        if not bucket:
+            continue
+        bucket = bucket[:budget_entries]
+        out.append({
+            "tier": tier, "label": label,
+            "text": "\n".join(linha for _, linha in bucket),
+            "sources": [{"source": d["ref"], "collection": (d["modality"] or "media").lower(),
+                         "chunk_id": d["ref_id"],
+                         "confidence": "CONFIRMED" if d["deterministic"] else "MODEL_INFERRED"}
+                        for d, _ in bucket],
+        })
+    return out
+
+
 def context_entries(observations: list[Observation], *, focus_ref: str = "",
                     budget_entries: int = 24) -> list[dict]:
     """Entradas no formato que `agent/context_compiler.py::compile_context()`
@@ -891,32 +1212,15 @@ def context_entries(observations: list[Observation], *, focus_ref: str = "",
 
     Nenhum binário entra. Cada entrada é um excerto capado com a proveniência à
     frente, para que o modelo veja sempre de onde vem o que está a ler."""
-    def em_foco(o):
-        return bool(focus_ref) and focus_ref in (o.ref.ref_id, o.ref.artifact_id)
-
-    warm, cold = [], []
-    for o in sorted(observations, key=lambda o: (not em_foco(o),)):
-        linha = (f"[{o.ref.describe()} · {o.method}"
-                 f"{' · FOCO' if em_foco(o) else ''}] {o.text or o.value}")[:_CONTEXT_SLICE]
-        (warm if o.deterministic else cold).append((o, linha))
-    out = []
-    for tier, label, bucket in (("WARM", "OBSERVAÇÕES DE MEDIA (lidas)", warm),
-                                ("COLD", "INTERPRETAÇÕES DE MEDIA (modelo)", cold)):
-        if not bucket:
-            continue
-        bucket = bucket[:budget_entries]
-        out.append({
-            "tier": tier, "label": label,
-            "text": "\n".join(linha for _, linha in bucket),
-            "sources": [{"source": o.ref.describe(), "collection": o.ref.modality.lower(),
-                         "chunk_id": o.ref.ref_id,
-                         # o compilador ordena WARM por confiança; uma leitura
-                         # determinística é o equivalente multimodal de CONFIRMED,
-                         # e uma interpretação de modelo o de MODEL_INFERRED.
-                         "confidence": "CONFIRMED" if o.deterministic else "MODEL_INFERRED"}
-                        for o, _ in bucket],
-        })
-    return out
+    # O compilador ordena WARM por confiança: uma leitura determinística é o
+    # equivalente multimodal de CONFIRMED, e uma interpretação de modelo o de
+    # MODEL_INFERRED.
+    return _context_blocks(
+        [{"ref": o.ref.describe(), "method": o.method, "deterministic": o.deterministic,
+          "modality": o.ref.modality, "ref_id": o.ref.ref_id,
+          "artifact_id": o.ref.artifact_id, "text": o.text or o.value,
+          "observed_at": o.observed_at or 0.0} for o in observations],
+        focus_ref=focus_ref, budget_entries=budget_entries)
 
 
 # ---------------------------------------------------------------------------

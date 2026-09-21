@@ -55,6 +55,18 @@ class ToolSpec:
 class ToolContext:
     working_directory: Path
     timeout: int = 120
+    # M26.1: canal ESTRUTURADO de saída, paralelo ao texto de `(ok, out, err)`.
+    #
+    # As tools de media calculam estrutura real (JSON do ffprobe, segmentos do
+    # whisper com tempos e probabilidades, pares instante->frame, blocos de
+    # documento com página) e achatam-na em linhas na fronteira. Reconstruí-la
+    # do outro lado por regex seria adivinhar o que já se sabia. Este canal
+    # resolve na ORIGEM: quem tem a estrutura emite-a, e o runtime lê.
+    #
+    # Ninguém é obrigado a emitir, e o texto continua a ser o que vai para o
+    # modelo e para `step.output`. Só as tools que têm estrutura genuína
+    # escrevem aqui, e só o runtime drena (ver AgentRuntime._wire_multimodal).
+    structured: list = field(default_factory=list)
 
     def resolve(self, path: str) -> Path:
         """Resolve um caminho DENTRO do working_directory. Rejeita fuga (../, symlink)."""
@@ -63,6 +75,18 @@ class ToolContext:
         if base != p and base not in p.parents:
             raise ToolError(f"caminho fora do projeto: {path}")
         return p
+
+    def emit(self, kind: str, **data) -> None:
+        """Publica um resultado estruturado desta chamada."""
+        self.structured.append({"kind": kind, **data})
+
+    def take_structured(self) -> list[dict]:
+        """Drena o que foi emitido. Drenar é obrigatório: o mesmo ToolContext é
+        reutilizado em todos os passos de uma task, e não limpar faria o passo
+        N+1 herdar as observações do passo N."""
+        out = list(self.structured)
+        self.structured.clear()
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +417,37 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         except Exception:
             pass  # openpyxl indisponível -> Docling apenas
     limit = int(args.get("max_bytes", 20000))
+    # M26.1: blocos com PÁGINA e secção já existem aqui e morriam nesta função.
+    # Só emitem os formatos com estrutura documental real — um .md ou .txt não
+    # tem página nem secção, e fabricar-lhe proveniência de documento seria
+    # ligar um produtor que não produz.
+    _emit_doc_structure(ctx, p, blocks)
     return True, out[:limit], ""
+
+
+_DOC_STRUCTURED_EXT = {".pdf", ".docx", ".pptx", ".odt", ".odp"}
+_DATA_STRUCTURED_EXT = {".csv", ".tsv"}
+
+
+def _emit_doc_structure(ctx: ToolContext, p: Path, blocks: list) -> None:
+    ext = p.suffix.lower()
+    if ext in _DATA_STRUCTURED_EXT:
+        # tabular tem extractor determinístico próprio (esquema + contagem), que
+        # lê o ficheiro em vez de interpretar o texto já achatado.
+        ctx.emit("data", path=str(p.relative_to(ctx.working_directory.resolve())))
+        return
+    if ext not in _DOC_STRUCTURED_EXT:
+        return
+    por_pagina: dict = {}
+    for b in blocks:
+        chave = b.page if isinstance(b.page, int) else None
+        alvo = por_pagina.setdefault(chave, {"page": chave, "section": b.section, "text": []})
+        alvo["text"].append(b.text)
+    ctx.emit("document", path=str(p.relative_to(ctx.working_directory.resolve())),
+             pages=[{"page": v["page"], "section": v["section"],
+                     "text": "\n".join(v["text"])}
+                    for _, v in sorted(por_pagina.items(),
+                                       key=lambda kv: (kv[0] is None, kv[0] or 0))])
 
 
 def build_registry() -> dict[str, ToolSpec]:

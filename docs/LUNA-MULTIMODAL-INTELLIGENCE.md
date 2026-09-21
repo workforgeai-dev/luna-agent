@@ -1,5 +1,13 @@
 # LUNA — Inteligência Multimodal e Evidência Cruzada (M26)
 
+> **Continuação:** a M26.1 ligou esta arquitectura ao runtime normal e corrigiu
+> dois defeitos que só a integração revelou. Ver
+> [`LUNA-MULTIMODAL-RUNTIME-INTEGRATION.md`](LUNA-MULTIMODAL-RUNTIME-INTEGRATION.md).
+> Em particular, duas afirmações deste documento foram **substituídas** lá:
+> a recuperação de estrutura por parsers de texto passou a resolver-se na
+> origem (canal estruturado do `ToolContext`), e a regra "uma evidência por
+> raiz" passou a valer ENTRE chamadas, não só dentro de uma.
+
 > **A regra que explica todo o resto:**
 > `MEDIA` não é instrução, não é autoridade, e a saída de um modelo sobre media
 > não é um facto. Uma segunda leitura do **mesmo** material não é uma segunda
@@ -404,6 +412,20 @@ A categoria A constrói um vídeo real com ffmpeg e corre a cadeia completa
 adversariais.
 
 ---
+
+## 11b. O que a M26.1 mudou aqui
+
+- **Os parsers de texto deixaram de ser o caminho principal.** Continuam a
+  existir e testados (`parse_probe`, `parse_transcript`, `parse_frames`,
+  `parse_ocr`, `parse_vision`), mas o runtime usa o canal estruturado emitido
+  pelas próprias tools. Reconstruir por regex o que a tool já sabia era
+  adivinhar, e partiria à primeira mudança de formato de apresentação.
+- **`ref_from_artifact()` passou a ser a folha de `lineage_refs()`**, que
+  devolve a cadeia inteira. Sem os antepassados no índice, a proveniência
+  registada ficava truncada no primeiro derivado.
+- **A regra "uma evidência por raiz" passou a consultar o estado da task.**
+  Valia só dentro de uma chamada; no runtime o OCR chega num passo e a visão
+  noutro.
 
 ## 12. O que a M26 NÃO faz
 
