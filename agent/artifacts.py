@@ -29,6 +29,8 @@ class ArtifactType(str, Enum):
     SPREADSHEET = "SPREADSHEET"
     PRESENTATION = "PRESENTATION"
     IMAGE = "IMAGE"
+    AUDIO = "AUDIO"                 # M26: media temporal — .mp3/.wav/.m4a...
+    VIDEO = "VIDEO"                 # M26: media temporal com imagem
     DATASET = "DATASET"
     REPORT = "REPORT"
     WEBSITE = "WEBSITE"
@@ -58,6 +60,14 @@ _EXT_TYPE = {
     ".gif": ArtifactType.IMAGE, ".svg": ArtifactType.IMAGE, ".webp": ArtifactType.IMAGE,
     ".html": ArtifactType.WEBSITE, ".htm": ArtifactType.WEBSITE,
     ".log": ArtifactType.LOG,
+    # M26: até aqui um .mp4 e um .mp3 eram OTHER, indistinguíveis de um binário
+    # qualquer. Sem tipo, não há modalidade; sem modalidade, o planeador não
+    # sabe que precisa de extracção temporal.
+    ".mp3": ArtifactType.AUDIO, ".wav": ArtifactType.AUDIO, ".flac": ArtifactType.AUDIO,
+    ".m4a": ArtifactType.AUDIO, ".ogg": ArtifactType.AUDIO, ".opus": ArtifactType.AUDIO,
+    ".aac": ArtifactType.AUDIO,
+    ".mp4": ArtifactType.VIDEO, ".mkv": ArtifactType.VIDEO, ".mov": ArtifactType.VIDEO,
+    ".avi": ArtifactType.VIDEO, ".webm": ArtifactType.VIDEO,
 }
 
 
@@ -89,6 +99,12 @@ class Artifact:
     version: int = 1
     status: str = ArtifactStatus.CREATED.value
     source: str = ""                # origem (ex.: task, tool, path original)
+    derived_from: str = ""          # M26: id do artefacto de onde este foi extraído
+                                    # (frame<-vídeo, áudio<-vídeo). Sem isto, a cadeia
+                                    # de derivação quebra na fronteira do artefacto e
+                                    # dois derivados do mesmo original passariam por
+                                    # fontes independentes.
+    derivation: str = ""            # M26: como (ex.: "frame:12@161.50s", "audio-extract")
     validation: Optional[dict] = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
@@ -137,7 +153,8 @@ class ArtifactStore:
     # -- criação (copia o ficheiro produzido para o workspace canónico) ----
     def register_file(self, src: Path, *, task_id: str, name: Optional[str] = None,
                       type: Optional[str] = None, source: str = "task",
-                      status: str = ArtifactStatus.CREATED.value) -> Artifact:
+                      status: str = ArtifactStatus.CREATED.value,
+                      derived_from: str = "", derivation: str = "") -> Artifact:
         src = Path(src)
         if not src.is_file():
             raise ValueError(f"não é ficheiro: {src}")
@@ -162,7 +179,8 @@ class ArtifactStore:
             type=(type or classify_artifact(safe_name).value), name=safe_name, rel_path=rel,
             mime_type=mimetypes.guess_type(safe_name)[0] or "application/octet-stream",
             size=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
-            logical_id=logical, version=version, status=status, source=source)
+            logical_id=logical, version=version, status=status, source=source,
+            derived_from=derived_from, derivation=derivation)
         data["artifacts"][art_id] = art.to_dict()
         self._save(data)
         return art

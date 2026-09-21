@@ -61,6 +61,11 @@ class PlanningDecision:
     # completa devolvida por agent/outcome_learning.py::explain()/
     # team_learning_adjustment()/skill_learning_adjustment().
     learning_adjustment: dict = field(default_factory=dict)
+    # missão M26: que modalidades a task exige, quais estão extraíveis nesta
+    # máquina e quais estão BLOCKED. Estrutura completa de
+    # agent/modality.py::modality_plan() — nunca um booleano "é multimodal",
+    # porque a decisão útil é *qual* modalidade falta e porquê.
+    modality: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -287,12 +292,31 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
         strategy = "PLAN"
     rationale.append(f"complexity={complexity} depth={depth} evidence={evidence_requirement}")
 
+    # M26: requisitos de modalidade. Determinístico (extensões + palavras do
+    # pedido), nunca inferência de modelo sobre o que "provavelmente" é preciso.
+    # Uma modalidade BLOCKED aparece aqui e na rationale para que a resposta
+    # possa dizer o que falta, em vez de substituir a extracção por palpite.
+    from .modality import modality_plan
+    modality = modality_plan(task.request, config, artifacts=list(task.artifacts or []))
+    if modality["multimodal"]:
+        rationale.append("modalidades=" + ",".join(m for m in modality["required"] if m != "TEXT"))
+    if modality["blocked"]:
+        rationale.append("modalidade BLOCKED: " + modality["reason"])
+    # Só media perceptual eleva a verificação. DOCUMENT e DATA já são extraídos
+    # deterministicamente; IMAGE/AUDIO/VIDEO passam por modelos, e é aí que uma
+    # interpretação pode ser confundida com leitura se ninguém verificar.
+    perceptual = bool({"IMAGE", "AUDIO", "VIDEO"} & set(modality["required"]))
+    if perceptual:
+        rationale.append("verificação STRICT: evidência perceptual precisa de confirmação")
+
     learning_adjustment = {k: v for k, v in {"team": team_learning, "skill": skill_learning}.items() if v}
     decision = PlanningDecision(
+        modality=modality,
         strategy=strategy, planning_depth=depth, complexity=complexity, team_mode=team_mode,
         skill_id=(skill or {}).get("skill_id", ""), skill_action=skill_action,
         evidence_requirement=evidence_requirement,
-        verification_level="STRICT" if (complexity == "COMPLEX" or route.intent in _EVIDENCE_DOMAINS)
+        verification_level="STRICT" if (complexity == "COMPLEX" or perceptual
+                                        or route.intent in _EVIDENCE_DOMAINS)
                            else "STANDARD",
         rationale=rationale, signals=signals, learning_adjustment=learning_adjustment)
     return decision

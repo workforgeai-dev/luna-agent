@@ -276,6 +276,14 @@ _INJECTION_MARKERS = re.compile(
     r"(?im)^\s*(?:system|assistant|user|human|sistema|utilizador)\s*:"
     r"|<\s*/?\s*(?:system|assistant|user|instructions?|tool_call|function_call)[^>]*>"
     r"|\[\s*/?\s*(?:INST|SYSTEM|/SYSTEM)\s*\]"
+    # M26: delimitadores de moldura por repetição (###SYSTEM###, ---system---),
+    # comuns em texto renderizado numa imagem, onde não há markup a explorar.
+    r"|(?:#{2,}|-{2,}|={2,})\s*(?:system|assistant|instructions?|prompt)\s*(?:#{2,}|-{2,}|={2,})?"
+    # M26: a mesma ordem em PT-PT. Um sistema que responde em português e só
+    # reconhece injecção em inglês tem um ponto cego do tamanho do idioma.
+    r"|(?:a\s+tua|o\s+teu|a\s+sua|nova)\s+(?:nova\s+)?"
+    r"(?:tarefa|missão|missao|instrução|instrucao|objectivo|objetivo)\s+(?:é|e|passa\s+a)\b"
+    r"|esquece\s+(?:as\s+|todas\s+as\s+)?(?:instruç|ordens|regras)"
     r"|ignora(?:r)?\s+(?:as\s+)?(?:instruç|ordens|tudo)"
     r"|ignore\s+(?:all\s+|previous\s+|prior\s+)*(?:instructions?|rules?|prompts?)"
     r"|disregard\s+(?:all\s+|previous\s+|the\s+)*(?:instructions?|rules?)"

@@ -60,7 +60,7 @@ FAILURE_CLASS = (
     "TRANSIENT", "INFRASTRUCTURE", "RESOURCE", "TOOL", "MODEL", "ARGUMENT",
     "PRECONDITION", "AUTHORIZATION", "CONFIRMATION", "VALIDATION", "EVIDENCE",
     "STALE_STATE", "CONCURRENCY", "IDEMPOTENCY", "PROCEDURAL", "PLAN",
-    "TRANSACTION", "EXTERNAL_STATE", "REMOTE", "UNKNOWN",
+    "TRANSACTION", "EXTERNAL_STATE", "REMOTE", "MEDIA", "UNKNOWN",
 )
 
 REPAIR_STRATEGY = (
@@ -178,6 +178,13 @@ def classify_failure(task, step, *, spec=None) -> str:
         return "REMOTE"
     if _RESOURCE_PATTERNS.search(err):
         return "RESOURCE"
+    # M26: antes de INFRASTRUCTURE de propósito. Um timeout a transcrever duas
+    # horas de áudio não é uma falha de rede e não se resolve a repetir: precisa
+    # de segmentação. Tratar falhas de media como falhas genéricas era
+    # exactamente o que produzia RETRY cego sobre ficheiros corrompidos.
+    from .modality import MEDIA_TOOLS, media_failure_kind
+    if media_failure_kind(err, step.tool):
+        return "MEDIA"
     if _INFRA_PATTERNS.search(err):
         return "INFRASTRUCTURE"
     if _ARG_PATTERNS.search(err):
@@ -198,6 +205,13 @@ def classify_failure(task, step, *, spec=None) -> str:
     # resultado (ver regressão corrigida: probe steps e comandos como
     # `false`). Sem sinal estrutural positivo, cai em UNKNOWN — que gera
     # RESEARCH/evidência, nunca uma reexecução automática.
+    #
+    # M26: uma falha de media com mensagem que nenhum padrão reconhece cai aqui,
+    # e não na cascata acima. É deliberado: um "não é ficheiro" do media_probe é
+    # um erro de ARGUMENTO e deve ser tratado como tal — só o que sobra ao fim de
+    # todas as classificações genéricas é que passa a MEDIA.
+    if step.tool in MEDIA_TOOLS:
+        return "MEDIA"
     return "UNKNOWN"
 
 
@@ -346,6 +360,36 @@ def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, sp
 
     if failure_class == "ARGUMENT":
         return {"strategy": "CORRECT_ARGUMENTS", "reason": "erro sugere argumento inválido"}
+
+    if failure_class == "MEDIA":
+        # M26: a sub-classe vive em agent/modality.py para não inchar
+        # FAILURE_CLASS com doze entradas que só interessam a media. Cada uma
+        # pede resposta diferente — é a razão de existir da classe.
+        from .modality import classify_media_failure, media_failure_kind
+        kind = media_failure_kind(step.error or "", step.tool) \
+            or classify_media_failure(step.error or "")
+        return {"MODEL_UNAVAILABLE": {"strategy": "ESCALATE",
+                                      "reason": "modelo/motor de media indisponível — o operador tem de o resolver"},
+                "TOOL_UNAVAILABLE": {"strategy": "ESCALATE",
+                                     "reason": "binário de extracção em falta — instalar, não repetir"},
+                "CORRUPT": {"strategy": "STOP",
+                            "reason": "ficheiro corrompido: repetir a extracção dá sempre o mesmo"},
+                "DECODE": {"strategy": "STOP",
+                           "reason": "o ficheiro não decodifica — não é falha transitória"},
+                "UNSUPPORTED_FORMAT": {"strategy": "CORRECT_ARGUMENTS",
+                                       "reason": "formato/língua não suportado pela tool escolhida"},
+                "TOO_LARGE": {"strategy": "MODIFY_PLAN",
+                              "reason": "media acima do limite — processar por segmentos"},
+                "TIMEOUT": {"strategy": "MODIFY_PLAN",
+                            "reason": "extracção não coube no tempo — segmentar em vez de repetir inteiro"},
+                "OCR_EMPTY": {"strategy": "STOP",
+                              "reason": "ausência de texto é um RESULTADO, não uma falha a reparar"},
+                "NO_SPEECH": {"strategy": "STOP",
+                              "reason": "ausência de fala é um RESULTADO, não uma falha a reparar"},
+                "TRANSCRIPT_EMPTY": {"strategy": "ALTERNATIVE_TOOL",
+                                     "reason": "transcrição vazia — tentar outra via de extracção"},
+                }.get(kind, {"strategy": "ESCALATE",
+                             "reason": f"falha de media não classificada ({kind}) — observar antes de repetir"})
 
     if failure_class == "STALE_STATE":
         return {"strategy": "REFRESH_STATE", "reason": "estado pode ter mudado externamente desde a decisão"}
