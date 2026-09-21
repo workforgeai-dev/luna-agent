@@ -758,3 +758,56 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   análise completa ~2.9 ms sobre 60 unidades.
 - Baseline 2355 -> 2432 testes, zero regressões. Benchmarks 20/20 (M29),
   40/40 (M30), 35/35 (M31) e 29/29 (M32), todos os alvos a zero.
+
+## M33 — Integração de evidência causal
+
+- **A lacuna era de CONSUMO, não de capacidade.** `rg` pelas pontes de M32
+  (`evidence_for`, `evidence_mode_for_proposal`, `causal_claim`) fora de
+  `agent/experiment.py` devolveu zero resultados: M32 produzia evidência que
+  ninguém lia. M33 é a ligação, e só isso.
+- **`strength` e `stance` são campos separados e nunca se colapsam.**
+  `CONTROLLED` é propriedade do DESENHO; `SUPPORTED_EFFECT` é propriedade do
+  RESULTADO. A experiência real de M32 tem força CONTROLLED e direcção
+  INCONCLUSIVE ao mesmo tempo. Colapsar produzia "controlada logo apoia" ou
+  "não apoia logo é fraca", e as duas estão erradas.
+- **Os predicados de M33 são ANEXADOS aos gates, nunca substituem nenhum.**
+  É a única forma de a afirmação "a evidência não aumenta autoridade" ser
+  verificável em vez de prometida: uma conjunção só fica mais estrita quando
+  cresce. Medido: M30 passa de 13 para 15 predicados, nenhum invertido.
+- **ARMADILHA REAL: paragem por segurança sem `conclusion`.** SAFETY_STOPPED
+  fecha com `conclusion` vazia, e a verificação `evidencia_concluida`
+  descartava-a como "ainda a correr". Descartava-se assim exactamente o
+  resultado negativo mais forte que existe. Corrigido com `source_status` no
+  objecto de evidência. Encontrado pela bateria adversarial, não por leitura.
+- **`hypothesis` tem de estar na evidência, não só `dimension`.** Sem isso,
+  evidência de que `team_mode=True` ajuda sustentava um candidato que propõe
+  `team_mode=False` no mesmo contexto. É a versão causal do vazamento de
+  critério que M29.1 fechou.
+- **`CONFOUNDED` derruba a força a OBSERVATIONAL** mesmo com desenho
+  controlado. Um desenho confundido é um desenho que falhou.
+- **`NO_CLEAR_EFFECT` não é apoio, não é refutação e não é veto.**
+  `sem_evidencia_causal_contraria` só falha com `stance == "AGAINST"`. Um
+  resultado nulo a bloquear o gate viraria um veto permanente sobre a hipótese
+  que ele não conseguiu decidir.
+- **`EvolutionProposal.evidence_mode` era auto-declarado.** Bastava escrever
+  "CONTROLLED" para satisfazer `evidencia_suficiente_para_o_risco`. Novo
+  predicado `evidencia_declarada_suportada`: sem evidência fornecida o tecto é
+  OBSERVATIONAL, e `supported_mode` só sobe com `stance == "FOR"`.
+- **§25 — o leitor congelado NÃO era só do `ExperimentStore`.** Reproduzido
+  antes de corrigir: `PolicyStore` e `EvolutionStore` devolviam `None`/`0` para
+  dados que outra instância tinha acabado de gravar. As escritas eram seguras
+  (`_transaction` relê sob `flock`); as LEITURAS não. Um leitor que responde
+  `active() == []` faz o runtime concluir que não há nada a monitorizar.
+- **§25 — unicidade de activação era TOCTOU.** `activation_gate` verificava o
+  conflito FORA da transacção. O invariante passou para dentro de
+  `transition()`, sob `flock`, e levanta a excepção ANTES de escrever
+  histórico: uma activação recusada não deixa transição fantasma no registo.
+- **Runtime real (8 tasks, estado isolado): M30 propôs ZERO candidatas.**
+  `skill_action` tinha ADOPT 21/1.00 e BASELINE 11/1.00 — sem efeito, logo sem
+  candidata; `team_mode` e `verification_level` tinham zero amostras de um dos
+  lados. O caminho de M33 executa (`_causal_evidence` devolve veredicto
+  CONTROLLED/INCONCLUSIVE sobre a experiência real), mas não houve decisão
+  para informar. É o comportamento certo, não uma demonstração.
+- **O ramo CAUSALLY_SUPPORTED só foi exercitado por FIXTURE DECLARADA.** A
+  evidência real do LUNA continua a ser NO_CLEAR_EFFECT. Qualquer número da
+  parte B do cenário é do gerador de fixtures, não eficácia medida.

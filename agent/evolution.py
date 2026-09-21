@@ -477,11 +477,20 @@ def _aggregate_task_ids(memory_store, project_id: str, task_ids: set, *,
 # ---------------------------------------------------------------------------
 def activation_gate(p: EvolutionProposal, *, current: Optional[dict],
                     store: Optional["EvolutionStore"] = None,
+                    evidence: Optional[dict] = None,
                     now: Optional[float] = None) -> dict:
     """Determinístico, e cada verificação tem um nome.
 
     Nunca activa por "o modelo acha que é melhor" nem por "a utilidade subiu".
-    A utilidade subir é UMA das verificações, e sozinha não chega a nenhuma."""
+    A utilidade subir é UMA das verificações, e sozinha não chega a nenhuma.
+
+    `evidence` é o `gate_input()` de M33. Entra ANEXADO à conjunção, pelo que
+    só pode reprovar mais. A verificação que importa é
+    `evidencia_declarada_suportada`: `p.evidence_mode` é um campo que quem
+    propõe PREENCHE, e sem esta verificação bastava escrever "CONTROLLED"
+    para satisfazer `evidencia_suficiente_para_o_risco`. Agora o modo
+    declarado tem de ser coberto por evidência real, e sem evidência nenhuma
+    o máximo que se pode declarar é OBSERVATIONAL."""
     agora = time.time() if now is None else now
     validacao = validate_proposal(p, current=current)
     sombra = p.shadow or {}
@@ -524,7 +533,20 @@ def activation_gate(p: EvolutionProposal, *, current: Optional[dict],
         ("evidencia_suficiente_para_o_risco",
          _EVIDENCE_RANK[p.evidence_mode] >= _required_evidence_rank(p),
          f"{p.evidence_mode} para risco {p.risk}/scope {p.target_scope}"),
+        # M33 §2/§18: o modo declarado não se auto-justifica. Sem evidência
+        # fornecida, o tecto é OBSERVATIONAL — declarar mais do que isso é
+        # uma promoção falsa, não uma omissão.
+        ("evidencia_declarada_suportada",
+         _EVIDENCE_RANK[p.evidence_mode] <= _EVIDENCE_RANK[
+             (evidence or {}).get("supported_mode", "OBSERVATIONAL")],
+         f"declarado {p.evidence_mode}, suportado "
+         f"{(evidence or {}).get('supported_mode', 'OBSERVATIONAL')}"),
     ]
+    if evidence is not None:
+        # M33 §10: evidência controlada contra pesa CONTRA a hipótese.
+        checks.append(("sem_evidencia_causal_contraria",
+                       evidence.get("stance") != "AGAINST",
+                       evidence.get("reason", "")))
     falhados = [{"check": c, "reason": r} for c, ok, r in checks if not ok]
     return {"passed": not falhados,
             "checks": [{"check": c, "ok": bool(ok), "reason": r} for c, ok, r in checks],
@@ -559,15 +581,36 @@ class EvolutionStore:
         self._lock_path = self.path.with_suffix(".lock")
         self.proposals: dict = {}
         self.version: int = 0
+        self._stamp = None
         self._load()
 
     def _load(self) -> None:
         try:
             data = json.loads(self.path.read_text())
+            self._stamp = self._file_stamp()
         except (OSError, json.JSONDecodeError):
             data = {}
+            self._stamp = None
         self.proposals = dict(data.get("proposals") or {})
         self.version = int(data.get("version", 0) or 0)
+
+    def _file_stamp(self):
+        try:
+            st = self.path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _refresh(self) -> None:
+        """M33 — relê se o ficheiro mudou debaixo desta instância.
+
+        As escritas já eram seguras (`_transaction` relê sob `flock`). As
+        LEITURAS não: um leitor construído antes de uma activação via
+        `active() == []` e concluía que nada estava activo. O runtime usa
+        exactamente essa chamada para decidir se monitoriza alguma coisa.
+        Reproduzido antes de corrigir, não deduzido do caso de M32."""
+        if self._file_stamp() != self._stamp:
+            self._load()
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
@@ -588,9 +631,11 @@ class EvolutionStore:
 
     # -- leitura ----------------------------------------------------------
     def get(self, pid: str) -> Optional[dict]:
+        self._refresh()
         return self.proposals.get(pid)
 
     def list(self, *, status: str = "", target: str = "") -> list[dict]:
+        self._refresh()
         out = list(self.proposals.values())
         if status:
             out = [p for p in out if p["status"] == status]
@@ -602,7 +647,7 @@ class EvolutionStore:
         return self.list(status="ACTIVE", target=target)
 
     def history(self, pid: str) -> list[dict]:
-        p = self.proposals.get(pid)
+        p = self.get(pid)
         return list(p["history"]) if p else []
 
     # -- escrita ----------------------------------------------------------
@@ -640,6 +685,20 @@ class EvolutionStore:
             if p["status"] in _TERMINAL and novo == "ACTIVE":
                 raise EvolutionError(
                     f"{pid} está {p['status']}: um estado terminal não reactiva")
+            # UNICIDADE ATÓMICA (M33 §25), pela mesma razão que em
+            # `PolicyStore`: `evolution_gate` lê `sem_evolucao_activa_no_alvo`
+            # fora da transacção. Duas evoluções activas sobre o mesmo
+            # procedimento é o cenário em que a reversão deixa de saber para
+            # onde reverter.
+            if novo == "ACTIVE":
+                conflito = [q for q in self.proposals.values()
+                            if q["proposal_id"] != pid and q["status"] == "ACTIVE"
+                            and q["target"] == p["target"]
+                            and q["target_id"] == p["target_id"]]
+                if len(conflito) >= _MAX_ACTIVE_PER_TARGET:
+                    raise EvolutionError(
+                        f"{pid}: já existe evolução activa em {p['target']}"
+                        f"/{p['target_id']} ({conflito[0]['proposal_id']})")
             p["history"].append({"from": p["status"], "to": novo, "at": agora,
                                  "reason": str(reason)[:240]})
             p["status"] = novo
@@ -760,8 +819,14 @@ def propose_skill_evolution(current: dict, *, procedure: list, rationale: str,
 # ---------------------------------------------------------------------------
 def consider(p: EvolutionProposal, store: EvolutionStore, memory_store,
              project_id: str, *, current: Optional[dict], config,
-             registry=None, now: Optional[float] = None) -> dict:
-    """Uma passagem, todas as decisões registadas, zero chamadas de modelo."""
+             registry=None, evidence: Optional[dict] = None,
+             now: Optional[float] = None) -> dict:
+    """Uma passagem, todas as decisões registadas, zero chamadas de modelo.
+
+    `evidence` é o `gate_input()` de M33 e segue intacto para o gate. Chega
+    aqui de fora porque M31 não conhece M32: quem tem as experiências é quem
+    as passa, e esta camada continua a decidir com predicados, não com
+    proveniências."""
     if p is None:
         raise EvolutionError("consider() sem proposta")
     validacao = validate_proposal(p, current=current)
@@ -779,7 +844,8 @@ def consider(p: EvolutionProposal, store: EvolutionStore, memory_store,
     # isto, uma proposta aprovada não mostrava que chegou a ser avaliada
     store.transition(p.proposal_id, "SHADOW", reason="avaliada em sombra", now=now)
     p.status = "SHADOW"
-    p.gate = activation_gate(p, current=current, store=store, now=now)
+    p.gate = activation_gate(p, current=current, store=store,
+                             evidence=evidence, now=now)
     store.put(p)
     if not p.gate["passed"]:
         d = store.transition(p.proposal_id, "REJECTED", reason=p.gate["reason"], now=now)

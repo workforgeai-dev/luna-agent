@@ -1114,6 +1114,30 @@ class AgentRuntime:
         except Exception as e:  # noqa: BLE001 - experiência nunca derruba a task
             log.emit("experiment.failed", error=f"{type(e).__name__}: {e}")
 
+    def _causal_evidence(self, *, target: str, target_id: str, dimension: str,
+                         scope: str, context: dict, risk: str = "LOW",
+                         hypothesis=None, shadow=None):
+        """M33: veredicto de evidência causal para este alvo, ou None.
+
+        None significa "sem evidência a considerar" e o gate corre como
+        corria antes de M33 — o que é o comportamento certo, porque a
+        ausência de experiência não é um sinal contra. O que NÃO acontece em
+        caminho nenhum é o inverso: evidência a favor não dispensa nenhum dos
+        predicados que o gate já tinha."""
+        store = self._experiment_store()
+        if store is None:
+            return None
+        try:
+            from . import causal_evidence as ce
+            r = ce.collect(store, target=target, target_id=target_id,
+                           dimension=dimension, scope=scope, context=context,
+                           risk=risk, hypothesis=hypothesis, shadow=shadow)
+            if not r["evidence"]:
+                return None
+            return r
+        except Exception:  # noqa: BLE001 - evidência nunca derruba a task
+            return None
+
     def _evolution_store(self):
         """EvolutionStore de M31, ou None quando o estado não é acessível.
 
@@ -1181,8 +1205,21 @@ class AgentRuntime:
             for c in candidatas:
                 if store.get(c.policy_id) is not None:
                     continue        # já proposta: não se volta a julgar o mesmo
+                prova = self._causal_evidence(
+                    target="DECISION_POLICY", target_id=c.policy_id,
+                    dimension=c.dimension, scope=c.scope, context=c.context,
+                    hypothesis={"dimension": c.dimension,
+                                "control": c.champion_choice,
+                                "treatment": c.challenger_choice})
                 r = dp.consider(c, store, self.memory_store, task.project or "",
-                                config=self.config)
+                                config=self.config,
+                                evidence=prova["gate_input"] if prova else None)
+                if prova:
+                    log.emit("policy.evidence", policy=c.policy_id,
+                             claim=prova["verdict"]["claim"],
+                             stance=prova["verdict"]["stance"],
+                             strength=prova["gate_input"]["strength"],
+                             reason=prova["verdict"]["reason"][:160])
                 log.emit("policy.candidate", policy=c.policy_id, dimension=c.dimension,
                          status=r["status"], reason=r["gate"]["reason"][:160])
         except Exception as e:  # noqa: BLE001 - optimização nunca derruba a task

@@ -414,16 +414,38 @@ class PolicyStore:
         self.policies: dict = {}
         self.version: int = 0
         self.exploration_spent: int = 0
+        self._stamp = None
         self._load()
 
     def _load(self) -> None:
         try:
             data = json.loads(self.path.read_text())
+            self._stamp = self._file_stamp()
         except (OSError, json.JSONDecodeError):
             data = {}
+            self._stamp = None
         self.policies = dict(data.get("policies") or {})
         self.version = int(data.get("version", 0) or 0)
         self.exploration_spent = int(data.get("exploration_spent", 0) or 0)
+
+    def _file_stamp(self):
+        try:
+            st = self.path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _refresh(self) -> None:
+        """M33 — relê se o ficheiro mudou debaixo desta instância.
+
+        As escritas já eram seguras (`_transaction` relê sob `flock`). As
+        LEITURAS não: cada instância servia a cópia do momento em que foi
+        construída. Um leitor que abrisse o store antes de o runtime activar
+        uma policy via `active() == []` e concluía "não há nada activo" sobre
+        um ficheiro que tinha. Encontrado em M32 no `ExperimentStore` e
+        confirmado aqui por reprodução, não por analogia."""
+        if self._file_stamp() != self._stamp:
+            self._load()
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
@@ -448,9 +470,11 @@ class PolicyStore:
 
     # -- leitura ----------------------------------------------------------
     def get(self, pid: str) -> Optional[dict]:
+        self._refresh()
         return self.policies.get(pid)
 
     def list(self, *, status: str = "", dimension: str = "") -> list[dict]:
+        self._refresh()
         out = list(self.policies.values())
         if status:
             out = [p for p in out if p["status"] == status]
@@ -462,7 +486,7 @@ class PolicyStore:
         return self.list(status="ACTIVE", dimension=dimension)
 
     def history(self, pid: str) -> list[dict]:
-        p = self.policies.get(pid)
+        p = self.get(pid)
         return list(p["history"]) if p else []
 
     # -- escrita ----------------------------------------------------------
@@ -491,6 +515,21 @@ class PolicyStore:
             if p["status"] in _TERMINAL and novo == "ACTIVE":
                 raise PolicyError(
                     f"{pid} está {p['status']}: um estado terminal não reactiva")
+            # UNICIDADE ATÓMICA (M33 §25). `activation_gate` verifica
+            # `sem_conflito_activo` FORA desta transacção: entre a leitura e a
+            # escrita cabe outra activação no mesmo contexto, e ficavam duas
+            # policies activas a responder à mesma pergunta. O invariante
+            # pertence ao sítio que o pode garantir, que é aqui, sob `flock`.
+            if novo == "ACTIVE":
+                chave = _context_key(p["context"])
+                conflito = [q for q in self.policies.values()
+                            if q["policy_id"] != pid and q["status"] == "ACTIVE"
+                            and q["dimension"] == p["dimension"]
+                            and _context_key(q["context"]) == chave]
+                if len(conflito) >= _MAX_ACTIVE_PER_DIM:
+                    raise PolicyError(
+                        f"{pid}: já existe policy activa em {p['dimension']}"
+                        f"/{chave} ({conflito[0]['policy_id']})")
             p["history"].append({"from": p["status"], "to": novo, "at": agora,
                                  "reason": reason[:240], "version": p["version"]})
             p["status"] = novo
@@ -684,11 +723,19 @@ def shadow_evaluate(candidate: PolicyCandidate, memory_store, project_id: str, *
 # GATE DE ACTIVAÇÃO — predicados determinísticos, nunca "é melhor"
 # ---------------------------------------------------------------------------
 def activation_gate(candidate: PolicyCandidate, *, store: Optional[PolicyStore] = None,
-                    exploration_budget: int = _EXPLORATION_BUDGET) -> dict:
+                    exploration_budget: int = _EXPLORATION_BUDGET,
+                    evidence: Optional[dict] = None) -> dict:
     """Cada predicado tem nome, resultado e razão. Passa quando TODOS passam.
 
     Não existe um critério qualitativo "é melhor" em lado nenhum: o que
-    decide é a lista abaixo, e ela é inteiramente legível."""
+    decide é a lista abaixo, e ela é inteiramente legível.
+
+    `evidence` é o `gate_input()` de M33 (evidência causal), e entra aqui
+    como PREDICADO ANEXADO. É uma conjunção: acrescentar termos só pode
+    reprovar mais. Nenhum predicado existente é lido, relaxado ou substituído
+    a partir da evidência — uma experiência controlada a favor não compensa
+    amostra curta, intervalo largo, regressão nem conflito de activação. O que
+    ela pode fazer é impedir uma activação que de outra forma passaria."""
     champ, chall = candidate.champion_profile, candidate.challenger_profile
     u_champ, u_chall = candidate.champion_utility, candidate.challenger_utility
     verificados_champ = champ.get("successes", 0) + champ.get("failures", 0) \
@@ -738,6 +785,18 @@ def activation_gate(candidate: PolicyCandidate, *, store: Optional[PolicyStore] 
                    and _context_key(p["context"]) == _context_key(candidate.context)]
         checks.append(("sem_conflito_activo", len(activas) < _MAX_ACTIVE_PER_DIM,
                        f"{len(activas)} policy(ies) activa(s) no mesmo contexto"))
+    if evidence is not None:
+        # M33 §10: evidência controlada CONTRA não é "não activar por agora",
+        # é um motivo registado contra esta hipótese.
+        checks.append(("sem_evidencia_causal_contraria",
+                       evidence.get("stance") != "AGAINST",
+                       evidence.get("reason", "")))
+        # M33 §5: a força informa o gate. Aqui exige-se, nunca se dispensa.
+        checks.append(("evidencia_suficiente_para_o_scope",
+                       bool(evidence.get("sufficient", True)),
+                       f"{evidence.get('strength')} < "
+                       f"{evidence.get('required_strength')} para scope "
+                       f"{candidate.scope}"))
 
     falhados = [{"check": n, "reason": r} for n, ok, r in checks if not ok]
     return {"passed": not falhados,
@@ -823,7 +882,8 @@ def exploration_allowed(task, *, dimension: str = "") -> dict:
 # CICLO DE VIDA
 # ---------------------------------------------------------------------------
 def consider(candidate: PolicyCandidate, store: PolicyStore, memory_store,
-             project_id: str, *, config, now: Optional[float] = None) -> dict:
+             project_id: str, *, config, evidence: Optional[dict] = None,
+             now: Optional[float] = None) -> dict:
     """Candidata -> sombra -> gate -> ACTIVE ou REJECTED. Uma passagem, todas
     as decisões registadas, nenhuma chamada de modelo.
 
@@ -835,7 +895,7 @@ def consider(candidate: PolicyCandidate, store: PolicyStore, memory_store,
     sombra = shadow_evaluate(candidate, memory_store, project_id, config=config, now=now)
     candidate.status = "SHADOW"
     store.put(candidate)
-    portao = activation_gate(candidate, store=store)
+    portao = activation_gate(candidate, store=store, evidence=evidence)
     candidate.gate = portao
     store.put(candidate)
     novo = "ACTIVE" if portao["passed"] else "REJECTED"
