@@ -1229,6 +1229,33 @@ def relations_from_outcome(store: WorldModelStore, record: dict, *, project_id: 
     return out
 
 
+def find_by_ref_or_name(store: WorldModelStore, ref: str) -> Optional[dict]:
+    """Resolve uma referência solta (entity_id, `service:QDRANT`, ou só um
+    nome) para uma entidade. M28 recebe referências de dependência vindas de
+    propostas de decomposição, onde o formato exacto não está garantido.
+
+    Devolve None quando não encontra — e None significa DESCONHECIDO, que em
+    M28 nunca vira READY. Nunca cria entidade nenhuma: consultar não é
+    produzir."""
+    if not ref:
+        return None
+    directa = store.get(ref)
+    if directa is not None:
+        return directa
+    for tipo in ENTITY_TYPE:
+        achado = store.find(type=tipo, external_ref=ref)
+        if achado:
+            return achado[0]
+    for tipo in ENTITY_TYPE:
+        achado = store.find(type=tipo, external_ref=f"{tipo.lower()}:{ref}")
+        if achado:
+            return achado[0]
+    alvo = _norm(ref)
+    candidatos = [e for e in store.entities.values()
+                  if e["status"] == "ACTIVE" and _norm(e["canonical_name"]) == alvo]
+    return sorted(candidatos, key=lambda e: -e["last_seen"])[0] if candidatos else None
+
+
 def attribute_from_failure(store: WorldModelStore, *, service_id: str, failure_class: str,
                            task_id: str = "", now: Optional[float] = None) -> Optional[dict]:
     """agent/failure_intelligence.py (M19) — uma falha de infraestrutura sobre

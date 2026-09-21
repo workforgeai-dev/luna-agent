@@ -70,7 +70,34 @@ def record_step_outcome(task, step) -> dict:
             st["consecutive_failures"] = 1
         st["last_failure_signature"] = sig
     st["last_updated"] = time.time()
+    _attribute_to_node(task, step)
     return st
+
+
+def _attribute_to_node(task, step) -> None:
+    """Missão M28: cada passo é contabilizado no nó de planeamento activo.
+
+    Sem isto a hierarquia sabe que existe mas não sabe o que já foi feito por
+    ela, e a localização de falha de M19 não teria a que se agarrar. O nó
+    activo é escolhido pela hierarquia (`next_ready`), nunca pelo modelo.
+    No-op em qualquer task sem hierarquia, que é a esmagadora maioria."""
+    if not isinstance(getattr(task, "context", None), dict):
+        return
+    from . import hierarchy as hier
+    st = hier.state_if_any(task)
+    if not st:
+        return
+    nid = st.get("active", "")
+    if not nid:
+        prox = hier.next_ready(task)
+        if prox is None:
+            return
+        nid = prox["node_id"]
+        hier.mark_running(task, nid)
+    no = st["nodes"].get(nid)
+    if no is not None:
+        no["steps_done"] = no.get("steps_done", 0) + 1
+        no["updated_at"] = time.time()
 
 
 def detect_stagnation(task, config) -> bool:
@@ -119,7 +146,21 @@ def checkpoint_summary(task) -> dict:
         "pending_confirmation": bool(getattr(task, "pending_confirmation", None)),
         "replans": len(planning.get("history", [])),
         "consecutive_failures": ex_state.get("consecutive_failures", 0),
+        # M28: um resume de uma task hierárquica precisa de saber em que nó
+        # estava e quanto trabalho VERIFICADO existe para preservar. Chave
+        # ausente em tasks sem hierarquia — nada muda para elas.
+        **({"hierarchy": _hierarchy_checkpoint(task)} if _has_hierarchy(task) else {}),
     }
+
+
+def _has_hierarchy(task) -> bool:
+    from . import hierarchy as hier
+    return bool(hier.state_if_any(task))
+
+
+def _hierarchy_checkpoint(task) -> dict:
+    from . import hierarchy as hier
+    return hier.checkpoint(task)
 
 
 def record_checkpoint(task) -> dict:
@@ -189,4 +230,21 @@ def revalidate_before_resume(task, config) -> dict:
                 and not txn["verification"].get("ok", True):
             reasons.append(f"passo {step.n} ({step.tool}): committed mas a verificação de "
                            "pós-condição falhou — efeito parcial")
-    return {"stale": bool(reasons), "reasons": reasons}
+    # missão M28: numa task hierárquica, "obsoleto" deixa de ser uma
+    # propriedade da task inteira e passa a ser de nós concretos.
+    # `resume_check()` recalcula a prontidão contra o estado ACTUAL e marca
+    # STALE só os nós verificados cuja dependência deixou de se verificar —
+    # tudo o resto é PRESERVADO. É esta linha que impede um resume de deitar
+    # fora trabalho que continua válido.
+    hier_result = None
+    if isinstance(task.context, dict):
+        from . import hierarchy as hier
+        if hier.state_if_any(task):
+            hier_result = hier.resume_check(task)
+            for nid in hier_result["stale"]:
+                reasons.append(f"nó {nid}: dependência deixou de se verificar")
+    out = {"stale": bool(reasons), "reasons": reasons}
+    if hier_result is not None:
+        out["hierarchy"] = {"stale": hier_result["stale"], "preserved": hier_result["preserved"],
+                            "next": hier_result["next"], "blocked": hier_result["blocked"]}
+    return out

@@ -39,6 +39,28 @@ PLAN_SYSTEM = (
     "- NÃO executes nada agora. Responde SÓ com o plano numerado, sem preâmbulo."
 )
 
+DECOMPOSE_SYSTEM = (
+    "És o decompositor de objectivos de um agente autónomo local. Dado um pedido "
+    "e um plano já produzido, devolve a ESTRUTURA do trabalho: que subobjectivos "
+    "existem, que tarefas os realizam, e o que depende do quê.\n"
+    "Responde SÓ com um array JSON, sem texto à volta. Cada elemento:\n"
+    '  {"id":"a1","type":"SUBGOAL"|"TASK","objective":"...","parent":"<id ou vazio>",'
+    '"depends_on":[{"kind":"REQUIRES_COMPLETION","ref":"<id>"}],"success_criteria":["..."]}\n'
+    "Regras:\n"
+    "- no máximo 2 níveis: SUBGOAL no topo, TASK como folha. TASK nunca tem filhos.\n"
+    "- todo o SUBGOAL tem pelo menos um `success_criteria` PRÓPRIO, verificável, "
+    "que não seja apenas 'as tarefas filhas terminaram'.\n"
+    "- `depends_on` só quando a tarefa REALMENTE precisa do resultado da outra. "
+    "Duas tarefas que podem correr por qualquer ordem NÃO têm dependência.\n"
+    "- sem ciclos: se A depende de B, B não pode depender de A, directa ou "
+    "indirectamente.\n"
+    "- `objective` é uma FRASE que descreve o que tem de ficar verdade. Nunca um "
+    "comando, nunca uma chamada de ferramenta, nunca um caminho de shell.\n"
+    "- se o trabalho não tem estrutura real (tarefas independentes e sem "
+    "subobjectivos), devolve um array vazio []. Não inventes hierarquia.\n"
+    + _FENCE_RULE
+)
+
 ACTION_SYSTEM = (
     "És o executor de um agente autónomo local. A cada passo escolhes UMA ação.\n"
     "Ferramentas disponíveis:\n{tools}\n\n"
@@ -79,6 +101,46 @@ def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
         if m:
             steps.append(m.group(1).strip())
     return steps or [request]
+
+
+def _extract_json_array(text: str) -> list | None:
+    """Primeiro array `[...]` balanceado. Mesmo princípio de `_extract_json()`,
+    para arrays: um modelo que embrulha JSON em prosa não deve derrubar a
+    decomposição (que é opcional — sem ela a task segue plana)."""
+    start = text.find("[")
+    while start != -1:
+        depth = 0
+        for i in range(start, len(text)):
+            if text[i] == "[":
+                depth += 1
+            elif text[i] == "]":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        out = json.loads(text[start:i + 1])
+                        return out if isinstance(out, list) else None
+                    except json.JSONDecodeError:
+                        break
+        start = text.find("[", start + 1)
+    return None
+
+
+def propose_decomposition(llm: LLM, request: str, plan: list[str], context: dict) -> list:
+    """Missão M28: PROPOSTA de estrutura. O que sai daqui NÃO é um plano —
+    é uma sugestão que `agent/hierarchy.py::validate_proposal()` aceita ou
+    rejeita inteira. Nenhum campo produzido aqui chega ao estado da task sem
+    passar por essa porta determinística.
+
+    Uma lista vazia é um resultado normal e frequente: significa "este
+    trabalho não tem estrutura que valha a pena representar"."""
+    task_type = context.get("_task_type", "planning") if isinstance(context, dict) else "planning"
+    user = (f"Pedido: {request}\n\nPlano já produzido:\n"
+            + "\n".join(f"{i}. {p}" for i, p in enumerate(plan[:12], start=1)))
+    raw = llm.complete(
+        [{"role": "system", "content": DECOMPOSE_SYSTEM},
+         {"role": "user", "content": user}],
+        task=task_type, temperature=0.1)
+    return _extract_json_array(raw) or []
 
 
 def _extract_json(text: str) -> dict | None:

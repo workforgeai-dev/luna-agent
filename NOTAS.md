@@ -385,3 +385,41 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   devolve só a classe, sem id de serviço; a segunda porque chamar
   `world.snapshot()` (TTL 30s) por task seria pagar uma sonda por estrutura que
   muda raramente. Documentado em LIMITAÇÕES, não escondido.
+
+## M28 PLANEAMENTO HIERÁRQUICO — 2026-09-21 (decisões e armadilhas)
+
+- **Não existia semântica de dependência nenhuma antes de M28.** `task.plan` é
+  `list[str]` de LLM, `task.steps` são materializados por `next_action()`, e
+  não havia ligação entre os dois. Não havia segunda semântica a evitar: havia
+  uma lacuna. E `replan()` regenerava o plano INTEIRO.
+- **Decisão registada: sem motor de workflow externo.** Sem execução
+  distribuída (M28 nem executa em paralelo), estado já tem dono e persistência
+  (`task.context` + `TaskStore.save`), escala de ≤24 nós e profundidade ≤2, e
+  um motor de workflow assume que o GRAFO é a verdade — aqui o grafo é uma
+  proposta que a evidência confirma. stdlib-only: re, time, dataclasses, typing.
+- **Dedup por CONJUNTO DE TOKENS, nunca por similaridade difusa.** `difflib` a
+  0,92 declara "obter fonte A" e "obter fonte B" idênticos (1 char em 13) e
+  fundir esses nós apagava metade do trabalho — apanhado num smoke test real.
+  Fundir errado custa trabalho perdido; não detectar duplicado custa um nó.
+- **`readiness()` respondia DONE e ficava por aí**, por isso `resume_check()`
+  nunca encontrava nada obsoleto. Bug real. Corrigido com `recheck_done=True`,
+  que reavalia dependências de nós já concluídos — é o que um resume precisa.
+- **`plan_lines()` escondia nós BLOCKED e dava ao executor um plano truncado**,
+  levando-o a dar a task por terminada cedo. Agora entram marcados
+  (`[BLOCKED]`/`[UNKNOWN]`); só sai o que já não é trabalho.
+- **DONE-não-verificado BLOQUEIA quem depende.** É a linha que mata o falso
+  pronto: `verify_node(verifier="model")` é recusado, e um nó sem evidência
+  real (artefacto registado ou claim FACT/EVIDENCE_SUPPORTED) não desbloqueia
+  nada.
+- **`close_parents()` exige DUAS coisas**: filhos verificados E critério PRÓPRIO
+  do subobjectivo satisfeito. "Os filhos voltaram" nunca chega.
+- **Decomposição só com complexity MODERATE/COMPLEX e >=3 linhas de plano.**
+  Uma skill ADOPT/ADAPT decompõe a partir de `procedure` com ZERO chamadas de
+  modelo — mais fiável e mais barato do que perguntar ao LLM.
+- **STEP e NODE resolvem-se sem chegar ao Adaptive Planner.** Um argumento
+  errado no passo 7 não deita fora 6 passos verificados. Só SUBTREE/GOAL
+  devolvem None e deixam o caminho M17 seguir.
+- **Paralelismo é representado, nunca executado.** `ToolContext`, workspace e
+  ArtifactStore são partilhados; dois ramos concorrentes partilhariam estado
+  mutável sem transacção. Classificação pessimista: só `safe` sem NENHUM
+  recurso mutável partilhado detectável.

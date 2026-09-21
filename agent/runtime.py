@@ -502,6 +502,16 @@ class AgentRuntime:
         if world_ctx:
             ctx.setdefault("tiered", []).extend(world_ctx)
             log.emit("context.world_model", entidades=len(world_ctx[0]["sources"]))
+        # M28: o contexto hierárquico é o do NÓ ACTUAL, nunca o grafo inteiro.
+        # HOT (nó + objectivo do pai + dependências por satisfazer), WARM
+        # (irmãos verificados), COLD (ramos concluídos) — dentro do MESMO
+        # orçamento do Context Compiler, sem via paralela.
+        from . import hierarchy as hier
+        hier_ctx = hier.context_blocks(task, world=self._world_model())
+        if hier_ctx:
+            ctx.setdefault("tiered", []).extend(hier_ctx)
+            log.emit("context.hierarchy", blocos=len(hier_ctx),
+                     no=hier_ctx[0]["sources"][0]["chunk_id"])
         from .executive import state as executive_state
         from .context_compiler import compile_context
         compiled = compile_context(executive_state(task), ctx,
@@ -537,9 +547,82 @@ class AgentRuntime:
         # recuperada, achado da M15; a M17 estende o MESMO orçamento ao
         # executor, nunca um segundo cálculo de contexto).
         self._knowledge = ctx["knowledge_block"]
+        self._decompose(task, log)
         log.emit("task.planned", steps=task.plan)
         self.progress("planned", plan=task.plan)
         self.store.save(task)
+
+    def _decompose(self, task: Task, log: EventLog) -> None:
+        """Missão M28: o plano plano ganha estrutura — MAS só quando há
+        estrutura real para representar.
+
+        Trabalho trivial fica trivial: `hierarchy.build()` rejeita qualquer
+        proposta sem dependências nem subobjectivos, e uma task sem hierarquia
+        segue byte-a-byte pelo caminho de sempre. A decomposição também não
+        gera uma chamada de LLM em tasks simples: o gate de complexidade do
+        Adaptive Planner (que já correu) decide antes de se gastar um token.
+
+        MODELO PROPÕE, CAMADA DETERMINÍSTICA VALIDA: o que sai de
+        `propose_decomposition()` é uma sugestão, e `build()` aceita-a ou
+        rejeita-a inteira."""
+        from . import hierarchy as hier
+        if not isinstance(task.context, dict) or hier.state_if_any(task):
+            return
+        planning = task.context.get("planning") or {}
+        # LIGHT nunca decompõe: pagar uma chamada de LLM para descobrir que
+        # "lê este ficheiro" não tem subobjectivos é desperdício puro.
+        if planning.get("complexity") not in ("MODERATE", "COMPLEX"):
+            return
+        if len(task.plan) < 3:
+            return
+        proposta = []
+        skill = (task.context.get("skill") or {}).get("recommended") \
+            if isinstance(task.context.get("skill"), dict) else None
+        origem = "MODEL"
+        # uma skill adoptada já traz um procedimento estruturado e
+        # determinístico: decompor a partir dele não custa nenhuma chamada de
+        # modelo e é mais fiável do que pedir a mesma coisa a um LLM.
+        if skill and planning.get("skill_action") in ("ADOPT", "ADAPT"):
+            proposta = hier.from_skill(skill)
+            origem = "SKILL" if proposta else "MODEL"
+        if not proposta:
+            try:
+                from .planner import propose_decomposition
+                proposta = propose_decomposition(
+                    self.llm, task.request, task.plan,
+                    {"_task_type": _llm_task_for(self._exec_route.intent)})
+            except Exception as e:  # noqa: BLE001 - decomposição é opcional
+                log.emit("hierarchy.proposal_failed", error=f"{type(e).__name__}: {e}")
+                return
+        if not proposta:
+            return
+        result = hier.build(task, proposta, source=origem, project_id=task.project)
+        log.emit("hierarchy.decided", installed=result["installed"], nodes=result["nodes"],
+                 source=origem, reason=result["reason"][:160],
+                 flattened=len(result.get("flattened", [])))
+        if not result["installed"]:
+            return
+        for r in result.get("flattened", []):
+            log.emit("hierarchy.flattened", detail=r[:160])
+        # o plano passa a ser DERIVADO da hierarquia: a ordem deixa de ser a
+        # ordem em que o modelo se lembrou das coisas e passa a ser
+        # consequência das dependências declaradas. Só substitui quando há
+        # linhas a mostrar — nunca deixa a task sem plano nenhum.
+        linhas = hier.plan_lines(task, world=self._world_model())
+        if linhas:
+            task.plan = linhas
+        p = hier.goal_progress(task)
+        log.emit("hierarchy.installed", nodes=p["nodes"], leaves=p["leaves"], depth=p["depth"])
+
+    def _world_model(self):
+        """Store do World Model (M27) para resolver `REQUIRES_STATE`. None
+        quando indisponível — e None significa DESCONHECIDO, que nunca vira
+        READY."""
+        try:
+            from . import entities as wm
+            return wm.store_for(self.config)
+        except Exception:  # noqa: BLE001
+            return None
 
     def _execute(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.RUNNING
@@ -996,7 +1079,8 @@ class AgentRuntime:
             # — nunca finge que uma equipa reviu a falha quando não reviu.
             task.context["team_force"] = True
         if outcome.get("strategy") in ("MODIFY_PLAN", "TEAM_REVIEW"):
-            self._replan(task, log, trigger="repair", reason=outcome.get("reason", ""))
+            self._replan(task, log, trigger="repair", reason=outcome.get("reason", ""),
+                         failure_class=outcome.get("failure_class", ""))
         elif outcome.get("strategy") == "APPLY_COMPENSATION":
             from . import simulation as sim
             result = sim.rollback_transaction(
@@ -1005,14 +1089,27 @@ class AgentRuntime:
             log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),
                      reason=result.get("reason", "")[:200])
 
-    def _replan(self, task: Task, log: EventLog, *, trigger: str, reason: str) -> dict:
+    def _replan(self, task: Task, log: EventLog, *, trigger: str, reason: str,
+                failure_class: str = "") -> dict:
         """Missão M17: replaneamento REAL. Recomputa a decisão de estratégia
         (agent/adaptive_planner.py::replan(), sinais actuais de World Model/
         epistemic/skill) e, SÓ quando o resultado é materialmente diferente
         (`replanned=True`), regenera `task.plan` chamando `self._plan()`
         outra vez — o MESMO caminho do planeamento inicial, nunca um
         segundo. `task.steps` nunca é tocado aqui: um replaneamento nunca
-        desfaz trabalho já verificado, só decide o que fazer a seguir."""
+        desfaz trabalho já verificado, só decide o que fazer a seguir.
+
+        Missão M28: quando a task É hierárquica, o nível do replaneamento é
+        escolhido ANTES de se tocar na estratégia. STEP e NODE resolvem-se
+        dentro da hierarquia sem regenerar plano nenhum — um argumento errado
+        no passo sete não é razão para deitar fora seis passos verificados.
+        Só SUBTREE e GOAL chegam ao Adaptive Planner."""
+        from . import hierarchy as hier
+        if failure_class and hier.state_if_any(task):
+            resultado = self._replan_hierarchical(task, log, trigger=trigger, reason=reason,
+                                                  failure_class=failure_class)
+            if resultado is not None:
+                return resultado
         from .adaptive_planner import replan as _replan_strategy
         result = _replan_strategy(task, trigger=trigger, reason=reason, route=self._exec_route,
                                   broker_plan=self._broker_plan, config=self.config,
@@ -1032,6 +1129,60 @@ class AgentRuntime:
                  strategy=result.get("strategy", ""), previous_strategy=result.get("previous_strategy", ""))
         self.store.save(task)
         return result
+
+    def _replan_hierarchical(self, task: Task, log: EventLog, *, trigger: str, reason: str,
+                             failure_class: str) -> Optional[dict]:
+        """Missão M28: escolhe o MENOR nível que resolve, e preserva tudo o
+        que não depende do que falhou.
+
+        Devolve None quando o nível escolhido é SUBTREE/GOAL — aí o caminho
+        normal do M17 continua, como sempre. Um bom planeador hierárquico
+        preserva trabalho válido; um mau regenera tudo."""
+        from . import hierarchy as hier
+        from . import failure_intelligence as fi
+        st = hier.state_if_any(task)
+        no_id = st.get("active", "")
+        if not no_id:
+            prox = hier.next_ready(task, world=self._world_model())
+            no_id = prox["node_id"] if prox else ""
+        tentativas = 1
+        if isinstance(task.context, dict):
+            fi_state = fi.state(task)
+            tentativas = max(fi_state.get("attempts_by_cause", {}).values() or [1])
+        loc = hier.localise_failure(task, failure_class=failure_class, node_id=no_id,
+                                    attempts=tentativas,
+                                    max_step_attempts=getattr(
+                                        self.config, "max_repair_attempts_per_cause", 2))
+        log.emit("hierarchy.failure_localised", level=loc["level"], node=loc["node_id"],
+                 failure_class=failure_class, reason=loc["reason"][:160])
+        if loc["level"] == "NONE":
+            return {"replanned": False, "material": False, "level": "NONE",
+                    "reason": loc["reason"]}
+        if loc["level"] == "STEP":
+            # a reparação do passo já está decidida por M19; a hierarquia não
+            # tem nada a mexer e nenhum trabalho se perde
+            return {"replanned": False, "material": False, "level": "STEP",
+                    "reason": loc["reason"]}
+        if loc["level"] == "NODE":
+            r = hier.replan_subtree(task, loc["node_id"], level="NODE", trigger=trigger,
+                                    reason=reason, project_id=task.project)
+            linhas = hier.plan_lines(task, world=self._world_model())
+            if linhas:
+                task.plan = linhas
+            log.emit("hierarchy.replanned", level="NODE", node=loc["node_id"],
+                     affected=len(r.get("affected", [])),
+                     preserved=len(r.get("preserved", [])), version=r.get("version", 0))
+            self.store.save(task)
+            return {"replanned": bool(r.get("replanned")), "material": True, "level": "NODE",
+                    "preserved": r.get("preserved", []), "reason": loc["reason"]}
+        # SUBTREE/GOAL: a hierarquia marca o que cai, e o M17 segue o seu
+        # caminho normal de recomputar a estratégia
+        r = hier.replan_subtree(task, loc["node_id"], level=loc["level"], trigger=trigger,
+                                reason=reason, project_id=task.project)
+        log.emit("hierarchy.replanned", level=loc["level"], node=loc["node_id"],
+                 affected=len(r.get("affected", [])), preserved=len(r.get("preserved", [])),
+                 version=r.get("version", 0))
+        return None
 
     def _validate(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.VALIDATING
@@ -1058,6 +1209,39 @@ class AgentRuntime:
             for check in v.checks:
                 claim_from_validation(task, check,
                                       subject=f"{task.request} — {check.get('check', '')}")
+        # M28: com a validação feita há finalmente evidência para fechar nós.
+        # FILHOS COMPLETOS != PAI COMPLETO: `close_parents()` exige filhos
+        # VERIFICADOS e o critério PRÓPRIO do subobjectivo satisfeito — um
+        # subobjectivo cujos filhos voltaram mas cujo critério não se verifica
+        # fica BLOCKED, que é a resposta honesta.
+        from . import hierarchy as hier
+        if hier.state_if_any(task):
+            self._close_hierarchy(task, log)
+
+    def _close_hierarchy(self, task: Task, log: EventLog) -> None:
+        from . import hierarchy as hier
+        from . import epistemic
+        st = hier.state_if_any(task)
+        claims = list(epistemic.state(task)["claims"]) if isinstance(task.context, dict) else []
+        # um nó executado só fica VERIFICADO com evidência real (artefacto
+        # registado ou claim em FACT/EVIDENCE_SUPPORTED). A ausência de
+        # evidência deixa-o DONE-não-verificado, e isso BLOQUEIA quem dele
+        # depende: é aqui que o falso pronto morre.
+        for nid in st.get("order", []):
+            no = st["nodes"][nid]
+            if no["type"] != "TASK" or no["status"] in ("DONE", "FAILED", "OBSOLETE"):
+                continue
+            if no["status"] != "RUNNING" and no["steps_done"] == 0:
+                continue
+            hier.verify_node(task, nid,
+                             evidence=list(task.artifact_ids or []) + claims,
+                             verifier="validation")
+        for fecho in hier.close_parents(task):
+            log.emit("hierarchy.parent_closed", node=fecho["node_id"],
+                     closed=fecho["closed"], reason=fecho["reason"][:160])
+        p = hier.goal_progress(task)
+        log.emit("hierarchy.progress", nodes=p["nodes"], done=p["done"],
+                 verified=p["verified"], blocked=p["blocked"], failed=p["failed"])
 
     def _executor_context(self) -> str:
         """Conhecimento recuperado (MEMÓRIA/DOCUMENTO/RAG), fenced, para injectar no

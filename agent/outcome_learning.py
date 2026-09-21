@@ -183,8 +183,20 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "modalities": [m for m in (planning.get("modality") or {}).get("required", [])
                        if m != "TEXT"],
         "modality_blocked": bool((planning.get("modality") or {}).get("blocked")),
+        # missão M28: que estrutura de planeamento esta task usou e quanto
+        # trabalho verificado sobreviveu aos replaneamentos. É o que permite a
+        # M20 responder "que decomposições funcionam?" e "que granularidade
+        # obriga a replanear mais?" — sem um segundo sistema de aprendizagem:
+        # os campos entram no MESMO registo e são agregados pelo MESMO
+        # mecanismo de sempre. Chave `hierarchical=False` nas tasks planas.
+        **_hierarchy_fields(task),
         "ts": time.time(),
     }
+
+
+def _hierarchy_fields(task) -> dict:
+    from . import hierarchy as hier
+    return hier.outcome_fields(task)
 
 
 # ---------------------------------------------------------------------------
