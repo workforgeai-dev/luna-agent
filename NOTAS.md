@@ -692,3 +692,69 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   isoladas (`m31_exp*`); `ai_memory` e `ai_skills` sem dados da experiência.
 - Baseline 2260 -> 2355 testes, zero regressões. Benchmarks 20/20 (M29),
   40/40 (M30) e 35/35 (M31), todos os alvos a zero.
+
+## M32 — Avaliação causal controlada
+
+- **A lacuna que M32 fecha é de DESENHO, não de amostra.** M30/M31 comparam
+  dois lados reais sem atribuir nenhum. `OBSERVATIONAL` nunca vira
+  `CONTROLLED` por mais dados, intervalo mais estreito ou confiança maior. A
+  natureza da evidência é propriedade do desenho.
+- **Unidade experimental = task; `unit_id` = `task.id`.** Escolhido porque o id
+  existe no momento da criação, ANTES de executar: atribuir a partir dele é
+  impossível de contaminar com o resultado. `uuid4` não é reproduzível, mas a
+  atribuição é (`sha256(seed|experiência|estrato|unidade) % 2`) e o id fica
+  registado, por isso o replay reproduz o desenho.
+- **A atribuição corre DEPOIS da policy no planeador e vence-a na dimensão sob
+  teste.** Se a policy activa impusesse o seu valor, o braço deixava de ser
+  atribuído e a experiência media a policy, não a hipótese. O valor aplicado
+  vem do braço, nunca da recomendação.
+- **ARMADILHA: braços de tamanho desigual.** O hash não equilibra. Medido: com
+  16 unidades saiu 3/13, e as regras de paragem recusaram concluir. Forçar o
+  equilíbrio exigiria contar quantos já caíram de cada lado, isto é, decidir o
+  braço pela ordem de chegada — que é o que torna a experiência
+  irreproduzível. Reporta-se (`balance()["arm_sizes"]`), não se corrige.
+- **ARMADILHA: razão errada no diagnóstico.** `conclude()` dizia "intervalos
+  sobrepostos" quando o que falhava era a LARGURA do intervalo. Diagnóstico
+  errado manda recolher a coisa errada. Agora nomeia a condição que falhou, e
+  devolve todas.
+- **Zero estratos partilhados é CONFOUNDED, não INSUFFICIENT_DATA.** Os braços
+  viram populações diferentes e mais amostra não os torna comparáveis. Pedir 2
+  estratos e ter 1 continua a ser cobertura por completar (INSUFFICIENT_DATA).
+  A distinção é entre "falta recolher" e "não é comparável".
+- **Cinco classes de desfecho, não três:** SUCCESS/FAILURE/PARTIAL/
+  UNVERIFIABLE/MISSING. `MISSING` é unidade atribuída sem desfecho.
+  Missingness diferencial >= 0.20 entre braços é CONFOUNDED. É a lição de
+  M30.1 aplicada ao desenho: não se ganha uma experiência apagando a amostra.
+- **`CAUSALLY_SUPPORTED` exige SETE gates, todos sobre o desenho.** Nenhum
+  modelo produz este estado, nenhuma contagem o produz sozinha.
+- **Conclusão nunca é um `winner`:** SUPPORTED_EFFECT / NO_CLEAR_EFFECT /
+  INSUFFICIENT_DATA / CONFOUNDED, sempre com effect+balance+simpson+stopping.
+- **Paragem de segurança != conclusão.** SAFETY_STOPPED fecha com `conclusion`
+  vazia e `claim=NOT_ESTABLISHED`. Colapso de correcção (0.35), de
+  verificabilidade (0.30) ou de latência (3x).
+- **M32 dá evidência, nunca autoridade.** `evidence_mode_for_proposal()` só
+  sobe a CONTROLLED para EXACTAMENTE a mudança testada naquele alvo: evidência
+  não atravessa entre hipóteses (é a versão causal do vazamento de critério de
+  M29.1). Confirmado por AST que o módulo não chama `set_status`, `evolve`,
+  `apply_evolution`, `activate` nem `chmod`, e não importa `random`.
+- **`skill_procedure` é dimensão declarada mas NÃO se atribui em runtime:**
+  quem escolhe o procedimento é M15, e substituí-lo a meio do planeamento era
+  passar por cima do dono.
+- **ARMADILHA: leitura de cópia congelada.** Uma experiência tem mais do que um
+  escritor por construção (o runtime atribui e observa; quem a criou quer ler).
+  Cada `ExperimentStore` lia a sua cópia do momento da abertura, e o relatório
+  da experiência real dizia `assigned: 0` sobre 17 unidades no disco.
+  Corrigido com `_refresh()` por mtime nas leituras. O mesmo padrão existe em
+  `PolicyStore` (M30) e `EvolutionStore` (M31) e ali não deu por isso porque o
+  escritor e o leitor eram o mesmo objecto.
+- **Runtime real (Ollama, estado isolado, 24 tasks):** desenho skill_action
+  BASELINE vs ADOPT; 17 unidades atribuídas antes de executar (11/6), 100%
+  verificáveis nos dois braços, 0 MISSING; delta de success_rate +0.00 ->
+  NO_CLEAR_EFFECT -> NOT_ESTABLISHED (6/7 gates causais passados, falhou
+  `efeito_suportado`). A experiência fechou-se sozinha na 17.ª unidade e
+  deixou de atribuir. **Mecanismo demonstrado; efeito NÃO estabelecido** —
+  e é essa a diferença entre isto e "ADOPT parece melhor".
+- Stdlib apenas, sem NumPy/Pandas/statsmodels. Atribuição ~85 us/unidade,
+  análise completa ~2.9 ms sobre 60 unidades.
+- Baseline 2355 -> 2432 testes, zero regressões. Benchmarks 20/20 (M29),
+  40/40 (M30), 35/35 (M31) e 29/29 (M32), todos os alvos a zero.

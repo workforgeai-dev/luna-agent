@@ -199,7 +199,8 @@ class AgentRuntime:
                 planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
                                            config=self.config, skill_registry=self.skill_registry,
                                            memory_store=self.memory_store,
-                                           policy_store=self._policy_store())
+                                           policy_store=self._policy_store(),
+                                           experiment_store=self._experiment_store())
                 task.context["planning"] = planning.to_dict()
                 task.context["team_mode"] = 1 if planning.team_mode else 0
                 log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
@@ -416,6 +417,9 @@ class AgentRuntime:
                 # exige uma amostra que uma task não tem, e propor a partir de
                 # uma task é exactamente o defeito que M31 veio corrigir.
                 self._evolution(task, outcome["record"], log)
+                # M32: e a experiência que atribuiu esta task, se houver —
+                # evidência controlada, nunca autoridade.
+                self._experiment(task, outcome["record"], log)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -1069,6 +1073,46 @@ class AgentRuntime:
         except Exception:  # noqa: BLE001 - nunca derruba a task
             self._policy_store_cache = None
         return self._policy_store_cache
+
+    def _experiment_store(self):
+        """ExperimentStore de M32, ou None quando o estado não é acessível.
+
+        None é o caminho seguro e é o comportamento pré-M32: sem store, nada
+        é atribuído e nada é observado."""
+        if getattr(self, "_experiment_store_cache", None) is not None:
+            return self._experiment_store_cache
+        try:
+            from .experiment import store_for
+            self._experiment_store_cache = store_for(self.config)
+        except Exception:  # noqa: BLE001 - nunca derruba a task
+            self._experiment_store_cache = None
+        return self._experiment_store_cache
+
+    def _experiment(self, task: Task, record: dict, log: EventLog) -> None:
+        """M32: encaminha o desfecho para as experiências que atribuíram esta
+        task, e deixa cada uma decidir se continua, pára por segurança ou
+        conclui.
+
+        Não atribui aqui. A atribuição já aconteceu no planeamento, antes de
+        haver resultado: atribuir agora seria escolher o braço depois de
+        saber como correu."""
+        store = self._experiment_store()
+        if store is None or not store.running():
+            return
+        try:
+            from . import experiment as ex
+            for accao in ex.observe(store, task.id, record):
+                log.emit("experiment.step", experiment=accao["experiment_id"],
+                         action=accao["action"], reason=accao.get("reason", "")[:160])
+                if accao["action"] == "CONCLUDE":
+                    log.emit("experiment.concluded", experiment=accao["experiment_id"],
+                             conclusion=accao["conclusion"], claim=accao["claim"],
+                             effect=accao.get("effect"))
+                elif accao["action"] == "SAFETY_STOP":
+                    log.emit("experiment.safety_stop", experiment=accao["experiment_id"],
+                             reasons=accao.get("reasons"))
+        except Exception as e:  # noqa: BLE001 - experiência nunca derruba a task
+            log.emit("experiment.failed", error=f"{type(e).__name__}: {e}")
 
     def _evolution_store(self):
         """EvolutionStore de M31, ou None quando o estado não é acessível.

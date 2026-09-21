@@ -244,6 +244,17 @@ class AgentConfig:
         return self.state_root / "evolution" / "proposals.json"
 
     @property
+    def experiments_path(self) -> Path:
+        """M32: experiências controladas — atribuição, desfechos por braço,
+        conclusão e afirmação causal.
+
+        Separado de `evolution_path` de propósito: uma proposta é uma
+        hipótese sobre o mecanismo, uma experiência é o desenho que a testa.
+        Guardá-las no mesmo ficheiro convidava a que uma se reescrevesse a
+        partir da outra, que é exactamente o que §21 proíbe."""
+        return self.state_root / "experiments" / "experiments.json"
+
+    @property
     def projects_dir(self) -> Path:
         # raiz dos workspaces por projeto (artefactos + metadata). NÃO duplica
         # tasks/logs (globais por id) nem memória (Qdrant) nem manifestos de documentos.

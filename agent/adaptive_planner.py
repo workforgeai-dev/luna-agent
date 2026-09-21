@@ -234,7 +234,8 @@ def _decide_team(task, *, route, broker_plan, complexity: str, ambiguous: bool,
 
 
 def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
-                    memory_store=None, policy_store=None) -> PlanningDecision:
+                    memory_store=None, policy_store=None,
+                    experiment_store=None) -> PlanningDecision:
     """Ponto único de decisão — chamado uma vez por task em AgentRuntime.run(),
     ANTES do branch team_mode (agent/runtime.py). Escreve o resultado em
     task.context['planning'] (mesma convenção de task.context['executive']/
@@ -331,10 +332,11 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
     # NUNCA sobe a autoridade de nada: o que sai daqui continua sujeito a
     # PolicyEngine, Broker e ToolSpec como antes de M30 existir.
     policy_applied = {}
+    experiment_applied = {}
+    contexto = {"domain": route.intent, "complexity": complexity,
+                "ambiguous": bool(ambiguous)}
     if policy_store is not None:
         from .decision_policy import consult as _consult
-        contexto = {"domain": route.intent, "complexity": complexity,
-                    "ambiguous": bool(ambiguous)}
         for dim, rec in _consult(policy_store, task, context=contexto).items():
             if not rec.get("applied"):
                 rationale.append(f"policy {dim} não aplicada: {rec.get('blocked_reason', '')}")
@@ -358,8 +360,45 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
             task.context["decision_policy"] = {
                 "version": max(r["version"] for r in policy_applied.values()),
                 "applied": {d: r["policy_id"] for d, r in policy_applied.items()}}
-        # a estratégia é recalculada depois da policy: aplicar uma
-        # recomendação a team_mode/skill_action e deixar a strategy antiga
+    # missão M32: ATRIBUIÇÃO EXPERIMENTAL. Aditiva e conservadora, como M30:
+    # `experiment_store=None` reproduz o comportamento pré-M32 linha a linha.
+    #
+    # Corre DEPOIS da policy e vence-a na dimensão sob teste, de propósito: se
+    # a policy activa impusesse o seu valor, o braço deixava de ser atribuído
+    # e a experiência media a policy, não a hipótese. É também por isso que o
+    # valor aplicado vem do braço, nunca da recomendação.
+    #
+    # A atribuição acontece AQUI, antes de executar: um braço decidido depois
+    # de haver desfecho seria escolher o resultado.
+    if experiment_store is not None:
+        from .experiment import apply_assignment as _atribuir
+        experiment_applied = _atribuir(
+            experiment_store, task, context=contexto,
+            current={"team_mode": team_mode, "skill_action": skill_action,
+                     "verification_level": verification_level})
+        for dim, at in experiment_applied.items():
+            if dim == "team_mode" and not (explicit_single or team_force):
+                team_mode = bool(at["value"])
+            elif dim == "skill_action" and skill_action in ("ADOPT", "BASELINE"):
+                skill_action = at["value"]
+            elif dim == "verification_level" and at["value"] == "STRICT":
+                # a mesma regra de M30: só SOBE. Uma experiência não é licença
+                # para verificar menos, e `verification_downgrade()` já recusa
+                # o desenho que o tentasse.
+                verification_level = "STRICT"
+            else:
+                continue
+            rationale.append(f"experiência {at['experiment_id']} braço {at['arm']}: "
+                             f"{dim}={at['value']}")
+        if experiment_applied and isinstance(task.context, dict):
+            task.context["experiment"] = {
+                d: {"experiment_id": a["experiment_id"], "arm": a["arm"],
+                    "stratum": a["stratum"], "value": a["value"]}
+                for d, a in experiment_applied.items()}
+
+    if policy_store is not None or experiment_applied:
+        # a estratégia é recalculada depois da policy e da experiência: aplicar
+        # uma recomendação a team_mode/skill_action e deixar a strategy antiga
         # produziria um plano incoerente com a própria decisão
         if skill_action in ("ADOPT", "ADAPT", "BASELINE"):
             strategy = "TEAM_WITH_SKILL" if team_mode else "SKILL_REUSE"
