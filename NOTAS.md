@@ -320,3 +320,29 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - tesseract nesta máquina tem só `eng` e `osd`. OCR de português exige
   `pacman -S tesseract-data-por`. A tool recusa explicitamente em vez de ler
   mal, e diz o comando.
+
+## M26.1 RUNTIME MULTIMODAL — 2026-09-21 (armadilhas não óbvias)
+
+- **Identidade de artefacto é (caminho de origem, conteúdo), nunca só o hash.**
+  `ArtifactStore.find_by_origin(source, sha)`, com `source="media:<rel>"`. Num
+  vídeo estático os frames têm bytes IDÊNTICOS: deduplicar por hash atribuía a
+  leitura do frame 2 ao instante do frame 1. Proveniência falsa nascida de uma
+  optimização de armazenamento.
+- **`ToolContext.structured` tem de ser drenado a CADA passo**, inclusive nos
+  que falham. O mesmo tctx é criado uma vez em `_execute()` e partilhado por
+  toda a task; não drenar faz o passo N+1 herdar as observações do passo N.
+- **A regra "uma evidência por raiz" tem de consultar o estado da task, não só
+  a lista da chamada.** No runtime o OCR chega num passo e a visão noutro. A
+  versão só-dentro-da-chamada da M26 dava dois apoios à mesma imagem. Ver
+  `_same_root_evidence()`/`_absorb_method()` em `agent/modality.py`.
+  `_absorb_method()` eleva o tipo quando o método forte chega DEPOIS: sem isso,
+  a ordem dos passos decidia o estatuto epistémico do mesmo material.
+- **Registos `derived` têm `path`=produto e `source`=origem.** Registar o
+  `path` primeiro como raiz (que é o que o laço genérico faz para os outros
+  kinds) perdia a ligação para sempre. Tratar antes do laço.
+- **doc_read só emite estrutura para PDF/DOCX/PPTX/ODT/ODP e CSV.** HTML e
+  Markdown não têm página nem secção estável; ligá-los daria proveniência
+  documental fabricada. `.tsv` nem sequer está em `documents._TEXT_EXT`.
+- `tesseract-data-por` continua por instalar (`sudo pacman -S
+  tesseract-data-por`, 5,67 MiB de `extra`). Dois testes de OCR em português
+  ficam SKIPPED até lá.
