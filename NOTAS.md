@@ -517,3 +517,50 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   não compensado.
 - Compatibilidade por ausência: `policy_store=None` reproduz o pré-M30 linha a
   linha. Baseline 1900 -> 2169 testes, zero regressões.
+
+## M29.1 — semântica de desfecho de verificação (reparação)
+
+- **Eram dois bugs, não um.** O reportado no fim de M30 (`py_compile` PASS +
+  `pytest` FAIL -> CONFLICTING) trazia um segundo, mais caro e não reportado:
+  `py_compile` PASS SOZINHO dava VERIFIED ao critério "os testes automatizados
+  passam", sem um único teste ter corrido. Falso sucesso por fuga de critério,
+  exactamente o que M29 existe para impedir.
+- **Raiz única:** `_CRITERION_HINTS` era uma lista PLANA de prefixos relevantes.
+  `check:py_compile` e `check:pytest` eram intermutáveis para o critério dos
+  testes, logo um provava-o e o outro contradizia-o.
+- **A correcção NÃO é "FAIL ganha a PASS".** Cada padrão declara dois
+  conjuntos: `direct_evidence()` (prova ou desmente) e
+  `prerequisite_evidence()` (condição necessária, não suficiente). A relação
+  não é simétrica: `pytest` não é pré-requisito de "o código compila".
+- **INVARIANTE:** evidência de pré-requisito NÃO é contraditória só porque um
+  critério dependente falha depois. Conflito passou a exigir contradição sobre
+  a MESMA proposição entre ORIGENS DIFERENTES. Duas leituras da mesma origem a
+  discordar é leitura instável, não conflito de fontes.
+- **Tabela de estados:** directa negativa -> FAILED; directa positiva com outra
+  origem directa negativa -> CONFLICTING; directa positiva -> VERIFIED;
+  só pré-requisito NEGATIVO -> FAILED (condição necessária falhada); só
+  pré-requisito POSITIVO -> INSUFFICIENT (fuga de critério evitada); nada ->
+  INSUFFICIENT (ausência nunca é falha).
+- **Fronteira M20/M30 movida de propósito:** INSUFFICIENT/UNAVAILABLE/PARTIAL
+  passam a `VERIFIED_PARTIAL` em `classify_outcome_trust()`, não a UNVERIFIED.
+  Motivo: com UNVERIFIED o registo nem chegava a ser persistido e perdia-se o
+  desfecho inteiro. A garantia "não aprender do que não foi verificado"
+  pertence a `decision_policy.eligible_for_optimization()`, que continua a
+  excluir por `verification_insufficient > 0` — e é lá que está testada.
+  Isto alinhou uma INCONSISTÊNCIA INTERNA: `verification_outcome()` já
+  documentava que um verificador ausente não é prova de falha, enquanto
+  `classify_outcome_trust()` degradava na mesma.
+- **Impacto medido em M30, corpus de 30 desfechos CODING (12/12/6):** ANTES,
+  18 elegíveis, TODOS sucessos -> taxa de sucesso estruturalmente 100%, 12
+  falhas reais excluídas como CONFLICTING e 6 falsos sucessos admitidos. Não
+  era conservador como M30 escreveu: era CEGUEIRA A REGRESSÕES. DEPOIS, 24
+  elegíveis (12 sucesso + 12 falha), 6 por provar excluídos. Nenhuma policy
+  real afectada: `state/policies/decisions.json` não existia.
+- **Bug lateral apanhado pela bateria:** `evidence_from_check()` fazia
+  `bool(check["ok"])`, logo um check SEM veredicto (`ok=None`) virava falha.
+  Ausência de evidência convertida em falha. Corrigido; `validation.py` nunca
+  emite None, portanto não era alcançável pelo caminho real.
+- **Custo:** separar directo de pré-requisito triplicava `map_criterion`
+  (4,2 -> 13,5 us). `lru_cache` no classificador de critério devolve-o a
+  3,6 us, abaixo do original. 0 LLM, 0 rede, 0 tools.
+- Baseline 2169 -> 2213 testes, zero regressões. Benchmarks 20/20 e 34/34.

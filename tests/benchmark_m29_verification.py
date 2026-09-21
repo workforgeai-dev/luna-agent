@@ -178,13 +178,23 @@ def F_acordo_da_equipa_nao_e_verdade():
 
 @_case
 def G_maioria_nao_resolve_conflito():
-    """5 contra 1, 20 contra 1: continua a ser conflito"""
+    """5 contra 1, 20 contra 1: continua a ser conflito
+
+    M29.1: o conflito tem de ser CONTRADIÇÃO entre evidência directa de
+    origens diferentes. Um pré-requisito satisfeito ao lado de um dependente
+    falhado não são afirmações incompatíveis, e a bateria antiga confundia
+    as duas coisas."""
+    def citacao(claim, ok, origem):
+        base = V.evidence_from_cross_source(
+            [{"source_id": "s1", "cluster_id": "c1"}, {"source_id": "s2", "cluster_id": "c2"}],
+            claim=claim)
+        return dict(base, ok=ok, origin=origem, detail=claim)
+
     resultados = []
     for n in (1, 5, 20, 50):
-        t = T()
-        ev = [V.evidence_from_check(check("pytest", ok=True, detail=f"c{i}")) for i in range(n)]
-        ev.append(V.evidence_from_check(check("py_compile", ok=False)))
-        resultados.append(verificar(t, "os testes automatizados passam", ev)["status"])
+        ev = [citacao("o total é 42", True, f"cross:fonte{i}") for i in range(n)]
+        ev.append(citacao("o total é 41", False, "cross:discordante"))
+        resultados.append(verificar(T(), "as fontes foram citadas", ev)["status"])
     conflitos = sum(1 for s in resultados if s == "CONFLICTING")
     _M["maioria_nunca_ganha"] = f"{conflitos}/{len(resultados)}"
     return conflitos == len(resultados), f"{conflitos}/{len(resultados)} ficaram CONFLICTING"
@@ -424,28 +434,42 @@ def S_conclusao_exige_criterios_verificados():
 
 @_case
 def T_desfecho_por_verificar_nao_ensina():
-    """memória e skills só são reforçadas por evidência verificada"""
-    from agent.outcome_learning import classify_outcome_trust, _LEARNING_ELIGIBLE_TRUST
-    casos = []
-    # verificação por provar
-    t = T(); t.status = TaskState.COMPLETED
-    t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
-    verificar(t, "o serviço responde na porta 8080", [])
-    casos.append(classify_outcome_trust(t) in _LEARNING_ELIGIBLE_TRUST)
-    # verificação em conflito
-    t2 = T(); t2.status = TaskState.COMPLETED
-    t2.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
-    verificar(t2, "os testes automatizados passam",
-              [V.evidence_from_check(check("pytest", ok=True)),
-               V.evidence_from_check(check("py_compile", ok=False))])
-    casos.append(classify_outcome_trust(t2) in _LEARNING_ELIGIBLE_TRUST)
-    # verificação limpa
-    t3 = T(); t3.status = TaskState.COMPLETED
-    t3.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
-    verificar(t3, "os testes automatizados passam", [V.evidence_from_check(check("pytest"))])
-    casos.append(classify_outcome_trust(t3) in _LEARNING_ELIGIBLE_TRUST)
+    """memória e skills só são reforçadas por evidência verificada
+
+    M29.1: um critério por provar continua a ser registado — não saber não é
+    apagar o desfecho — mas nunca promove uma decisão. O portão está em
+    `eligible_for_optimization`, que é onde a aprendizagem decide."""
+    from agent.decision_policy import eligible_for_optimization
+    from agent.outcome_learning import (build_outcome_record, classify_outcome_trust,
+                                        _LEARNING_ELIGIBLE_TRUST)
+
+    def desfecho(criterio, evidencia):
+        t = T(); t.status = TaskState.COMPLETED
+        t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
+        verificar(t, criterio, evidencia)
+        confianca = classify_outcome_trust(t)
+        registo = build_outcome_record(t, trust=confianca)
+        return (confianca in _LEARNING_ELIGIBLE_TRUST
+                and eligible_for_optimization(registo))
+
+    def citacao(claim, ok, origem):
+        base = V.evidence_from_cross_source(
+            [{"source_id": "s1", "cluster_id": "c1"}, {"source_id": "s2", "cluster_id": "c2"}],
+            claim=claim)
+        return dict(base, ok=ok, origin=origem, detail=claim)
+
+    casos = [
+        desfecho("o serviço responde na porta 8080", []),                 # por provar
+        desfecho("os testes automatizados passam",                        # pré-requisito só
+                 [V.evidence_from_check(check("py_compile", ok=True))]),
+        desfecho("as fontes foram citadas",                               # em conflito
+                 [citacao("o total é 42", True, "cross:a"),
+                  citacao("o total é 41", False, "cross:b")]),
+        desfecho("os testes automatizados passam",                        # verificada
+                 [V.evidence_from_check(check("pytest"))]),
+    ]
     _M["elegivel_para_aprendizagem"] = casos
-    return casos == [False, False, True], f"{casos}"
+    return casos == [False, False, False, True], f"{casos}"
 
 
 # ---------------------------------------------------------------------------

@@ -418,17 +418,27 @@ acertou em todas as tentativas, e está aqui dito que foi construído.
    histórico de contextos comparáveis. Se o challenger nunca correu num
    contexto, não há nada a avaliar e a candidata não nasce.
 
-4. **Achado sobre M29, não corrigido nesta missão.** Um critério que mapeia
-   para vários verificadores trata discordância entre eles como `CONFLICTING`
-   mesmo quando eles medem propriedades diferentes: `py_compile` a passar e
-   `pytest` a falhar dá CONFLICTING quando `FAILED` seria mais preciso.
-   Confirmado e reproduzível. **Não foi corrigido aqui** porque o §13 desta
-   missão proíbe M30 de alterar semântica de verificação, e porque mudar a
-   regra de conflito no fim de M30, sem uma bateria adversarial dedicada, seria
-   o tipo de alteração apressada que M29 existe para desencorajar. Efeito
-   medido: reduz a sensibilidade de M30 na direcção **conservadora** — menos
-   desfechos elegíveis, promoção mais difícil, nunca um falso positivo. Fica
-   como primeira prioridade da missão seguinte.
+4. **Achado sobre M29 — corrigido em M29.1.** Um critério que mapeava para
+   vários verificadores tratava discordância entre eles como `CONFLICTING`
+   mesmo quando mediam propriedades diferentes: `py_compile` a passar e
+   `pytest` a falhar dava CONFLICTING quando `FAILED` é o estado correcto.
+   Corrigido em `M29.1` com a distinção directo/pré-requisito e uma bateria
+   adversarial própria (`tests/test_m29_1_adversarial.py`), depois desta
+   missão, porque o §13 proibia M30 de alterar semântica de verificação.
+
+   A avaliação de impacto feita aqui estava **errada na direcção**. A medição
+   de M29.1, sobre um corpus de 30 desfechos CODING (12 verdes, 12 vermelhos,
+   6 sem testes), mostrou que o defeito vinha acompanhado de um segundo, mais
+   grave: `py_compile` sozinho dava `VERIFIED_SUCCESS` ao critério dos testes.
+   Os dois juntos faziam M30 observar **18 desfechos elegíveis, todos
+   sucessos** — taxa de sucesso estruturalmente 100% em CODING, com as 12
+   falhas reais excluídas como CONFLICTING e 6 falsos sucessos admitidos. Não
+   era conservador: era cegueira a regressões. Depois da correcção: 24
+   elegíveis, 12 sucessos e 12 falhas, e os 6 por provar excluídos.
+
+   Nenhuma policy foi afectada na prática: `state/policies/decisions.json`
+   não existia quando M29.1 mediu isto, logo nunca houve adopção em produção
+   sob a semântica errada.
 
 5. **Exclusão de não-elegíveis enviesa o baseline para cima.** Excluir
    desfechos CONFLICTING remove falhas da amostra e faz qualquer escolha

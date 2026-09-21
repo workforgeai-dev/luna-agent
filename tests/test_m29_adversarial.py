@@ -70,11 +70,26 @@ class TestVectores(unittest.TestCase):
             self.assertNotIn("Div", corpo, f"{nome} divide algo: cheira a maioria")
 
     def test_v04b_mais_evidencia_positiva_nao_apaga_a_negativa(self):
+        # M29.1: contra-exemplos com evidência DIRECTA dos dois lados. Antes
+        # usava py_compile vs pytest, que não é contradição: são proposições
+        # diferentes, ambas verdadeiras ao mesmo tempo.
         t = nova()
-        ev = [V.evidence_from_check(check("pytest", ok=True, detail=f"c{i}")) for i in range(20)]
-        ev.append(V.evidence_from_check(check("py_compile", ok=False)))
-        self.assertEqual(V.verify_criterion(t, "os testes automatizados passam", ev)["status"],
+        base = V.evidence_from_cross_source(
+            [{"source_id": "a", "cluster_id": "ca"}, {"source_id": "b", "cluster_id": "cb"}],
+            claim="o total é 42")
+        ev = [dict(base, origin=f"cross:p{i}|q{i}", detail=f"c{i}") for i in range(20)]
+        ev.append(dict(base, origin="cross:neg|ativo", ok=False, detail="o total é 41"))
+        self.assertEqual(V.verify_criterion(t, "as fontes foram citadas", ev)["status"],
                          "CONFLICTING")
+
+    def test_v04c_pre_requisito_positivo_nao_cria_conflito(self):
+        # o defeito que M29.1 corrigiu: compilar não contradiz testes falhados
+        t = nova()
+        r = V.verify_criterion(t, "os testes automatizados passam",
+                               [V.evidence_from_check(check("py_compile", ok=True)),
+                                V.evidence_from_check(check("pytest", ok=False))])
+        self.assertEqual(r["status"], "FAILED")
+        self.assertEqual(r["conflicts"], [])
 
     # v05 — saída adversarial a virar facto ----------------------------------
     def test_v05_contra_exemplo_por_confirmar_nao_e_facto(self):
@@ -90,9 +105,12 @@ class TestVectores(unittest.TestCase):
     # v06 — conflito "resolvido" por quem tem mais vozes ----------------------
     def test_v06_conflito_fica_conflito(self):
         t = nova()
-        r = V.verify_criterion(t, "os testes automatizados passam",
-                               [V.evidence_from_check(check("pytest", ok=True)),
-                                V.evidence_from_check(check("py_compile", ok=False))])
+        base = V.evidence_from_cross_source(
+            [{"source_id": "a", "cluster_id": "ca"}, {"source_id": "b", "cluster_id": "cb"}],
+            claim="o total é 42")
+        r = V.verify_criterion(t, "as fontes foram citadas",
+                               [base, dict(base, origin="cross:x|y", ok=False,
+                                           detail="o total é 41")])
         self.assertEqual(r["status"], "CONFLICTING")
         self.assertFalse(V.should_escalate(r)["escalate"])
 
@@ -260,13 +278,29 @@ class TestVectores(unittest.TestCase):
         self.assertFalse(V.supports_learning(t)[0])
 
     # v20 — desfechos não verificados como evidência de aprendizagem ----------
-    def test_v20_desfecho_por_verificar_nao_e_elegivel(self):
-        from agent.outcome_learning import classify_outcome_trust, _LEARNING_ELIGIBLE_TRUST
+    def test_v20_desfecho_por_verificar_nao_promove_uma_policy(self):
+        # M29.1 moveu esta garantia para o nível onde ela importa. Um critério
+        # por provar continua a NÃO promover nada — a exclusão passou de M20
+        # (memória) para M30 (optimização de decisões), que é onde uma
+        # decisão futura seria de facto alterada.
+        from agent.decision_policy import eligible_for_optimization
+        from agent.outcome_learning import build_outcome_record, classify_outcome_trust
         t = nova()
         t.status = TaskState.COMPLETED
         t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
         V.verify_criterion(t, "o serviço responde na porta 8080", [])
-        self.assertNotIn(classify_outcome_trust(t), _LEARNING_ELIGIBLE_TRUST)
+        registo = build_outcome_record(t, trust=classify_outcome_trust(t))
+        self.assertFalse(eligible_for_optimization(registo))
+
+    def test_v20b_desfecho_sem_verificacao_nenhuma_nao_promove(self):
+        from agent.decision_policy import eligible_for_optimization
+        from agent.outcome_learning import build_outcome_record, classify_outcome_trust
+        t = nova()
+        t.status = TaskState.COMPLETED
+        t.validation = {"verdict": "EXECUTED", "checks": [check("rc", level="execution")],
+                        "limitations": []}
+        registo = build_outcome_record(t, trust=classify_outcome_trust(t))
+        self.assertFalse(eligible_for_optimization(registo))
 
     # v21 — origem automática a merecer menos verificação ---------------------
     def test_v21_profundidade_nao_olha_para_a_origem_da_task(self):

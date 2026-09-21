@@ -103,6 +103,28 @@ def classify_outcome_trust(task) -> str:
     # para 100% e a comparação champion/challenger perdia o sinal todo.
     # Saber que falhou, com evidência determinística, é tão útil para escolher
     # uma estratégia como saber que passou.
+    #
+    # Missão M29.1: INSUFFICIENT não degrada o desfecho.
+    #
+    # `verification.verification_outcome()` já decidiu, com argumento
+    # explícito, que um verificador em falta NÃO é prova de que a operação
+    # falhou. Aqui dizia-se o contrário — INSUFFICIENT virava UNVERIFIED — e
+    # duas partes do mesmo subsistema a aplicar critérios opostos é pior do
+    # que qualquer uma das duas regras isolada. Fica a de lá.
+    #
+    # Efeito concreto: uma task que escreve código que compila, sem testes
+    # para correr, tem `py_compile` a passar e o critério dos testes por
+    # provar. Isso não é falha nem sucesso pleno — é PARCIAL, e é assim que
+    # se diz. Antes de M29.1 o bug de fuga de critério escondia este caso
+    # (py_compile "provava" os testes e dava VERIFIED_SUCCESS); com o bug
+    # corrigido, INSUFFICIENT passou de raro a comum, e traduzi-lo para
+    # UNVERIFIED esvaziaria a memória governada de quase todo o desfecho de
+    # coding — uma regressão funcional que o bug estava a mascarar.
+    #
+    # A garantia fica onde tem de estar: M30 continua a EXCLUIR estes
+    # desfechos da optimização de decisões (`verification_insufficient > 0`
+    # em `eligible_for_optimization`). Registar o que se sabe é uma pergunta;
+    # promover uma policy com isso é outra.
     from .verification import supports_learning, state_if_any as _vstate
     if _vstate(task):
         resultados = list(_vstate(task)["results"].values())
@@ -112,7 +134,11 @@ def classify_outcome_trust(task) -> str:
                 return "CONFLICTING"
             if any(r["status"] == "FAILED" for r in resultados):
                 return "VERIFIED_FAILURE"
-            return "UNVERIFIED"        # INSUFFICIENT/STALE: não se sabe
+            if any(r["status"] == "STALE" for r in resultados):
+                return "UNVERIFIED"    # verificação obsoleta: não se sabe
+            if any(r["status"] in ("INSUFFICIENT", "UNAVAILABLE", "PARTIAL")
+                   for r in resultados):
+                return "VERIFIED_PARTIAL"
 
     if verdict == "PASS" and content_checks and all(c.get("ok", True) for c in content_checks):
         return "VERIFIED_SUCCESS"

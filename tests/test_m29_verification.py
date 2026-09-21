@@ -202,19 +202,28 @@ class TestAdversarialECritico(unittest.TestCase):
 # ---------------------------------------------------------------------------
 class TestConflito(unittest.TestCase):
     def test_discordancia_entre_origens_independentes_e_conflito(self):
+        # M29.1: conflito exige duas evidências DIRECTAS do mesmo critério a
+        # discordar. Este teste usava py_compile vs pytest, que não é
+        # contradição nenhuma: compilar e testar são proposições diferentes e
+        # podiam ser ambas verdadeiras. Duas fontes a afirmar coisas opostas
+        # sobre o MESMO facto é que é conflito.
         t = nova()
-        bom = V.evidence_from_check(check("pytest", ok=True))
-        mau = V.evidence_from_check(check("py_compile", ok=False))
-        r = V.verify_criterion(t, "os testes automatizados passam", [bom, mau])
+        bom = V.evidence_from_cross_source(
+            [{"source_id": "a", "cluster_id": "ca"}, {"source_id": "b", "cluster_id": "cb"}],
+            claim="o total é 42")
+        mau = dict(bom, origin="cross:cc|cd", ok=False, detail="o total é 41")
+        r = V.verify_criterion(t, "as fontes foram citadas", [bom, mau])
         self.assertEqual(r["status"], "CONFLICTING")
         self.assertTrue(r["conflicts"])
 
     def test_conflito_nao_se_resolve_por_maioria(self):
         t = nova()
-        ev = [V.evidence_from_check(check("pytest", ok=True, detail=f"corrida {i}"))
-              for i in range(5)]
-        ev.append(V.evidence_from_check(check("py_compile", ok=False)))
-        r = V.verify_criterion(t, "os testes automatizados passam", ev)
+        bom = V.evidence_from_cross_source(
+            [{"source_id": "a", "cluster_id": "ca"}, {"source_id": "b", "cluster_id": "cb"}],
+            claim="o total é 42")
+        ev = [dict(bom, origin=f"cross:c{i}|d{i}", detail=f"leitura {i}") for i in range(5)]
+        ev.append(dict(bom, origin="cross:zz|yy", ok=False, detail="o total é 41"))
+        r = V.verify_criterion(t, "as fontes foram citadas", ev)
         self.assertEqual(r["status"], "CONFLICTING")   # 5 contra 1 continua a ser conflito
 
     def test_conflito_nao_escala_por_mais_do_mesmo(self):
@@ -582,7 +591,7 @@ class TestSemDuplicacao(unittest.TestCase):
             elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
                 externos.add(n.module.split(".")[0])
         self.assertTrue(externos <= {"hashlib", "re", "time", "dataclasses", "typing",
-                                     "__future__"},
+                                     "functools", "__future__"},
                         f"dependências inesperadas: {externos}")
 
     def test_estado_vive_no_contexto_da_task_nao_numa_segunda_store(self):
@@ -699,13 +708,28 @@ class TestIntegracaoAprendizagem(unittest.TestCase):
         self.assertTrue(V.supports_learning(t)[0])
 
     def test_trust_de_aprendizagem_desce_com_verificacao_por_provar(self):
+        # M29.1: desce para PARCIAL, não para UNVERIFIED. Um critério por
+        # provar ao lado de conteúdo verificado é meio caminho, não ausência
+        # de conhecimento — e traduzi-lo para UNVERIFIED esvaziava a memória
+        # governada. A garantia de que isto não promove nada está em M30.
         from agent.outcome_learning import classify_outcome_trust
         t = nova()
         t.status = TaskState.COMPLETED
         t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
         self.assertEqual(classify_outcome_trust(t), "VERIFIED_SUCCESS")
         V.verify_criterion(t, "o serviço responde na porta 8080", [])
-        self.assertEqual(classify_outcome_trust(t), "UNVERIFIED")
+        self.assertEqual(classify_outcome_trust(t), "VERIFIED_PARTIAL")
+
+    def test_criterio_por_provar_nunca_promove_uma_policy(self):
+        # onde a exclusão pertence: optimização de decisões, não memória
+        from agent.decision_policy import eligible_for_optimization
+        from agent.outcome_learning import build_outcome_record, classify_outcome_trust
+        t = nova()
+        t.status = TaskState.COMPLETED
+        t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
+        V.verify_criterion(t, "o serviço responde na porta 8080", [])
+        registo = build_outcome_record(t, trust=classify_outcome_trust(t))
+        self.assertFalse(eligible_for_optimization(registo))
 
     def test_campos_de_desfecho_para_m20(self):
         t = nova()
@@ -730,10 +754,20 @@ class TestIntegracaoReplaneamento(unittest.TestCase):
 
     def test_conflito_de_verificacao_e_conflicting_evidence(self):
         t = nova()
-        V.verify_criterion(t, "os testes automatizados passam",
-                           [V.evidence_from_check(check("pytest", ok=True)),
-                            V.evidence_from_check(check("py_compile", ok=False))])
+        base = V.evidence_from_cross_source(
+            [{"source_id": "a", "cluster_id": "ca"}, {"source_id": "b", "cluster_id": "cb"}],
+            claim="o total é 42")
+        V.verify_criterion(t, "as fontes foram citadas",
+                           [base, dict(base, origin="cross:x|y", ok=False,
+                                       detail="o total é 41")])
         self.assertEqual(V.verification_outcome(t), "conflicting_evidence")
+
+    def test_pre_requisito_falhado_e_validation_failure_nao_conflito(self):
+        t = nova()
+        V.verify_criterion(t, "os testes automatizados passam",
+                           [V.evidence_from_check(check("py_compile", ok=True)),
+                            V.evidence_from_check(check("pytest", ok=False))])
+        self.assertEqual(V.verification_outcome(t), "validation_failure")
 
     def test_verificador_em_falta_nao_e_tratado_como_falha(self):
         # um verificador ausente NÃO prova que a operação falhou

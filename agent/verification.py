@@ -40,6 +40,7 @@ import hashlib
 import re
 import time
 from dataclasses import dataclass, field, asdict
+from functools import lru_cache
 from typing import Optional
 
 from . import epistemic
@@ -310,7 +311,11 @@ def evidence_from_check(check: dict, *, result_origin: str = "") -> dict:
     return Evidence(
         method=metodo, origin=origem,
         independence=independence_class(metodo, origin=origem, result_origin=result_origin),
-        ok=bool(check.get("ok")), detail=redact_secrets(str(check.get("detail", "")))[:200],
+        # M29.1 — um check SEM veredicto é ausência de verificação, não uma
+        # falha. `bool(None)` seria False e transformava "não se sabe" em
+        # "falhou", que é exactamente o erro inverso ao que M29 combate.
+        ok=None if check.get("ok") is None else bool(check["ok"]),
+        detail=redact_secrets(str(check.get("detail", "")))[:200],
         observed_at=time.time(), verifier="validation").to_dict()
 
 
@@ -507,33 +512,83 @@ def evidence_from_cross_source(sources: list, *, claim: str,
 # tipo de prova o satisfaz. Deliberadamente pequeno: só os padrões que os
 # produtores REAIS de critérios (executive._SUCCESS_CRITERIA_BY_DOMAIN,
 # hierarchy success_criteria) de facto geram.
+#
+# Missão M29.1: cada padrão passa a separar DUAS coisas que antes eram uma
+# lista plana de prefixos intercambiáveis:
+#
+#   DIRECTOS      provam (ou desmentem) o critério. `pytest` é o que decide
+#                 "os testes automatizados passam".
+#   PRÉ-REQUISITOS  condições necessárias mas não suficientes. `py_compile`
+#                 prova que o código compila, o que NÃO é o mesmo que dizer
+#                 que os testes passam.
+#
+# A lista plana anterior causava dois defeitos medidos, ambos desta raiz:
+#   (a) `py_compile` PASS com `pytest` FAIL dava CONFLICTING, quando não há
+#       contradição nenhuma: compilar e testar são proposições diferentes e
+#       as duas afirmações eram verdadeiras ao mesmo tempo;
+#   (b) `py_compile` PASS sozinho dava VERIFIED ao critério dos testes, sem
+#       que um único teste tivesse corrido — falso sucesso por fuga de
+#       critério, o erro mais caro que M29 existe para impedir.
 _CRITERION_HINTS = (
-    (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b|\bcompil", re.I),
-     ("check:pytest", "check:py_compile")),
+    (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b", re.I),
+     ("check:pytest",), ("check:py_compile",)),
+    (re.compile(r"\bcompil", re.I),
+     ("check:py_compile",), ()),
     (re.compile(r"\bartefacto|\bficheiro|\bdocumento|\brelat[óo]rio\b", re.I),
-     ("artifact:",)),
+     ("artifact:",), ()),
     (re.compile(r"\bfonte|\bcitad|\bproveni[êe]ncia|\brefer[êe]ncia", re.I),
-     ("cross:", "claim:")),
+     ("cross:", "claim:"), ()),
     (re.compile(r"\bdecodif|\bmedia\b|\bimagem|\bv[íi]deo|\b[áa]udio", re.I),
-     ("check:media", "check:decode")),
+     ("check:media", "check:decode"), ()),
     (re.compile(r"\bservi[çc]o|\bporta\b|\bactivo|\bativo|\bdispon[íi]vel|\ba correr", re.I),
-     ("world:",)),
+     ("world:",), ()),
     (re.compile(r"\bdados\b|\bc[áa]lculo|\bvalida[çc][ãa]o|\btotal|\bcontagem", re.I),
-     ("check:", "claim:")),
+     ("check:", "claim:"), ()),
 )
 
 
+@lru_cache(maxsize=512)
+def _classify_criterion(criterion: str) -> tuple:
+    """Uma única passagem pelos padrões, devolvendo (directos, pré-requisitos).
+
+    Em cache porque os critérios de sucesso de um domínio repetem-se em todas
+    as tasks: sem isto, separar directo de pré-requisito custava três vezes
+    mais do que a lista plana que substituiu."""
+    directos, prereq = [], []
+    for padrao, d, p in _CRITERION_HINTS:
+        if padrao.search(criterion):
+            directos.extend(d)
+            prereq.extend(p)
+    return (tuple(dict.fromkeys(directos)), tuple(dict.fromkeys(prereq)))
+
+
+def direct_evidence(criterion: str) -> list[str]:
+    """Prefixos de origem que PROVAM OU DESMENTEM este critério directamente.
+
+    É o conjunto que decide: um negativo aqui torna o critério FAILED, e sem
+    nenhum positivo aqui o critério nunca chega a VERIFIED."""
+    return list(_classify_criterion(criterion)[0])
+
+
+def prerequisite_evidence(criterion: str) -> list[str]:
+    """Prefixos de origem que são condição NECESSÁRIA mas não suficiente.
+
+    Um pré-requisito positivo não prova o critério e, sobretudo, não
+    contradiz um directo negativo: código que compila e testes que falham são
+    as duas coisas verdadeiras ao mesmo tempo, não uma contradição."""
+    return list(_classify_criterion(criterion)[1])
+
+
 def expected_evidence(criterion: str) -> list[str]:
-    """O QUE PROVA ISTO? Prefixos de origem que satisfariam este critério.
+    """O QUE PROVA ISTO? Prefixos de origem RELEVANTES para este critério,
+    directos e pré-requisitos juntos.
 
     Lista vazia significa "não se sabe o que provaria isto" — e um critério
     assim NUNCA é dado por verificado em silêncio: fica INSUFFICIENT com a
-    razão explícita."""
-    out = []
-    for padrao, prefixos in _CRITERION_HINTS:
-        if padrao.search(criterion):
-            out.extend(prefixos)
-    return list(dict.fromkeys(out))
+    razão explícita. Mantida com esta semântica (tudo o que é relevante) para
+    que `attainable_level()` e os consumidores de M30 não mudem."""
+    return list(dict.fromkeys(direct_evidence(criterion)
+                              + prerequisite_evidence(criterion)))
 
 
 # Que nível cada tipo de prova consegue atingir, no máximo. Existir um
@@ -572,13 +627,28 @@ def _matches(evidence: dict, prefixos: list) -> bool:
 
 def map_criterion(criterion: str, evidence: list) -> dict:
     """Liga um critério à evidência que o pode provar. Devolve o que
-    corresponde, o que era esperado e o que falta."""
-    esperado = expected_evidence(criterion)
+    corresponde, o que era esperado e o que falta.
+
+    M29.1: `matched` continua a ser tudo o que é relevante, e passa a vir
+    separado em `direct` e `prerequisite`. É esta separação que permite
+    distinguir uma contradição real de um pré-requisito satisfeito ao lado de
+    um dependente falhado."""
+    directos = direct_evidence(criterion)
+    prereq = prerequisite_evidence(criterion)
+    esperado = list(dict.fromkeys(directos + prereq))
     if not esperado:
         return {"criterion": criterion, "expected": [], "matched": [],
+                "direct": [], "prerequisite": [], "expected_direct": [],
                 "reason": "não há forma conhecida de provar este critério"}
-    correspondem = [e for e in evidence if _matches(e, esperado)]
+    ev_directa = [e for e in evidence if _matches(e, directos)]
+    # um prefixo pode aparecer nos dois lados por sobreposição de padrões
+    # ("compila e os testes passam"); aí manda o directo
+    ev_prereq = [e for e in evidence
+                 if _matches(e, prereq) and e not in ev_directa]
+    correspondem = ev_directa + ev_prereq
     return {"criterion": criterion, "expected": esperado, "matched": correspondem,
+            "direct": ev_directa, "prerequisite": ev_prereq,
+            "expected_direct": directos,
             "reason": "" if correspondem else
                       f"sem evidência do tipo {', '.join(esperado[:3])}"}
 
@@ -615,21 +685,34 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         return _store(task, v)
 
     v.evidence = relevante
-    positivos = [e for e in relevante if e.get("ok") is True]
-    negativos = [e for e in relevante if e.get("ok") is False]
-    indefinidos = [e for e in relevante if e.get("ok") is None]
+    directa = mapa["direct"]
+    prereq = mapa["prerequisite"]
+    positivos = [e for e in directa if e.get("ok") is True]
+    negativos = [e for e in directa if e.get("ok") is False]
+    indefinidos = [e for e in directa if e.get("ok") is None]
+    prereq_negativo = [e for e in prereq if e.get("ok") is False]
 
-    # conflito: evidência a favor E contra, de origens DIFERENTES. Duas
-    # leituras da mesma origem a discordar não é conflito de fontes, é uma
-    # leitura instável — e nenhuma delas verifica seja o que for.
+    # M29.1 — CONFLITO É CONTRADIÇÃO, NÃO DISCORDÂNCIA DE ASSUNTO.
+    #
+    # Só há conflito entre duas evidências DIRECTAS do mesmo critério, de
+    # origens diferentes: aí afirmam coisas incompatíveis sobre a MESMA
+    # proposição e o sistema não sabe qual acreditar.
+    #
+    # Um pré-requisito não entra aqui. "O código compila" e "os testes
+    # falham" são ambas verdadeiras ao mesmo tempo; chamar-lhe conflito
+    # dizia "não sei" quando se sabia perfeitamente — e escondia uma falha
+    # real atrás de uma dúvida inventada.
+    #
+    # Duas leituras da MESMA origem a discordar também não é conflito de
+    # fontes: é uma leitura instável, e nenhuma delas verifica nada.
     for p in positivos:
         for n in negativos:
             if not shares_origin(p, n):
                 v.conflicts.append({"positive": p["origin"], "negative": n["origin"]})
 
-    v.independent_paths = independent_paths(relevante)
+    v.independent_paths = independent_paths(directa)
     v.independent = v.independent_paths >= 2
-    v.level = _highest_level(relevante)
+    v.level = _highest_level(directa)
 
     if v.conflicts:
         v.status = "CONFLICTING"
@@ -637,6 +720,19 @@ def verify_criterion(task, criterion: str, evidence: list, *,
     elif negativos:
         v.status = "FAILED"
         v.reason = "; ".join(e["detail"][:60] for e in negativos[:2]) or "verificação negativa"
+    elif prereq_negativo:
+        # o dependente nunca foi avaliado, mas uma condição NECESSÁRIA
+        # falhou: o critério não pode estar satisfeito. É falha, não dúvida.
+        v.status = "FAILED"
+        v.reason = "pré-requisito falhado: " + \
+                   "; ".join(e["detail"][:50] for e in prereq_negativo[:2])
+    elif not directa:
+        # FUGA DE CRITÉRIO: só pré-requisitos satisfeitos. Compilar não é
+        # testar, e um critério sobre testes sem um único teste corrido fica
+        # por provar — nunca verificado, nunca falhado.
+        v.status = "INSUFFICIENT"
+        v.reason = (f"só evidência de pré-requisito ({', '.join(e['origin'] for e in prereq[:2])}); "
+                    f"falta {', '.join(mapa['expected_direct'][:2])}")
     elif not positivos and indefinidos:
         v.status = "UNAVAILABLE"
         v.reason = "; ".join(e["detail"][:60] for e in indefinidos[:2]) or "verificador indisponível"

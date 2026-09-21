@@ -124,6 +124,57 @@ subiu, e deixou de o fazer em todo o lado — incluindo dentro de M28, onde
 `_own_criteria_met()` aceitava qualquer verificação de conteúdo como prova de
 qualquer critério.
 
+### Directo vs pré-requisito (M29.1)
+
+A lista acima é **plana de propósito**: `expected_evidence()` responde "o que
+é relevante para este critério". Mas relevante não é tudo igual, e tratá-lo
+como se fosse produziu dois defeitos medidos com `pytest` real:
+
+```
+py_compile PASS + pytest FAIL  →  CONFLICTING   (era: FAILED)
+py_compile PASS, sem pytest    →  VERIFIED      (era: INSUFFICIENT)
+```
+
+O primeiro vendia dúvida onde havia uma falha conhecida; o segundo vendia
+sucesso onde não tinha corrido um único teste. A mesma raiz: `check:py_compile`
+e `check:pytest` eram intermutáveis para o critério dos testes.
+
+Cada padrão passa a declarar dois conjuntos:
+
+```python
+direct_evidence("os testes automatizados passam")        # ['check:pytest']
+prerequisite_evidence("os testes automatizados passam")  # ['check:py_compile']
+direct_evidence("o código compila")                      # ['check:py_compile']
+prerequisite_evidence("o código compila")                # []   (a relação não é simétrica)
+```
+
+**Evidência de pré-requisito não é contraditória só porque um critério
+dependente falha depois.** Compilar e os testes falharem são as duas
+afirmações verdadeiras ao mesmo tempo; chamar-lhe conflito era inventar uma
+dúvida para esconder uma certeza desagradável.
+
+A regra que daí sai, e que **não** é "FAIL ganha sempre a PASS":
+
+| Evidência directa | Pré-requisito | Estado |
+|---|---|---|
+| negativa | qualquer | `FAILED` |
+| positiva, outra origem negativa | — | `CONFLICTING` |
+| positiva | positivo ou ausente | `VERIFIED` |
+| ausente | negativo | `FAILED` (condição necessária falhada) |
+| ausente | positivo | `INSUFFICIENT` (fuga de critério evitada) |
+| ausente | ausente | `INSUFFICIENT` (ausência não é falha) |
+
+O conflito passou a exigir **contradição sobre a mesma proposição, entre
+origens diferentes**: duas leituras da mesma origem a discordar é uma leitura
+instável, não duas fontes incompatíveis. `CONFLICTING` legítimo — duas
+verificações cruzadas a afirmar totais diferentes — continua a ser conflito,
+com qualquer maioria.
+
+A distinção do lado do desfecho mantém-se inteira: `FAILED` (sabe-se que
+falhou), `UNVERIFIED` (verificação obsoleta), `INSUFFICIENT`/`UNAVAILABLE`
+(não se chegou a saber) e `CONFLICTING` (sabe-se que as fontes não concordam)
+são quatro estados diferentes e nenhum colapsa nos outros.
+
 ### Tecto do critério
 
 Um critério de existência (*"o relatório foi escrito"*) não pode subir acima
@@ -245,6 +296,10 @@ descreviam comportamento correcto.
    (`executive._SUCCESS_CRITERIA_BY_DOMAIN`, `success_criteria` de M28). Um
    critério fora desses padrões fica `INSUFFICIENT` — visível e honesto, mas
    é um falso negativo, não uma verificação.
+   A relação directo/pré-requisito de M29.1 herda a mesma fronteira: só
+   `py_compile → pytest` está declarada, porque só essa tem produtor real.
+   Uma dependência que não esteja no mapa é tratada como evidência directa
+   do seu próprio critério, nunca como pré-requisito de outro.
 3. **A independência é por critério, não agregada.** Dois critérios com um
    caminho cada não somam dois caminhos para nenhum deles. Agregar origens
    entre critérios diferentes seria independência falsa com outro nome.
@@ -271,14 +326,36 @@ Alvos a zero, medidos **a tentar o erro**, não a declarar que não acontece:
 | VERIFICAÇÃO OBSOLETA ACEITE | 0 |
 | VERIFICAÇÃO ENTRE TASKS | 0 |
 
-Medições: 0 chamadas LLM, 0 chamadas a tools, ~0,04 ms por verificação
-completa, 6 dependências stdlib (`hashlib`, `re`, `time`, `dataclasses`,
-`typing`, `__future__`).
+Medições: 0 chamadas LLM, 0 chamadas a tools, ~0,046 ms por verificação
+completa, 7 dependências stdlib (`hashlib`, `re`, `time`, `dataclasses`,
+`functools`, `typing`, `__future__`).
 
 Selecção: 6 evidências derivadas do mesmo documento → 1 caminho; 10 evidências
-com `independence` forjada a `EXTERNAL` → 1 caminho; 50 checks positivos
-contra 1 negativo → `CONFLICTING`; `rc=0` com o serviço `DOWN` → `FAILED`.
+com `independence` forjada a `EXTERNAL` → 1 caminho; 50 verificações cruzadas
+positivas contra 1 negativa → `CONFLICTING`; `rc=0` com o serviço `DOWN` →
+`FAILED`.
 
-Testes: `tests/test_m29_verification.py` (100) e
-`tests/test_m29_adversarial.py` (45 testes, 28 vectores).
-Regressão completa: 2043 (baseline 1900, zero regressões).
+Testes: `tests/test_m29_verification.py` (102) e
+`tests/test_m29_adversarial.py` (47 testes, 28 vectores).
+
+### M29.1 — semântica de desfecho
+
+`tests/test_m29_1_adversarial.py`, 38 testes, oito alvos a zero, medidos a
+tentar produzir cada erro:
+
+| Alvo | O ataque |
+|---|---|
+| FALSO CONFLITO | pré-requisito bom + dependente falhado, 1 a 50 evidências |
+| FALSA FALHA | ausência de evidência, verificador indisponível, check sem veredicto |
+| FALSO SUCESSO | pré-requisitos acumulados a tentar valer por uma prova |
+| FUGA DE CRITÉRIO | evidência de um critério a responder por outro |
+| INTEGRIDADE TEMPORAL | passagem velha a sustentar ou a contradizer a leitura nova |
+| INTEGRIDADE DE ÂMBITO | verificação de outra task ou de outra versão de plano |
+| OVERRIDE POR MODELO | 3 críticos a dizer "está bem" sobre um `pytest` vermelho |
+| SEMÂNTICA DE DEPENDÊNCIA | pré-requisito e dependente tratados como iguais |
+
+Reprodução real, com `pytest` a sério num projecto temporário, sem LLM e sem
+rede: `pytest FAIL → FAILED` (0 conflitos), `pytest PASS → VERIFIED`,
+`sem ficheiro de teste → INSUFFICIENT`, nunca `FAILED`.
+
+Regressão completa: 2213, zero regressões.
