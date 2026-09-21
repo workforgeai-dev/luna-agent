@@ -368,23 +368,24 @@ class TestHierarquia(unittest.TestCase):
         H.verify_node(self.t, "a", evidence=[], verifier="validation")
         self.assertFalse(H.get(self.t, "a")["verified"])
 
-    def test_c06_o_runtime_nunca_marca_um_no_como_falhado(self):
-        """LACUNA REAL (preflight §1): `hierarchy.mark_failed()` não tem um
-        único call site no runtime. Consequência: `goal_progress()["failed"]`
-        é sempre 0 em execução real e o ramo de propagação de falha ao pai
-        (testado em c02) nunca corre em produção.
+    def test_c06_o_runtime_tem_um_produtor_de_nos_falhados(self):
+        """A lacuna que M34 registou aqui — `hierarchy.mark_failed()` sem um
+        único call site no runtime — foi fechada em M34.1.
 
-        O invariante de segurança mantém-se — sem todos os filhos DONE o pai
-        não fecha — mas a ATRIBUIÇÃO de falha não existe. Isto é um teste de
-        REGISTO: quando alguém ligar `mark_failed` ao runtime, parte, e a
-        limitação sai do relatório."""
+        Continua a ser um teste de REGISTO, com o sinal invertido: se alguém
+        remover o produtor, `goal_progress()["failed"]` volta a ser sempre 0
+        em execução real e a propagação de falha ao pai deixa outra vez de
+        acontecer em produção, sem que nenhum teste de unidade note."""
         import ast
         fonte = Path(__import__("agent.runtime", fromlist=["x"]).__file__)
         arvore = ast.parse(fonte.read_text(encoding="utf-8"))
         nomes = {getattr(n.func, "attr", "") for n in ast.walk(arvore)
                  if isinstance(n, ast.Call)}
-        self.assertNotIn("mark_failed", nomes,
-                         "mark_failed passou a ser chamado: actualizar a limitação")
+        self.assertIn("mark_failed", nomes,
+                      "o runtime deixou de ter caminho para marcar um nó FAILED")
+        self.assertIn("mark_running", nomes,
+                      "sem mark_running nenhum nó fica activo e o trabalho não "
+                      "é atribuído a nó nenhum")
 
 
 # ---------------------------------------------------------------------------

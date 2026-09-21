@@ -870,3 +870,70 @@ lista do que se partiu.
   RELIABILITY *parcial*; SECURITY INTEGRITY *demonstrada*; REAL-WORLD EFFICACY
   **NÃO estabelecida** — o sistema comporta-se bem, não está demonstrado que
   aprende a fazer melhor.
+
+## M34.1 — Fecho de capacidades do runtime e semântica de desfecho (2026-09-21)
+
+Ver `docs/LUNA-RUNTIME-CAPABILITY-CLOSURE.md`. Missão de fecho, não de camada
+nova: ligar o que a arquitectura diz estar ligado, DECLARAR o que fica de
+fora, e separar falha de execução de resultado negativo esperado.
+
+- **A auditoria de alcançabilidade tem de classificar, não contar.** 281
+  símbolos runtime-reachable, 21 script-only por desenho, 17 library-only com
+  razão escrita, 2 test-only declarados, **0 DEAD e 0 TEST_ONLY por explicar**.
+  A regra que vale: nada fica público + documentado + testado + importante +
+  silenciosamente inalcançável. Ou liga, ou declara.
+- **A hierarquia era construída e ignorada.** 9–18 nós por task em M34, e
+  `steps_done` a 0 em todos, zero nós RUNNING, zero FAILED — `mark_failed` não
+  tinha um único chamador. Ligado em `_hierarchy_track` (progresso) e
+  `_hierarchy_fail_node` (só onde M19 já classificou a falha como terminal).
+  Corrida real: nó FAILED + dependente BLOQUEADO, que nunca tinha acontecido.
+- **ARMADILHA REAL: observar o mundo em todas as tasks parte M17.** A ponte
+  M11→M27 (`entities_from_world`) enchia o modelo global com 12 serviços por
+  execução, mudava a chave material do contexto e a detecção de ciclo do
+  execution controller deixava de disparar. Dois testes existentes apanharam-no.
+  Passou a correr **só quando o plano declara `entity_ref`/`REQUIRES_STATE`**.
+  Observar é um efeito, não uma leitura de conveniência.
+- **`gather_evidence(world=...)` fazia `del world`.** Três peças escritas e
+  testadas — `evidence_from_world`, a ponte M11→M27 e
+  `should_escalate -> WORLD_STATE` — e nenhum produtor entre elas. Sem isso, um
+  critério de estado ficava INSUFFICIENT para sempre, por construção.
+- **Reverificar com evidência nova exige invalidar primeiro.** O segundo
+  `verify_goal()` devolvia o resultado em cache e a evidência nova não mudava
+  nada. `invalidate(criteria=[...])` restringe aos critérios por provar, sem
+  deitar fora o que já estava verificado.
+- **A polaridade é do CRITÉRIO e decide-se ANTES de qualquer saída
+  antecipada.** Um critério negativo sem evidência nenhuma era registado como
+  POSITIVE, e M20/M30 liam a polaridade errada.
+- **ARMADILHA REAL: nem toda a evidência pode observar uma falha.** Medido na
+  corrida A: o relatório da falha EXISTIA (`artifact:`) e os passos tinham
+  corrido todos bem (`check:passos sem falha`) — as duas STRUCTURAL — e ambas
+  foram lidas como "observou-se o contrário do esperado". O critério saiu
+  FAILED exactamente quando a task fez o que lhe pediram. Só `DETERMINISTIC` e
+  `WORLD_STATE` observam; **`claim:` nunca**, porque `evidence_from_claim` diz
+  se o claim está bem suportado e o claim sobre um `pytest` FALHADO vem
+  `ok=True`.
+- **Nomear o critério com o pedido inteiro arrasta pistas alheias.** Um pedido
+  que mencionava `calculo.py` fazia o critério negativo exigir evidência de
+  cálculo de dados; veredicto CONFLICTING por causa de palavras sem relação.
+  `negative_clause()` usa só a cláusula que declarou a condição negativa.
+- **PARTIAL conta para "esta falha era a esperada?".** A profundidade HIGH
+  exige caminho independente, e um critério negativo com UMA observação
+  determinística fica PARTIAL. Exigir VERIFIED em
+  `satisfied_negative_origins()` devolvia `VERIFIED_FAILURE` a M20 — a poluição
+  que a missão existe para impedir. São perguntas diferentes: "foi observada" e
+  "está provada ao nível exigido".
+- **O falso fracasso de M34 fechou.** `E_multimodal` estava COMPLETED com
+  `falha_reportada` VERIFIED; re-corrida da bateria M34: **falso_fracasso 0/5**
+  (era 1/5). As outras dimensões variam com o modelo, não com esta missão.
+- **M31 continua OPERATOR-ONLY, por decisão.** Auditado e deliberadamente NÃO
+  ligado; `test_z12` garante-o por alcançabilidade, não por intenção. Isto não
+  é runtime autonomous evolution, e o documento di-lo por escrito.
+- **`EXPECTED_NEGATIVE_RESULT` quase não aparece em produção**: os critérios
+  genéricos do Executive ("conteúdo validado contra o pedido") não têm forma de
+  prova, ficam INSUFFICIENT, e a classe exige todos VERIFIED. O efeito de §9
+  chega a M20/M30 pelo TRUST (`VERIFIED_PARTIAL`, nunca `VERIFIED_FAILURE`).
+  Propriedade pré-existente de M29, não introduzida aqui.
+- **Veredicto**: RUNTIME CAPABILITY CLOSURE *demonstrada*; OUTCOME SEMANTICS
+  *demonstrada*; LONG-HORIZON *não reavaliado nesta missão* (a bateria M34 foi
+  re-corrida, mas o horizonte longo não é o que aqui se mediu); AUTONOMOUS
+  EVOLUTION **OPERATOR-ONLY**.

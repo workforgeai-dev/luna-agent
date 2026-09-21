@@ -44,6 +44,21 @@ class ConfirmationDeferred(Exception):
     a task fica WAITING_CONFIRMATION e sobrevive ao encerramento da CLI."""
 
 
+def _depende_do_mundo(task) -> bool:
+    """O plano desta task declara, por escrito, que depende do estado de
+    alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)"""
+    from . import hierarchy as hier
+    st = hier.state_if_any(task)
+    if not st:
+        return False
+    for no in st.get("nodes", {}).values():
+        if no.get("entity_ref"):
+            return True
+        if any(d.get("kind") == "REQUIRES_STATE" for d in (no.get("depends_on") or [])):
+            return True
+    return False
+
+
 class AgentRuntime:
     def __init__(self, config: AgentConfig, confirm: ConfirmFn,
                  progress: Optional[ProgressFn] = None,
@@ -62,6 +77,8 @@ class AgentRuntime:
         # M26.1: LEITURA da store do projecto, para resolver linhagem de
         # artefactos. É a MESMA store do TaskManager — nunca uma segunda.
         self.artifact_store_for = artifact_store_for
+        # M34.1: a ponte M11->M27 corre uma vez por runtime (ver _world_model)
+        self._world_bridged = False
         self.llm = LLM(config)
         self.local_registry = build_registry()
         # missão §3/§16/§17: tools de media (probe/convert/transcribe) — registo
@@ -304,10 +321,18 @@ class AgentRuntime:
                 # Antes a lista era hard-coded ("pytest", "py_compile"), e por isso um
                 # media que não decodifica dava verdict FAIL com a task COMPLETED: o
                 # veredicto dizia a verdade e o estado dizia o contrário.
+                # M34.1: uma observação negativa que JÁ satisfez um critério de
+                # polaridade negativa não é um entregável quebrado — é o
+                # produto pedido. Só contam as origens de critérios que
+                # passaram por verify_criterion() e ficaram VERIFIED; uma falha
+                # nunca se auto-declara esperada.
+                from . import verification as _verif
+                esperadas = _verif.satisfied_negative_origins(task)
                 deliverable_broken = any(
                     not c.get("ok", True)
                     and (c.get("level") == "content"
                          or c.get("check") in ("pytest", "py_compile"))
+                    and f"check:{c.get('check', '')}" not in esperadas
                     for c in checks)
                 from .validation import is_probe_step
                 failed_probe = any(
@@ -679,12 +704,43 @@ class AgentRuntime:
     def _world_model(self):
         """Store do World Model (M27) para resolver `REQUIRES_STATE`. None
         quando indisponível — e None significa DESCONHECIDO, que nunca vira
-        READY."""
+        READY.
+
+        LÊ, não observa: ver `_world_observed()`."""
         try:
             from . import entities as wm
             return wm.store_for(self.config)
         except Exception:  # noqa: BLE001
             return None
+
+    def _world_observed(self, task: Task, log: EventLog):
+        """M34.1: o store DEPOIS de nele entrar o snapshot M11 de serviços.
+
+        `entities_from_world()` estava escrita, testada e documentada como a
+        ponte M11->M27, e nenhum caminho de produção a chamava: o store só
+        recebia projectos, artefactos e tools. Nenhum SERVIÇO lá entrava,
+        logo a evidência `world:` que `_CRITERION_HINTS` exige para
+        critérios de estado nunca podia existir.
+
+        OBSERVA-SE SÓ QUANDO O PLANO DEPENDE DO MUNDO. Fazer a ponte em todas
+        as tasks encheria o modelo global de 12 serviços em cada execução e
+        mudaria o contexto de planeamento de tasks que nada têm a ver com
+        estado de serviços (medido: partia a detecção de ciclo de M17, que
+        depende da chave material do contexto). Observar é um efeito, não uma
+        leitura de conveniência."""
+        store = self._world_model()
+        if store is None or self._world_bridged or not _depende_do_mundo(task):
+            return store
+        self._world_bridged = True
+        try:
+            from . import world as _world
+            from . import entities as wm
+            n = wm.entities_from_world(store, _world.snapshot(self.config))
+            log.emit("world_model.observed", services=len(n["services"]),
+                     machines=len(n["machines"]))
+        except Exception as e:  # noqa: BLE001 - observar nunca derruba a task
+            log.emit("world_model.observe_failed", error=f"{type(e).__name__}: {e}")
+        return store
 
     def _execute(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.RUNNING
@@ -982,6 +1038,7 @@ class AgentRuntime:
             task.current_step = len(task.steps)
             history.append(self._hist(step))
             execctl.record_step_outcome(task, step)
+            self._hierarchy_track(task, step, log)
             from . import failure_intelligence as fi
             fi.resolve_pending_repair_verification(task, step)
             if not ok:
@@ -1276,6 +1333,64 @@ class AgentRuntime:
         TaskManager (nunca uma segunda), obtida pelo hook já existente."""
         return self.artifact_store_for(task) if self.artifact_store_for else None
 
+    def _hierarchy_track(self, task: Task, step: Step, log: EventLog) -> None:
+        """M34.1: liga os passos executados aos nós da hierarquia.
+
+        Sem isto, `hierarchy` era construída, mostrada no plano e depois
+        ignorada: nenhum nó ficava RUNNING, `steps_done` nunca subia, e por
+        isso `_close_hierarchy()` — que só olha para nós RUNNING ou com passos
+        — verificava um nó por task e deixava os outros PENDING para sempre.
+        Medido em M34: 9 a 18 nós por task, 1 verificado, 0 falhados.
+
+        O nó activo é o que `next_ready()` já escolhe, pelas MESMAS regras de
+        dependência de M28. Isto não decide ordem nenhuma: só regista a que
+        nó pertence o trabalho que está mesmo a acontecer."""
+        from . import hierarchy as hier
+        st = hier.state_if_any(task)
+        if not st:
+            return
+        activo = st.get("active", "")
+        if not activo:
+            prox = hier.next_ready(task, world=self._world_observed(task, log))
+            if prox is None:
+                return
+            activo = prox["node_id"]
+            hier.mark_running(task, activo)
+            log.emit("hierarchy.node_started", node=activo,
+                     objective=prox.get("objective", "")[:120])
+        no = hier.get(task, activo)
+        if no is not None:
+            no["steps_done"] = int(no.get("steps_done", 0)) + 1
+            no.setdefault("step_refs", []).append(step.n)
+
+    def _hierarchy_fail_node(self, task: Task, *, reason: str, log: EventLog) -> None:
+        """M34.1: o nó activo falhou de forma definitiva.
+
+        Só é chamado onde a falha JÁ foi classificada como não reparável e não
+        replaneável — nunca a partir de um passo que ainda tem reparação pela
+        frente. Um nó FAILED bloqueia quem dele depende (`_dep_completion`) e
+        faz o pai fechar como FAILED (`close_parents`): é o mecanismo que já
+        existia e não tinha produtor."""
+        from . import hierarchy as hier
+        st = hier.state_if_any(task)
+        if not st:
+            return
+        nid = st.get("active", "")
+        if not nid:
+            return
+        no = hier.get(task, nid)
+        if no is None or no["status"] in ("DONE", "FAILED", "OBSOLETE"):
+            return
+        hier.mark_failed(task, nid, reason=reason)
+        log.emit("hierarchy.node_failed", node=nid, reason=reason[:160])
+        for fecho in hier.close_parents(task):
+            log.emit("hierarchy.parent_closed", node=fecho["node_id"],
+                     closed=fecho["closed"], reason=fecho["reason"][:160])
+        bloqueados = hier.blocked_set(task, world=self._world_observed(task, log))
+        if bloqueados:
+            log.emit("hierarchy.blocked", nodes=[b["node_id"] for b in bloqueados[:6]],
+                     reason=bloqueados[0]["reason"][:120])
+
     def _on_step_failure(self, task: Task, step: Step, *, spec, tctx: ToolContext, log: EventLog) -> None:
         """Missão M19: ponto único de failure intelligence — classifica,
         diagnostica (epistémico) e selecciona reparação para um Step que
@@ -1289,6 +1404,18 @@ class AgentRuntime:
         abordagem (MODIFY_PLAN/TEAM_REVIEW) chamam self._replan(), o MESMO
         mecanismo do M17 — nunca um segundo planeador."""
         from . import failure_intelligence as fi
+        from . import verification as verif
+        from .validation import is_probe_step
+        # M34.1 §7: quando a task declara, por escrito, que a condição esperada
+        # é NEGATIVA, uma SONDA falhada é a observação pedida — reparar seria
+        # apagar o resultado. Estreito de propósito: só sondas (ler, procurar,
+        # correr testes, inspeccionar media) e só com critério negativo
+        # declarado. Uma escrita falhada continua a ser uma falha, e uma task
+        # sem critério negativo não muda nada.
+        if is_probe_step(step) and verif.task_expects_negative(task):
+            log.emit("failure.expected_negative", n=step.n, tool=step.tool,
+                     detail=(step.error or "")[:160])
+            return
         outcome = fi.after_step_failure(task, step, spec=spec, tctx=tctx, config=self.config)
         if outcome.get("strategy") == "NONE":
             return
@@ -1307,6 +1434,16 @@ class AgentRuntime:
             # nesta task é, na prática, um ESCALATE com esse sinal registado
             # — nunca finge que uma equipa reviu a falha quando não reviu.
             task.context["team_force"] = True
+        if outcome.get("strategy") in ("STOP", "ESCALATE"):
+            # M34.1 §2: não há mais reparação nem replaneamento para esta causa.
+            # O nó em que o trabalho estava a decorrer FALHOU — e é isto que
+            # faltava para `mark_failed()` ter um produtor: sem ele, um nó cujo
+            # trabalho morreu ficava PENDING para sempre e ninguém que dele
+            # dependesse era bloqueado.
+            self._hierarchy_fail_node(
+                task, log=log,
+                reason=f"{outcome.get('failure_class', 'falha')} no passo {step.n} "
+                       f"({step.tool}): {outcome.get('reason', '')}"[:200])
         if outcome.get("strategy") in ("MODIFY_PLAN", "TEAM_REVIEW"):
             self._replan(task, log, trigger="repair", reason=outcome.get("reason", ""),
                          failure_class=outcome.get("failure_class", ""))
@@ -1385,6 +1522,11 @@ class AgentRuntime:
         log.emit("hierarchy.failure_localised", level=loc["level"], node=loc["node_id"],
                  failure_class=failure_class, reason=loc["reason"][:160])
         if loc["level"] == "NONE":
+            # decisão de autoridade (policy/confirmação recusada): não se
+            # replaneia à volta de uma recusa, e o nó que dependia dela não
+            # tem como avançar. FAILED com a razão real, nunca inventada.
+            self._hierarchy_fail_node(task, log=log,
+                                      reason=f"{failure_class}: {loc['reason']}"[:200])
             return {"replanned": False, "material": False, "level": "NONE",
                     "reason": loc["reason"]}
         if loc["level"] == "STEP":
@@ -1469,6 +1611,8 @@ class AgentRuntime:
         evidencia = verif.gather_evidence(task, artifact_store=self._artifact_lookup(task))
         profundidade = verif.required_depth(task)
         r = verif.verify_goal(task, criterios, evidencia, depth=profundidade["depth"])
+        r = self._escalate_verification(task, criterios, evidencia, r, log,
+                                        depth=profundidade["depth"])
         log.emit("verification.completed", status=r["status"], verified=r["verified"],
                  total=r["total"], level=r.get("level", ""), independent=r["independent"],
                  depth=profundidade["depth"])
@@ -1480,6 +1624,46 @@ class AgentRuntime:
         if r["status"] in ("FAILED", "CONFLICTING"):
             task.record_error("validation",
                               f"verificação {r['status']}: {r['reason']}")
+
+    def _escalate_verification(self, task: Task, criterios: list, evidencia: list,
+                               r: dict, log: EventLog, *, depth: str) -> dict:
+        """M34.1 §4: a SEGUNDA via de verificação do runtime — WORLD_STATE.
+
+        `should_escalate()` já dizia `next="WORLD_STATE"` e `_CRITERION_HINTS`
+        já mapeava critérios de estado para origens `world:`, mas nenhum
+        produtor existia: a escalada apontava para o vazio. Aqui observa-se o
+        estado real das entidades que o plano declarou (M11/M27) e verifica-se
+        outra vez com essa evidência junta.
+
+        Só escala quando há mesmo um critério que PEDE estado do mundo, ou
+        quando o veredicto foi UNAVAILABLE. Não é 'tentar outra vez até
+        passar': a evidência nova pode perfeitamente tornar o critério
+        FAILED, e é suposto poder."""
+        if not r.get("unverified"):
+            return r
+        from . import verification as verif
+        decisao = verif.should_escalate(r)
+        quer_mundo = [c for c in r["unverified"]
+                      if any(p.startswith("world:") for p in verif.direct_evidence(c))]
+        if not (decisao.get("next") == "WORLD_STATE" or quer_mundo):
+            if decisao.get("escalate"):
+                log.emit("verification.escalation_skipped", next=decisao.get("next", ""),
+                         reason="via não ligada ao runtime; ver LUNA-RUNTIME-CAPABILITY-CLOSURE")
+            return r
+        world = self._world_observed(task, log)
+        if world is None:
+            return r
+        novas = verif.gather_world_evidence(task, world=world)
+        if not novas:
+            log.emit("verification.escalated", via="WORLD_STATE", evidence=0,
+                     status=r["status"], reason="nenhuma entidade declarada para observar")
+            return r
+        verif.invalidate(task, reason="escalada WORLD_STATE: evidência nova",
+                         criteria=r["unverified"])
+        r2 = verif.verify_goal(task, criterios, list(evidencia) + novas, depth=depth)
+        log.emit("verification.escalated", via="WORLD_STATE", evidence=len(novas),
+                 status=r2["status"], was=r["status"], verified=r2["verified"])
+        return r2
 
     def _close_hierarchy(self, task: Task, log: EventLog) -> None:
         from . import hierarchy as hier

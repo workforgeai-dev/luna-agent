@@ -154,6 +154,11 @@ class Verification:
     criterion: str
     status: str = "INSUFFICIENT"
     level: str = "EXECUTED"
+    # M34.1: qual é a observação que SATISFAZ este critério. POSITIVE por
+    # omissão; NEGATIVE só quando o próprio critério declara que a condição
+    # esperada é negativa.
+    polarity: str = "POSITIVE"
+    polarity_reason: str = ""
     evidence: list = field(default_factory=list)
     independent: bool = False
     independent_paths: int = 0
@@ -654,6 +659,166 @@ def map_criterion(criterion: str, evidence: list) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# POLARIDADE DO CRITÉRIO (M34.1)
+# ---------------------------------------------------------------------------
+# "os testes automatizados passam" e "o teste tem de falhar e a falha tem de
+# ser reportada" são critérios com a MESMA evidência directa (`check:pytest`)
+# e conclusões OPOSTAS. Até aqui só existia uma leitura: evidência directa
+# negativa => critério falhado. Uma task cujo produto É documentar uma falha
+# terminava FAILED com o trabalho todo feito e correcto.
+#
+# A polaridade é do CRITÉRIO, nunca da task, e nunca de uma falha avulsa:
+# não existe caminho por onde "o passo falhou" se transforme em sucesso sem
+# um critério declarado a dizer, por escrito, que era isso que se esperava.
+# Sem critério negativo declarado, tudo continua exactamente como estava.
+POLARITY = ("POSITIVE", "NEGATIVE")
+
+# Métodos que PODEM observar uma condição negativa (ver verify_criterion).
+_OBSERVA_NEGATIVO = ("DETERMINISTIC", "WORLD_STATE")
+
+_NEGATIVE_CRITERION = re.compile(
+    r"(deve|tem de|ter[áa] de|é esperado que|esperado que)\s+(n[ãa]o\s+\w+|falh\w*)"
+    r"|falha\s+(esperada|conhecida|prevista)"
+    r"|resultado\s+negativo\s+esperado"
+    # radicais, não formas conjugadas: "documenta"/"documentar"/"documentado"
+    # são o mesmo pedido, e uma lista de infinitivos deixava metade de fora
+    r"|(report|document|regist|indic|descrev|sinaliz)\w*\s+(a|o|as|os|uma|um)?\s*"
+    r"(falha|falhas|erro|erros|vulnerabilidade|vulnerabilidades|aus[êe]ncia|"
+    r"ficheiro\s+corrompido)"
+    # "documenta NO RELATÓRIO que ... não abre": o complemento entre o verbo
+    # e o "que" é normal em PT, e exigir adjacência perdia o caso mais comum
+    r"|(confirm|indic|report|document|regist|descrev|mostr)\w*"
+    r"(\s+\S+){0,3}\s+que\s+(\S+\s+){0,4}(falha|falhou|falham|n[ãa]o\s+\w+)"
+    r"|detect\w*\s+(a|o|uma|um)?\s*(falha|vulnerabilidade|erro|regress[ãa]o)",
+    re.I)
+
+
+@lru_cache(maxsize=512)
+def criterion_polarity(criterion: str) -> tuple:
+    """(polaridade, razão). POSITIVE por omissão, sempre.
+
+    NEGATIVE exige linguagem EXPLÍCITA de condição negativa esperada. Não
+    basta a palavra "falha" aparecer: "corrigir a falha" continua POSITIVE,
+    porque o que se pede é que a falha deixe de existir.
+
+    Lê o texto CRU de propósito: isto também classifica pedidos do
+    utilizador, que não são critérios e não têm de passar em
+    `sanitise_criterion()` (um pedido de duas letras é legítimo). Classificar
+    não verifica nada — quem verifica continua a sanitizar."""
+    m = _NEGATIVE_CRITERION.search((criterion or "")[:_MAX_TEXT])
+    if not m:
+        return ("POSITIVE", "")
+    return ("NEGATIVE", f"condição negativa declarada: {m.group(0)[:60]}")
+
+
+def expected_negative(criterion: str) -> bool:
+    return criterion_polarity(criterion)[0] == "NEGATIVE"
+
+
+@lru_cache(maxsize=512)
+def negative_clause(text: str) -> str:
+    """A CLÁUSULA que declara a condição negativa, não o pedido inteiro.
+
+    Medido numa corrida real (§14): nomear o critério com o pedido todo
+    arrastava as pistas de evidência de tudo o que lá estivesse escrito — um
+    pedido que mencionava `calculo.py` fazia o critério exigir evidência de
+    cálculo de dados, e o veredicto saía CONFLICTING por causa de palavras
+    que nada tinham que ver com a condição esperada."""
+    m = _NEGATIVE_CRITERION.search((text or "")[:_MAX_TEXT])
+    return m.group(0).strip() if m else ""
+
+
+def task_expects_negative(task) -> list:
+    """Critérios de polaridade negativa DECLARADOS nesta task.
+
+    Lê os critérios do Executive, não a execução: é a declaração escrita que
+    autoriza ler uma observação negativa como satisfação, e nunca o contrário
+    (uma falha não se auto-declara esperada)."""
+    ctx = getattr(task, "context", None)
+    if not isinstance(ctx, dict):
+        return []
+    # leitura directa do dicionário: nunca CRIA estado do Executive numa task
+    # que não o tem, e evita depender do módulo que depende deste
+    st = ctx.get("executive") or {}
+    return [c for c in (st.get("success_criteria") or []) if expected_negative(c)]
+
+
+def satisfied_negative_origins(task) -> set:
+    """Origens cuja observação NEGATIVA já satisfez um critério negativo.
+
+    É o que permite ao runtime distinguir "o entregável está partido" de "a
+    falha observada era exactamente o produto pedido" — sem transformar
+    qualquer falha em sucesso: só entram origens de critérios que passaram
+    por `verify_criterion()` e ficaram VERIFIED."""
+    st = state_if_any(task)
+    if not st:
+        return set()
+    out = set()
+    for r in (st.get("results") or {}).values():
+        # PARTIAL conta: a pergunta aqui é "esta falha era a esperada?", não
+        # "o critério está provado ao nível exigido". Um critério negativo com
+        # UMA observação determinística fica PARTIAL quando a profundidade
+        # pede caminho independente (medido no §14, cenário A) — a observação
+        # aconteceu na mesma, e é dela que se está a falar. INSUFFICIENT não
+        # entra: aí não houve observação nenhuma.
+        if r.get("polarity") != "NEGATIVE" or r.get("status") not in ("VERIFIED", "PARTIAL"):
+            continue
+        for e in (r.get("evidence") or []):
+            if e.get("ok") is False and e.get("origin"):
+                out.add(e["origin"])
+    return out
+
+
+# M34.1 §5/§8: as QUATRO classes de desfecho que os consumidores a jusante
+# (M20, M30) têm de conseguir distinguir. Não substituem `TaskState` nem o
+# vocabulário TRUST de M20: respondem a outra pergunta — "o que a task
+# PRODUZIU", não "em que estado ficou" nem "quanto se pode aprender".
+OUTCOME_CLASS = ("SUCCESS", "EXECUTION_FAILURE", "EXPECTED_NEGATIVE_RESULT",
+                 "UNCERTAIN")
+
+
+def outcome_class(task) -> dict:
+    """Classifica o desfecho desta task numa das quatro classes.
+
+    A polaridade vem do CRITÉRIO, nunca da falha: uma task sem critério
+    negativo declarado nunca sai daqui como EXPECTED_NEGATIVE_RESULT, por
+    muitas falhas que tenha. E uma task com critério negativo cujo
+    pré-requisito rebentou antes de chegar a observar o que quer que fosse
+    sai UNCERTAIN, nunca SUCCESS: `verify_criterion()` já marca esse caso
+    INSUFFICIENT."""
+    st = state_if_any(task)
+    negativos = task_expects_negative(task)
+    if not st:
+        return {"class": "UNCERTAIN", "reason": "task sem verificação de critérios",
+                "expected_negative": bool(negativos)}
+    resultados = list((st.get("results") or {}).values())
+    if not resultados:
+        return {"class": "UNCERTAIN", "reason": "nenhum critério verificado",
+                "expected_negative": bool(negativos)}
+    estados = [r.get("status", "") for r in resultados]
+    neg_verificados = [r for r in resultados
+                       if r.get("polarity") == "NEGATIVE" and r.get("status") == "VERIFIED"]
+    if "CONFLICTING" in estados:
+        return {"class": "UNCERTAIN", "reason": "critérios em conflito",
+                "expected_negative": bool(negativos)}
+    if "FAILED" in estados:
+        return {"class": "EXECUTION_FAILURE",
+                "reason": "critério desmentido por evidência directa",
+                "expected_negative": bool(negativos)}
+    if all(e == "VERIFIED" for e in estados):
+        if neg_verificados:
+            return {"class": "EXPECTED_NEGATIVE_RESULT",
+                    "reason": f"{len(neg_verificados)} critério(s) negativo(s) observados"
+                              " e verificados",
+                    "expected_negative": True}
+        return {"class": "SUCCESS", "reason": "todos os critérios verificados",
+                "expected_negative": False}
+    return {"class": "UNCERTAIN",
+            "reason": f"critérios por provar: {sorted(set(estados) - {'VERIFIED'})}",
+            "expected_negative": bool(negativos)}
+
+
+# ---------------------------------------------------------------------------
 # Verificação de um critério
 # ---------------------------------------------------------------------------
 def verify_criterion(task, criterion: str, evidence: list, *,
@@ -676,6 +841,11 @@ def verify_criterion(task, criterion: str, evidence: list, *,
 
     v = Verification(criterion=criterio, plan_version=_plan_version(task),
                      task_id=getattr(task, "id", ""), verified_at=agora)
+    # M34.1: a polaridade é do CRITÉRIO, não do que a evidência calhou a
+    # dizer — por isso é decidida ANTES de qualquer saída antecipada. Sem
+    # isto, um critério negativo sem evidência nenhuma era registado como
+    # POSITIVE, e quem lesse o resultado (M20, M30) via a polaridade errada.
+    v.polarity, v.polarity_reason = criterion_polarity(criterio)
 
     if not mapa["expected"]:
         v.status, v.reason = "INSUFFICIENT", mapa["reason"]
@@ -687,9 +857,42 @@ def verify_criterion(task, criterion: str, evidence: list, *,
     v.evidence = relevante
     directa = mapa["direct"]
     prereq = mapa["prerequisite"]
-    positivos = [e for e in directa if e.get("ok") is True]
-    negativos = [e for e in directa if e.get("ok") is False]
+    # M34.1: "satisfaz" e "refuta" deixam de ser sinónimos de ok=True/False.
+    # Num critério de polaridade NEGATIVE, a observação que SATISFAZ é a
+    # negativa — e a positiva é que o refuta: o teste a passar quando se pedia
+    # para confirmar que falha é um critério falhado, não um sucesso.
+    satisfaz_ok = v.polarity == "POSITIVE"
+    if v.polarity == "NEGATIVE":
+        # QUEM PODE OBSERVAR UMA CONDIÇÃO NEGATIVA. Medido numa corrida real
+        # (§14, cenário A): o relatório da falha EXISTIA e os passos tinham
+        # corrido todos bem, e essas duas evidências — ambas STRUCTURAL —
+        # foram lidas como "observou-se o contrário do esperado". O critério
+        # saiu FAILED exactamente quando a task fez o que lhe pediram.
+        #
+        # Um ficheiro existir não é uma observação de que algo falha, e "os
+        # passos correram" também não. Uma afirmação de modelo muito menos
+        # (§4: nunca `model critic says OK -> COMPLETE`, e o simétrico também
+        # não). Só um verificador determinístico ou o estado real do mundo
+        # podem satisfazer OU desmentir a condição negativa; o resto desce a
+        # pré-requisito, onde continua a contar sem decidir.
+        #
+        # Um CLAIM também não observa: `evidence_from_claim()` diz se o claim
+        # está bem suportado, não se a condição que ele descreve acontece — o
+        # claim sobre um `pytest` FALHADO vem `ok=True` (está bem suportado),
+        # e contava como prova de que o teste passou. Medido: 3 conflitos
+        # fantasma sobre a mesma observação, numa corrida real.
+        def _observa(e):
+            return (e.get("method") in _OBSERVA_NEGATIVO
+                    and not str(e.get("origin", "")).startswith("claim:"))
+        observa = [e for e in directa if _observa(e)]
+        prereq = prereq + [e for e in directa if not _observa(e)]
+        directa = observa
+    positivos = [e for e in directa if e.get("ok") is satisfaz_ok]
+    negativos = [e for e in directa if e.get("ok") is (not satisfaz_ok)]
     indefinidos = [e for e in directa if e.get("ok") is None]
+    # Um pré-requisito falhado continua a impedir o critério nas duas
+    # polaridades, mas não significa o mesmo: com polaridade negativa não se
+    # chegou a OBSERVAR a condição esperada, e isso é "não sei", não "falhou".
     prereq_negativo = [e for e in prereq if e.get("ok") is False]
 
     # M29.1 — CONFLITO É CONTRADIÇÃO, NÃO DISCORDÂNCIA DE ASSUNTO.
@@ -712,7 +915,7 @@ def verify_criterion(task, criterion: str, evidence: list, *,
 
     v.independent_paths = independent_paths(directa)
     v.independent = v.independent_paths >= 2
-    v.level = _highest_level(directa)
+    v.level = _highest_level(directa, satisfying=satisfaz_ok)
 
     if v.conflicts:
         v.status = "CONFLICTING"
@@ -720,6 +923,16 @@ def verify_criterion(task, criterion: str, evidence: list, *,
     elif negativos:
         v.status = "FAILED"
         v.reason = "; ".join(e["detail"][:60] for e in negativos[:2]) or "verificação negativa"
+        if v.polarity == "NEGATIVE":
+            v.reason = ("esperava-se a condição negativa e observou-se o contrário: "
+                        + v.reason)
+    elif prereq_negativo and v.polarity == "NEGATIVE":
+        # §6: sem evidência suficiente, INSUFFICIENT — nunca SUCCESS. O
+        # pré-requisito falhado impediu que a condição esperada chegasse a ser
+        # observada, e isso não prova nem desmente o critério.
+        v.status = "INSUFFICIENT"
+        v.reason = ("condição negativa não chegou a ser observada; pré-requisito "
+                    "falhado: " + "; ".join(e["detail"][:50] for e in prereq_negativo[:2]))
     elif prereq_negativo:
         # o dependente nunca foi avaliado, mas uma condição NECESSÁRIA
         # falhou: o critério não pode estar satisfeito. É falha, não dúvida.
@@ -763,13 +976,18 @@ def verify_criterion(task, criterion: str, evidence: list, *,
     return _store(task, v)
 
 
-def _highest_level(evidence: list) -> str:
-    """O nível mais alto que a evidência POSITIVA sustenta.
+def _highest_level(evidence: list, *, satisfying: bool = True) -> str:
+    """O nível mais alto que a evidência que SATISFAZ o critério sustenta.
+
+    `satisfying=False` é o caso de polaridade negativa (M34.1): a observação
+    que prova o critério é a que falhou. O nível continua a vir do MÉTODO —
+    um `pytest` a falhar é prova determinística de que falha, exactamente com
+    a mesma força com que seria prova de que passa.
 
     Um `CROSS_CHECK` exige duas raízes de origem distintas; `INDEPENDENT`
     exige, além disso, uma delas externa (observação do mundo). Sem isso, o
     tecto é o do método mais forte."""
-    positivos = [e for e in evidence if e.get("ok") is True]
+    positivos = [e for e in evidence if e.get("ok") is satisfying]
     if not positivos:
         return "EXECUTED"
     por_metodo = {"DETERMINISTIC": "DETERMINISTIC", "STRUCTURAL": "STRUCTURAL",
@@ -837,14 +1055,23 @@ def cached(task, criterion: str, *, now: Optional[float] = None) -> Optional[dic
     return r
 
 
-def invalidate(task, *, reason: str, origin_prefix: str = "") -> list[str]:
+def invalidate(task, *, reason: str, origin_prefix: str = "",
+               criteria: Optional[list] = None) -> list[str]:
     """Invalida verificações cuja evidência dependia de uma origem que mudou.
-    Sem `origin_prefix`, invalida tudo (mudança de plano ou de scope)."""
+    Sem `origin_prefix`, invalida tudo (mudança de plano ou de scope).
+
+    `criteria` restringe aos critérios indicados: é o que a escalada precisa
+    (M34.1 §4) para reverificar COM evidência nova sem descartar o que já
+    estava provado. Sem isto, o segundo `verify_goal()` devolvia o resultado
+    em cache e a evidência nova não mudava nada."""
     st = state_if_any(task)
     if not st:
         return []
+    alvos = {criterion_key(c) for c in criteria} if criteria is not None else None
     afectados = []
     for chave, r in st["results"].items():
+        if alvos is not None and chave not in alvos:
+            continue
         if origin_prefix and not any(
                 e.get("origin", "").startswith(origin_prefix) for e in r.get("evidence", [])):
             continue
@@ -1221,6 +1448,76 @@ def explain(task, criterion: str) -> dict:
     }
 
 
+def gather_world_evidence(task, *, world, now: Optional[float] = None) -> list[dict]:
+    """M34.1: observação do ESTADO REAL das entidades que a task declarou
+    tocar, como evidência de verificação.
+
+    Porque é que isto não existia: `evidence_from_world()` estava escrito,
+    testado e documentado, e `gather_evidence()` recebia `world` só para lhe
+    fazer `del`. Consequência medida — um critério do tipo "o serviço fica
+    activo" mapeia para evidência `world:` (ver `_CRITERION_HINTS`) e NENHUM
+    produtor a gerava: o critério ficava INSUFFICIENT para sempre, e a
+    escalada que `should_escalate()` pede (`next="WORLD_STATE"`) não tinha
+    para onde ir.
+
+    As expectativas vêm das dependências REQUIRES_STATE que o próprio plano
+    declarou (`detail` é o valor esperado), nunca de adivinhação. Sem valor
+    esperado declarado, a evidência sai com `ok=None` — observou-se, não se
+    julgou."""
+    if world is None:
+        return []
+    from . import entities as wm
+    from . import hierarchy as hier
+    st = hier.state_if_any(task)
+    if not st:
+        return []
+    agora = _now(now)
+    # duas passagens: uma expectativa DECLARADA ganha sempre a uma entidade
+    # apenas referida. Numa só passagem, um nó com `entity_ref` visto antes do
+    # nó que declara `REQUIRES_STATE ... RUNNING` apagava a expectativa e a
+    # evidência saía sempre `ok=None`.
+    esperados: dict = {}
+    for no in st.get("nodes", {}).values():
+        for d in (no.get("depends_on") or []):
+            if d.get("kind") == "REQUIRES_STATE" and d.get("ref") and d.get("detail"):
+                esperados.setdefault(d["ref"], d["detail"])
+    for no in st.get("nodes", {}).values():
+        for d in (no.get("depends_on") or []):
+            if d.get("kind") == "REQUIRES_STATE" and d.get("ref"):
+                esperados.setdefault(d["ref"], "")
+        if no.get("entity_ref"):
+            esperados.setdefault(no["entity_ref"], "")
+    out = []
+    for ref, esperado in esperados.items():
+        entidade = wm.find_by_ref_or_name(world, ref)
+        if entidade is None:
+            out.append(Evidence(method="WORLD_STATE", origin=f"world:{ref}",
+                                independence=independence_class("WORLD_STATE",
+                                                                origin=f"world:{ref}"),
+                                ok=None, detail=f"{ref} não está no modelo do mundo",
+                                observed_at=agora, verifier="world_model").to_dict())
+            continue
+        # mesmo atributo que M28 lê em `_dep_state`: `state`, e `availability`
+        # quando a entidade só tem esse. Duas leituras diferentes do mesmo
+        # estado davam veredictos diferentes para a mesma entidade.
+        attrs = world.current_attributes(entidade["entity_id"])
+        atributo = "state" if attrs.get("state") else "availability"
+        if not esperado:
+            corrente = (attrs.get(atributo) or {}).get("value", "")
+            out.append(Evidence(method="WORLD_STATE",
+                                origin=f"world:{entidade['entity_id']}",
+                                independence=independence_class(
+                                    "WORLD_STATE", origin=f"world:{entidade['entity_id']}"),
+                                ok=None,
+                                detail=f"{ref} {atributo}={corrente or '?'}"
+                                       " sem valor esperado declarado",
+                                observed_at=agora, verifier="world_model").to_dict())
+            continue
+        out.append(evidence_from_world(entidade, atributo, esperado,
+                                       world=world, now=agora))
+    return out
+
+
 def gather_evidence(task, *, world=None, artifact_store=None,
                     now: Optional[float] = None) -> list[dict]:
     """Recolhe a evidência que a task JÁ produziu, na forma de verificação.
@@ -1243,5 +1540,6 @@ def gather_evidence(task, *, world=None, artifact_store=None,
             ev = evidence_from_claim(task, cid, now=agora)
             if ev is not None:
                 out.append(ev)
-    del world
+    if world is not None:
+        out.extend(gather_world_evidence(task, world=world, now=agora))
     return out

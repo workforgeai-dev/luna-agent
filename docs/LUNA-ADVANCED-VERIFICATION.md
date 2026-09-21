@@ -311,6 +311,17 @@ descreviam comportamento correcto.
 5. **`verify_criterion` não corre verificadores novos.** Consome a evidência
    que a task já produziu. `should_escalate()` diz o que faltaria procurar;
    decidir ir buscá-lo continua a ser do runtime.
+   **M34.1**: o runtime passou a decidir isso numa via — `WORLD_STATE`. A
+   escalada observa o estado real das entidades que o plano declarou e
+   reverifica com essa evidência. As outras vias (`adversarial`,
+   `differential`, `model_critic`, `team_agreement`, `cross_source`) ficam
+   library-only por decisão declarada, e a escalada regista
+   `verification.escalation_skipped` em vez de fingir que as tentou. Ver
+   [LUNA-RUNTIME-CAPABILITY-CLOSURE.md](LUNA-RUNTIME-CAPABILITY-CLOSURE.md).
+6. **A polaridade do critério (M34.1)** é lida por padrões de PT-PT. Um
+   critério negativo só pode ser satisfeito ou desmentido por evidência
+   `DETERMINISTIC` ou `WORLD_STATE`: existência de artefacto, "passos sem
+   falha" e claims não observam uma condição negativa.
 
 ## Bateria
 

@@ -356,7 +356,7 @@ preservado, 0 obsoletos, 1997 B de checkpoint.
 | **M24 Proactividade** | tasks proactivas complexas ganham estrutura; triviais não (medido: trivial não instala, complexo instala) |
 | **M25 Investigação** | descoberta → recolha → comparação → verificação → síntese, **sem planeador de investigação dedicado** |
 | **M26.1 Multimodal** | segmentar → frames/transcrição (paralelo) → cruzamento (bloqueado até ambos) |
-| **M27 World Model** | `REQUIRES_STATE` resolve por `entities.find_by_ref_or_name()`; estado desconhecido → UNKNOWN. `invalidate_by_entity()` fecha o ciclo |
+| **M27 World Model** | `REQUIRES_STATE` resolve por `entities.find_by_ref_or_name()`; estado desconhecido → UNKNOWN. Os serviços entram no store pela ponte M11→M27 quando o plano declara depender do mundo (M34.1). `invalidate_by_entity()` continua **sem produtor de runtime**: o runtime observa o mundo, não o altera |
 
 ---
 

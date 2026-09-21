@@ -30,7 +30,7 @@ directamente.
 | `interpret_memory_directive()` (Fase 23) | ✅ NOVO M14, ligado ao caminho de promoção | `memory_governance.py`, consultado em `consider_task_outcome()` |
 | `consolidate()` (dedup determinístico + conflito por confiança + expiração) | ✅ NOVO M14 | `memory_governance.py`, CLI `ai memory consolidate` |
 | Consolidação LLM (Fase 15) | ❌ PLANNED | ver Limitações |
-| `agent/executive.py::recall_memory()` (Fase 20) | ✅ NOVO M14 | consulta `MemoryStore` sem chamada LLM |
+| `agent/executive.py::recall_memory()` (Fase 20) | ✅ NOVO M14, **sem consumidor de runtime** (auditado em M34.1) | consulta `MemoryStore` sem chamada LLM; o recall do runtime é `runtime._executor_context()` via `knowledge.py` |
 | Context Compiler + freshness (Fase 21) | ❌ sem alteração — decisão explícita | ver secção própria |
 | `ai memory audit`/`consolidate` (CLI) | ✅ NOVO M14 | `agent/memory_cli.py` |
 | Extracção multi-facto por episódio (1 memória por facto distinto) | ❌ PLANNED | ver Limitações |

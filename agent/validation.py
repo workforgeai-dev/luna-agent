@@ -39,7 +39,13 @@ class Validation:
 
 
 PROBE_TOOLS = {"read_file", "grep", "list_dir", "find_files", "doc_read",
-               "data_query", "sql_validate"}
+               "data_query", "sql_validate",
+               # M34.1: inspecção de media é leitura, tal como read_file.
+               # `media_probe` a falhar num ficheiro corrompido é informação
+               # sobre esse ficheiro — era contado como defeito do entregável,
+               # e numa task cujo produto é reportar o ficheiro corrompido
+               # isso transformava o trabalho certo em falha.
+               "media_probe", "image_ocr", "image_describe"}
 
 
 def is_probe_step(step) -> bool:
@@ -234,6 +240,19 @@ def media_content_checks(task, working_directory: Path) -> list[dict]:
             d = _dentro(str(args.get("outdir", "frames")))
             if d and d.is_dir():
                 alvos.extend(sorted(d.glob("frame_*.png"))[:8])
+    # M34.1: um ficheiro que a task só LEU é entrada, não entregável. A
+    # varredura por mtime não distingue os dois, e num workspace criado
+    # imediatamente antes da task TODAS as entradas parecem recém-produzidas:
+    # medido em M34, um PNG corrompido dado de propósito para a task o
+    # reportar era verificado como "media produzido" e falhava o entregável.
+    so_lidos: set[Path] = set()
+    for s in task.steps:
+        if s.tool not in ("media_probe", "image_ocr", "image_describe", "read_file"):
+            continue
+        p = _dentro(str((s.args or {}).get("path", "")))
+        if p:
+            so_lidos.add(p)
+
     if usou_media:
         # ficheiros de media tocados DEPOIS do início da task, produzidos por
         # qualquer via. Limitado em número e a directórios de trabalho normais.
@@ -246,6 +265,8 @@ def media_content_checks(task, working_directory: Path) -> list[dict]:
                     continue
                 if ignorar & set(f.parts):
                     continue
+                if f in so_lidos and f not in alvos:
+                    continue          # entrada inspeccionada, não entregável
                 try:
                     if f.stat().st_mtime + 1 >= task.created_at and f not in alvos:
                         alvos.append(f)

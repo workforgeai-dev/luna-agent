@@ -30,9 +30,10 @@ TOTAL 380 símbolos públicos · 305 alcançáveis · 75 não alcançados
 | planeamento | `adaptive_planner.decide_strategy` | sim | 6/6 do módulo |
 | execução | `execution_controller.*` | sim | 7/7 |
 | hierarquia | `hierarchy.verify_node`, `close_parents`, `replan_subtree` | sim | 35/39 |
-| hierarquia | `hierarchy.mark_failed` | **não** | zero call sites: nenhum nó é marcado FAILED pelo runtime |
+| hierarquia | `hierarchy.mark_failed` | **não** *(fechado em M34.1)* | zero call sites nesta missão; ligado em `runtime._hierarchy_fail_node()` — ver LUNA-RUNTIME-CAPABILITY-CLOSURE.md |
 | verificação | `verification.gather_evidence`, `verify_goal` | sim | 30/42 |
-| verificação | `evidence_from_adversarial/cross_source/differential/model_critic/team_agreement/world` | **não** | as vias independentes existem e não são usadas |
+| verificação | `evidence_from_world` | **não** *(fechado em M34.1)* | ligado pela ponte M11→M27 + escalada WORLD_STATE |
+| verificação | `evidence_from_adversarial/cross_source/differential/model_critic/team_agreement` | **não** *(assim fica, por decisão)* | declarados `LIBRARY_ONLY_BY_DESIGN` em M34.1, com a razão de cada um |
 | aprendizagem | `outcome_learning.record_outcome`, `aggregate` | sim | 11/13 |
 | policy | `decision_policy.consider`, `active_choice` | sim | 22/28 |
 | policy | `decision_policy.rollback` | **não** | a reversão é chamada de dentro da monitorização, não do runtime |
@@ -159,8 +160,13 @@ Efeito medido: antes 9 erros de infraestrutura, 2 eventos de aprendizagem,
 `E_multimodal` produziu os cinco critérios `VERIFIED` e ficou `FAILED`. O
 ficheiro de 0 bytes é suposto não abrir, e reportá-lo era a tarefa; a
 verificação de conteúdo conta a falha de descodificação como "entregável
-quebrado". **Não corrigido**: mexer aqui é mexer no critério de conclusão de
-M29, e M34 não altera M29. Fica medido: FALSO FRACASSO = 1/5.
+quebrado". **Não corrigido nesta missão**: mexer aqui é mexer no critério de
+conclusão de M29, e M34 não altera M29. Fica medido: FALSO FRACASSO = 1/5.
+
+**Corrigido em M34.1**, que é a missão que foi mexer a M29: a polaridade passou
+a ser propriedade do CRITÉRIO, e uma falha declarada como esperada deixou de
+ser lida como entregável quebrado. Ver
+[LUNA-RUNTIME-CAPABILITY-CLOSURE.md](LUNA-RUNTIME-CAPABILITY-CLOSURE.md) §3.
 
 ---
 
@@ -244,10 +250,13 @@ globais, skills globais nem estado de experiências de produção; `ai_memory`,
 
 - **Uma folha só**: `hierarchy.mark_failed` não é chamado pelo runtime.
   Coberto por um teste de registo que parte no dia em que alguém o ligar.
+  **(M34.1: ligado — o teste foi invertido e passou a exigir o produtor.)**
 - **Verificação independente**: seis construtores de evidência independente
   (`adversarial`, `cross_source`, `differential`, `model_critic`,
   `team_agreement`, `world`) não têm consumidor no runtime. A verificação real
-  fica quase sempre em `CROSS_CHECK` com uma via só.
+  fica quase sempre em `CROSS_CHECK` com uma via só. **(M34.1: `world` foi
+  ligado; os outros cinco ficam library-only por decisão declarada, cada um
+  com a sua razão escrita — ver LUNA-RUNTIME-CAPABILITY-CLOSURE.md §2.3.)**
 - **Amostra**: com 5 tarefas, nem M30 nem M31 chegam a activar nada. Não houve
   rollback real nesta corrida — o mecanismo está coberto por testes e pelo
   benchmark de M30, não por uma activação vivida aqui.

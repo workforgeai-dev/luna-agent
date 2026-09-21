@@ -125,6 +125,28 @@ def classify_outcome_trust(task) -> str:
     # desfechos da optimização de decisões (`verification_insufficient > 0`
     # em `eligible_for_optimization`). Registar o que se sabe é uma pergunta;
     # promover uma policy com isso é outra.
+    # M34.1 §9: RESULTADO NEGATIVO ESPERADO NÃO É FALHA DE EXECUÇÃO.
+    # Uma task cujo produto correcto é documentar uma falha tem checks de
+    # conteúdo a falhar POR DESENHO. Traduzi-los para VERIFIED_FAILURE
+    # ensinava a M30 que a estratégia falha exactamente quando fez o que lhe
+    # pediram. Nada genérico aqui: só contam as origens de critérios de
+    # polaridade NEGATIVE que passaram por `verify_criterion()` e ficaram
+    # VERIFIED, e qualquer outro check falhado mantém as regras de sempre
+    # (§7: falhar a produzir o relatório da falha continua a ser falhar).
+    from .verification import outcome_class, satisfied_negative_origins
+    if outcome_class(task)["class"] == "EXPECTED_NEGATIVE_RESULT":
+        return "VERIFIED_SUCCESS"
+    esperadas = satisfied_negative_origins(task)
+    if esperadas:
+        content_checks = [c for c in content_checks
+                          if c.get("ok", True)
+                          or f"check:{c.get('check', '')}" not in esperadas]
+        if all(c.get("ok", True) for c in content_checks):
+            # a falha observada era exactamente a pedida, e o que sobra não
+            # está desmentido — mas também não está tudo provado (senão
+            # `outcome_class` acima já teria devolvido EXPECTED_NEGATIVE_RESULT)
+            return "VERIFIED_PARTIAL"
+
     from .verification import supports_learning, state_if_any as _vstate
     if _vstate(task):
         resultados = list(_vstate(task)["results"].values())
@@ -200,8 +222,16 @@ def build_outcome_record(task, *, trust: str) -> dict:
     latency = None
     if task.started_at and task.finished_at:
         latency = round(task.finished_at - task.started_at, 3)
+    from .verification import outcome_class as _outcome_class
+    desfecho = _outcome_class(task)
     return {
         "trust": trust,
+        # M34.1 §8: O QUE A TASK PRODUZIU, ao lado do quanto se pode aprender
+        # com ela. Campo NOVO num registo existente, sem memória nova e sem
+        # tocar em authority: sem isto, "documentou correctamente uma falha" e
+        # "falhou" chegavam a M20/M30 com a mesma forma.
+        "outcome_class": desfecho["class"],
+        "expected_negative": bool(desfecho["expected_negative"]),
         "context": context_key(task),
         # missão M30: DE QUEM é este ponto de dados, e SOB QUE POLICY foi
         # produzido. Sem `task_id`, M30 não consegue recusar contaminação

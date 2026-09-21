@@ -328,6 +328,11 @@ de `TEAM_REVIEW`: só `EVIDENCE` com `attempts>=1` o escolhe).
 
 ## Recuperação histórica (consultiva, nunca execução cega)
 
+**Sem consumidor de produção, por decisão (auditado em M34.1).** O único
+consumidor possível seria o prompt, e M19 decide reparações a partir do ESTADO
+ACTUAL por desenho. Fica `LIBRARY_ONLY_BY_DESIGN` — ver
+[LUNA-RUNTIME-CAPABILITY-CLOSURE.md](LUNA-RUNTIME-CAPABILITY-CLOSURE.md) §1.
+
 `search_similar_failures()` consulta `memory_store.search()` (LESSON/
 EPISODIC) e devolve texto truncado + fonte + confiança — nunca uma acção
 executável (sem `tool`/`args` no resultado, ver

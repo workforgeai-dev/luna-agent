@@ -99,6 +99,45 @@ def establish_goal(task, route) -> dict:
     else:
         st["goal_confidence"] = "UNKNOWN"
     st["success_criteria"] = list(_SUCCESS_CRITERIA_BY_DOMAIN.get(route.intent, _DEFAULT_SUCCESS_CRITERIA))
+    # M34.1: o PEDIDO pode declarar que a condição esperada é negativa —
+    # "confirma que o teste falha e reporta", "detecta a vulnerabilidade e
+    # documenta-a". Os critérios por domínio são positivos por construção, e
+    # sem isto uma task cujo produto É documentar uma falha nunca tinha um
+    # critério que a descrevesse: a falha esperada só podia ser lida como
+    # entregável quebrado. O critério continua a ser VERIFICADO por evidência
+    # (agent/verification.py::verify_criterion) — isto só o NOMEIA.
+    from .verification import criterion_polarity, direct_evidence, negative_clause
+    polaridade, razao = criterion_polarity(task.request)
+    if polaridade == "NEGATIVE":
+        # só a CLÁUSULA negativa: nomear o critério com o pedido inteiro faz
+        # com que ele passe a exigir evidência de tudo o que lá esteja escrito
+        criterio = ("resultado negativo esperado, observado e reportado: "
+                    + redact_secrets(negative_clause(task.request))[:160])
+        # Um conjunto de critérios não pode contradizer-se a si próprio: se o
+        # pedido declara que a observação esperada é negativa, o critério de
+        # domínio que exige a MESMA observação positiva não é do utilizador —
+        # foi atribuído pelo domínio. Sai, e fica registado que saiu.
+        conflituosos = set(direct_evidence(criterio))
+        mantidos, caidos = [], []
+        for c in st["success_criteria"]:
+            if conflituosos & set(direct_evidence(c)):
+                caidos.append(c)
+            else:
+                mantidos.append(c)
+        st["success_criteria"] = mantidos + [criterio]
+        st["criteria_dropped"] = [
+            {"criterion": c, "reason": f"contradiz a polaridade declarada no pedido ({razao})"}
+            for c in caidos]
+    elif "world:" in direct_evidence(task.request):
+        # M34.1: um pedido sobre ESTADO DO MUNDO (serviço, porta, "a correr",
+        # disponível) só se prova observando o estado real. A tabela por
+        # domínio é genérica e nunca o nomeia, e o resultado era que a via de
+        # verificação WORLD_STATE — escrita, testada e documentada — nunca
+        # tinha um critério para verificar. Quem decide se o critério se
+        # cumpre continua a ser `verify_criterion()`, contra evidência real.
+        st["success_criteria"].append(
+            "estado real observado conforme pedido: "
+            + redact_secrets(task.request.strip())[:160])
     # missão M10 Fase 9: pedido AMBÍGUO/UNKNOWN é informação em falta que
     # MATERIALMENTE afecta o resultado — marcado como open_question em vez de
     # perguntado ao utilizador de imediato. Não existe hoje um mecanismo de

@@ -19,7 +19,7 @@ agente, nem uma alteração autónoma de código/policy/permissões.
 | Gate epistémico + validação de conteúdo na criação (Fase 14 aplicado cedo) | IMPLEMENTED, TESTED |
 | Recomendação silenciosa em `runtime.py::_plan()` (contexto consultivo) | IMPLEMENTED, CONNECTED, TESTED (workload real) |
 | Retro-alimentação de desfecho (`record_skill_used_outcome`) | IMPLEMENTED, CONNECTED, TESTED |
-| Descoberta via Executive (`known_procedure_for`) | IMPLEMENTED, CONNECTED — sem consumidor de produção ainda (ver Limitações) |
+| Descoberta via Executive (`known_procedure_for`) | IMPLEMENTED, TESTED — **NÃO alcançável pelo runtime**, por decisão (ver Limitações e LUNA-RUNTIME-CAPABILITY-CLOSURE.md §1) |
 | Versionamento + rollback (`SUPERSEDED`, `deactivate`, `reject`, `forget`) | IMPLEMENTED, TESTED |
 | Observabilidade (`skill.recommended`, `skill.outcome`) | IMPLEMENTED, CONNECTED |
 | Team/Research/Security integration | CONNECTED estruturalmente (mesmo fio único, nunca caminho especial) — TESTED via workloads |
