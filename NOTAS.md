@@ -295,3 +295,28 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   diferença do comportamento anterior. Universal fish `AI_MODEL_VISION`
   continua em `qwen3-vl:30b-a3b` depois dos testes (session-scoped
   confirmado de novo).
+
+## M26 MULTIMODAL — 2026-09-21 (armadilhas não óbvias)
+
+- `modality.register_observations()` pré-carrega o índice de evidência a
+  partir de `epistemic.state(task)["evidence"]` pela proveniência
+  `(lineage_root, method, ref_id)`. **Não remover.** Sem isso, observar o
+  mesmo material numa segunda passagem cria evidência nova e a afirmação
+  passa a ter "N apoios" que são a MESMA leitura repetida. É corroboração
+  falsa fabricada internamente, e não aparece em nenhum teste de uma só
+  passagem. Mesma classe de bug que apareceu na M25 com rondas repetidas.
+- `modality.context_entries()` emite só WARM e COLD, nunca HOT.
+  `context_compiler.compile_context()` reserva HOT ao estado executivo e
+  trata *tudo o resto* como COLD (`warm if tier == "WARM" else cold`), por
+  isso emitir HOT fazia o media em análise cair ANTES das observações
+  determinísticas quando o orçamento apertasse. O foco vai na ordenação e na
+  etiqueta, não no tier.
+- `classify_failure()` tem DOIS pontos de entrada para MEDIA, de propósito:
+  cedo (antes de INFRASTRUCTURE) só para sub-tipos reconhecidos em tools de
+  media, e tarde (antes de UNKNOWN) para qualquer falha de tool de media sem
+  padrão. Palavras genéricas como "timeout" ou "demasiado grande" só contam
+  dentro de `MEDIA_TOOLS`; "moov atom not found" conta em qualquer tool.
+  Inverter esta ordem faz um `run` com timeout de rede virar MEDIA.
+- tesseract nesta máquina tem só `eng` e `osd`. OCR de português exige
+  `pacman -S tesseract-data-por`. A tool recusa explicitamente em vez de ler
+  mal, e diz o comando.
