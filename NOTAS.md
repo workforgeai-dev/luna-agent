@@ -672,13 +672,15 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   procedimento da MESMA skill com versão declarada, em vez de criar uma nova
   que supersede. Reverter tem de repor a mesma identidade, senão provenance,
   desfechos de M20 e `supersedes` passam a apontar para outra coisa.
-- **Runtime real (Ollama, estado isolado por corrida):** ciclo completo
-  observado — champion n=4/descartados=2/`verifiable_rate` 0.667, challenger
-  n=4/descartados=0/1.000, sombra CHALLENGER por `verifiable_rate`, gate 13/13,
-  SHADOW -> APPROVED -> ACTIVE, 4 tasks reais depois -> RETAIN. **Mecanismo
-  demonstrado, eficácia NÃO estabelecida estatisticamente:** o efeito do
-  procedimento fraco não aparece em todas as repetições e nessas o gate recusa,
-  que é o comportamento correcto.
+- **Runtime real (Ollama, 3 réplicas com estado e colecções isolados, 14 tasks
+  cada):** réplica 1 com 0/6 degradadas -> sombra TIE -> REJECTED por
+  `efeito_material`; réplicas 2 e 3 com 2/6 e 1/6 degradadas -> champion
+  `verifiable_rate` 0.667 e 0.833 contra 1.000 do challenger -> CHALLENGER por
+  `verifiable_rate` -> gate 13/13 -> SHADOW -> APPROVED -> ACTIVE -> 4 tasks
+  reais -> RETAIN. **Mecanismo demonstrado, eficácia NÃO estabelecida
+  estatisticamente:** o efeito do procedimento fraco sobre a verificação é real
+  mas não é determinístico, e 6 tasks por grupo não chegam para o quantificar.
+  A réplica 1 fica no relatório precisamente por isso.
 - **Armadilha da experiência:** sem fixar status/procedimento/versão da skill
   antes de cada task, o próprio M15 versiona-a a meio (caminho `VERSION`) e a
   variável independente deixa de estar fixa. M31 detecta o conflito e expira,

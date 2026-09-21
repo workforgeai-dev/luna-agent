@@ -281,7 +281,7 @@ separando o que é observação do que é aritmética:
 
 | | |
 |---|---|
-| **Observação real** | 14 tasks executadas pelo modelo local, verificação real (`py_compile` + `pytest`), registos M20 reais escritos pelo runtime |
+| **Observação real** | 14 tasks por réplica executadas pelo modelo local, verificação real (`py_compile` + `pytest`), registos M20 reais escritos pelo runtime |
 | **Controlo determinístico** | proposta, sombra, gate, activação e monitorização. Zero LLM |
 
 Variável independente: o procedimento da skill recomendada.
@@ -297,22 +297,26 @@ versão da skill. Sem isso o próprio M15 versiona a skill a meio da
 experiência e a variável independente deixa de estar fixa. É controlo, não é
 resultado.
 
+Três réplicas independentes, cada uma com colecções Qdrant e `state_root`
+próprios, 14 tasks reais cada:
+
+| Réplica | A degradadas | champion | challenger | Sombra | Gate | Pós-activação |
+|---|---|---|---|---|---|---|
+| 1 | 0/6 | n=6, vr=1.000 | n=4, vr=1.000 | TIE | **REJECTED** (`efeito_material`) | — |
+| 2 | 2/6 | n=4, descartados=2, vr=0.667 | n=4, descartados=0, vr=1.000 | CHALLENGER por `verifiable_rate` (Δ 0.333) | 13/13, AUTO | 4 tasks → **RETAIN** |
+| 3 | 1/6 | n=5, descartados=1, vr=0.833 | n=4, descartados=0, vr=1.000 | CHALLENGER por `verifiable_rate` (Δ 0.167) | 13/13, AUTO | 4 tasks → **RETAIN** |
+
+Nas réplicas 2 e 3 o percurso completo ficou registado:
+`SHADOW → APPROVED → ACTIVE`, com `causal: False` e
+`evidence_mode: OBSERVATIONAL` em todas.
+
 **Mecanismo demonstrado, eficácia não estabelecida estatisticamente.** A
-amostra é de poucas tasks por grupo e o efeito do procedimento fraco não
-aparece em todas as repetições: em parte das corridas o modelo verifica à
-mesma e a sombra dá empate, caso em que o gate recusa — que é o
-comportamento correcto, não uma falha da experiência.
-
-Numa corrida em que o efeito apareceu:
-
-```
-champion    n=4  descartados=2  verifiable_rate=0.667  correctness=1.00
-challenger  n=4  descartados=0  verifiable_rate=1.000  correctness=1.00
-sombra      CHALLENGER por verifiable_rate (delta 0.333 >= 0.10), causal=False
-gate        13/13 passadas, aprovação AUTO
-percurso    SHADOW → APPROVED → ACTIVE
-pós-activação  4 tasks reais com v2 → RETAIN
-```
+réplica 1 é a prova disso e fica no relatório: o procedimento fraco não
+degradou nada nessa corrida, a sombra deu empate e o gate recusou. Recusar
+por falta de efeito é o comportamento correcto, não uma falha da
+experiência — mas quer dizer que o efeito do procedimento sobre a
+verificação é real e **não é determinístico**, e que 6 tasks por grupo não
+chegam para o quantificar.
 
 Repare-se em `correctness=1.00` dos dois lados: a degradação provocada pelo
 procedimento fraco **não** aparece como erro, aparece como amostra que deixa
