@@ -24,6 +24,12 @@
   check de nível conteúdo. Nunca alargar PASS para tapar buracos.
 - **Um teste nunca assume que um pacote está ausente.** Sonda-se (`tests/_env.py`) e
   a razão do skip declara a categoria (NOT AVAILABLE, NOT APPLICABLE, ...).
+- **[M23.2, 2026-09-21] A LUNA vê media, não a cria.** Não existe tool de geração
+  de imagem/vídeo, nem worker remoto, nem SSH a partir do core. Percepção
+  (`image_describe`, `media_probe/convert/frames/transcribe`, VISION, STT, RAG
+  documental) é core e fica. Reactivar geração é uma decisão explícita que passa
+  por `tests/test_m23_2_media_retirement.py` — não acontece por uma env var.
+  Ver `docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`.
 
 ## Quality gates (2026-09-18, segunda parte)
 
@@ -119,7 +125,8 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   (100% das palavras contra referência)+`image_describe` (6/6 frames correctos)
   + síntese por LLM com timestamps citados correctamente. Corre 100% local no
   portátil, não precisa do UM790.
-- **Protótipo de Media Worker (NÃO produção)**: `content→dispatch→UM790
+- **[SUPERADO — M22/M23/M23.1 integraram isto, M23.2 retirou-o. Ver o
+  invariante no topo.]** **Protótipo de Media Worker (NÃO produção)**: `content→dispatch→UM790
   (sd.cpp)→artifact→laptop` provado end-to-end (24s round-trip), com defesa
   real contra injecção de shell (prompt hostil testado, não executou no
   remoto). Ver `experiments/media-worker-um790/README.md` para o desenho, a

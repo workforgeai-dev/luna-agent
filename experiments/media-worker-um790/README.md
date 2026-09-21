@@ -1,5 +1,11 @@
 # Media Worker UM790 — PROTÓTIPO (não produção)
 
+> **HISTÓRICO (2026-09-21, M23.2).** Este protótipo foi integrado em produção
+> (M22/M23/M23.1) e essa integração foi depois **retirada do core activo**. Os
+> scripts desta pasta continuam aqui como evidência de benchmark, não como
+> caminho a seguir: nada no `agent/` os chama. Ver
+> `docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`.
+
 Prova de round-trip real da arquitectura pedida na missão overnight (secção 8):
 
 ```

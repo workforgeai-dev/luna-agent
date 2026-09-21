@@ -1,5 +1,12 @@
 # LUNA Resource-Aware Routing & Distributed Local Intelligence (missão M21)
 
+> **Nota M23.2 (2026-09-21):** as referências a `agent/remote_worker.py` e ao
+> MEDIA WORKER do UM790 neste documento descrevem um plano de execução remota
+> que já **não existe no core activo** — foi retirado com a geração de media
+> (`docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`). O resto do documento (placement
+> consciente de recursos, World Model, hard constraint de memória) continua
+> válido e activo. LOCAL é hoje a única máquina de execução, sem excepção.
+
 ## O que é
 
 Uma extensão de `agent/broker.py`/`agent/world.py`/`agent/failure_intelligence.py`/

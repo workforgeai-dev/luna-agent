@@ -25,13 +25,10 @@ class AgentConfig:
     model_planner: str = field(default_factory=lambda: os.environ.get("AI_MODEL_PLANNER", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:8b"))
     model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "cy4k:latest"))  # CyberStrike Q4_K: 100% GPU, 61 tok/s @ ctx 8192. Q6_K fica manual-only (OOM-kill no load)
-    # slot MEDIA (missão §21/§38): endpoint/modelo para geração de media (image/
-    # video/audio). Por omissão vazio — media generation não tem modelo local
-    # instalado por defeito. CONTENT não tem um único slot de catálogo: cada kind
-    # (STT/IMAGE/VIDEO/TTS/3D) usa um backend próprio, ver
-    # ModelCatalog.model_name_for_content() em agent/catalog.py. Pode apontar
-    # para um backend ComfyUI no UM790 (ex.: http://um790:8188) sem tocar no core.
-    model_media: str = field(default_factory=lambda: os.environ.get("AI_MODEL_MEDIA", ""))
+    # M23.2: o slot MEDIA (AI_MODEL_MEDIA) saiu daqui com a geração de media —
+    # era o endpoint do backend gerador (ComfyUI/stable-diffusion) e nenhum call site de
+    # broker.decide() chegava a preenchê-lo. O que sobra de CONTENT resolve-se
+    # por kind em ModelCatalog.model_name_for_content() (STT local, resto RETIRED).
     # "heavy" abstrai o raciocínio pesado; por omissão = geral local. Aponta ao
     # Qwen3-30B do UM790 via AI_MODEL_HEAVY quando a ponte estiver aberta.
     model_heavy: str = field(default_factory=lambda: os.environ.get("AI_MODEL_HEAVY", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
@@ -138,25 +135,15 @@ class AgentConfig:
     # HIGH) fica fixo em agent/resources.py, não configurável.
     resource_headroom_reserve_gb: float = float(os.environ.get("AI_RESOURCE_HEADROOM_RESERVE_GB", "4"))
 
-    # --- Remote Worker Plane (missão M22): primeira execução REMOTA real da
-    # plataforma (UM790, exec_class=MEDIA). Desligado por omissão — nunca
-    # activa sozinho após deploy (brief: "keep defaults REMOTE DISABLED").
-    # Desligado: nenhuma ligação SSH, nenhum probing de worker, a tool nem
-    # sequer é registada (ver agent/runtime.py). ---
-    remote_execution_enabled: bool = field(default_factory=lambda: os.environ.get("AI_REMOTE_EXECUTION", "0") == "1")
-    remote_worker_registry_path: str = field(default_factory=lambda: os.environ.get(
-        "AI_REMOTE_WORKER_REGISTRY", str(Path.home() / "ai" / "remote_workers" / "registry.json")))
-    remote_connect_timeout: float = float(os.environ.get("AI_REMOTE_CONNECT_TIMEOUT", "10"))
-    remote_dispatch_timeout: float = float(os.environ.get("AI_REMOTE_DISPATCH_TIMEOUT", "300"))
-    # --- M23: endurecimento do worker remoto. Ledger de replay (nunca 2º
-    # ArtifactStore — só job_id+nonce+worker_id já consumidos), limiar de GC
-    # (bem acima do pior caso possível: dispatch_timeout=300s / timeout do
-    # wrapper=600s — 6h dá margem larga sem arriscar apagar um job activo) e
-    # graça de cancelamento (SIGTERM -> confirmação -> SIGKILL). ---
-    remote_ledger_path: str = field(default_factory=lambda: os.environ.get(
-        "AI_REMOTE_LEDGER", str(Path.home() / "ai" / "state" / "remote_jobs" / "consumed.json")))
-    remote_gc_max_age_s: float = float(os.environ.get("AI_REMOTE_GC_MAX_AGE_S", "21600"))
-    remote_cancel_grace_s: float = float(os.environ.get("AI_REMOTE_CANCEL_GRACE_S", "5"))
+    # --- Remote Worker Plane (M22/M23/M23.1): RETIRADO na M23.2. As sete
+    # variáveis AI_REMOTE_* (EXECUTION, WORKER_REGISTRY, CONNECT_TIMEOUT,
+    # DISPATCH_TIMEOUT, LEDGER, GC_MAX_AGE_S, CANCEL_GRACE_S) deixaram de
+    # existir com a geração de media, o único consumidor que alguma vez
+    # tiveram. Não ficam deprecated: uma flag morta que o AgentConfig ainda
+    # lê é exactamente o mecanismo por onde uma capacidade retirada volta a
+    # aparecer por acidente. Defini-las no ambiente hoje não tem efeito
+    # nenhum (tests/test_m23_2_media_retirement.py fixa esse invariante);
+    # a implementação está em 518a00c e em archive/legacy-media-generation/. ---
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---

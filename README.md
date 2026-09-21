@@ -45,14 +45,15 @@ MODELS" — visíveis, não seleccionáveis.
 ## Background jobs (media/batch)
 
 ```bash
-ai job submit "gera um vídeo de apresentação"   # devolve JOB id; chat continua livre
+ai job submit "transcreve e resume este vídeo"  # devolve JOB id; chat continua livre
 ai job list | ai job show <id> | ai job logs <id>
 ai job cancel <id> | ai job approve <id>        # aprovação de confirmações pendentes
 ```
 
 Um job É uma Task do sistema único (mesma policy/validação), executada por
-worker desanexado; media pesada vai para o MEDIA WORKER no UM790
-(`experiments/MEDIA-WORKER-UM790.md`). Catálogo de modelos: `MODEL-CATALOG.md`
+worker desanexado, sempre **local**: transcodificar, transcrever, extrair
+frames. A LUNA lê media, não a gera — a geração foi retirada do core na M23.2
+(`docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`). Catálogo de modelos: `MODEL-CATALOG.md`
 (+ `MODEL-CATALOG.json`, fonte do broker). Candidatos testam-se em
 `experiments/` antes de entrarem em produção.
 

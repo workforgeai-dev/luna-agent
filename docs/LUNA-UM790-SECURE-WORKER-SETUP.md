@@ -1,5 +1,13 @@
 # LUNA UM790 — Secure Worker Setup (missão M23)
 
+> ## ⛔ DOCUMENTO HISTÓRICO — M23.2 retirou esta capacidade
+>
+> O worker MEDIA do UM790 **não faz parte do runtime activo** desde 2026-09-21.
+> A conta `luna-media` continua a existir na máquina, sem privilégios e sem
+> consumidor; nada no core a contacta. Este runbook descreve como o worker foi
+> construído e endurecido — é referência de restauro e de threat model, não
+> instruções a aplicar hoje. Ver `docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`.
+
 Documento operacional de referência para o worker remoto UM790
 (`execution_class=MEDIA`, geração de imagem via sd.cpp). Complementa
 `docs/LUNA-REMOTE-WORKER-SECURITY.md` (threat model completo, histórico

@@ -1,6 +1,6 @@
 {
- "version": 3,
- "updated": "2026-09-19",
+ "version": 4,
+ "updated": "2026-09-21",
  "notes": [
   "Fonte única do broker para seleção por capability (agent/catalog.py).",
   "Env/AgentConfig explícitos têm SEMPRE precedência sobre este catálogo.",
@@ -13,7 +13,8 @@
   "(stable-diffusion.cpp + Vulkan) medido pela primeira vez — as entradas",
   "CONTENT-IMAGE deixam de ser 'sem backend'. TTS PT-PT deixa de ser GAP total",
   "(Piper voz tugão). Ver ~/ai/RELATORIO-OVERNIGHT-RD.md para o detalhe.",
-  "2026-09-19 (Model Refresh 2026): qwen3.8, gpt-oss:20b, qwen3-next:80b, Muse Glimmer 30B, Kimi Linear testados/avaliados para GENERAL; qwen3-vl:30b-a3b promovido a PRIMARY de VISION; Foundation-Sec-8B (Instruct+Reasoning) e WhiteRabbitNeo-V3 testados para SECURITY; CODING sem candidato viável (baseline mantido). Achado central: nesta iGPU/Vulkan, throughput correlaciona com parâmetros ACTIVOS, não totais — modelos densos (qwen3.8, qwen3-vl:32b, gemma3:27b) são 3-8x mais lentos que MoE equivalentes com a mesma qualidade."
+  "2026-09-19 (Model Refresh 2026): qwen3.8, gpt-oss:20b, qwen3-next:80b, Muse Glimmer 30B, Kimi Linear testados/avaliados para GENERAL; qwen3-vl:30b-a3b promovido a PRIMARY de VISION; Foundation-Sec-8B (Instruct+Reasoning) e WhiteRabbitNeo-V3 testados para SECURITY; CODING sem candidato viável (baseline mantido). Achado central: nesta iGPU/Vulkan, throughput correlaciona com parâmetros ACTIVOS, não totais — modelos densos (qwen3.8, qwen3-vl:32b, gemma3:27b) são 3-8x mais lentos que MoE equivalentes com a mesma qualidade.",
+  "2026-09-21 (M23.2): CONTENT-IMAGE/CONTENT-VIDEO/IMAGE-EDIT passam a RETIRED — a geração de media saiu do core activo. for_capability() nunca devolve RETIRED (nem com AI_CATALOG_ALLOW_EXPERIMENTAL=1), logo nenhum destes modelos volta ao caminho de selecção sem uma decisão explícita. VISION e CONTENT-STT ficam intactos: ver é core, gerar não."
  ],
  "models": [
   {
@@ -132,8 +133,8 @@
    "tools": [
     "stable-diffusion.cpp (build isolado ~/media/sd.cpp, -DSD_VULKAN=ON)"
    ],
-   "use": "backend de imagem real, mais leve, boa relação velocidade/qualidade para smoke tests e edições (img2img)",
-   "status": "EXPERIMENTAL",
+   "use": "backend de imagem real, mais leve, boa relação velocidade/qualidade para smoke tests e edições (img2img). RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "BENCH 2026-09-18/19 (host real, UM790 Radeon 780M gfx1103, backend vulkan0, Mesa RADV) — ver experiments/README.md e experiments/image-edit-smoke/"
   },
   {
@@ -150,8 +151,8 @@
    "tools": [
     "stable-diffusion.cpp (build isolado ~/media/sd.cpp, -DSD_VULKAN=ON)"
    ],
-   "use": "backend de imagem de maior qualidade/resolução; mais lento — usar quando 512x512 não chega",
-   "status": "EXPERIMENTAL",
+   "use": "backend de imagem de maior qualidade/resolução; mais lento — usar quando 512x512 não chega. RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "BENCH 2026-09-18 (host real, UM790 Radeon 780M gfx1103, backend vulkan0) — ver experiments/README.md"
   },
   {
@@ -169,8 +170,8 @@
    "tools": [
     "stable-diffusion.cpp (suporte confirmado PR#877, doc qwen_image_edit.md)"
    ],
-   "use": "CANDIDATO image edit pesado — testar só depois de Z-Image-Turbo e FLUX.1-Kontext-dev (mais leves, watch abaixo)",
-   "status": "EXPERIMENTAL",
+   "use": "CANDIDATO image edit pesado — testar só depois de Z-Image-Turbo e FLUX.1-Kontext-dev (mais leves, watch abaixo). RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "PROSPECT 2026-09-19: suporte sd.cpp confirmado (PR#851/#877); encoder Qwen2.5-VL-7B obrigatório eleva footprint (Q4+Q4 ~15-18GB) — NÃO testado nesta sessão (gestão de tempo)"
   },
   {
@@ -187,8 +188,8 @@
    "tools": [
     "stable-diffusion.cpp (suporte confirmado PR#1020, doc z_image.md)"
    ],
-   "use": "PRÓXIMO CANDIDATO RECOMENDADO: melhor rácio qualidade/memória/velocidade encontrado na pesquisa (6B, encoder Qwen3-4B leve, VAE FLUX.1-schnell já disponível). NÃO testado nesta sessão",
-   "status": "EXPERIMENTAL",
+   "use": "PRÓXIMO CANDIDATO RECOMENDADO: melhor rácio qualidade/memória/velocidade encontrado na pesquisa (6B, encoder Qwen3-4B leve, VAE FLUX.1-schnell já disponível). NÃO testado nesta sessão. RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "PROSPECT 2026-09-19: github.com/Tongyi-MAI/Z-Image + docs sd.cpp (PR#1020) — licença não confirmada [não verificado]"
   },
   {
@@ -206,8 +207,8 @@
    "tools": [
     "stable-diffusion.cpp"
    ],
-   "use": "CANDIDATO edição por instrução mais leve que Qwen-Image-Edit — licença BFL não-comercial, NÃO testado nesta sessão",
-   "status": "EXPERIMENTAL",
+   "use": "CANDIDATO edição por instrução mais leve que Qwen-Image-Edit — licença BFL não-comercial, NÃO testado nesta sessão. RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "PROSPECT 2026-09-19: docs/kontext.md sd.cpp + docs/flux.md"
   },
   {
@@ -224,8 +225,8 @@
    "tools": [
     "stable-diffusion.cpp"
    ],
-   "use": "CANDIDATO vídeo a testar com cautela e budget curto (§21 da missão) — plano B: AnimateDiff+ComfyUI --cpu (mais lento, só CPU, mas com relato real de utilizador em hardware sem CUDA)",
-   "status": "EXPERIMENTAL",
+   "use": "CANDIDATO vídeo a testar com cautela e budget curto (§21 da missão) — plano B: AnimateDiff+ComfyUI --cpu (mais lento, só CPU, mas com relato real de utilizador em hardware sem CUDA). RETIRADO na M23.2: geração de media fora do core activo (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)",
+   "status": "RETIRED",
    "source": "PROSPECT 2026-09-19: pesquisa dedicada (researcher agent) — ComfyUI issue #12672 (perf em ROCm datacenter, não iGPU)"
   },
   {

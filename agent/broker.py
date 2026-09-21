@@ -23,9 +23,12 @@ exec_class (NOVO, missão §22/§23):
   INTERACTIVE  chat/coding/data/docs/ops — latência importa, corre inline.
   BATCH        research/osint DEEP pesado — pode correr em background sem
                bloquear o chat.
-  MEDIA        geração imagem/vídeo/áudio — job de longa duração POR DEFINIÇÃO:
-               devolve job_id + status + progress + artifact e o chat continua
-               utilizável (fila local de jobs, agent/jobs.py).
+  MEDIA        trabalho de media de longa duração POR DEFINIÇÃO (transcodificar,
+               transcrever, extrair frames de vídeo): devolve job_id + status +
+               progress + artifact e o chat continua utilizável (fila local de
+               jobs, agent/jobs.py). M23.2: já NÃO cobre geração — essa foi
+               retirada (docs/LUNA-MEDIA-GENERATION-RETIREMENT.md); o que resta
+               é percepção/conversão, e corre sempre LOCAL.
 
 Determinístico e offline (sem LLM router): decisão ~0ms, auditável por teste.
 
@@ -35,9 +38,9 @@ separada, que recebe um `Plan` já decidido MAIS um WorldSnapshot já
 observado pelo chamador (runtime.py faz o I/O via agent/world.py::
 snapshot(), o mesmo cache/TTL de sempre) e decide se o MODELO escolhido cabe
 no headroom actual — nunca decide capability, nunca troca de placement por
-si (LOCAL continua a única máquina de execução real nesta missão: decisão
-explícita do utilizador de não ligar `experiments/media-worker-um790/` a
-`agent/` core — ver docs/LUNA-RESOURCE-AWARE-DISTRIBUTED.md, LIMITATIONS).
+si (LOCAL é a única máquina de execução real: a M23.2 retirou a geração de
+media e com ela o único worker remoto que o core alguma vez despachou —
+ver docs/LUNA-MEDIA-GENERATION-RETIREMENT.md).
 Falta de memória conhecida é HARD CONSTRAINT (nunca ultrapassada); dentro
 disso, trocar para um modelo mais leve da MESMA capability é SOFT
 PREFERENCE — nunca aplicada quando o modelo foi pinado explicitamente pelo
@@ -52,13 +55,15 @@ from .routing import Route
 
 # domínios que, em DEEP, justificam contexto maior e self-review reforçado
 _HEAVY = {"SECURITY", "OSINT", "RESEARCH", "DATA", "DOCS", "CONTENT"}
-# placement: pesquisa/indexação pesada e media generation -> candidato remote;
-# resto -> local-first. DATA/analysis local NÃO é candidate por defeito (CSV/
-# Parquet no laptop é rápido; remote só quando o dataset é grande e indicado).
+# placement: pesquisa/indexação pesada -> candidato remote; resto -> local-first.
+# DATA/analysis local NÃO é candidate por defeito (CSV/Parquet no laptop é
+# rápido; remote só quando o dataset é grande e indicado). M23.2: CONTENT saiu
+# desta preferência — era candidato remoto só por causa do MEDIA WORKER de
+# geração, que já não existe.
 _REMOTE_PREF = {"OSINT", "RESEARCH"}
 
-# exec_class por capability (missão §22): media gera jobs longos; pesquisa
-# profunda pode ir a batch; tudo o resto é interactivo.
+# exec_class por capability (missão §22): trabalho de media é job longo;
+# pesquisa profunda pode ir a batch; tudo o resto é interactivo.
 _MEDIA_CAPS = {"CONTENT"}
 _BATCH_CAPS = {"OSINT", "RESEARCH"}
 
@@ -79,13 +84,12 @@ class Plan:
                 "reason": self.reason, "exec_class": self.exec_class}
 
 
-def model_for(intent: str, *, general: str, security: str, media: str = "") -> str:
+def model_for(intent: str, *, general: str, security: str) -> str:
     """Modelo por capability. (vision já é escolhido na camada LLM por task=.)
-    CONTENT usa o slot media quando configurado; sem slot, cai no geral."""
+    M23.2: o slot `media` (AI_MODEL_MEDIA) desapareceu com a geração — era o
+    endpoint do backend gerador e nenhum call site real o preenchia."""
     if intent == "SECURITY":
         return security
-    if intent == "CONTENT" and media:
-        return media
     return general
 
 
@@ -97,8 +101,9 @@ def _count_action_verbs(text: str) -> int:
 
 
 def exec_class_for(intent: str, mode: str, surface: str = "ai") -> str:
-    """Classe de execução (missão §22). MEDIA domina BATCH: geração de vídeo é
-    sempre job; superfícies hack/osint mantêm a validação reforçada interactiva."""
+    """Classe de execução (missão §22). MEDIA domina BATCH: transcodificar/
+    transcrever um vídeo é sempre job de fundo; superfícies hack/osint mantêm a
+    validação reforçada interactiva."""
     if intent in _MEDIA_CAPS or surface in ("content", "media"):
         return "MEDIA"
     if surface in ("osint", "hack"):
@@ -109,13 +114,11 @@ def exec_class_for(intent: str, mode: str, surface: str = "ai") -> str:
 
 
 def decide(route: Route, *, general: str, security: str,
-           force_mode: str = "", surface: str = "ai", text: str = "",
-           media: str = "") -> Plan:
-    """Decide a execução. `force_mode` = 'fast' | 'deep' (flag do utilizador).
-    `media` = slot AI_MODEL_MEDIA (opcional; vazio -> general)."""
+           force_mode: str = "", surface: str = "ai", text: str = "") -> Plan:
+    """Decide a execução. `force_mode` = 'fast' | 'deep' (flag do utilizador)."""
     intent = route.intent
     caps = route.capabilities or ["GENERAL"]
-    model = model_for(intent, general=general, security=security, media=media)
+    model = model_for(intent, general=general, security=security)
 
     # --- FAST vs DEEP ---------------------------------------------------------
     if force_mode == "fast":
@@ -129,12 +132,10 @@ def decide(route: Route, *, general: str, security: str,
                           or _count_action_verbs(text) >= 2) else "FAST"
 
     # --- placement ------------------------------------------------------------
-    if intent in _MEDIA_CAPS or surface in ("content", "media"):
-        # media: UM790 MEDIA WORKER é o alvo natural (missão §12/§13) — candidato,
-        # nunca obrigatório; sem túnel degrada para LOCAL (geração fica mais lenta
-        # ou indisponível, o chat não falha).
-        placement = "REMOTE_CANDIDATE"
-    elif mode == "DEEP" and len(caps) >= 3:
+    # M23.2: CONTENT/surface content já NÃO é REMOTE_CANDIDATE. O único motivo
+    # para o ser era o MEDIA WORKER de geração (UM790), retirado; o trabalho de
+    # media que resta (ffmpeg/faster-whisper/visão) é local por natureza.
+    if mode == "DEEP" and len(caps) >= 3:
         placement = "PARALLEL_CANDIDATE"
     elif intent in _REMOTE_PREF and mode == "DEEP":
         placement = "REMOTE_CANDIDATE"
@@ -285,20 +286,6 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
         model=plan.model, requirement_class=req_class, fits=False,
         hard_blocked=True, downgraded=False,
         reason=f"{plan.model} não cabe no headroom actual ({needed_gb}GB necessários) e nenhum alternativo da mesma capability cabe")
-
-
-def remote_effective_placement(plan: Plan, gate_approved: bool) -> str:
-    """Decisão final de placement quando o Broker sugeriu REMOTE_CANDIDATE
-    (missão M22): só promove a REMOTE se o Remote Worker Gate (agent/
-    remote_worker.py::remote_worker_gate(), avaliado pelo chamador — I/O
-    sempre fora deste módulo puro) aprovou explicitamente. Caso contrário
-    fica LOCAL — nunca falha a task só por o candidato remoto não estar
-    disponível (mesma postura de degradação controlada do resto da
-    plataforma). Não cria RemoteBroker: é só mais uma função pura aqui,
-    consumindo um resultado já calculado."""
-    if plan.placement != "REMOTE_CANDIDATE":
-        return plan.placement
-    return "REMOTE" if gate_approved else "LOCAL"
 
 
 def migration_gate(task, *, destination: str = "") -> dict:

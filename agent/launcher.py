@@ -49,8 +49,9 @@ CONTEXT_LABELS = {
 # real: só definir o slot dedicado (ex.: só AI_MODEL_SECURITY) deixava
 # `_chat()` (que usa sempre task="general") a ignorar por completo um modelo
 # SECURITY escolhido explicitamente sempre que o pedido caísse no fast-path de
-# chat. Exclui AI_MODEL_MEDIA (backend de geração de media, fora do âmbito do
-# chat/agent que este launcher selecciona).
+# chat. Excluía AI_MODEL_MEDIA (backend de geração de media, fora do âmbito do
+# chat/agent que este launcher selecciona) — essa variável deixou de existir
+# na M23.2, mas o teste de regressão que a mantém fora das listas fica.
 TEXT_MODEL_ENVS = ("AI_MODEL_GENERAL", "AI_MODEL_CODING", "AI_MODEL_PLANNER",
                    "AI_MODEL_SECURITY", "AI_MODEL_HEAVY")
 

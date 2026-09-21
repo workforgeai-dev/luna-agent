@@ -1,5 +1,18 @@
 # LUNA Secure Remote Worker Plane (missão M22, endurecida em M23)
 
+> ## ⛔ DOCUMENTO HISTÓRICO — M23.2 retirou esta capacidade
+>
+> **Nada neste documento descreve o runtime activo da LUNA.** A geração de
+> media e o plano de execução remota foram retirados do core em 2026-09-21
+> (M23.2): não existe tool de geração, não existe worker remoto, o core não
+> abre SSH e as variáveis `AI_REMOTE_*` já não existem. Ver
+> `docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`.
+>
+> O documento fica por duas razões: o **threat model** e as decisões de
+> segurança aqui descritas valem para qualquer futura execução fora desta
+> máquina, e são a referência para quem quiser restaurar a implementação
+> (`518a00c` + `archive/legacy-media-generation/`). Lê-o no passado.
+
 > **M23 — SECURE WORKER HARDENING & REMOTE EXECUTION ASSURANCE**: este
 > documento foi actualizado com o resultado de M23 (conta compliance gate,
 > nonce round-trip, defesa de replay, GC remoto, cancelamento autenticado,

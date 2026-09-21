@@ -416,12 +416,25 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(cat.model_name_for("SECURITY"), "cy4k:latest")
 
     def test_experimental_gate(self):
+        # CONTENT-TTS (piper) é o veículo desde a M23.2: CONTENT-VIDEO deixou de
+        # ser EXPERIMENTAL e passou a RETIRED com a retirada da geração de media,
+        # e RETIRED nunca é servido — nem com allow_experimental. A propriedade
+        # testada é a mesma de sempre: EXPERIMENTAL só sai com a flag explícita.
         from agent.catalog import ModelCatalog
         cat = ModelCatalog()
-        self.assertIsNone(cat.model_name_for("CONTENT-VIDEO"))       # EXPERIMENTAL não serve
-        m = cat.for_capability("CONTENT-VIDEO", allow_experimental=True)
+        self.assertIsNone(cat.model_name_for("CONTENT-TTS"))         # EXPERIMENTAL não serve
+        m = cat.for_capability("CONTENT-TTS", allow_experimental=True)
         self.assertIsNotNone(m)
         self.assertEqual(m["status"], "EXPERIMENTAL")
+
+    def test_retired_generation_never_served_even_with_flag(self):
+        # M23.2: RETIRED é mais forte que EXPERIMENTAL — a flag de escape não o
+        # ressuscita. É isto que impede o catálogo de reactivar geração sozinho.
+        from agent.catalog import ModelCatalog
+        cat = ModelCatalog()
+        for cap in ("CONTENT-IMAGE", "CONTENT-VIDEO", "IMAGE-EDIT"):
+            self.assertIsNone(cat.model_name_for(cap), f"cap={cap}")
+            self.assertIsNone(cat.for_capability(cap, allow_experimental=True), f"cap={cap}")
 
     def test_corrupt_catalog_degrades(self):
         from agent.catalog import ModelCatalog
@@ -452,8 +465,8 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(ModelCatalog().model_name_for_content("stt"), "faster-whisper")
 
     def test_content_kind_experimental_returns_none_not_wrong_guess(self):
-        # image/video/tts/3d são hoje EXPERIMENTAL (sem backend) -- None é o
-        # estado honesto, não um bug a esconder.
+        # tts/3d são EXPERIMENTAL (sem backend) e image/video são RETIRED desde
+        # a M23.2 -- None é o estado honesto nos dois casos, não um bug a esconder.
         from agent.catalog import ModelCatalog
         cat = ModelCatalog()
         for kind in ("image", "video", "tts", "3d"):

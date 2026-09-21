@@ -283,12 +283,14 @@ def c_speech_tts():
 
 
 def c_image_generation():
-    return "SKIPPED", ("sem backend de geração: ComfyUI não instalado no laptop, "
-                       "sem torch/ROCm, e o MEDIA WORKER (UM790) está fora da rede"), {}
+    return "RETIRED", ("geração de imagem retirada do core na M23.2 — não é um gap "
+                       "por preencher, é uma capacidade fora de âmbito por decisão "
+                       "(docs/LUNA-MEDIA-GENERATION-RETIREMENT.md)"), {}
 
 
 def c_video_generation():
-    return "SKIPPED", "idem geração de imagem: LTX-2/HunyuanVideo exigem MEDIA WORKER ausente", {}
+    return "RETIRED", ("nunca existiu implementação e a geração saiu do âmbito na "
+                       "M23.2: VIDEO_GENERATION = NOT IMPLEMENTED / NOT ACTIVE"), {}
 
 
 def c_3d():
@@ -341,9 +343,13 @@ def c_routing_domains():
 
 
 def c_broker_exec_class():
-    r = routing.route("gera um vídeo de 5 segundos com um drone sobre a cidade")
-    plan = broker.decide(r, general="g", security="s", surface="content", text="gera um vídeo")
-    ok = plan.exec_class == "MEDIA"
+    # M23.2: MEDIA continua a ser a exec_class do trabalho de media longo
+    # (transcodificar/transcrever); o que mudou é que já não há placement
+    # remoto por trás dela.
+    r = routing.route("transcreve e resume este vídeo de 5 minutos")
+    plan = broker.decide(r, general="g", security="s", surface="content",
+                         text="transcreve e resume este vídeo")
+    ok = plan.exec_class == "MEDIA" and plan.placement == "LOCAL"
     r2 = routing.route("o que é um socket TCP?")
     plan2 = broker.decide(r2, general="g", security="s", surface="ai", text="o que é um socket TCP?")
     ok2 = plan2.exec_class == "INTERACTIVE"
@@ -502,7 +508,7 @@ CASES = [
 def main(argv: list[str]) -> int:
     alvos = set(argv)
     resultados = []
-    print("=== BATERIA NEXT-GENERATION (REAL / MOCK / SKIPPED) ===\n")
+    print("=== BATERIA NEXT-GENERATION (REAL / MOCK / SKIPPED / RETIRED) ===\n")
     for dominio, nome, fn in CASES:
         if alvos and dominio not in alvos:
             continue
@@ -510,14 +516,15 @@ def main(argv: list[str]) -> int:
             status, detalhe, metricas = fn()
         except Exception as e:                    # falha honesta, nunca escondida
             status, detalhe, metricas = "FAIL", f"{type(e).__name__}: {e}", {}
-        marca = {"REAL": "✓", "MOCK": "·", "SKIPPED": "—", "FAIL": "✗"}[status]
+        marca = {"REAL": "✓", "MOCK": "·", "SKIPPED": "—", "RETIRED": "⊘", "FAIL": "✗"}[status]
         extra = " ".join(f"{k}={v}" for k, v in metricas.items())
         print(f"  [{status:7}] {marca} {dominio:12} {nome:38} {detalhe} {extra}".rstrip())
         resultados.append({"dominio": dominio, "caso": nome, "status": status,
                            "detalhe": detalhe, "metricas": metricas})
     cont = {s: sum(1 for r in resultados if r["status"] == s)
-            for s in ("REAL", "MOCK", "SKIPPED", "FAIL")}
-    print(f"\n  REAL {cont['REAL']} · MOCK {cont['MOCK']} · SKIPPED {cont['SKIPPED']} · FAIL {cont['FAIL']}")
+            for s in ("REAL", "MOCK", "SKIPPED", "RETIRED", "FAIL")}
+    print(f"\n  REAL {cont['REAL']} · MOCK {cont['MOCK']} · SKIPPED {cont['SKIPPED']} · "
+          f"RETIRED {cont['RETIRED']} · FAIL {cont['FAIL']}")
     dest = AgentConfig().state_root / "next_generation_benchmark.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps({"quando": time.strftime("%Y-%m-%dT%H:%M:%S"),
