@@ -470,3 +470,50 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
 - **Compatibilidade por ausência de estado.** Sem critérios declarados nada é
   criado, `verification_completion()` devolve None e tudo se comporta como
   antes de M29. Baseline 1900 -> 2043 testes, zero regressões.
+
+## M30 — Auto-optimização controlada de decisões
+
+- **M20 vs M30, a distinção que justifica o módulo existir:** M20 aprende
+  padrões e ajusta a decisão do momento, recalculando tudo em cada task — nada
+  fica decidido. M30 converte padrões suficientemente suportados em POLICIES
+  versionadas, avaliadas contra um champion, activadas por um gate
+  determinístico e reversíveis. Reusa `aggregate()` e `wilson_interval()` de
+  M20; não cria segunda memória, segunda estatística nem segundo store.
+- **TRÊS DIMENSÕES, não nove:** `team_mode`, `skill_action`,
+  `verification_level`. Fora: model/placement (soberania do Broker),
+  planning_depth (só agora persistido, sem histórico), repair_strategy (M19
+  decide por classe de falha diagnosticada, evidência mais forte que frequência).
+- **UTILIDADE LEXICOGRÁFICA, nunca soma ponderada.** A comparação pára na
+  primeira dimensão com diferença material, e a ordem é correctness ->
+  verification_integrity -> reliability -> efficiency. Com PESOS bastaria ser
+  suficientemente mais rápido para COMPRAR um pouco de incorrecção; com ordem
+  léxica, um caminho 10x mais rápido e errado perde e a comparação nem chega a
+  olhar para a velocidade.
+- **BASELINE DECLARADO, nunca inferido de "quem tem mais amostra".** Com
+  amostras empatadas, inferir escolhia o champion por ordem de dicionário, e um
+  champion arbitrário torna a comparação inteira arbitrária — a dimensão
+  skill_action nunca gerava candidata por causa disso (achado da bateria).
+- **Correcção a M29/M20 que a validação com modelo real expôs:** a integração
+  M29->M20 traduzia QUALQUER verificação falhada para UNVERIFIED, porque
+  `supports_learning()` a recusa. Mas o efeito era que M30 só via sucessos, a
+  taxa de sucesso de qualquer escolha tendia para 100% e a comparação
+  champion/challenger perdia o sinal todo. Uma falha VERIFICADA é conhecimento
+  verificado: volta a ser VERIFIED_FAILURE para M20/M30, e continua a NÃO
+  reforçar memória nem skills (M14/M15), que é uma pergunta diferente.
+- **ANTI-CIRCULARIDADE em três camadas:** `policy_version` no registo marca sob
+  que policy cada desfecho nasceu; o predicado `nao_autojustificada` exige
+  observações do champion com que comparar; `tasks_distintas >= 4` recusa uma
+  amostra que é uma task repetida. Sem isto, uma policy provava-se a si própria.
+- **BUG DE M29 CONFIRMADO E NÃO CORRIGIDO AQUI:** um critério que mapeia para
+  vários verificadores trata discordância entre eles como CONFLICTING mesmo
+  quando medem propriedades diferentes — `py_compile` a passar com `pytest` a
+  falhar dá CONFLICTING quando FAILED seria preciso. Não corrigido porque o
+  briefing de M30 proíbe alterar semântica de verificação, e mudar a regra de
+  conflito sem bateria adversarial dedicada seria a pressa que M29 existe para
+  desencorajar. Efeito: reduz a sensibilidade de M30 na direcção conservadora.
+  PRIMEIRA PRIORIDADE DA MISSÃO SEGUINTE.
+- **Excluir não-elegíveis enviesa o baseline para cima** (remove falhas da
+  amostra). Simétrico entre champion e challenger e conservador, mas real e
+  não compensado.
+- Compatibilidade por ausência: `policy_store=None` reproduz o pré-M30 linha a
+  linha. Baseline 1900 -> 2169 testes, zero regressões.

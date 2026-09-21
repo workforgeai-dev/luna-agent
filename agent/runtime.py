@@ -198,7 +198,8 @@ class AgentRuntime:
                 from .adaptive_planner import decide_strategy
                 planning = decide_strategy(task, route=self._exec_route, broker_plan=_plan,
                                            config=self.config, skill_registry=self.skill_registry,
-                                           memory_store=self.memory_store)
+                                           memory_store=self.memory_store,
+                                           policy_store=self._policy_store())
                 task.context["planning"] = planning.to_dict()
                 task.context["team_mode"] = 1 if planning.team_mode else 0
                 log.emit("planning.decided", strategy=planning.strategy, complexity=planning.complexity,
@@ -404,6 +405,12 @@ class AgentRuntime:
                          strategy=outcome["record"].get("strategy", ""))
                 if outcome["trust"] == "CONFLICTING":
                     log.emit("learning.conflict", task_id=task.id)
+                # M30: o desfecho verificado fecha o ciclo. Alimenta as
+                # policies que influenciaram esta task (monitorização
+                # pós-activação, com rollback se houver regressão) e, quando
+                # há evidência nova suficiente, propõe candidatas para a
+                # próxima decisão. Determinístico: zero chamadas de modelo.
+                self._decision_policy(task, outcome["record"], log)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused"}.get(task.status, "failed"
@@ -1041,6 +1048,58 @@ class AgentRuntime:
             self.progress("modality", observations=len(obs), claims=len(claims))
         except Exception as e:  # noqa: BLE001 - evidência multimodal nunca derruba uma task
             log.emit("modality.failed", n=step_n, error=f"{type(e).__name__}: {e}"[:200])
+
+    def _policy_store(self):
+        """PolicyStore de M30, ou None quando o estado não é acessível.
+
+        None é o caminho seguro e é literalmente o comportamento pré-M30: sem
+        policies, `decide_strategy()` decide como decidia. Uma falha a abrir o
+        ficheiro nunca pode derrubar uma task — o custo de não optimizar é
+        zero, o de rebentar seria a task toda."""
+        if getattr(self, "_policy_store_cache", None) is not None:
+            return self._policy_store_cache
+        try:
+            from .decision_policy import store_for
+            self._policy_store_cache = store_for(self.config)
+        except Exception:  # noqa: BLE001 - nunca derruba a task
+            self._policy_store_cache = None
+        return self._policy_store_cache
+
+    def _decision_policy(self, task: Task, record: dict, log: EventLog) -> None:
+        """M30: fecha o ciclo DECIDIR -> VERIFICAR -> APRENDER -> DECIDIR.
+
+        Duas coisas, por esta ordem: primeiro a monitorização das policies
+        ACTIVAS contra este desfecho (uma policy que se porta pior do que
+        prometeu é revertida aqui), depois a proposta de candidatas novas.
+        Propor antes de monitorizar deixaria uma policy em regressão a gerar
+        descendência."""
+        from . import decision_policy as dp
+        store = self._policy_store()
+        if store is None:
+            return
+        try:
+            for accao in dp.observe_outcome(store, record):
+                log.emit("policy.monitor", policy=accao["policy_id"],
+                         action=accao["action"], reason=accao.get("reason", "")[:160])
+                if accao["action"] == "ROLLED_BACK":
+                    log.emit("policy.rolled_back", policy=accao["policy_id"],
+                             observed=accao.get("observed"), expected=accao.get("expected"))
+            if not dp.eligible_for_optimization(record) or self.memory_store is None:
+                return
+            ctx = record.get("context") or {}
+            if not ctx.get("domain"):
+                return
+            candidatas = dp.propose_all(self.memory_store, task.project or "",
+                                        contexts=[ctx], config=self.config, store=store)
+            for c in candidatas:
+                if store.get(c.policy_id) is not None:
+                    continue        # já proposta: não se volta a julgar o mesmo
+                r = dp.consider(c, store, self.memory_store, task.project or "",
+                                config=self.config)
+                log.emit("policy.candidate", policy=c.policy_id, dimension=c.dimension,
+                         status=r["status"], reason=r["gate"]["reason"][:160])
+        except Exception as e:  # noqa: BLE001 - optimização nunca derruba a task
+            log.emit("policy.failed", error=f"{type(e).__name__}: {e}")
 
     def _artifact_lookup(self, task: Task):
         """ArtifactStore do projecto da task, se houver. É a MESMA store do

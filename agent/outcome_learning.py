@@ -94,14 +94,25 @@ def classify_outcome_trust(task) -> str:
     # não reforça memória (M14) nem skills (M15) — e nenhuma skill é reforçada
     # porque um modelo achou que o resultado parecia correcto. Sem verificação
     # nesta task, a classificação segue exactamente as regras de sempre.
+    #
+    # Missão M30: uma FALHA VERIFICADA é conhecimento verificado, e tem de o
+    # continuar a ser aqui. `supports_learning()` recusa reforçar memória e
+    # skills com ela, e faz bem; mas traduzi-la para UNVERIFIED escondia-a
+    # também da aprendizagem de PADRÕES, e o efeito medido era grave: M30
+    # passava a ver só sucessos, a taxa de sucesso de qualquer escolha tendia
+    # para 100% e a comparação champion/challenger perdia o sinal todo.
+    # Saber que falhou, com evidência determinística, é tão útil para escolher
+    # uma estratégia como saber que passou.
     from .verification import supports_learning, state_if_any as _vstate
     if _vstate(task):
+        resultados = list(_vstate(task)["results"].values())
         pode, _porque = supports_learning(task)
         if not pode:
-            resultados = list(_vstate(task)["results"].values())
             if any(r["status"] == "CONFLICTING" for r in resultados):
                 return "CONFLICTING"
-            return "UNVERIFIED"
+            if any(r["status"] == "FAILED" for r in resultados):
+                return "VERIFIED_FAILURE"
+            return "UNVERIFIED"        # INSUFFICIENT/STALE: não se sabe
 
     if verdict == "PASS" and content_checks and all(c.get("ok", True) for c in content_checks):
         return "VERIFIED_SUCCESS"
@@ -166,7 +177,17 @@ def build_outcome_record(task, *, trust: str) -> dict:
     return {
         "trust": trust,
         "context": context_key(task),
+        # missão M30: DE QUEM é este ponto de dados, e SOB QUE POLICY foi
+        # produzido. Sem `task_id`, M30 não consegue recusar contaminação
+        # entre tasks; sem `policy_version`, uma policy podia justificar-se
+        # com os desfechos que ela própria gerou — a auto-justificação que a
+        # missão proíbe. Registos anteriores a M30 não têm as chaves e são
+        # lidos como task desconhecida / policy 0, nunca como confirmação.
+        "task_id": getattr(task, "id", ""),
+        "policy_version": int((task.context.get("decision_policy") or {}).get("version", 0))
+                          if isinstance(task.context, dict) else 0,
         "strategy": planning.get("strategy", ""),
+        "planning_depth": planning.get("planning_depth", ""),
         "team_mode": bool(planning.get("team_mode", False)),
         "skill_id": planning.get("skill_id", ""),
         "skill_action": planning.get("skill_action", ""),
@@ -295,18 +316,35 @@ def gate_state(n: int, ci_width: float, *, min_samples: int) -> str:
 # perfeitamente adequada — SQL-style GROUP BY nativo seria complexidade sem
 # benefício mensurável aqui (documentado, não assumido).
 # ---------------------------------------------------------------------------
-def aggregate(store, project_id: str, *, filters: dict, config) -> dict:
+def aggregate(store, project_id: str, *, filters: dict, config,
+              eligible=None, metrics=()) -> dict:
     """`filters` casa contra `meta` E `meta["context"]` (achatado): p.ex.
     {"strategy": "TEAM", "domain": "RESEARCH"} — "domain" resolve para
     meta["context"]["domain"]. Devolve SEMPRE estrutura completa (n,
-    sucessos, taxa, intervalo, gate) — nunca um escalar solto."""
+    sucessos, taxa, intervalo, gate) — nunca um escalar solto.
+
+    Missão M30 (aditivo, ambos omissos = comportamento idêntico ao pré-M30):
+    `eligible` é um predicado sobre o registo que descarta desfechos não
+    elegíveis para optimização (ver agent/decision_policy.py::
+    eligible_for_optimization) — está AQUI, e não num segundo agregador,
+    porque duas estatísticas paralelas divergiriam. `metrics` nomeia campos
+    numéricos a somar como média, para que a função de utilidade
+    multidimensional saia do MESMO varrimento e da MESMA amostra que a taxa
+    de sucesso."""
     if store is None:
         return {"n": 0, "successes": 0, "success_rate": 0.0, "ci": (0.0, 1.0),
-               "ci_width": 1.0, "gate": "INSUFFICIENT_DATA", "filters": filters}
+               "ci_width": 1.0, "gate": "INSUFFICIENT_DATA", "filters": filters,
+               "metrics": {}, "task_ids": [], "policy_versions": []}
     items = store.list(project_id, type="OUTCOME", limit=_MAX_OUTCOMES_SCANNED)
     n, successes, partial, failures = 0, 0, 0, 0
+    somas: dict[str, float] = {m: 0.0 for m in metrics}
+    contas: dict[str, int] = {m: 0 for m in metrics}
+    task_ids: list[str] = []
+    versoes: set = set()
     for it in items:
         meta = it.get("meta") or {}
+        if eligible is not None and not eligible(meta):
+            continue
         # achatado: filtros podem nomear tanto um campo de topo
         # (strategy/skill_id/team_mode/...) como uma dimensão de contexto
         # (domain/complexity/ambiguous, guardadas em meta["context"]) —
@@ -327,13 +365,25 @@ def aggregate(store, project_id: str, *, filters: dict, config) -> dict:
             partial += 1
         elif trust == "VERIFIED_FAILURE":
             failures += 1
+        if meta.get("task_id"):
+            task_ids.append(meta["task_id"])
+        versoes.add(int(meta.get("policy_version", 0) or 0))
+        for m in metrics:
+            v = meta.get(m)
+            if isinstance(v, bool):
+                v = 1.0 if v else 0.0
+            if isinstance(v, (int, float)):
+                somas[m] += float(v)
+                contas[m] += 1
     min_samples = getattr(config, "outcome_learning_min_samples", 5)
     rate = successes / n if n else 0.0
     lo, hi = wilson_interval(successes, n)
     return {"n": n, "successes": successes, "partial": partial, "failures": failures,
            "success_rate": round(rate, 3), "ci": (round(lo, 3), round(hi, 3)),
            "ci_width": round(hi - lo, 3), "gate": gate_state(n, hi - lo, min_samples=min_samples),
-           "filters": filters}
+           "filters": filters,
+           "metrics": {m: round(somas[m] / contas[m], 4) for m in metrics if contas[m]},
+           "task_ids": task_ids, "policy_versions": sorted(versoes)}
 
 
 def classify_effect_claim(with_profile: dict, without_profile: dict, *, min_effect: float) -> str:

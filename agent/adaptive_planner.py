@@ -61,6 +61,12 @@ class PlanningDecision:
     # completa devolvida por agent/outcome_learning.py::explain()/
     # team_learning_adjustment()/skill_learning_adjustment().
     learning_adjustment: dict = field(default_factory=dict)
+    # missão M30: que policies de decisão ACTIVAS influenciaram esta decisão,
+    # com o id, a versão, o scope e a amostra que as sustenta. {} quando
+    # `policy_store` não foi passado (idêntico ao pré-M30) ou quando nenhuma
+    # policy activa se aplicava. Nunca um booleano "foi optimizado": a
+    # pergunta útil é QUAL decisão mudou, com que evidência e desde quando.
+    policy: dict = field(default_factory=dict)
     # missão M26: que modalidades a task exige, quais estão extraíveis nesta
     # máquina e quais estão BLOCKED. Estrutura completa de
     # agent/modality.py::modality_plan() — nunca um booleano "é multimodal",
@@ -228,7 +234,7 @@ def _decide_team(task, *, route, broker_plan, complexity: str, ambiguous: bool,
 
 
 def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
-                    memory_store=None) -> PlanningDecision:
+                    memory_store=None, policy_store=None) -> PlanningDecision:
     """Ponto único de decisão — chamado uma vez por task em AgentRuntime.run(),
     ANTES do branch team_mode (agent/runtime.py). Escreve o resultado em
     task.context['planning'] (mesma convenção de task.context['executive']/
@@ -310,15 +316,70 @@ def decide_strategy(task, *, route, broker_plan, config, skill_registry=None,
         rationale.append("verificação STRICT: evidência perceptual precisa de confirmação")
 
     learning_adjustment = {k: v for k, v in {"team": team_learning, "skill": skill_learning}.items() if v}
+    verification_level = "STRICT" if (complexity == "COMPLEX" or perceptual
+                                      or route.intent in _EVIDENCE_DOMAINS) else "STANDARD"
+
+    # missão M30: consulta às policies de decisão ACTIVAS. Aditivo e
+    # conservador, exactamente como M20: `policy_store=None` reproduz o
+    # comportamento pré-M30 linha a linha.
+    #
+    # A recomendação aplica-se SÓ onde o baseline automático decidiu. Um
+    # override explícito do utilizador (--single/--team) já venceu acima e
+    # continua a vencer; uma modalidade perceptual ou um domínio de evidência
+    # que exigem STRICT nunca são baixados por histórico, porque a razão para
+    # verificar mais não é estatística, é estrutural. Uma policy aprendida
+    # NUNCA sobe a autoridade de nada: o que sai daqui continua sujeito a
+    # PolicyEngine, Broker e ToolSpec como antes de M30 existir.
+    policy_applied = {}
+    if policy_store is not None:
+        from .decision_policy import consult as _consult
+        contexto = {"domain": route.intent, "complexity": complexity,
+                    "ambiguous": bool(ambiguous)}
+        for dim, rec in _consult(policy_store, task, context=contexto).items():
+            if not rec.get("applied"):
+                rationale.append(f"policy {dim} não aplicada: {rec.get('blocked_reason', '')}")
+                continue
+            if dim == "team_mode" and not (explicit_single or team_force):
+                team_mode = bool(rec["choice"])
+                policy_applied[dim] = rec
+            elif dim == "skill_action" and skill_action in ("ADOPT", "BASELINE"):
+                skill_action = rec["choice"]
+                policy_applied[dim] = rec
+            elif dim == "verification_level" and verification_level == "STANDARD":
+                # só SOBE. Baixar verificação por histórico seria deixar a
+                # optimização decidir quanta prova é precisa, e não é dela.
+                if rec["choice"] == "STRICT":
+                    verification_level = "STRICT"
+                    policy_applied[dim] = rec
+        for dim, rec in policy_applied.items():
+            rationale.append(f"policy v{rec['version']} {dim}={rec['choice']} "
+                             f"(scope={rec['scope']}, n={rec['n']})")
+        if policy_applied and isinstance(task.context, dict):
+            task.context["decision_policy"] = {
+                "version": max(r["version"] for r in policy_applied.values()),
+                "applied": {d: r["policy_id"] for d, r in policy_applied.items()}}
+        # a estratégia é recalculada depois da policy: aplicar uma
+        # recomendação a team_mode/skill_action e deixar a strategy antiga
+        # produziria um plano incoerente com a própria decisão
+        if skill_action in ("ADOPT", "ADAPT", "BASELINE"):
+            strategy = "TEAM_WITH_SKILL" if team_mode else "SKILL_REUSE"
+        elif evidence_requirement == "GATHER":
+            strategy = "RESEARCH_FIRST"
+        elif team_mode:
+            strategy = "TEAM"
+        elif complexity == "LIGHT" and not ambiguous:
+            strategy = "DIRECT"
+        else:
+            strategy = "PLAN"
+
     decision = PlanningDecision(
         modality=modality,
         strategy=strategy, planning_depth=depth, complexity=complexity, team_mode=team_mode,
         skill_id=(skill or {}).get("skill_id", ""), skill_action=skill_action,
         evidence_requirement=evidence_requirement,
-        verification_level="STRICT" if (complexity == "COMPLEX" or perceptual
-                                        or route.intent in _EVIDENCE_DOMAINS)
-                           else "STANDARD",
-        rationale=rationale, signals=signals, learning_adjustment=learning_adjustment)
+        verification_level=verification_level,
+        rationale=rationale, signals=signals, learning_adjustment=learning_adjustment,
+        policy=policy_applied)
     return decision
 
 

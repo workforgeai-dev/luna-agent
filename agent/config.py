@@ -222,6 +222,17 @@ class AgentConfig:
         return self.state_root / "world" / "entities.json"
 
     @property
+    def decision_policy_path(self) -> Path:
+        """M30: policies de decisão versionadas, com o histórico completo de
+        candidatas, activações e reversões. Um JSON atómico dentro do
+        state_root, pelas mesmas razões de world_model_path/watch_store_path.
+
+        Não é uma segunda memória de desfechos: os desfechos continuam no
+        MemoryStore de M20 e isto guarda apenas as DECISÕES tomadas sobre
+        eles, com referência às tasks que as sustentam."""
+        return self.state_root / "policies" / "decisions.json"
+
+    @property
     def projects_dir(self) -> Path:
         # raiz dos workspaces por projeto (artefactos + metadata). NÃO duplica
         # tasks/logs (globais por id) nem memória (Qdrant) nem manifestos de documentos.
