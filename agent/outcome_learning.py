@@ -89,6 +89,20 @@ def classify_outcome_trust(task) -> str:
     if claim_status == "CONFLICTING":
         return "CONFLICTING"
 
+    # missão M29: DESFECHOS NÃO VERIFICADOS NÃO SÃO EVIDÊNCIA DE APRENDIZAGEM.
+    # Um veredicto PASS com os critérios de sucesso em conflito ou por provar
+    # não reforça memória (M14) nem skills (M15) — e nenhuma skill é reforçada
+    # porque um modelo achou que o resultado parecia correcto. Sem verificação
+    # nesta task, a classificação segue exactamente as regras de sempre.
+    from .verification import supports_learning, state_if_any as _vstate
+    if _vstate(task):
+        pode, _porque = supports_learning(task)
+        if not pode:
+            resultados = list(_vstate(task)["results"].values())
+            if any(r["status"] == "CONFLICTING" for r in resultados):
+                return "CONFLICTING"
+            return "UNVERIFIED"
+
     if verdict == "PASS" and content_checks and all(c.get("ok", True) for c in content_checks):
         return "VERIFIED_SUCCESS"
     if verdict == "FAIL" and any(not c.get("ok", True) for c in content_checks):
@@ -190,6 +204,12 @@ def build_outcome_record(task, *, trust: str) -> dict:
         # os campos entram no MESMO registo e são agregados pelo MESMO
         # mecanismo de sempre. Chave `hierarchical=False` nas tasks planas.
         **_hierarchy_fields(task),
+        # missão M29: com que PROFUNDIDADE se verificou, com que resultado, e
+        # se houve algum caminho de evidência independente. É o que permite a
+        # M20 responder "que estratégias de verificação apanham de facto erros?"
+        # — e, ao contar VERIFIED vs INSUFFICIENT, medir falso sucesso em vez
+        # de o inferir. Chave `verification_used=False` nas tasks sem critérios.
+        **_verification_fields(task),
         "ts": time.time(),
     }
 
@@ -197,6 +217,11 @@ def build_outcome_record(task, *, trust: str) -> dict:
 def _hierarchy_fields(task) -> dict:
     from . import hierarchy as hier
     return hier.outcome_fields(task)
+
+
+def _verification_fields(task) -> dict:
+    from . import verification as verif
+    return verif.outcome_fields(task)
 
 
 # ---------------------------------------------------------------------------

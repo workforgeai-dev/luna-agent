@@ -1209,6 +1209,7 @@ class AgentRuntime:
             for check in v.checks:
                 claim_from_validation(task, check,
                                       subject=f"{task.request} — {check.get('check', '')}")
+        self._verify_criteria(task, log)
         # M28: com a validação feita há finalmente evidência para fechar nós.
         # FILHOS COMPLETOS != PAI COMPLETO: `close_parents()` exige filhos
         # VERIFICADOS e o critério PRÓPRIO do subobjectivo satisfeito — um
@@ -1217,6 +1218,39 @@ class AgentRuntime:
         from . import hierarchy as hier
         if hier.state_if_any(task):
             self._close_hierarchy(task, log)
+
+    def _verify_criteria(self, task: Task, log: EventLog) -> None:
+        """M29: EXECUÇÃO BEM SUCEDIDA != TAREFA BEM SUCEDIDA.
+
+        Os `success_criteria` que o Executive declara à partida eram, até
+        aqui, texto que ninguém verificava: um veredicto EXECUTED chegava a
+        completion_state COMPLETE com os critérios por provar. Aqui cada
+        critério é ligado à evidência que o prova — e um critério sem
+        evidência fica INSUFFICIENT em vez de passar em silêncio.
+
+        Só corre quando há critérios declarados: uma task sem objectivo
+        formal segue exactamente o caminho de sempre."""
+        if not isinstance(task.context, dict) or "executive" not in task.context:
+            return
+        from . import verification as verif
+        from .executive import state as exec_state
+        criterios = [c for c in (exec_state(task).get("success_criteria") or []) if str(c).strip()]
+        if not criterios:
+            return
+        evidencia = verif.gather_evidence(task, artifact_store=self._artifact_lookup(task))
+        profundidade = verif.required_depth(task)
+        r = verif.verify_goal(task, criterios, evidencia, depth=profundidade["depth"])
+        log.emit("verification.completed", status=r["status"], verified=r["verified"],
+                 total=r["total"], level=r.get("level", ""), independent=r["independent"],
+                 depth=profundidade["depth"])
+        if r["unverified"]:
+            log.emit("verification.unverified",
+                     criterios=[c[:80] for c in r["unverified"][:4]])
+        # M19: uma verificação que FALHA ou entra em CONFLITO é um modo de
+        # falha próprio, não um sucesso com uma nota de rodapé.
+        if r["status"] in ("FAILED", "CONFLICTING"):
+            task.record_error("validation",
+                              f"verificação {r['status']}: {r['reason']}")
 
     def _close_hierarchy(self, task: Task, log: EventLog) -> None:
         from . import hierarchy as hier
@@ -1301,6 +1335,14 @@ class AgentRuntime:
                         "detail": f"reparação após {verdict} ({len(task.steps) - n0} passo(s))"}],
                       "limitations": v2.to_dict()["limitations"]}
             task.validation = merged
+            # M29: a reparação mudou o estado, logo a verificação anterior
+            # deixou de valer. `record_plan_version()` acima já incrementou o
+            # plano, o que marca os resultados guardados como obsoletos; sem
+            # re-verificar aqui, o fecho da task leria uma verificação que já
+            # não descreve o que existe — e verificação obsoleta não se usa.
+            from . import verification as verif
+            verif.invalidate(task, reason=f"reparação de self-review após {verdict}")
+            self._verify_criteria(task, log)
             log.emit("review.completed", verdict=v2.verdict,
                      repair_steps=len(task.steps) - n0)
 

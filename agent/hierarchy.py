@@ -940,20 +940,19 @@ def _own_criteria_met(task, no: dict) -> dict:
     criterios = [c for c in (no.get("success_criteria") or []) if c.strip()]
     if not criterios:
         return {"met": False, "reason": "sem critério declarado"}
-    validation = getattr(task, "validation", None) or {}
-    checks = validation.get("checks", []) if isinstance(validation, dict) else []
-    conteudo_ok = [c for c in checks if c.get("ok") and c.get("level") == "content"]
-    if conteudo_ok:
-        return {"met": True, "reason": f"{len(conteudo_ok)} verificação(ões) de conteúdo passou"}
-    if isinstance(getattr(task, "context", None), dict):
-        from . import epistemic
-        est = epistemic.state(task)
-        for criterio in criterios:
-            claim = epistemic.find_claim(task, subject=criterio)
-            if claim is not None and epistemic.evaluate_claim(
-                    task, claim["id"])["status"] in ("FACT", "EVIDENCE_SUPPORTED"):
-                return {"met": True, "reason": f"claim verificado: {criterio[:60]}"}
-        del est
+    # missão M29: esta função tinha a sua própria noção de "critério
+    # satisfeito" — qualquer verificação de conteúdo a passar satisfazia
+    # QUALQUER critério, mesmo um que nada tivesse a ver com ela. Passa a
+    # delegar no verificador, que liga cada critério à evidência que o prova.
+    # Duas lógicas de verificação em dois módulos divergiam; agora é uma.
+    from . import verification as _v
+    evidencia = _v.gather_evidence(task)
+    if evidencia:
+        r = _v.verify_goal(task, criterios, evidencia)
+        if r["status"] == "VERIFIED":
+            return {"met": True, "reason": r["reason"]}
+        if r["status"] in ("FAILED", "CONFLICTING"):
+            return {"met": False, "reason": f"{r['status']}: {r['reason']}"}
     filhos_verificados = [f for f in children(task, no["node_id"]) if f["verified"]]
     if filhos_verificados and len(criterios) == 1 and len(filhos_verificados) == len(
             children(task, no["node_id"])):

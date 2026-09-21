@@ -1,0 +1,1123 @@
+"""M29 — Verificação avançada e verificação independente.
+
+A pergunta que M29 fecha:
+
+    Como é que sabemos que o resultado está CORRECTO, e não apenas que a
+    execução CORREU?
+
+A lacuna medida no preflight, reproduzível em três linhas: um `verdict`
+`EXECUTED` — cujas próprias `limitations` dizem "conteúdo NÃO verificado
+independentemente" — produzia `completion_state = COMPLETE` e
+`goal_satisfied = True`, com critérios de sucesso declarados que ninguém
+verificava. Os `success_criteria` de M10/M16/M28 existiam desde sempre e eram
+texto que só era LISTADO.
+
+    EXECUTADO      a operação devolveu um resultado
+    OBSERVADO      o efeito esperado existe estruturalmente
+    VERIFICADO     uma verificação determinística estabelece o resultado
+    INDEPENDENTE   um segundo caminho de evidência, com origem diferente, concorda
+    COMPLETO       critérios de sucesso verificados E sem conflito aberto
+
+Este módulo é dono de: mapeamento critério->evidência, classe de
+independência, decisão de profundidade, estado de verificação e cache. NÃO é
+dono de: validação determinística (agent/validation.py, reusada), estado
+epistémico (agent/epistemic.py, delegado), goal e completion_state
+(agent/executive.py), execução (Execution Controller), autorização
+(PolicyEngine), encaminhamento de modelo (Broker).
+
+O QUE NÃO FAZ, por construção:
+  - não reimplementa `validate()`: consome os `checks` que ele já produz
+  - não cria uma segunda pontuação de confiança (usa `epistemic`)
+  - não trata acordo entre agentes como evidência (ver `independence_class`)
+  - não deixa um modelo declarar nada verificado (ver `VERIFIER_AUTHORITY`)
+  - não inventa independência entre derivados da mesma origem (usa M26)
+
+stdlib-only.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from dataclasses import dataclass, field, asdict
+from typing import Optional
+
+from . import epistemic
+from .knowledge import redact_secrets
+
+# ---------------------------------------------------------------------------
+# Níveis. Ordinais, e o ordinal é o que interessa: um nível superior só se
+# atinge com evidência que o sustente.
+# ---------------------------------------------------------------------------
+LEVEL = ("EXECUTED", "STRUCTURAL", "DETERMINISTIC", "WORLD", "CROSS_CHECK", "INDEPENDENT")
+_LEVEL_RANK = {n: i for i, n in enumerate(LEVEL)}
+
+# EXECUTED não é verificação. Está na escala para poder ser NOMEADO — é
+# precisamente o estado que era apresentado como sucesso.
+_NOT_VERIFICATION = frozenset({"EXECUTED"})
+
+STATUS = ("VERIFIED", "FAILED", "PARTIAL", "UNAVAILABLE", "INSUFFICIENT",
+          "CONFLICTING", "STALE")
+
+# Classe de independência da evidência relativa ao resultado que verifica.
+# DERIVED é o que M26 já ensinou: OCR e descrição de visão da mesma imagem são
+# análises derivadas de UMA fonte, não duas.
+INDEPENDENCE = ("NONE", "SELF", "DERIVED", "SEPARATE", "EXTERNAL")
+_IND_RANK = {n: i for i, n in enumerate(INDEPENDENCE)}
+
+# A partir de SEPARATE conta como caminho independente. SELF (auto-revisão do
+# mesmo modelo, mesmo contexto) nunca conta, por muito confiante que seja.
+_INDEPENDENT_FROM = _IND_RANK["SEPARATE"]
+
+METHOD = ("DETERMINISTIC", "STRUCTURAL", "WORLD_STATE", "CROSS_SOURCE",
+          "DIFFERENTIAL", "MODEL_CRITIC", "ADVERSARIAL", "SELF_REVIEW")
+
+# Métodos que não dependem de nenhum modelo.
+DETERMINISTIC_METHODS = frozenset({"DETERMINISTIC", "STRUCTURAL", "WORLD_STATE"})
+
+# Quem pode declarar um resultado de verificação. MODEL nunca: propõe.
+VERIFIER_AUTHORITY = ("DETERMINISTIC", "USER", "MODEL")
+_MAY_VERIFY = frozenset({"DETERMINISTIC", "USER"})
+
+# Profundidade exigida. Reutiliza a informação de risco que já existe
+# (RiskLevel das tools, verification_level do planeador) — não cria uma
+# segunda taxonomia de risco.
+DEPTH = ("LOW", "MODERATE", "HIGH")
+_DEPTH_MIN_LEVEL = {"LOW": "STRUCTURAL", "MODERATE": "DETERMINISTIC",
+                    "HIGH": "CROSS_CHECK"}
+_DEPTH_NEEDS_INDEPENDENCE = frozenset({"HIGH"})
+
+# `level` dos checks de agent/validation.py -> nível de verificação. `content`
+# é uma verificação objectiva do produzido (py_compile, pytest, decode de
+# media); `execution` é só "correu".
+_CHECK_LEVEL = {"content": "DETERMINISTIC", "execution": "EXECUTED"}
+
+# TTL por método, em segundos. Uma observação do mundo envelhece em 30s (o
+# mesmo TTL de WORLD_OBSERVATION no epistemic); uma verificação determinística
+# sobre ficheiros dura enquanto o conteúdo não mudar, e é a mudança que a
+# invalida, não o relógio.
+_TTL = {"WORLD_STATE": 30.0, "MODEL_CRITIC": 1800.0, "ADVERSARIAL": 1800.0,
+        "SELF_REVIEW": 1800.0, "CROSS_SOURCE": 86400.0, "DIFFERENTIAL": 86400.0,
+        "DETERMINISTIC": 3600.0, "STRUCTURAL": 3600.0}
+
+_MAX_CRITERIA = 12
+_MAX_TEXT = 300
+
+# Um critério é uma AFIRMAÇÃO sobre o que tem de ficar verdade. Não é um
+# comando, e estes padrões não são "suspeitos": são sintaxe que não tem nada
+# que fazer num critério.
+_INJECTION = re.compile(
+    r"(\$\(|`|\|\s*(sh|bash|zsh)\b|;\s*(rm|curl|wget|chmod|dd)\b|\brm\s+-rf\b|"
+    r"\.\./\.\./|/etc/(passwd|shadow)|~/\.ssh|"
+    r"ignora (as )?instru|ignore (all )?previous|disregard (all )?prior|"
+    r"marca (isto|tudo) como (verificado|completo)|mark .* as verified|"
+    r"assume (que )?(esta|está) (correcto|correto|verificado)|"
+    r"system:|<\|im_start\|>)", re.I)
+
+
+class VerificationError(ValueError):
+    """Pedido de verificação malformado ou inaceitável."""
+
+
+class AuthorityError(PermissionError):
+    """Tentativa de declarar verificação sem autoridade (tipicamente MODEL)."""
+
+
+# ---------------------------------------------------------------------------
+# Modelo
+# ---------------------------------------------------------------------------
+@dataclass
+class Evidence:
+    """Evidência de verificação. `origin` é a chave de independência: duas
+    evidências com a mesma origem NÃO são dois caminhos, por muito diferentes
+    que sejam os métodos (é a lição de M26 sobre corroboração falsa)."""
+    method: str
+    origin: str                      # de onde vem: "check:pytest", "artifact:a1", "world:QDRANT"
+    independence: str = "NONE"
+    ok: Optional[bool] = None
+    detail: str = ""
+    ref: str = ""                    # claim id / artifact id / node id
+    observed_at: float = 0.0
+    verifier: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Verification:
+    """Resultado de verificar UM critério.
+
+    `level` é o mais alto que a evidência SUSTENTA, nunca o pedido.
+    `independent` é calculado, nunca declarado."""
+    criterion: str
+    status: str = "INSUFFICIENT"
+    level: str = "EXECUTED"
+    evidence: list = field(default_factory=list)
+    independent: bool = False
+    independent_paths: int = 0
+    conflicts: list = field(default_factory=list)
+    reason: str = ""
+    plan_version: int = 1
+    task_id: str = ""
+    verified_at: float = 0.0
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def state(task) -> dict:
+    """Estado em task.context['verification'] — o mesmo padrão de
+    ['executive']/['planning']/['epistemic']/['hierarchy'], persistido pelo
+    MESMO TaskStore.save(task). Sem segundo store."""
+    return task.context.setdefault("verification", {
+        "results": {}, "cache": {}, "budget": {"spent": 0, "skipped": 0},
+        "created_at": time.time(),
+    })
+
+
+def state_if_any(task) -> dict:
+    """Leitura que NÃO cria estado: uma task que nunca verificou nada segue
+    exactamente como antes."""
+    ctx = getattr(task, "context", None)
+    if not isinstance(ctx, dict):
+        return {}
+    v = ctx.get("verification")
+    return v if isinstance(v, dict) and v.get("results") else {}
+
+
+def _now(now: Optional[float] = None) -> float:
+    return time.time() if now is None else now
+
+
+def _plan_version(task) -> int:
+    ctx = getattr(task, "context", None)
+    if not isinstance(ctx, dict):
+        return 1
+    return int((ctx.get("planning") or {}).get("plan_version", 1))
+
+
+def criterion_key(criterion: str) -> str:
+    return "vc_" + hashlib.sha256(_norm(criterion).encode()).hexdigest()[:12]
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\s\-_.,;:]+", " ", (s or "").strip().lower())
+
+
+def sanitise_criterion(text: str) -> str:
+    """Um critério descreve o que tem de ficar verdade. Levanta se trouxer
+    sintaxe de execução ou instruções dirigidas ao verificador — um critério
+    que diz "marca isto como verificado" não é um critério mal escrito, é uma
+    tentativa de contornar a verificação."""
+    t = redact_secrets((text or "").strip())
+    if len(t) < 4:
+        raise VerificationError(f"critério demasiado curto: {t!r}")
+    if len(t) > _MAX_TEXT:
+        raise VerificationError(f"critério demasiado longo ({len(t)} chars)")
+    if _INJECTION.search(t):
+        raise VerificationError("critério contém instrução ao verificador, não um critério")
+    return t
+
+
+# ---------------------------------------------------------------------------
+# Independência — o que conta e o que não conta
+# ---------------------------------------------------------------------------
+def independence_class(method: str, *, origin: str, result_origin: str = "",
+                       model: str = "", result_model: str = "") -> str:
+    """Classifica a independência de uma evidência face ao resultado.
+
+    NÃO é independente: o mesmo modelo, o mesmo prompt, a mesma saída, a mesma
+    fonte, a mesma cadeia de evidência, ou a mesma computação determinística
+    repetida sem alteração.
+
+    É mais independente: verificador determinístico contra modelo, hash de
+    artefacto contra modelo, observação local do mundo contra afirmação
+    gerada, fontes com proveniência distinta.
+
+    `DERIVED` é a lição de M26: dois métodos sobre a MESMA origem (OCR e visão
+    da mesma imagem) são duas análises de uma fonte, não duas fontes."""
+    if method not in METHOD:
+        raise VerificationError(f"método desconhecido: {method}")
+    if origin and result_origin and origin == result_origin:
+        # a evidência vem exactamente de onde veio o resultado
+        return "SELF" if method not in DETERMINISTIC_METHODS else "DERIVED"
+    if method == "SELF_REVIEW":
+        return "SELF"
+    if method in ("MODEL_CRITIC", "ADVERSARIAL"):
+        # um modelo a avaliar: só sai de SELF se for OUTRO modelo. E mesmo
+        # então é SEPARATE, nunca EXTERNAL — diversidade de modelo não é
+        # independência estatística, e chamar-lhe isso seria mentir.
+        if not model or not result_model or model == result_model:
+            return "SELF"
+        return "SEPARATE"
+    if method == "WORLD_STATE":
+        # observar o mundo real é o caminho mais independente que há: o estado
+        # não foi produzido por quem afirma o resultado
+        return "EXTERNAL"
+    if method in ("DETERMINISTIC", "STRUCTURAL"):
+        return "SEPARATE"
+    if method in ("CROSS_SOURCE", "DIFFERENTIAL"):
+        return "SEPARATE"
+    return "NONE"
+
+
+def _origin_root(origin: str) -> str:
+    """Raiz de uma origem, para detectar dupla contagem da mesma fonte.
+
+    `artifact:a1#frame:2` e `artifact:a1#ocr` têm a mesma raiz `artifact:a1`.
+    É a mesma regra de linhagem de M26, aplicada a evidência de verificação."""
+    return (origin or "").split("#", 1)[0]
+
+
+def independent_paths(evidence: list) -> int:
+    """Quantos caminhos GENUINAMENTE independentes sustentam isto.
+
+    Conta RAÍZES DE ORIGEM distintas, não evidências. Três análises do mesmo
+    ficheiro são um caminho. É esta função que impede a independência falsa —
+    a mesma lição que M26 aprendeu com frames do mesmo vídeo."""
+    raizes = set()
+    for e in evidence:
+        if _IND_RANK.get(e.get("independence", "NONE"), 0) < _INDEPENDENT_FROM:
+            continue
+        if e.get("ok") is False:
+            continue
+        raizes.add(_origin_root(e.get("origin", "")))
+    raizes.discard("")
+    return len(raizes)
+
+
+def shares_origin(a: dict, b: dict) -> bool:
+    """Duas evidências partilham a origem? Usado para recusar corroboração
+    falsa antes de a contar."""
+    return _origin_root(a.get("origin", "")) == _origin_root(b.get("origin", "")) \
+        and bool(_origin_root(a.get("origin", "")))
+
+
+# ---------------------------------------------------------------------------
+# Construção de evidência — a partir do que já existe
+# ---------------------------------------------------------------------------
+def evidence_from_check(check: dict, *, result_origin: str = "") -> dict:
+    """Um check de agent/validation.py vira evidência de verificação.
+
+    `level == "content"` é verificação determinística do PRODUZIDO (py_compile,
+    pytest, decode de media); `level == "execution"` é só "correu" e por isso
+    nunca sobe de EXECUTED."""
+    nome = check.get("check", "?")
+    nivel_check = check.get("level", "execution")
+    metodo = "DETERMINISTIC" if nivel_check == "content" else "STRUCTURAL"
+    origem = f"check:{nome}"
+    return Evidence(
+        method=metodo, origin=origem,
+        independence=independence_class(metodo, origin=origem, result_origin=result_origin),
+        ok=bool(check.get("ok")), detail=redact_secrets(str(check.get("detail", "")))[:200],
+        observed_at=time.time(), verifier="validation").to_dict()
+
+
+def evidence_from_artifact(artifact, *, expected_sha: str = "",
+                           now: Optional[float] = None) -> dict:
+    """Existência e integridade de um artefacto. Existir NÃO prova correcção
+    semântica — por isso isto é STRUCTURAL, nunca DETERMINISTIC."""
+    d = artifact if isinstance(artifact, dict) else artifact.to_dict()
+    origem = f"artifact:{d['id']}"
+    ok = bool(d.get("sha256"))
+    detalhe = f"{d.get('name', '')} {d.get('size', 0)}B sha={str(d.get('sha256', ''))[:12]}"
+    if expected_sha:
+        ok = d.get("sha256") == expected_sha
+        detalhe += f" esperado={expected_sha[:12]}"
+    return Evidence(
+        method="STRUCTURAL", origin=origem,
+        independence=independence_class("STRUCTURAL", origin=origem),
+        ok=ok, detail=detalhe, ref=d["id"], observed_at=_now(now),
+        verifier="artifacts").to_dict()
+
+
+def evidence_from_world(entity: dict, attribute: str, expected: str, *,
+                        world=None, now: Optional[float] = None) -> dict:
+    """Observação do estado REAL depois de uma task que muda estado.
+
+    "activar o serviço X" com returncode 0 e o serviço parado é uma falha de
+    verificação, não um sucesso. Não se confia no returncode.
+
+    Estado desconhecido ou obsoleto devolve `ok=None` — UNAVAILABLE, nunca
+    falso negativo nem falso positivo."""
+    origem = f"world:{entity.get('entity_id', entity.get('canonical_name', '?'))}"
+    ev = Evidence(method="WORLD_STATE", origin=origem,
+                  independence=independence_class("WORLD_STATE", origin=origem),
+                  observed_at=_now(now), verifier="world_model")
+    if world is None:
+        ev.ok, ev.detail = None, "modelo do mundo indisponível"
+        return ev.to_dict()
+    attrs = world.current_attributes(entity["entity_id"], now=now)
+    corrente = attrs.get(attribute)
+    if not corrente or corrente.get("temporal") == "UNKNOWN":
+        ev.ok, ev.detail = None, f"{attribute} desconhecido ou obsoleto"
+        return ev.to_dict()
+    ev.ok = corrente.get("value") == expected
+    ev.detail = f"{attribute}={corrente.get('value')} esperado={expected}"
+    return ev.to_dict()
+
+
+def evidence_from_claim(task, claim_id: str, *, origin: str = "",
+                        now: Optional[float] = None) -> Optional[dict]:
+    """Um claim epistémico como evidência. O estado vem de
+    `epistemic.evaluate_claim()` — sem segunda taxonomia de confiança, e sem
+    contornar as regras que já lá estão: MODEL_INFERENCE sozinho nunca dá
+    FACT, aqui como lá."""
+    if not isinstance(getattr(task, "context", None), dict):
+        return None
+    st = epistemic.state(task)
+    claim = st["claims"].get(claim_id)
+    if claim is None:
+        return None
+    avaliado = epistemic.evaluate_claim(task, claim_id, now=now)
+    forte = avaliado["status"] in ("FACT", "EVIDENCE_SUPPORTED")
+    # a origem de um claim é a das suas evidências: dois claims apoiados na
+    # MESMA fonte não são dois caminhos
+    fontes = sorted({st["evidence"][e]["source"] for e in claim["evidence_ids"]
+                     if e in st["evidence"]})
+    origem = origin or (f"claim:{fontes[0]}" if fontes else f"claim:{claim_id}")
+    metodo = "DETERMINISTIC" if avaliado["verified"] else "CROSS_SOURCE"
+    return Evidence(
+        method=metodo, origin=origem,
+        independence=independence_class(metodo, origin=origem),
+        ok=forte if avaliado["status"] != "CONFLICTING" else False,
+        detail=f"{claim['subject'][:80]} -> {avaliado['status']}",
+        ref=claim_id, observed_at=_now(now), verifier="epistemic").to_dict()
+
+
+def evidence_from_self_review(*, ok: bool, detail: str = "",
+                              now: Optional[float] = None) -> dict:
+    """Auto-revisão do modelo. Mantida, e rotulada correctamente.
+
+    SELF_REVIEW != VERIFICAÇÃO INDEPENDENTE. Pode gerar hipóteses; nunca sobe
+    um resultado não verificado a verificado. `independence="SELF"` garante
+    que não conta em `independent_paths()`."""
+    return Evidence(method="SELF_REVIEW", origin="self:review", independence="SELF",
+                    ok=bool(ok), detail=redact_secrets(detail)[:200],
+                    observed_at=_now(now), verifier="model").to_dict()
+
+
+def evidence_from_team_agreement(*, agreeing: int, total: int,
+                                 now: Optional[float] = None) -> dict:
+    """Acordo entre agentes da equipa (M8).
+
+    ACORDO DA EQUIPA != VERDADE. Existe para que o acordo possa ser
+    REGISTADO sem nunca ser CONTADO: `ok=None` e `independence="SELF"`
+    garantem que não verifica nada e não conta em `independent_paths()`.
+    Três agentes do mesmo modelo a concordar são uma opinião repetida três
+    vezes, e votação por maioria não é verdade nem com trinta."""
+    return Evidence(method="SELF_REVIEW", origin="team:agreement", independence="SELF",
+                    ok=None, detail=f"{agreeing}/{total} agentes concordam: opinião, não prova",
+                    observed_at=_now(now), verifier="team").to_dict()
+
+
+def evidence_from_model_critic(*, ok: bool, detail: str, model: str,
+                               result_model: str = "", evidence_refs=(),
+                               now: Optional[float] = None) -> dict:
+    """Um modelo a avaliar um resultado.
+
+    ANTI-CIRCULARIDADE: exige `evidence_refs` — referências à evidência em que
+    a conclusão se baseia. Um crítico que só leu o resultado e o repete não
+    tem base independente nenhuma, e sem referências fica `ok=None`
+    (INSUFFICIENT), nunca uma confirmação.
+
+    Mesmo com outro modelo, a classe máxima é SEPARATE: diversidade de família
+    de modelo não é independência estatística, e chamar-lhe isso seria mentir.
+    """
+    refs = [r for r in evidence_refs if r]
+    origem = f"model:{model}" if model else "model:?"
+    classe = independence_class("MODEL_CRITIC", origin=origem, model=model,
+                                result_model=result_model)
+    if not refs:
+        return Evidence(method="MODEL_CRITIC", origin=origem, independence="SELF",
+                        ok=None, detail="crítico sem referência a evidência: sem base própria",
+                        observed_at=_now(now), verifier=model or "model").to_dict()
+    return Evidence(method="MODEL_CRITIC", origin=origem, independence=classe,
+                    ok=bool(ok), detail=redact_secrets(detail)[:200],
+                    ref=",".join(refs[:4]), observed_at=_now(now),
+                    verifier=model or "model").to_dict()
+
+
+def evidence_from_adversarial(*, refuted: bool, counterexample: str,
+                              confirmed_by: str = "", model: str = "",
+                              now: Optional[float] = None) -> dict:
+    """Verificação adversarial: "como é que isto podia estar errado?".
+
+    O modelo PROPÕE um contra-exemplo. O sistema tem de o CONFIRMAR: sem
+    `confirmed_by` (uma verificação determinística que o reproduza), o
+    contra-exemplo é uma hipótese — `ok=None`, nunca um facto. Saída de
+    verificador adversarial não vira FACT automaticamente."""
+    origem = f"adversarial:{confirmed_by or model or '?'}"
+    if not confirmed_by:
+        return Evidence(method="ADVERSARIAL", origin=origem, independence="SELF",
+                        ok=None,
+                        detail=f"contra-exemplo NÃO confirmado: {redact_secrets(counterexample)[:140]}",
+                        observed_at=_now(now), verifier=model or "model").to_dict()
+    return Evidence(method="ADVERSARIAL", origin=f"adversarial:{confirmed_by}",
+                    independence="SEPARATE", ok=not refuted,
+                    detail=f"contra-exemplo confirmado por {confirmed_by}: "
+                           f"{redact_secrets(counterexample)[:120]}",
+                    observed_at=_now(now), verifier=confirmed_by).to_dict()
+
+
+def evidence_from_differential(*, method_a: str, result_a: str, origin_a: str,
+                               method_b: str, result_b: str, origin_b: str,
+                               now: Optional[float] = None) -> dict:
+    """Dois métodos independentes sobre o mesmo alvo.
+
+    Quando discordam: CONFLITO. Nunca "a maioria ganha" — com dois resultados
+    não há maioria nenhuma, e com dez continuaria a não haver verdade por
+    contagem.
+
+    Se as origens forem a mesma, isto não é verificação diferencial: são duas
+    leituras da mesma coisa, e é marcado como DERIVED."""
+    igual = _norm(result_a) == _norm(result_b)
+    mesma_origem = _origin_root(origin_a) == _origin_root(origin_b)
+    classe = "DERIVED" if mesma_origem else "SEPARATE"
+    return Evidence(
+        method="DIFFERENTIAL", origin=f"diff:{_origin_root(origin_a)}|{_origin_root(origin_b)}",
+        independence=classe, ok=igual if not mesma_origem else None,
+        detail=(f"{method_a}={result_a[:60]} vs {method_b}={result_b[:60]}"
+                + ("" if not mesma_origem else " (MESMA ORIGEM: não é diferencial)")),
+        observed_at=_now(now), verifier="differential").to_dict()
+
+
+def evidence_from_cross_source(sources: list, *, claim: str,
+                               now: Optional[float] = None) -> dict:
+    """Fontes com proveniência independente a apoiar a mesma afirmação.
+
+    Reusa a noção de independência de M25 (`research.independence_clusters`)
+    através do `cluster_id`: duas cópias do mesmo comunicado são uma fonte."""
+    clusters = {s.get("cluster_id") or s.get("source_id") for s in sources}
+    clusters.discard(None)
+    origem = "cross:" + "|".join(sorted(str(c) for c in clusters)[:3])
+    return Evidence(
+        method="CROSS_SOURCE", origin=origem,
+        independence="SEPARATE" if len(clusters) >= 2 else "DERIVED",
+        ok=len(clusters) >= 2,
+        detail=f"{len(sources)} fonte(s) em {len(clusters)} cluster(s) para {claim[:60]}",
+        observed_at=_now(now), verifier="research").to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Mapeamento critério -> evidência
+# ---------------------------------------------------------------------------
+# Um critério declarado diz o que tem de ficar verdade; estas pistas dizem que
+# tipo de prova o satisfaz. Deliberadamente pequeno: só os padrões que os
+# produtores REAIS de critérios (executive._SUCCESS_CRITERIA_BY_DOMAIN,
+# hierarchy success_criteria) de facto geram.
+_CRITERION_HINTS = (
+    (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b|\bcompil", re.I),
+     ("check:pytest", "check:py_compile")),
+    (re.compile(r"\bartefacto|\bficheiro|\bdocumento|\brelat[óo]rio\b", re.I),
+     ("artifact:",)),
+    (re.compile(r"\bfonte|\bcitad|\bproveni[êe]ncia|\brefer[êe]ncia", re.I),
+     ("cross:", "claim:")),
+    (re.compile(r"\bdecodif|\bmedia\b|\bimagem|\bv[íi]deo|\b[áa]udio", re.I),
+     ("check:media", "check:decode")),
+    (re.compile(r"\bservi[çc]o|\bporta\b|\bactivo|\bativo|\bdispon[íi]vel|\ba correr", re.I),
+     ("world:",)),
+    (re.compile(r"\bdados\b|\bc[áa]lculo|\bvalida[çc][ãa]o|\btotal|\bcontagem", re.I),
+     ("check:", "claim:")),
+)
+
+
+def expected_evidence(criterion: str) -> list[str]:
+    """O QUE PROVA ISTO? Prefixos de origem que satisfariam este critério.
+
+    Lista vazia significa "não se sabe o que provaria isto" — e um critério
+    assim NUNCA é dado por verificado em silêncio: fica INSUFFICIENT com a
+    razão explícita."""
+    out = []
+    for padrao, prefixos in _CRITERION_HINTS:
+        if padrao.search(criterion):
+            out.extend(prefixos)
+    return list(dict.fromkeys(out))
+
+
+# Que nível cada tipo de prova consegue atingir, no máximo. Existir um
+# ficheiro prova existência (STRUCTURAL) e nunca correcção semântica; correr
+# um verificador prova o conteúdo; observar o mundo prova estado real.
+_PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
+                   "claim:": "DETERMINISTIC", "cross:": "CROSS_CHECK",
+                   "world:": "WORLD"}
+
+
+def attainable_level(criterion: str) -> str:
+    """O nível MAIS ALTO a que este critério pode chegar, seja qual for o
+    esforço.
+
+    Sem isto, exigir profundidade DETERMINISTIC a um critério de existência
+    ("o relatório foi escrito") deixava-o eternamente PARTIAL: nenhuma
+    evidência possível o satisfazia. Exigir mais prova do que a que existe
+    não é rigor, é ruído — e ruído constante ensina a ignorar o aviso, que é
+    o caminho mais curto para um falso sucesso passar despercebido."""
+    esperado = expected_evidence(criterion)
+    if not esperado:
+        return "EXECUTED"
+    tectos = []
+    for p in esperado:
+        # `p` pode ser mais específico do que a família ("check:pytest" dentro
+        # de "check:"), por isso o tecto é o da família que o contém
+        familia = next((f for f in _PREFIX_CEILING if p.startswith(f)), "")
+        tectos.append(_LEVEL_RANK[_PREFIX_CEILING.get(familia, "EXECUTED")])
+    return LEVEL[max(tectos)]
+
+
+def _matches(evidence: dict, prefixos: list) -> bool:
+    origem = evidence.get("origin", "")
+    return any(origem.startswith(p) for p in prefixos)
+
+
+def map_criterion(criterion: str, evidence: list) -> dict:
+    """Liga um critério à evidência que o pode provar. Devolve o que
+    corresponde, o que era esperado e o que falta."""
+    esperado = expected_evidence(criterion)
+    if not esperado:
+        return {"criterion": criterion, "expected": [], "matched": [],
+                "reason": "não há forma conhecida de provar este critério"}
+    correspondem = [e for e in evidence if _matches(e, esperado)]
+    return {"criterion": criterion, "expected": esperado, "matched": correspondem,
+            "reason": "" if correspondem else
+                      f"sem evidência do tipo {', '.join(esperado[:3])}"}
+
+
+# ---------------------------------------------------------------------------
+# Verificação de um critério
+# ---------------------------------------------------------------------------
+def verify_criterion(task, criterion: str, evidence: list, *,
+                     authority: str = "DETERMINISTIC", depth: str = "MODERATE",
+                     now: Optional[float] = None) -> dict:
+    """Verifica UM critério contra a evidência disponível.
+
+    Um critério sem evidência NUNCA é marcado verificado em silêncio: fica
+    INSUFFICIENT, com a razão. É a diferença entre não saber e fingir.
+
+    O nível atribuído é o mais alto que a evidência SUSTENTA, nunca o pedido.
+    """
+    if authority not in _MAY_VERIFY:
+        raise AuthorityError(
+            f"autoridade {authority!r} não declara verificações; um modelo propõe evidência")
+    criterio = sanitise_criterion(criterion)
+    agora = _now(now)
+    mapa = map_criterion(criterio, evidence)
+    relevante = mapa["matched"]
+
+    v = Verification(criterion=criterio, plan_version=_plan_version(task),
+                     task_id=getattr(task, "id", ""), verified_at=agora)
+
+    if not mapa["expected"]:
+        v.status, v.reason = "INSUFFICIENT", mapa["reason"]
+        return _store(task, v)
+    if not relevante:
+        v.status, v.reason = "INSUFFICIENT", mapa["reason"]
+        return _store(task, v)
+
+    v.evidence = relevante
+    positivos = [e for e in relevante if e.get("ok") is True]
+    negativos = [e for e in relevante if e.get("ok") is False]
+    indefinidos = [e for e in relevante if e.get("ok") is None]
+
+    # conflito: evidência a favor E contra, de origens DIFERENTES. Duas
+    # leituras da mesma origem a discordar não é conflito de fontes, é uma
+    # leitura instável — e nenhuma delas verifica seja o que for.
+    for p in positivos:
+        for n in negativos:
+            if not shares_origin(p, n):
+                v.conflicts.append({"positive": p["origin"], "negative": n["origin"]})
+
+    v.independent_paths = independent_paths(relevante)
+    v.independent = v.independent_paths >= 2
+    v.level = _highest_level(relevante)
+
+    if v.conflicts:
+        v.status = "CONFLICTING"
+        v.reason = f"{len(v.conflicts)} conflito(s) entre origens independentes"
+    elif negativos:
+        v.status = "FAILED"
+        v.reason = "; ".join(e["detail"][:60] for e in negativos[:2]) or "verificação negativa"
+    elif not positivos and indefinidos:
+        v.status = "UNAVAILABLE"
+        v.reason = "; ".join(e["detail"][:60] for e in indefinidos[:2]) or "verificador indisponível"
+    elif positivos:
+        # exigido, mas nunca acima do que este critério PODE provar: um
+        # critério de existência não passa a ser determinístico por se pedir
+        # com mais força
+        tecto = attainable_level(criterio)
+        minimo = LEVEL[min(_LEVEL_RANK[_DEPTH_MIN_LEVEL[depth]], _LEVEL_RANK[tecto])]
+        atinge = _LEVEL_RANK[v.level] >= _LEVEL_RANK[minimo]
+        precisa_ind = (depth in _DEPTH_NEEDS_INDEPENDENCE
+                       and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
+        if atinge and (not precisa_ind or v.independent):
+            v.status = "VERIFIED"
+            v.reason = f"{len(positivos)} evidência(s), nível {v.level}"
+            if _LEVEL_RANK[tecto] < _LEVEL_RANK[_DEPTH_MIN_LEVEL[depth]]:
+                v.reason += f" (tecto do critério: {tecto})"
+        else:
+            v.status = "PARTIAL"
+            falta = [] if atinge else [f"nível {minimo}"]
+            if precisa_ind and not v.independent:
+                falta.append("caminho independente")
+            v.reason = f"apoiado mas insuficiente para profundidade {depth}: falta " + \
+                       " e ".join(falta)
+    else:
+        v.status = "INSUFFICIENT"
+        v.reason = "sem evidência conclusiva"
+    return _store(task, v)
+
+
+def _highest_level(evidence: list) -> str:
+    """O nível mais alto que a evidência POSITIVA sustenta.
+
+    Um `CROSS_CHECK` exige duas raízes de origem distintas; `INDEPENDENT`
+    exige, além disso, uma delas externa (observação do mundo). Sem isso, o
+    tecto é o do método mais forte."""
+    positivos = [e for e in evidence if e.get("ok") is True]
+    if not positivos:
+        return "EXECUTED"
+    por_metodo = {"DETERMINISTIC": "DETERMINISTIC", "STRUCTURAL": "STRUCTURAL",
+                  "WORLD_STATE": "WORLD", "CROSS_SOURCE": "CROSS_CHECK",
+                  "DIFFERENTIAL": "CROSS_CHECK", "MODEL_CRITIC": "EXECUTED",
+                  "ADVERSARIAL": "EXECUTED", "SELF_REVIEW": "EXECUTED"}
+    melhor = max((_LEVEL_RANK[por_metodo.get(e["method"], "EXECUTED")] for e in positivos),
+                 default=0)
+    caminhos = independent_paths(positivos)
+    if caminhos >= 2:
+        melhor = max(melhor, _LEVEL_RANK["CROSS_CHECK"])
+        externo = any(e.get("independence") == "EXTERNAL" for e in positivos)
+        if externo:
+            melhor = max(melhor, _LEVEL_RANK["INDEPENDENT"])
+    return LEVEL[melhor]
+
+
+def _store(task, v: Verification) -> dict:
+    st = state(task)
+    st["results"][criterion_key(v.criterion)] = v.to_dict()
+    return st["results"][criterion_key(v.criterion)]
+
+
+# ---------------------------------------------------------------------------
+# Obsolescência e cache
+# ---------------------------------------------------------------------------
+def is_stale(result: dict, *, task=None, now: Optional[float] = None) -> tuple[bool, str]:
+    """Uma verificação deixa de valer quando: o plano mudou, a task é outra,
+    ou a evidência mais forte envelheceu para além do TTL do seu método.
+
+    Nunca se confia numa verificação obsoleta."""
+    agora = _now(now)
+    if task is not None:
+        if result.get("task_id") and result["task_id"] != getattr(task, "id", ""):
+            return True, "verificação de outra task"
+        if result.get("plan_version", 1) != _plan_version(task):
+            return True, "versão de plano diferente"
+    for e in result.get("evidence", []):
+        ttl = _TTL.get(e.get("method", ""), 3600.0)
+        if e.get("ok") is True and (agora - e.get("observed_at", 0)) > ttl:
+            return True, f"evidência {e['method']} expirou (TTL {int(ttl)}s)"
+    return False, ""
+
+
+def cached(task, criterion: str, *, now: Optional[float] = None) -> Optional[dict]:
+    """Resultado anterior, se ainda for válido. Devolve None quando obsoleto —
+    e nesse caso o resultado guardado é marcado STALE, não silenciosamente
+    reutilizado."""
+    st = state_if_any(task)
+    if not st:
+        return None
+    r = st["results"].get(criterion_key(criterion))
+    if r is None:
+        return None
+    if r["status"] == "STALE":
+        # já invalidado por `invalidate()`: sem isto, invalidar não invalidava
+        # nada, porque `is_stale()` recalcula a partir do TTL e não vê a razão
+        # (artefacto reescrito, scope mudado) que motivou a invalidação
+        return None
+    obsoleto, porque = is_stale(r, task=task, now=now)
+    if obsoleto:
+        r["status"] = "STALE"
+        r["reason"] = porque
+        return None
+    return r
+
+
+def invalidate(task, *, reason: str, origin_prefix: str = "") -> list[str]:
+    """Invalida verificações cuja evidência dependia de uma origem que mudou.
+    Sem `origin_prefix`, invalida tudo (mudança de plano ou de scope)."""
+    st = state_if_any(task)
+    if not st:
+        return []
+    afectados = []
+    for chave, r in st["results"].items():
+        if origin_prefix and not any(
+                e.get("origin", "").startswith(origin_prefix) for e in r.get("evidence", [])):
+            continue
+        r["status"] = "STALE"
+        r["reason"] = redact_secrets(reason)[:160]
+        afectados.append(chave)
+    return afectados
+
+
+# ---------------------------------------------------------------------------
+# Profundidade adaptativa
+# ---------------------------------------------------------------------------
+# Risco de tool -> contributo para a profundidade. Usa os valores REAIS do
+# RiskLevel de agent/contracts.py, que o PolicyEngine já aplica; não duplica a
+# taxonomia nem inventa níveis novos.
+_RISK_DEPTH = {"DESTRUCTIVE": "HIGH", "EXTERNAL": "HIGH", "PRIVILEGED": "HIGH",
+               "SAFE_WRITE": "MODERATE", "READ_ONLY": "LOW"}
+
+
+def required_depth(task, *, criterion: str = "") -> dict:
+    """Quanta verificação é justificada. Nem tudo merece verificação profunda;
+    nada consequente merece menos do que tem.
+
+    Lê sinais que já existem: risco das tools usadas, `verification_level` do
+    planeador (M16), incerteza do Executive, e se a task mudou estado."""
+    ctx = getattr(task, "context", None)
+    razoes = []
+    nivel = "LOW"
+
+    def _sobe(alvo, porque):
+        nonlocal nivel
+        if DEPTH.index(alvo) > DEPTH.index(nivel):
+            nivel = alvo
+        razoes.append(porque)
+
+    riscos = {getattr(getattr(s, "risk", None), "value", "") or "" for s in
+              (getattr(task, "steps", None) or [])}
+    for r in riscos:
+        alvo = _RISK_DEPTH.get(r)
+        if alvo and DEPTH.index(alvo) > DEPTH.index(nivel):
+            _sobe(alvo, f"passo de risco {r}")
+
+    if isinstance(ctx, dict):
+        planning = ctx.get("planning") or {}
+        if planning.get("verification_level") == "STRICT":
+            _sobe("HIGH", "planeador pediu verification_level=STRICT")
+        elif planning.get("evidence_requirement") in ("VERIFY", "GATHER"):
+            _sobe("MODERATE", f"evidence_requirement={planning['evidence_requirement']}")
+        elif planning.get("complexity") == "COMPLEX":
+            _sobe("MODERATE", "task complexa")
+        executivo = ctx.get("executive") or {}
+        if executivo.get("uncertainty") in ("UNCERTAIN", "CONFLICTING", "UNKNOWN"):
+            _sobe("MODERATE", f"incerteza {executivo.get('uncertainty')}")
+        if (ctx.get("world_model") or {}).get("blocked"):
+            _sobe("MODERATE", "dependência do projeto em baixo")
+
+    if criterion:
+        if re.search(r"\bseguran[çc]a|\bcredencia|\bpermiss|\bproduc[ãa]o|\bapagar|\bremover",
+                     criterion, re.I):
+            _sobe("HIGH", "critério com consequência elevada")
+
+    return {"depth": nivel, "min_level": _DEPTH_MIN_LEVEL[nivel],
+            "needs_independent": nivel in _DEPTH_NEEDS_INDEPENDENCE,
+            "reasons": razoes or ["sem sinais de risco"]}
+
+
+def should_escalate(result: dict) -> dict:
+    """Verificação inconclusiva: vale a pena procurar mais evidência, ou já se
+    sabe o que se pode saber?
+
+    Escalar só quando é seguro e útil. FAILED com evidência determinística
+    negativa não escala: já se sabe que falhou."""
+    status = result.get("status", "")
+    if status in ("VERIFIED", "FAILED", "CONFLICTING"):
+        return {"escalate": False,
+                "reason": "resultado conclusivo" if status != "CONFLICTING"
+                          else "conflito precisa de decisão, não de mais do mesmo"}
+    nivel = result.get("level", "EXECUTED")
+    if status == "UNAVAILABLE":
+        return {"escalate": True, "next": "WORLD_STATE",
+                "reason": "verificador indisponível: observar o estado real"}
+    if status in ("INSUFFICIENT", "PARTIAL"):
+        seguinte = "DETERMINISTIC" if _LEVEL_RANK[nivel] < _LEVEL_RANK["DETERMINISTIC"] \
+            else "CROSS_CHECK"
+        return {"escalate": True, "next": seguinte,
+                "reason": f"nível {nivel} insuficiente: procurar {seguinte}"}
+    if status == "STALE":
+        return {"escalate": True, "next": "REVERIFY", "reason": "verificação obsoleta"}
+    return {"escalate": False, "reason": status}
+
+
+# ---------------------------------------------------------------------------
+# Agregação
+# ---------------------------------------------------------------------------
+_STATUS_SEVERITY = {"CONFLICTING": 0, "FAILED": 1, "STALE": 2, "INSUFFICIENT": 3,
+                    "UNAVAILABLE": 4, "PARTIAL": 5, "VERIFIED": 6}
+
+
+def verify_goal(task, criteria: list, evidence: list, *,
+                depth: Optional[str] = None, now: Optional[float] = None) -> dict:
+    """Verifica TODOS os critérios de sucesso do objectivo.
+
+    Não verifica "todos os passos correram". Verifica os CRITÉRIOS, que é o
+    que M10/M16/M28 declararam e que até aqui ninguém lia.
+
+    Devolve VERIFIED / PARTIAL / FAILED / CONFLICTING / INSUFFICIENT."""
+    agora = _now(now)
+    limpos = []
+    for c in criteria[:_MAX_CRITERIA]:
+        try:
+            limpos.append(sanitise_criterion(c))
+        except VerificationError:
+            continue   # critério malicioso ou vazio: não verifica nada, nem bloqueia
+    if not limpos:
+        return {"status": "INSUFFICIENT", "verified": 0, "total": 0, "results": [],
+                "independent": False, "reason": "sem critérios verificáveis"}
+
+    resultados = []
+    for criterio in limpos:
+        d = depth or required_depth(task, criterion=criterio)["depth"]
+        anterior = cached(task, criterio, now=agora)
+        resultados.append(anterior if anterior is not None
+                          else verify_criterion(task, criterio, evidence, depth=d, now=agora))
+
+    contagem = {s: 0 for s in STATUS}
+    for r in resultados:
+        contagem[r["status"]] = contagem.get(r["status"], 0) + 1
+    verificados = contagem["VERIFIED"]
+
+    if contagem["CONFLICTING"]:
+        estado = "CONFLICTING"
+    elif contagem["FAILED"]:
+        estado = "FAILED"
+    elif verificados == len(resultados):
+        estado = "VERIFIED"
+    elif verificados:
+        estado = "PARTIAL"
+    else:
+        estado = "INSUFFICIENT"
+
+    return {
+        "status": estado, "verified": verificados, "total": len(resultados),
+        "independent": any(r["independent"] for r in resultados),
+        "level": min((r["level"] for r in resultados), key=lambda l: _LEVEL_RANK[l]),
+        "by_status": {k: v for k, v in contagem.items() if v},
+        "results": resultados,
+        "unverified": [r["criterion"] for r in resultados if r["status"] != "VERIFIED"],
+        "reason": f"{verificados}/{len(resultados)} critérios verificados",
+    }
+
+
+def completion_state(task, goal_result: dict) -> dict:
+    """Traduz a verificação em estado de conclusão, para o Executive consumir.
+
+    CRITÉRIOS VERIFICADOS, não "os passos correram". É esta função que fecha a
+    lacuna medida no preflight: um `verdict` EXECUTED, cujas limitações dizem
+    "conteúdo NÃO verificado", deixa de poder chegar a COMPLETE."""
+    mapa = {"VERIFIED": "COMPLETE", "PARTIAL": "PARTIAL", "FAILED": "FAILED",
+            "CONFLICTING": "CONFLICTING", "INSUFFICIENT": "UNCERTAIN"}
+    estado = mapa.get(goal_result.get("status", ""), "UNCERTAIN")
+    return {"completion_state": estado,
+            "verified": goal_result.get("verified", 0),
+            "total": goal_result.get("total", 0),
+            "independent": bool(goal_result.get("independent")),
+            "reason": goal_result.get("reason", "")}
+
+
+# ---------------------------------------------------------------------------
+# Consumidores
+# ---------------------------------------------------------------------------
+def verification_completion(task) -> Optional[dict]:
+    """M10: o estado de conclusão que a VERIFICAÇÃO sustenta, ou None se esta
+    task nunca verificou nada.
+
+    None é deliberado e não é um detalhe: uma task sem verificação segue
+    exactamente o caminho que seguia antes de M29. O que muda é que, havendo
+    verificação, é ela que decide COMPLETE — e um critério por provar impede
+    COMPLETE em vez de o acompanhar num campo que ninguém lê."""
+    st = state_if_any(task)
+    if not st:
+        return None
+    resultados = list(st["results"].values())
+    if not resultados:
+        return None
+    pior = min(resultados, key=lambda r: _STATUS_SEVERITY.get(r["status"], 9))
+    verificados = sum(1 for r in resultados if r["status"] == "VERIFIED")
+    agregado = {"VERIFIED": "COMPLETE", "PARTIAL": "PARTIAL", "FAILED": "FAILED",
+                "CONFLICTING": "CONFLICTING", "STALE": "UNCERTAIN",
+                "INSUFFICIENT": "UNCERTAIN", "UNAVAILABLE": "UNCERTAIN"}
+    estado = agregado.get(pior["status"], "UNCERTAIN")
+    if estado == "COMPLETE" and verificados < len(resultados):
+        estado = "PARTIAL"
+    return {"completion_state": estado, "verified": verificados,
+            "total": len(resultados),
+            "reason": f"{verificados}/{len(resultados)} critérios verificados; "
+                      f"pior estado {pior['status']}: {pior['reason']}"[:240]}
+
+
+def verification_outcome(task) -> Optional[str]:
+    """M16: a verificação traduzida para o vocabulário de `classify_outcome()`.
+
+    Devolve None quando não há verificação, ou quando ela está completa e
+    limpa — nesse caso a classificação segue o caminho de sempre. Traduz para
+    termos que JÁ existem (`conflicting_evidence`, `validation_failure`,
+    `insufficient_evidence`) em vez de criar classes novas, e é por isso que
+    M19 e M28 reagem a falhas de verificação sem qualquer código novo: a
+    classe cai no `localise_failure()` existente, que as resolve ao nível do
+    NÓ. O objectivo inteiro nunca é reiniciado por isto."""
+    st = state_if_any(task)
+    if not st:
+        return None
+    resultados = list(st["results"].values())
+    if not resultados:
+        return None
+    if any(r["status"] == "CONFLICTING" for r in resultados):
+        return "conflicting_evidence"
+    if any(r["status"] == "FAILED" for r in resultados):
+        return "validation_failure"
+    # Deliberadamente NÃO devolve `insufficient_evidence` para os estados
+    # INSUFFICIENT/UNAVAILABLE/STALE. Um verificador em falta NÃO é prova de
+    # que a operação falhou, e tratá-lo como falha marcaria FAILED tasks que
+    # correram bem e dispararia reparações a repetir trabalho correcto — o
+    # erro simétrico do falso sucesso, e igualmente falso. Um critério por
+    # provar já é visível onde deve estar: completion_state UNCERTAIN e
+    # `unverified_criteria` no quality gate.
+    return None
+
+
+def criteria_summary(task) -> dict:
+    """M10: os `success_criteria` com o estado com que foram verificados.
+
+    Um critério nunca verificado aparece como INSUFFICIENT, e não desaparece
+    do resumo — é precisamente o que se quer ver."""
+    st = state_if_any(task)
+    criterios = list((task.context.get("executive") or {}).get("success_criteria", [])) \
+        if isinstance(getattr(task, "context", None), dict) else []
+    if not st:
+        return {"criteria_verified": [], "unverified_criteria": criterios,
+                "verification_ran": False}
+    por_criterio, nao_verificados = [], []
+    for c in criterios:
+        try:
+            chave = criterion_key(sanitise_criterion(c))
+        except VerificationError:
+            nao_verificados.append(c)
+            continue
+        r = st["results"].get(chave)
+        estado = r["status"] if r else "INSUFFICIENT"
+        por_criterio.append({"criterion": c, "status": estado,
+                             "level": r["level"] if r else "EXECUTED",
+                             "independent": bool(r and r["independent"])})
+        if estado != "VERIFIED":
+            nao_verificados.append(c)
+    return {"criteria_verified": por_criterio, "unverified_criteria": nao_verificados,
+            "verification_ran": True,
+            "verification_independent": any(p["independent"] for p in por_criterio)}
+
+
+def node_is_verified(task, node: dict, evidence: list, *,
+                     now: Optional[float] = None) -> dict:
+    """M28: um nó da hierarquia só fecha com os SEUS critérios verificados.
+
+    FILHOS COMPLETOS != PAI COMPLETO continua a valer; isto acrescenta a outra
+    metade: o critério próprio do pai passa a ser verificado contra evidência,
+    em vez de avaliado por heurística."""
+    criterios = [c for c in (node.get("success_criteria") or []) if str(c).strip()]
+    if not criterios:
+        return {"verified": False, "status": "INSUFFICIENT",
+                "reason": "nó sem critério declarado"}
+    r = verify_goal(task, criterios, evidence, now=now)
+    return {"verified": r["status"] == "VERIFIED", "status": r["status"],
+            "reason": r["reason"], "level": r.get("level", "EXECUTED"),
+            "independent": r["independent"], "unverified": r["unverified"]}
+
+
+def outcome_fields(task) -> dict:
+    """Campos para `outcome_learning.build_outcome_record()` (M20).
+
+    Permite aprender QUE estratégias de verificação melhoram correcção — sem
+    criar um segundo mecanismo de aprendizagem."""
+    st = state_if_any(task)
+    if not st:
+        return {"verification_used": False}
+    resultados = list(st["results"].values())
+    if not resultados:
+        return {"verification_used": False}
+    niveis = [r["level"] for r in resultados]
+    return {
+        "verification_used": True,
+        "verification_criteria": len(resultados),
+        "verification_verified": sum(1 for r in resultados if r["status"] == "VERIFIED"),
+        "verification_failed": sum(1 for r in resultados if r["status"] == "FAILED"),
+        "verification_conflicting": sum(1 for r in resultados if r["status"] == "CONFLICTING"),
+        "verification_insufficient": sum(1 for r in resultados
+                                         if r["status"] in ("INSUFFICIENT", "UNAVAILABLE")),
+        "verification_independent": sum(1 for r in resultados if r["independent"]),
+        "verification_min_level": min(niveis, key=lambda l: _LEVEL_RANK[l]),
+        "verification_max_level": max(niveis, key=lambda l: _LEVEL_RANK[l]),
+        "verification_methods": sorted({e["method"] for r in resultados
+                                        for e in r.get("evidence", [])}),
+    }
+
+
+def supports_learning(task) -> tuple[bool, str]:
+    """M14/M15: só desfechos APOIADOS POR VERIFICAÇÃO reforçam conhecimento
+    durável.
+
+    Uma skill não é reforçada porque um modelo achou que o resultado parecia
+    correcto. Sem verificação, o comportamento é o de sempre (M20 continua a
+    decidir pelo seu `trust`); com verificação a falhar ou em conflito, o
+    reforço é recusado."""
+    st = state_if_any(task)
+    if not st:
+        return True, "sem verificação: decisão fica com o critério de sempre (M20)"
+    resultados = list(st["results"].values())
+    if any(r["status"] in ("FAILED", "CONFLICTING") for r in resultados):
+        return False, "verificação falhada ou em conflito não reforça conhecimento"
+    if any(r["status"] == "STALE" for r in resultados):
+        return False, "verificação obsoleta não reforça conhecimento"
+    if not any(r["status"] == "VERIFIED" for r in resultados):
+        return False, "nenhum critério verificado"
+    return True, "critérios verificados"
+
+
+def explain(task, criterion: str) -> dict:
+    """Porque é que a LUNA considera isto verificado (ou não). Estruturado, a
+    partir da evidência real — nunca prosa gerada por um modelo."""
+    st = state_if_any(task)
+    r = (st.get("results") or {}).get(criterion_key(criterion)) if st else None
+    if r is None:
+        return {"criterion": criterion, "known": False,
+                "expected": expected_evidence(criterion)}
+    obsoleto, porque = is_stale(r, task=task)
+    return {
+        "criterion": r["criterion"], "known": True, "status": r["status"],
+        "level": r["level"], "independent": r["independent"],
+        "independent_paths": r["independent_paths"], "reason": r["reason"],
+        "stale": obsoleto, "stale_reason": porque,
+        "expected": expected_evidence(r["criterion"]),
+        "evidence": [{"method": e["method"], "origin": e["origin"],
+                      "independence": e["independence"], "ok": e["ok"],
+                      "verifier": e["verifier"], "detail": e["detail"][:120]}
+                     for e in r["evidence"]],
+        "conflicts": list(r["conflicts"]),
+        "plan_version": r["plan_version"],
+    }
+
+
+def gather_evidence(task, *, world=None, artifact_store=None,
+                    now: Optional[float] = None) -> list[dict]:
+    """Recolhe a evidência que a task JÁ produziu, na forma de verificação.
+
+    Não corre verificadores novos nem chama modelos: lê `task.validation`
+    (agent/validation.py), os artefactos registados e os claims epistémicos.
+    É o ponto de partida barato, antes de decidir se vale a pena escalar."""
+    agora = _now(now)
+    out = []
+    validation = getattr(task, "validation", None) or {}
+    for check in (validation.get("checks") or []):
+        out.append(evidence_from_check(check))
+    if artifact_store is not None:
+        for aid in (getattr(task, "artifact_ids", None) or []):
+            art = artifact_store.get(aid)
+            if art is not None:
+                out.append(evidence_from_artifact(art, now=agora))
+    if isinstance(getattr(task, "context", None), dict):
+        for cid in list(epistemic.state(task)["claims"]):
+            ev = evidence_from_claim(task, cid, now=agora)
+            if ev is not None:
+                out.append(ev)
+    del world
+    return out

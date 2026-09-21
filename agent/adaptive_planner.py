@@ -370,6 +370,15 @@ def classify_outcome(task) -> str:
         answer_claim = find_claim(task, subject=task.request)
         if answer_claim is not None and answer_claim.get("status") == "CONFLICTING":
             return "conflicting_evidence"
+        # missão M29: um veredicto limpo com os CRITÉRIOS DE SUCESSO por
+        # provar não é "none". É aqui que a verificação chega a M19 (via
+        # classify_task_failure_class) e a M16/M28 (que replaneiam só o scope
+        # afectado, nunca o objectivo inteiro) — sem uma segunda taxonomia:
+        # o resultado entra no vocabulário que já existe.
+        from .verification import verification_outcome
+        v = verification_outcome(task)
+        if v is not None:
+            return v
         return "none"
     if any(not c.get("ok", True) for c in checks):
         return "procedural_failure"

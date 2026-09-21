@@ -423,3 +423,50 @@ como "dumps" com logprob -0.46, indistinguível de uma transcrição correcta).
   ArtifactStore são partilhados; dois ramos concorrentes partilhariam estado
   mutável sem transacção. Classificação pessimista: só `safe` sem NENHUM
   recurso mutável partilhado detectável.
+
+## M29 — Verificação avançada e verificação independente
+
+- **A lacuna foi MEDIDA antes de escrever código**, como o briefing exigia:
+  `verdict=EXECUTED` (cujas próprias `limitations` dizem "conteúdo NÃO
+  verificado independentemente") produzia `completion_state=COMPLETE` e
+  `goal_satisfied=True`, com um critério de sucesso declarado que nada
+  verificava. A falta não era de verificação: `validation.py` já distinguia
+  execução de conteúdo desde M9. A falta era que `success_criteria` eram texto
+  LISTADO e nunca ligado a evidência.
+- **`agent/verification.py` (~1100 linhas, stdlib-only).** É dono de:
+  mapeamento critério->evidência, classe de independência, profundidade,
+  estado de verificação, cache. NÃO é dono de: validação determinística
+  (consome `Validation.checks`), estado epistémico (delega em
+  `epistemic.evaluate_claim`), completion_state (Executive), risco (Policy).
+- **INDEPENDÊNCIA CONTA RAÍZES DE ORIGEM, NUNCA EVIDÊNCIAS.** `artifact:a1#ocr`
+  e `artifact:a1#vision` têm a raiz `artifact:a1`: um caminho, não dois. É a
+  lição de M26 aplicada a verificação. Mentir no campo `independence` não
+  altera a contagem — medido: 10 evidências forjadas a EXTERNAL -> 1 caminho.
+- **Diversidade de modelo NÃO é independência estatística.** Outro modelo,
+  outro prompt, outro contexto chega no máximo a SEPARATE. Nunca EXTERNAL.
+  Partilha treino, vieses e modos de falha; chamar-lhe independente era mentir.
+- **ANTI-CIRCULARIDADE: um verificador precisa de base própria.**
+  `evidence_from_model_critic()` EXIGE `evidence_refs`; sem elas devolve
+  `ok=None`. `evidence_from_adversarial()` só conta com `confirmed_by`: o
+  modelo propõe o contra-exemplo, um verificador determinístico confirma-o.
+- **TECTO DO CRITÉRIO (`attainable_level`), achado pela bateria.** "o relatório
+  foi escrito" não pode subir acima de STRUCTURAL; exigir-lhe prova
+  determinística deixava-o PARTIAL para sempre. Exigir mais prova do que a que
+  existe não é rigor, é ruído, e ruído constante ensina a ignorar o aviso.
+- **UM VERIFICADOR EM FALTA NÃO É PROVA DE FALHA.** `verification_outcome()`
+  devolve None para INSUFFICIENT/UNAVAILABLE/STALE, deliberadamente. Alargá-lo
+  a esses estados partiu 6 testes de integração que descreviam comportamento
+  correcto: marcava FAILED tasks que correram bem e disparava reparações a
+  repetir trabalho certo. É o erro simétrico do falso sucesso, e igualmente falso.
+- **`hierarchy._own_criteria_met()` tinha a SUA PRÓPRIA regra de verificação**:
+  qualquer check de conteúdo a passar satisfazia QUALQUER critério. Um `pytest`
+  verde "provava" que as fontes tinham sido comparadas. Passou a delegar em
+  M29. Duas lógicas de verificação em dois módulos divergiam; agora é uma.
+- **A independência é POR CRITÉRIO, nunca agregada.** Dois critérios com um
+  caminho cada não somam dois caminhos para nenhum deles. Agregar origens
+  entre critérios diferentes seria independência falsa com outro nome.
+- **Bug: `invalidate()` marcava STALE e `cached()` ignorava o campo**, por isso
+  invalidar não invalidava nada. Apanhado pelo vector adversarial v22.
+- **Compatibilidade por ausência de estado.** Sem critérios declarados nada é
+  criado, `verification_completion()` devolve None e tudo se comporta como
+  antes de M29. Baseline 1900 -> 2043 testes, zero regressões.

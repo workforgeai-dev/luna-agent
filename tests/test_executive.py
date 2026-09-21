@@ -720,7 +720,13 @@ class TestRuntimeIntegration(unittest.TestCase):
         self.assertEqual(st["goal"], "corrige o bug no ficheiro app.py")
         self.assertEqual(st["goal_confidence"], "KNOWN")
         self.assertTrue(st["success_criteria"])
-        self.assertEqual(st["completion_state"], "COMPLETE")
+        # M29: esta task não escreveu nada e não correu teste nenhum, mas
+        # declarava-se COMPLETE com "testes automatizados passam" por provar.
+        # Os critérios passaram a ser verificados contra evidência; sem
+        # evidência, o estado honesto é UNCERTAIN, não COMPLETE.
+        self.assertEqual(st["completion_state"], "UNCERTAIN")
+        self.assertIn("testes automatizados passam",
+                      quality_gate_summary(task)["unverified_criteria"])
 
     def test_run_never_creates_executive_state_when_routing_fails_before_task_exists(self):
         import agent.runtime as rt_mod

@@ -397,9 +397,12 @@ class TestFecho(_Base):
         H.close_parents(self.t)
         # dois critérios e nenhuma verificação de conteúdo: não fecha
         self.assertEqual(H.get(self.t, "sg")["status"], "BLOCKED")
+        # M29: um `pytest` a passar NÃO prova "as fontes foram comparadas".
+        # Até M29 provava — qualquer check de conteúdo satisfazia qualquer
+        # critério — e era falso. Evidência irrelevante mantém o pai fechado.
         self.t.validation = {"checks": [{"check": "pytest", "level": "content", "ok": True}]}
         H.close_parents(self.t)
-        self.assertEqual(H.get(self.t, "sg")["status"], "DONE")
+        self.assertEqual(H.get(self.t, "sg")["status"], "BLOCKED")
 
     def test_filho_falhado_falha_o_pai(self):
         self.build()

@@ -221,10 +221,15 @@ def quality_gate_summary(task) -> dict:
     partir de agent/validation.py::validate()). Só reflecte num único sítio
     os sinais que já existem: veredicto de validate(), completion_state,
     uncertainty, success_criteria declarados à partida (Fase 3). Sem segundo
-    sistema de validação."""
+    sistema de validação.
+
+    Missão M29: os `success_criteria` deixam de ser só listados. Quando há
+    verificação, cada critério vem com o estado com que foi verificado, e
+    `unverified_criteria` nomeia os que ninguém provou — o resumo passa a
+    distinguir "correu" de "está correcto"."""
     st = state(task)
     validation = task.validation or {}
-    return {
+    out = {
         "goal_satisfied": st.get("completion_state") == "COMPLETE",
         "success_criteria": list(st.get("success_criteria", [])),
         "validation_verdict": validation.get("verdict", ""),
@@ -233,6 +238,9 @@ def quality_gate_summary(task) -> dict:
         "unresolved_checks": [c.get("detail", c.get("check", "")) for c in validation.get("checks", [])
                               if not c.get("ok", True)],
     }
+    from .verification import criteria_summary
+    out.update(criteria_summary(task))
+    return out
 
 
 def note_world_model_gap(task, facts: dict) -> str:
@@ -457,6 +465,18 @@ def sync_completion_from_task(task) -> None:
                 st["completion_state"] = "CONFLICTING"
             elif st.get("open_questions"):
                 st["completion_state"] = "UNCERTAIN"
+        # missão M29: até aqui, `success_criteria` eram texto LISTADO e nunca
+        # verificado — um veredicto EXECUTED, cujas próprias limitations dizem
+        # "conteúdo NÃO verificado independentemente", chegava a COMPLETE com
+        # o critério declarado por provar. Se M29 correu nesta task, quem
+        # decide COMPLETE é a verificação dos critérios, não o facto de os
+        # passos terem corrido. Sem estado de verificação, nada muda.
+        if st["completion_state"] == "COMPLETE":
+            from .verification import verification_completion
+            v = verification_completion(task)
+            if v is not None and v["completion_state"] != "COMPLETE":
+                st["completion_state"] = v["completion_state"]
+                st["verification_reason"] = v["reason"]
     elif task.status == TaskState.FAILED:
         st["completion_state"] = "FAILED"
     elif task.status in (TaskState.WAITING_CONFIRMATION, TaskState.PAUSED):
