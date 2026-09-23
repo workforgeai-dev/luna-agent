@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -194,14 +195,22 @@ def declared_deliverables(texto: str) -> list[str]:
 # quase toda a task que escreve um documento, e um aviso constante aprende-se a
 # ignorar — que é o caminho mais curto para o falso sucesso voltar a passar.
 # Falha-se para o lado do silêncio, como em `_FICHEIRO_NOMEADO`.
-_REQUISITO_DE_CONTEUDO = (
+#
+# M36.2: os grupos passam a ter nome porque a prova determinística precisa de
+# distinguir DOIS subconjuntos da mesma lista. Os padrões, e a ordem, são
+# exactamente os de M35.2 — `_REQUISITO_DE_CONTEUDO` continua a ser a soma.
+_DISTRIBUTIVA = (
     # cardinalidade distributiva: uma unidade de saída por unidade de entrada
     re.compile(r"\b(?:uma|um|1)\s+(?:linha|entrada|sec[çc][ãa]o|item|registo|"
                r"par[áa]grafo|ponto)\s+por\b", re.I),
     re.compile(r"\bone\s+(?:line|entry|section|item|row|record)\s+per\b", re.I),
+)
+_FORMATO_NOMEADO = (
     # formato nomeado, tipicamente seguido do exemplo entre crases
     re.compile(r"\b(?:no|com o|usando o|seguindo o)\s+formato\b", re.I),
     re.compile(r"\bin\s+the\s+format\b", re.I),
+)
+_ESTRUTURA_EXIGIDA = (
     # secção exigida
     re.compile(r"\bcom\s+(?:a|uma)\s+sec[çc][ãa]o\b", re.I),
     re.compile(r"\bwith\s+an?\s+section\b", re.I),
@@ -210,6 +219,7 @@ _REQUISITO_DE_CONTEUDO = (
     re.compile(r"\b\d+\s+(?:linhas|entradas|sec[çc][õo]es|itens|colunas|"
                r"lines|entries|sections|rows)\b", re.I),
 )
+_REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA
 # A cláusula que descreve o conteúdo vive entre o nome do ficheiro e o próximo
 # ficheiro nomeado ("RELATORIO.md com X, e INVENTARIO.md com Y" — sem isto, o
 # requisito do primeiro absorvia o do segundo).
@@ -257,11 +267,15 @@ _CONJUNCAO_PENDURADA = re.compile(r"[\s,;:]+(?:e|ou|and|or)$", re.I)
 
 
 def _clausula_de_conteudo(texto: str, nome: str) -> str:
-    """A condição estruturada que o pedido impõe ao conteúdo de `nome`, ou "".
+    """As condições estruturadas que o pedido impõe ao conteúdo de `nome`, ou "".
 
-    Devolve a primeira: um pedido que repete o ficheiro descreve-o uma vez, e
-    acumular cláusulas de ocorrências diferentes produziria um requisito que
-    nenhuma frase do pedido chega a afirmar."""
+    TODAS as ocorrências do ficheiro, não a primeira. «escreve a.md com pelo
+    menos 3 linhas. escreve a.md com a secção Riscos» são DUAS obrigações sobre
+    o mesmo alvo: ficar-se pela primeira dava por provado um requisito que
+    metade do pedido não afirma, e qual das duas sobrevivia dependia só da
+    ordem das frases. Ficam concatenadas por «; », e é `content_rule` que
+    decide depois se as sabe provar todas — ou nenhuma."""
+    achadas: list[str] = []
     for m in re.finditer(re.escape(nome), texto):
         janela = texto[m.end():m.end() + _JANELA_DE_CONTEUDO]
         outro = _FICHEIRO_NOMEADO.search(janela)
@@ -288,8 +302,14 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
             janela = janela[:corte.start()]
         # cortar no ficheiro seguinte deixa pendurada a conjunção que os ligava
         # ("..., e"), que fica no texto mostrado ao utilizador
-        return _CONJUNCAO_PENDURADA.sub("", janela.strip(" .,;:\n\t"))[:160]
-    return ""
+        clausula = _CONJUNCAO_PENDURADA.sub("", janela.strip(" .,;:\n\t"))
+        # o limite é o da JANELA, por isso nunca trunca: uma cláusula cortada a
+        # meio podia perder ao mesmo tempo a obrigação e o sítio que a denuncia,
+        # e o que sobrava passava por cobertura total (ver `content_rule`)
+        clausula = clausula[:_JANELA_DE_CONTEUDO]
+        if clausula and clausula not in achadas:
+            achadas.append(clausula)
+    return "; ".join(achadas)
 
 
 def declared_requirements(texto: str) -> list[dict]:
@@ -315,6 +335,273 @@ def declared_requirements(texto: str) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# M36.2 — PROVA DETERMINÍSTICA DE CONTEÚDO
+# ---------------------------------------------------------------------------
+# M35.2 soube DETECTAR requisitos de conteúdo e não soube PROVAR nenhum: todos
+# ficavam UNPROVABLE, que é honesto e é dívida. Aqui prova-se o subconjunto que
+# se consegue decidir lendo o ficheiro produzido, com uma regra escrita, e não
+# mais do que esse:
+#
+#     min_lines:N     o ficheiro tem pelo menos N linhas não vazias
+#     min_sections:N  o documento markdown tem pelo menos N cabeçalhos
+#     has_section:x   o documento markdown tem um cabeçalho que CONTÉM «x»
+#
+# Uma cláusula com várias obrigações produz uma regra COMPOSTA, `a+b`, e só é
+# dada por satisfeita quando TODAS as partes o forem (ver `content_rule` e
+# `content_rule_result`). As partes vão por ordem canónica: a identidade do
+# critério não pode depender da ordem por que o pedido escreveu as frases.
+#
+# Fora daqui UNPROVABLE continua a ser a resposta certa, e é o caso mais comum:
+# "uma linha por problema" (cardinalidade DISTRIBUTIVA — exigiria saber quantos
+# problemas existem, que é precisamente a pergunta que a task foi fazer) e "no
+# formato `f: p -> c`" (a forma é dada por exemplo, não por especificação).
+# Essas duas famílias são excluídas EXPLICITAMENTE, e não por omissão: uma
+# cláusula que as contenha nunca produz regra, mesmo que traga um número ao
+# lado. Provar menos e provar a sério; uma prova falsa vale menos do que
+# nenhuma, porque uma lacuna vê-se e um falso VERIFIED não.
+#
+# A prova NÃO é circular: a obrigação vem do PEDIDO (`task.request`) e a
+# evidência vem do FICHEIRO em disco, lido por agent/validation.py. O agente
+# não é ouvido em lado nenhum desta cadeia — nem o `result`, nem o output dos
+# passos, nem um claim seu podem satisfazer estes critérios (ver
+# `verification._classify_criterion`, que só aceita a origem `check:conteudo:`).
+_REGRA_MIN_LINHAS = re.compile(
+    r"\b(?:pelo\s+menos|no\s+m[íi]nimo|at\s+least)\s+(\d{1,3})\s+"
+    r"(?:linhas?|lines?)\b", re.I)
+_REGRA_MIN_SECCOES = re.compile(
+    r"\b(?:pelo\s+menos|no\s+m[íi]nimo|at\s+least)\s+(\d{1,3})\s+"
+    r"(?:sec[çc](?:[õo]es|[ãa]o)|sections?)\b", re.I)
+# O nome da secção: uma citação entre aspas, ou até quatro palavras seguidas.
+#
+# Um só token era a escolha anterior, e estava errada nas duas pontas: «com a
+# secção de riscos operacionais» virava `has_section:riscos`, que PROVA MENOS
+# do que a obrigação declara — um documento com «# Riscos» dava por satisfeito
+# um pedido de «Riscos Operacionais». A razão dada para truncar era não deixar
+# "Riscos e a secção Mitigações" virar um nome que nenhum cabeçalho satisfaz;
+# essa preocupação resolve-se onde pertence, parando a captura exactamente na
+# palavra que abre outra cláusula (`_FIM_DE_NOME`) e declarando a obrigação
+# coordenada como sítio por cobrir (`_SECCAO_COORDENADA`).
+#
+# Preposições internas contam para o nome ("Análise de Riscos"): cortá-las
+# voltava a provar menos do que o pedido dizia.
+_FIM_DE_NOME = (r"(?:e|ou|and|or|com|sem|with|que|qual|which|deve|devem|"
+                r"must|should|contendo|containing|pelo|no|nem)")
+_REGRA_SECCAO = re.compile(
+    r"\b(?:com\s+(?:a|uma)\s+sec[çc][ãa]o|with\s+an?\s+section)\s+"
+    r"(?:chamada|intitulada|called|named|titled)?\s*"
+    r"(?:de|do|da|of|the)?\s*"
+    r"(?:[\"'«]([^\"'»\n]{1,60})[\"'»]"
+    rf"|((?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}"
+    rf"(?:[ \t]+(?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}){{0,3}}))", re.I)
+# Uma segunda secção pedida por coordenação — "com a secção Riscos e a secção
+# Mitigações". A gramática de M35.2 não a reconhece como requisito (exige o
+# "com"), e a captura acima pára-lhe em cima de propósito. Fica aqui, e só
+# aqui: é um SÍTIO de obrigação sem regra que o cubra, o que basta para o
+# requisito inteiro ficar UNPROVABLE em vez de meio-provado.
+_SECCAO_COORDENADA = (
+    re.compile(r"\b(?:e|ou|and|or)\s+(?:a|uma|an?|the)\s+sec[çc][ãa]o\b", re.I),
+    re.compile(r"\b(?:and|or)\s+an?\s+section\b", re.I),
+)
+# Onde o pedido IMPÕE alguma coisa ao conteúdo. Não é a lista das regras: é a
+# lista das obrigações visíveis, provadas ou não. A diferença entre as duas é
+# exactamente o que `content_rule` recusa provar.
+_SITIOS_DE_OBRIGACAO = _REQUISITO_DE_CONTEUDO + _SECCAO_COORDENADA
+# Cabeçalho markdown ATX. A prova de secção olha só para cabeçalhos: aceitar
+# uma ocorrência no corpo tornava "riscos" provado por uma frase que fala de
+# riscos, que é exactamente o falso positivo por substring que esta milestone
+# tem de recusar.
+_CABECALHO = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]*$", re.M)
+_MARKDOWN = (".md", ".markdown")
+
+
+def _slug(texto: str) -> str:
+    """Identidade textual comparável: sem acentos, sem maiúsculas, sem
+    pontuação. É o que torna "Riscos", "riscos" e "RISCOS" a mesma secção e
+    mantém o identificador da regra dentro de `[a-z0-9_]` — sem crases nem
+    `$(`, que `verification.sanitise_criterion` recusa num critério."""
+    plano = unicodedata.normalize("NFKD", texto or "")
+    plano = "".join(c for c in plano if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "_", plano.lower()).strip("_")
+
+
+def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
+    """TODAS as regras decidíveis da cláusula, cada uma com o texto que consome.
+
+    O intervalo `(início, fim)` não é decoração: é ele que diz qual das
+    obrigações visíveis no pedido é que aquela regra chega a cobrir."""
+    achados: list[tuple[int, int, str]] = []
+    for m in _REGRA_MIN_SECCOES.finditer(texto):
+        n = int(m.group(1))
+        if markdown and n > 0:
+            achados.append((m.start(), m.end(), f"min_sections:{n}"))
+    for m in _REGRA_MIN_LINHAS.finditer(texto):
+        n = int(m.group(1))
+        if n > 0:
+            achados.append((m.start(), m.end(), f"min_lines:{n}"))
+    for m in _REGRA_SECCAO.finditer(texto):
+        nome = _slug(m.group(1) or m.group(2) or "")
+        if markdown and nome:
+            achados.append((m.start(), m.end(), f"has_section:{nome}"))
+    return achados
+
+
+def content_rule(req: dict) -> str:
+    """A regra determinística que decide este requisito de conteúdo, ou "".
+
+    "" significa UNPROVABLE e é o valor por omissão: uma cláusula só produz
+    regra quando cai nos moldes decidíveis. As regras de ESTRUTURA de documento
+    (secções) exigem markdown — contar cabeçalhos ATX num `.csv` não decide
+    nada e responder que decide era inventar a prova.
+
+    **A regra tem de cobrir a cláusula INTEIRA.** Uma cláusula com duas
+    obrigações produzia antes a primeira que casasse ("pelo menos 3 linhas e a
+    secção Riscos" virava `min_lines:3`) e o requisito ficava COVERED com meia
+    prova: contar as linhas dava VERIFIED, e a secção que faltava não aparecia
+    em lacuna nenhuma. Qual das obrigações sobrevivia era decidido pela ordem
+    em que as regras estavam escritas neste ficheiro, o que é o mesmo que ser
+    decidido por acaso.
+
+    Por isso a cobertura é medida, não presumida: cada SÍTIO de obrigação tem
+    de intersectar o intervalo de alguma regra. Sobra um sítio por cobrir — uma
+    cardinalidade que não se sabe medir, um formato dado por exemplo, um
+    `pelo menos 0`, uma segunda secção pedida por coordenação — e a resposta é
+    "", UNPROVABLE, com a obrigação inteira preservada como texto. Provar parte
+    e chamar-lhe tudo é a única coisa que este módulo não pode fazer."""
+    if req.get("kind") != "content":
+        return ""
+    alvo = str(req.get("target", ""))
+    texto = str(req.get("text", ""))
+    if not alvo:
+        return ""
+    regras = _regras_atomicas(texto, alvo.lower().endswith(_MARKDOWN))
+    if not regras:
+        return ""
+    for padrao in _SITIOS_DE_OBRIGACAO:
+        for sitio in padrao.finditer(texto):
+            if not any(inicio < sitio.end() and sitio.start() < fim
+                       for inicio, fim, _ in regras):
+                return ""
+    # ordem canónica: as mesmas obrigações escritas por ordem inversa têm de
+    # produzir o MESMO critério, senão a evidência de uma corrida não casa com
+    # o critério de outra e o requisito fica eternamente por provar
+    return "+".join(sorted({regra for _, _, regra in regras}))
+
+
+def _cardinal(arg: str) -> int:
+    """A cardinalidade de uma regra de contagem. Levanta se não informar nada.
+
+    `min_lines:0` é satisfeito por um ficheiro vazio, por um ficheiro de
+    espaços e por qualquer outro: uma prova vacuamente verdadeira, que é a
+    forma mais barata de comprar um VERIFIED. Não existe como regra — e como
+    `_regras_atomicas` nunca a produz, chegar aqui é sinal de um id forjado."""
+    n = int(arg)
+    if n <= 0:
+        raise ValueError(f"cardinalidade sem conteúdo informativo: {arg!r}")
+    return n
+
+
+def _contem(palavras: list[str], alvo: list[str]) -> bool:
+    """`alvo` aparece em `palavras` como sequência contígua."""
+    return any(palavras[i:i + len(alvo)] == alvo
+               for i in range(len(palavras) - len(alvo) + 1))
+
+
+def content_rule_result(regra: str, texto: str) -> tuple[bool | None, str]:
+    """Aplica uma regra ao conteúdo LIDO. Determinística, sem modelo, sem rede.
+
+    Devolve `(veredicto, detalhe)` com veredicto TRI-ESTADO: True satisfaz,
+    False refuta, **None não decide**. O detalhe é o que foi contado ou
+    encontrado — é ele que torna a prova auditável por quem lê o ledger sem
+    reabrir o ficheiro. Uma regra desconhecida levanta: nunca se responde False
+    a uma pergunta que não se percebeu, que seria refutação inventada.
+
+    None não é um estado novo em lado nenhum: `validation.content_checks` não
+    emite check e acrescenta uma limitação, exactamente o caminho já usado para
+    a fonte ilegível. O requisito fica UNPROVEN, que é a verdade.
+
+    Numa regra composta (`a+b`) o veredicto é o do conjunto: uma parte refutada
+    refuta tudo, uma parte por decidir deixa tudo por decidir, e só com todas
+    satisfeitas a obrigação está satisfeita."""
+    partes = [p for p in regra.split("+") if p]
+    if not partes:
+        raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+    if len(partes) > 1:
+        vereditos, detalhes = [], []
+        for parte in partes:
+            ok, detalhe = content_rule_result(parte, texto)
+            vereditos.append(ok)
+            detalhes.append(f"{parte}: {detalhe}")
+        junto = "; ".join(detalhes)
+        if any(v is False for v in vereditos):
+            return False, junto
+        if any(v is None for v in vereditos):
+            return None, junto
+        return True, junto
+
+    nome, _, arg = regra.partition(":")
+    if nome == "min_lines":
+        n = _cardinal(arg)
+        # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para
+        # refutar sem mais: um ficheiro com o texto todo lá dentro e linhas em
+        # branco pelo meio tem menos linhas não vazias do que linhas, e chamar
+        # a isso "tem menos linhas do que as exigidas" seria refutar por uma
+        # escolha de contagem que o pedido nunca fez. Refuta-se só quando NEM A
+        # CONTAGEM MAIS GENEROSA chega — aí não há convenção que salve.
+        vivas = sum(1 for linha in texto.splitlines() if linha.strip())
+        if vivas >= n:
+            return True, f"{vivas} linha(s) não vazia(s), exigidas {n}"
+        fisicas = len(texto.split("\n"))
+        if vivas == 0:
+            # nem uma linha com alguma coisa escrita. Não há convenção de
+            # contagem que faça um ficheiro de espaços ter N linhas de texto.
+            return False, f"nenhuma linha com conteúdo, exigidas {n}"
+        if fisicas < n:
+            return False, f"{fisicas} linha(s) no total, exigidas {n}"
+        return None, (f"{vivas} linha(s) não vazia(s) em {fisicas} linha(s), "
+                      f"exigidas {n}: contagem indecisa, sem veredicto")
+    if nome == "min_sections":
+        n = _cardinal(arg)
+        achados = len(_CABECALHO.findall(texto))
+        return achados >= n, f"{achados} cabeçalho(s), exigidos {n}"
+    if nome == "has_section":
+        alvo = [p for p in arg.split("_") if p]
+        if not alvo:
+            raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+        # CONTÉM a sequência, não "começa por". "Riscos" está em «Análise de
+        # Riscos» e em «Riscos residuais», e responder FAILED a qualquer um
+        # deles era converter uma limitação do matcher numa refutação. Como
+        # sequência CONTÍGUA de palavras inteiras: «Riscos Operacionais» não é
+        # satisfeito por «Riscos», nem «Riscos» por «Riscoso».
+        for titulo in _CABECALHO.findall(texto):
+            if _contem([p for p in _slug(titulo).split("_") if p], alvo):
+                return True, f"cabeçalho «{titulo.strip()[:40]}»"
+        return False, f"nenhum cabeçalho contém «{' '.join(alvo)}»"
+    raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+
+
+def content_obligations(texto: str) -> list[dict]:
+    """As obrigações de conteúdo DECIDÍVEIS de um pedido: alvo + regra.
+
+    É a lista que o produtor de evidência (agent/validation.py) percorre, e tem
+    de coincidir exactamente com as regras que entraram nos critérios. Por isso
+    aplica o MESMO `redact_secrets` que `establish_goal` aplica ao texto do
+    requisito: se as duas pontas normalizassem o texto de maneira diferente, o
+    critério pedia `check:conteudo:X#r1` e a validação produzia
+    `check:conteudo:X#r2` — o critério ficava eternamente por provar, e a causa
+    era invisível."""
+    from .knowledge import redact_secrets
+    out = []
+    for req in declared_requirements(texto):
+        if req["kind"] != "content":
+            continue
+        req = dict(req, text=redact_secrets(req["text"]))
+        regra = content_rule(req)
+        if regra:
+            out.append({"target": req["target"], "rule": regra, "text": req["text"]})
+    return out
+
+
 # M35.2 — A VIA DE PROVA DE CADA TIPO DE REQUISITO. Uma entrada aqui é uma
 # afirmação de capacidade: "o sistema sabe decidir isto". `deliverable` tem
 # `check:entregavel:<nome>`, produzido ficheiro a ficheiro por
@@ -326,7 +613,17 @@ def declared_requirements(texto: str) -> list[dict]:
 # validation.py e um padrão em verification._classify_criterion que ligue o
 # critério a essa evidência. Sem as duas, `requirement_criterion` devolve "" e
 # o requisito continua, correctamente, por cobrir.
-_PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe"}
+#
+# M36.2: `content` passa a ter via de prova, pelas duas pontas exigidas acima —
+# `validation.content_checks` produz `check:conteudo:<alvo>#<regra>` e
+# `verification._classify_criterion` liga-lhe o critério. A cobertura deixou de
+# ser uma propriedade do TIPO e passou a ser uma propriedade do REQUISITO: um
+# molde com `{regra}` só produz critério quando existe regra decidível para
+# aquela cláusula (`content_rule`), e sem ela o requisito continua UNPROVABLE
+# exactamente como antes. É isso que impede a entrada aqui de valer como
+# promessa de que o sistema sabe decidir "uma linha por problema".
+_PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
+                        "content": "conteúdo de {alvo} satisfaz [{regra}]"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -337,12 +634,21 @@ def requirement_criterion(req: dict) -> str:
     conteúdo escrito em texto livre casa o padrão genérico de "relatório" em
     `verification._CRITERION_HINTS` e ficaria dado por provado por QUALQUER
     artefacto da task. COVERED significa "existe evidência que decide isto",
-    nunca "existe uma frase com a forma certa"."""
+    nunca "existe uma frase com a forma certa".
+
+    M36.2: um molde pode depender de uma REGRA que só existe para parte das
+    cláusulas do tipo. Sem regra não há critério — e não há critério porque não
+    há nada que o decida, que é a mesma condição de sempre um nível abaixo."""
     from .verification import direct_evidence
     molde = _PROVA_POR_REQUISITO.get(req.get("kind", ""), "")
     if not molde:
         return ""
-    criterio = molde.format(alvo=req.get("target", ""))
+    regra = ""
+    if "{regra}" in molde:
+        regra = content_rule(req)
+        if not regra:
+            return ""
+    criterio = molde.format(alvo=req.get("target", ""), regra=regra)
     return criterio if direct_evidence(criterio) else ""
 
 

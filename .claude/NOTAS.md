@@ -1,5 +1,85 @@
 # NOTAS — Luna
 
+## 2026-09-23 · M36.2: prova determinística de conteúdo (por committer)
+
+**Dívida fechada.** Requisitos `kind=content` eram detectados e ficavam sempre
+UNPROVABLE: não havia produtor de evidência nem padrão correspondente. Passam a
+ter via de prova para três regras decidíveis sem LLM — `min_lines:N`,
+`min_sections:N` (só markdown), `has_section:<slug>` (só markdown).
+
+**Invariantes não óbvios:**
+
+- **A arquitectura já previa a extensão.** Não foi preciso tocar em
+  `completion_gaps()` nem em `gate_completion()`: basta `requirement_criterion`
+  devolver critério não vazio e a maquinaria M36.1 trata UNPROVEN/VERIFIED
+  sozinha. `_PROVA_POR_REQUISITO` exige as duas pontas — produtor em
+  `validation.py` e padrão em `verification._classify_criterion` — e é isso que
+  define a cobertura.
+- **Paridade de redacção.** `establish_goal` aplica `redact_secrets` ao `text`
+  do requisito ANTES de `requirement_criterion`. `content_obligations` tem de
+  aplicar o mesmo, senão o id da regra no critério e no check divergem e a
+  evidência nunca casa.
+- **Ilegível ≠ errado.** Ficheiro ausente, binário, fora do workspace ou grande
+  de mais **não emite check nenhum**, só uma limitação: `validate()` transforma
+  qualquer `ok=False` em FAIL, e isso inventaria uma refutação a partir de uma
+  limitação do leitor. A ausência já é refutada pelo check `entregavel:<alvo>`,
+  que é o pré-requisito, e cai no ramo "pré-requisito falhado" → FAILED.
+- **`check:conteudo:` entrou em `_ORIGEM_EXACTA`** por duas razões ao mesmo
+  tempo: nomeia um ficheiro (`RELATORIO.md` ≠ `RELATORIO.md.bak`) e nomeia uma
+  regra depois do `#` (`min_lines:3` não é provado por `min_lines:30` nem por
+  `has_section:riscos`). A fronteira `#` é a mesma de `_origin_root`, por isso
+  duas regras do mesmo ficheiro continuam a contar como UMA raiz — é a verdade:
+  quem as observou foi a mesma leitura.
+- **`invalidate_changed_content` compara sha, não tempo.** O TTL de `is_stale()`
+  não serve aqui: reescrever um ficheiro demora menos do que qualquer TTL, e sem
+  isto bastava provar com o ficheiro certo e reescrevê-lo a seguir. Corre no
+  runtime entre `gather_evidence` e `verify_goal`.
+- **A regra tem de cobrir a cláusula INTEIRA, e a cobertura é medida.** A
+  primeira versão devolvia a primeira regra que casasse («pelo menos 3 linhas e
+  a secção Riscos» → `min_lines:3`) e o requisito ficava COVERED com meia
+  prova: qual das obrigações sobrevivia era decidido pela ordem das regras
+  escrita no código. Agora `_regras_atomicas` devolve todas as regras COM O
+  INTERVALO que consomem, e `content_rule` exige que cada SÍTIO de obrigação
+  (`_SITIOS_DE_OBRIGACAO`) intersecte o intervalo de alguma. Sobra um sítio por
+  cobrir → `""`, UNPROVABLE, com o texto da obrigação inteiro. Cai daqui, sem
+  caso especial nenhum: cardinalidade distributiva, formato nomeado,
+  `exactamente N`, `pelo menos 0`, segunda secção por coordenação.
+- **A regra composta vai por ordem canónica** (`sorted`, separador `+`). A
+  identidade do critério é a identidade da obrigação: se a ordem das frases a
+  mudasse, a evidência de uma corrida não casava com o critério de outra. `+`
+  passa em `[^\]\s]+` de `_CONTEUDO_DECLARADO` e não é tocado por `_INJECTION`.
+- **Captura de nome de secção: até 4 palavras, a parar em `_FIM_DE_NOME`.** Um
+  só token PROVAVA MENOS do que o pedido declarava — «secção de riscos
+  operacionais» virava `has_section:riscos`, satisfeito por «# Riscos». A razão
+  original para truncar («Riscos e a secção Mitigações» virar uma regra
+  insatisfazível) resolve-se onde pertence: a captura pára na palavra que abre
+  outra cláusula, e `_SECCAO_COORDENADA` declara a segunda secção como sítio
+  por cobrir, o que torna o requisito UNPROVABLE em vez de meio-provado.
+- **`has_section` CONTÉM, não «começa por».** «Riscos» está em «Análise de
+  Riscos» e em «Riscos residuais»; responder FAILED a qualquer um deles era
+  converter uma limitação do matcher numa refutação. Comparação por sequência
+  CONTÍGUA de palavras inteiras normalizadas: «Riscos Operacionais» não é
+  satisfeito por «Riscos», nem «Riscos» por «Riscoso».
+- **`min_lines` é TRI-ESTADO e assimétrico de propósito.** Contar linhas não
+  vazias é a contagem generosa para PROVAR e a severa para REFUTAR: usá-la nos
+  dois sentidos refutava um documento completo com linhas em branco pelo meio,
+  por uma convenção de contagem que o pedido nunca fez. VERIFIED ⇔ não vazias
+  ≥ N; FAILED ⇔ nenhuma linha escrita, ou `len(texto.split("\n")) < N`; entre
+  os dois, `None`. `None` **não é um estado novo**: `content_checks` não emite
+  check e acrescenta uma limitação — o caminho já usado para a fonte ilegível —
+  e o requisito fica UNPROVEN. Nunca `ok=None` num check, que `validate()`
+  transformava em FAIL.
+- **`min_lines:0` não existe.** É satisfeito por um ficheiro vazio: uma prova
+  vacuamente verdadeira. `_regras_atomicas` não a produz (o sítio fica por
+  cobrir → UNPROVABLE) e `_cardinal` levanta se um id forjado lá chegar.
+
+**Continua UNPROVABLE (e está certo):** cardinalidade distributiva («uma linha
+por ficheiro»), formato nomeado («no formato CSV»), secções em não-markdown.
+
+**Armadilha reparada:** `test_m35_requirements.py` fazia `del
+_PROVA_POR_REQUISITO["content"]` num `finally`; agora que a entrada existe por
+omissão, isso apagava a via de prova para todos os testes seguintes do processo.
+
 ## 2026-09-23 · M19: rc=1 deixa de ser falha do passo
 
 **Problema medido (M35, 3 corridas).** `pytest` vermelho fazia o passo `run`

@@ -126,6 +126,10 @@ class TestConteudoCobertoQuandoHouverProva(unittest.TestCase):
     extensão, que é a parte que tem de continuar a funcionar."""
 
     def test_registar_via_de_prova_torna_o_requisito_coberto(self):
+        # M36.2 registou uma via de prova real para `content`. Apagá-la no
+        # finally deixava o processo sem ela para todos os testes seguintes;
+        # guarda-se e repõe-se o valor anterior, seja ele qual for.
+        anterior = _PROVA_POR_REQUISITO.get("content")
         _PROVA_POR_REQUISITO["content"] = "entregável {alvo} existe"
         try:
             st = _estabelece(PEDIDO_A)
@@ -134,7 +138,10 @@ class TestConteudoCobertoQuandoHouverProva(unittest.TestCase):
             self.assertEqual([], uncovered_requirements(
                 _task_com_estado(st)), "coberto → nada por cobrir")
         finally:
-            del _PROVA_POR_REQUISITO["content"]
+            if anterior is None:
+                del _PROVA_POR_REQUISITO["content"]
+            else:
+                _PROVA_POR_REQUISITO["content"] = anterior
 
     def test_sem_registo_volta_a_ficar_por_cobrir(self):
         """O simétrico: a cobertura vem do registo, não de um acaso do texto."""

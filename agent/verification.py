@@ -321,6 +321,11 @@ def evidence_from_check(check: dict, *, result_origin: str = "") -> dict:
         # "falhou", que é exactamente o erro inverso ao que M29 combate.
         ok=None if check.get("ok") is None else bool(check["ok"]),
         detail=redact_secrets(str(check.get("detail", "")))[:200],
+        # M36.2: a IDENTIDADE DA FONTE que o check observou, quando a tem (hoje
+        # o sha256 do ficheiro lido pela prova de conteúdo). Sem isto, uma
+        # prova continuava válida depois de o ficheiro ser reescrito: a
+        # verificação em cache dizia VERIFIED sobre bytes que já não existem.
+        ref=str(check.get("ref", ""))[:80],
         observed_at=time.time(), verifier="validation").to_dict()
 
 
@@ -537,6 +542,12 @@ def evidence_from_cross_source(sources: list, *, claim: str,
 # M35: forma canónica de um critério de entregável declarado, produzida por
 # `executive.establish_goal` a partir de `executive.declared_deliverables`.
 _ENTREGAVEL_DECLARADO = re.compile(r"entreg[áa]vel\s+(\S+)\s+existe", re.I)
+# M36.2: forma canónica de um critério de CONTEÚDO provável, produzida por
+# `executive.requirement_criterion` a partir de `executive.content_rule`. O
+# critério nomeia o ficheiro E a regra, e é isso que o liga a UMA evidência e
+# não a uma família.
+_CONTEUDO_DECLARADO = re.compile(
+    r"conte[úu]do de (\S+) satisfaz \[([^\]\s]+)\]", re.I)
 
 _CRITERION_HINTS = (
     (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b", re.I),
@@ -573,6 +584,15 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _ENTREGAVEL_DECLARADO.search(criterion)
     if m:
         return ((f"check:entregavel:{m.group(1)}",), ())
+    # M36.2: a prova de conteúdo é a leitura DAQUELE ficheiro contra AQUELA
+    # regra, e nada mais. A existência do ficheiro entra como PRÉ-REQUISITO,
+    # não como prova: existir nunca provou conteúdo, e é por não haver nenhum
+    # directo que um ficheiro ausente sai FAILED pela razão certa
+    # ("pré-requisito falhado") em vez de VERIFIED por proximidade.
+    m = _CONTEUDO_DECLARADO.search(criterion)
+    if m:
+        return ((f"check:conteudo:{m.group(1)}#{m.group(2)}",),
+                (f"check:entregavel:{m.group(1)}",))
     directos, prereq = [], []
     for padrao, d, p in _CRITERION_HINTS:
         if padrao.search(criterion):
@@ -664,7 +684,15 @@ def attainable_level(criterion: str) -> str:
 # e sem isto um ficheiro de backup provava o entregável — falsa correspondência
 # de caminho. As famílias genéricas continuam a casar por prefixo, que é
 # exactamente o que querem dizer: `check:media` cobre "check:media produzido: x".
-_ORIGEM_EXACTA = ("check:entregavel:",)
+#
+# M36.2 acrescenta `check:conteudo:`, pelas duas razões juntas: nomeia um
+# ficheiro (e `RELATORIO.md` não pode ser provado por `RELATORIO.md.bak`) e
+# nomeia uma REGRA depois do `#` (e `min_lines:3` não pode ser provado pela
+# evidência de `has_section:riscos` no mesmo ficheiro). A fronteira `#` é a
+# mesma que `_origin_root` usa, por isso duas regras do mesmo ficheiro
+# continuam a contar como UMA raiz de origem — que é a verdade: quem as
+# observou foi a mesma leitura do mesmo ficheiro.
+_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:")
 
 
 def _matches(evidence: dict, prefixos: list) -> bool:
@@ -1137,6 +1165,46 @@ def invalidate(task, *, reason: str, origin_prefix: str = "",
         r["status"] = "STALE"
         r["reason"] = redact_secrets(reason)[:160]
         afectados.append(chave)
+    return afectados
+
+
+_ORIGEM_CONTEUDO = "check:conteudo:"
+
+
+def invalidate_changed_content(task, evidence: list) -> list[str]:
+    """M36.2: uma prova de conteúdo vale para a VERSÃO do ficheiro que foi lida.
+
+    A prova diz "o ficheiro X, com o sha S, satisfaz a regra R". Reescrever X
+    não torna a prova falsa — torna-a uma afirmação sobre bytes que já não
+    estão lá, e reutilizá-la é a forma mais barata de comprar um COMPLETED:
+    escrever o ficheiro certo, deixar a prova correr, e reescrevê-lo a seguir.
+
+    Por isso a comparação é contra a evidência ACABADA DE RECOLHER, por origem,
+    e a ausência conta como mudança: um ficheiro apagado (ou que deixou de se
+    conseguir ler) não sustenta a prova que já esteve feita. O TTL de
+    `is_stale()` não chega aqui — mede tempo, e reescrever um ficheiro demora
+    menos do que qualquer TTL."""
+    st = state_if_any(task)
+    if not st:
+        return []
+    actual = {e.get("origin", ""): str(e.get("ref", "")) for e in evidence
+              if str(e.get("origin", "")).startswith(_ORIGEM_CONTEUDO)}
+    afectados = []
+    for chave, r in st["results"].items():
+        if r.get("status") == "STALE":
+            continue
+        for e in r.get("evidence", []):
+            origem = str(e.get("origin", ""))
+            anterior = str(e.get("ref", ""))
+            if not origem.startswith(_ORIGEM_CONTEUDO) or not anterior:
+                continue
+            agora = actual.get(origem, "")
+            if agora != anterior:
+                r["status"] = "STALE"
+                r["reason"] = (f"fonte alterada desde a prova: {origem} "
+                               f"{anterior[:20]} → {agora[:20] or 'ausente'}")[:160]
+                afectados.append(chave)
+                break
     return afectados
 
 

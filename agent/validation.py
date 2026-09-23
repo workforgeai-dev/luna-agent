@@ -20,6 +20,7 @@ objectiva e ficam em EXECUTED, com a limitação escrita.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -153,6 +154,13 @@ def validate(task, working_directory: Path) -> Validation:
                        else f"{nome} fora do workspace" if not dentro
                        else f"{nome} ausente ou vazio no workspace")})
 
+    # M36.2: CONTEÚDO dos entregáveis, quando o pedido declara uma regra
+    # decidível sem LLM. O bloco acima prova existência; este prova a única
+    # coisa a mais que se consegue provar com uma régua, não com uma opinião.
+    conteudo, limites = content_checks(task, working_directory)
+    v.checks.extend(conteudo)
+    v.limitations.extend(limites)
+
     # 2) para código que alterou ficheiros: compilar/testar
     if wrote_files and is_py:
         rc, out = _run(["python3", "-m", "py_compile",
@@ -195,6 +203,83 @@ def validate(task, working_directory: Path) -> Validation:
             "execução validada; conteúdo NÃO verificado independentemente "
             "(nenhuma verificação objectiva aplicável ao que foi produzido)")
     return v
+
+
+# ---------------------------------------------------------------------------
+# M36.2 — prova determinística de conteúdo textual
+# ---------------------------------------------------------------------------
+# Um ficheiro de texto que não caiba aqui não é lido: a prova exige contar
+# linhas e cabeçalhos do ficheiro INTEIRO, e uma leitura truncada contaria
+# menos do que existe — o que produziria uma refutação falsa, o pior erro
+# possível neste sistema. 4 MiB é folgado para qualquer entregável textual
+# declarado num pedido.
+_MAX_CONTENT_BYTES = 4 * 1024 * 1024
+
+
+def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
+    """Lê um entregável textual dentro do workspace.
+
+    Devolve `(texto, sha256, motivo)`. Com `motivo` não vazio, NÃO há fonte
+    legível e nenhuma regra pode ser decidida sobre ela — que é diferente de a
+    regra ter sido decidida contra o ficheiro."""
+    try:
+        if not path.resolve().is_relative_to(raiz):
+            return "", "", "fora do workspace"
+        if not path.is_file():
+            return "", "", "ausente"
+        tamanho = path.stat().st_size
+        if tamanho > _MAX_CONTENT_BYTES:
+            return "", "", f"{tamanho} bytes acima do limite de leitura"
+        bruto = path.read_bytes()
+    except OSError as e:
+        return "", "", f"ilegível ({type(e).__name__})"
+    try:
+        texto = bruto.decode("utf-8")
+    except UnicodeDecodeError:
+        return "", "", "não é texto UTF-8"
+    return texto, hashlib.sha256(bruto).hexdigest()[:16], ""
+
+
+def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """Checks de conteúdo para os requisitos decidíveis declarados no pedido.
+
+    Cada check é uma afirmação completa e auditável: QUE ficheiro foi lido
+    (`conteudo:<alvo>`), QUE regra foi aplicada (depois do `#`), QUE bytes
+    foram examinados (`ref`, o sha256 da leitura) e o que a régua mediu
+    (`detail`). A obrigação vem do pedido do utilizador; a evidência vem do
+    disco. Nada do que o agente afirma entra nesta conta.
+
+    Quando a fonte não é legível não se emite check nenhum — só uma limitação.
+    Um check é um veredicto, e `validate()` transforma qualquer `ok=False` em
+    FAIL: dizer "não consegui ler" na forma de "o conteúdo está errado" seria
+    inventar uma refutação. A ausência do ficheiro já é refutada pelo check
+    `entregavel:<alvo>`, que é o pré-requisito deste."""
+    from .executive import content_obligations, content_rule_result
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    raiz = working_directory.resolve()
+    lidos: dict[str, tuple[str, str, str]] = {}
+    for ob in content_obligations(getattr(task, "request", "") or ""):
+        alvo, regra = ob["target"], ob["rule"]
+        if alvo not in lidos:
+            lidos[alvo] = _content_source(working_directory / alvo, raiz)
+        texto, sha, motivo = lidos[alvo]
+        if motivo:
+            limite = f"conteúdo de {alvo} não verificado: {motivo}"
+            if limite not in limitacoes:
+                limitacoes.append(limite)
+            continue
+        ok, detalhe = content_rule_result(regra, texto)
+        if ok is None:
+            # a régua correu e não decidiu. Mesmo tratamento da fonte ilegível,
+            # e pela mesma razão: `ok` só aceita veredictos, e o falso que lá
+            # puséssemos era uma refutação que ninguém mediu.
+            limitacoes.append(f"conteúdo de {alvo} [{regra}] sem veredicto: {detalhe}")
+            continue
+        checks.append({"check": f"conteudo:{alvo}#{regra}", "level": "content",
+                       "ok": ok, "ref": sha,
+                       "detail": f"{alvo} [{regra}]: {detalhe}"})
+    return checks, limitacoes
 
 
 # ---------------------------------------------------------------------------

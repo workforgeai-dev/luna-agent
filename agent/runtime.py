@@ -1698,6 +1698,14 @@ class AgentRuntime:
         if not criterios:
             return
         evidencia = verif.gather_evidence(task, artifact_store=self._artifact_lookup(task))
+        # M36.2: uma prova de conteúdo em cache vale para os bytes que foram
+        # lidos. Se o ficheiro mudou desde então, a prova deixa de ser sobre
+        # este ficheiro e o resultado volta a STALE antes de `verify_goal` o
+        # poder reutilizar — caso contrário bastava escrever o ficheiro certo,
+        # deixar a prova correr, e reescrevê-lo a seguir.
+        alteradas = verif.invalidate_changed_content(task, evidencia)
+        if alteradas:
+            log.emit("verification.stale", criterios=len(alteradas), motivo="fonte alterada")
         profundidade = verif.required_depth(task)
         r = verif.verify_goal(task, criterios, evidencia, depth=profundidade["depth"])
         r = self._escalate_verification(task, criterios, evidencia, r, log,
