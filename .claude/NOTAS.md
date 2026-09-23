@@ -186,9 +186,9 @@ o resultado vai em `self._history_base`, que substitui os `history=[]` dos
 ainda por classificar. Quem persiste não apaga o RUNNING de outro papel:
 `save(task)` serializa o objecto partilhado inteiro.
 
-**`simulation.py::rollback_transaction` continua sem Step próprio.** O
-`comp_spec.run()` da compensação é um efeito real executado fora do ledger —
-conhecido, deliberadamente por corrigir, fora do âmbito de M36.3a.
+**`simulation.py::rollback_transaction` entrou no ledger em M36.4** (ver
+secção própria, commit c97abd3): a compensação é registada em
+`step.transaction["rollback"]` com write-ahead e reconciliada no resume.
 
 **Limites conhecidos da recuperação (auditoria final de M36.3a, por corrigir).**
 Nenhum é blocker e nenhum produz falso DONE, duplicação automática de efeito ou
@@ -432,3 +432,31 @@ critério retirado de `declared_criteria` continua exigido pelo requisito.
 **Residual (fora de âmbito).** `_resolve_if_worker_lost` não chama
 `simulation.reconcile_rollback` em rollbacks RUNNING (ficam `pending`, não é
 afirmação de sucesso). Pertence à linha de rollback, adiada.
+
+## M36.4 · rollback de compensação no ledger M18 (FECHADO 2026-09-23, commit c97abd3 `fix: make compensation rollback durable in the M18 step ledger`)
+
+**Sem ledger novo.** O estado vive em `step.transaction["rollback"]` do próprio
+passo: `{status, tool, expected, started_at, ...}` + `rollback_status` legado.
+
+**Write-ahead.** Depois de policy/confirm e ANTES do `comp_spec.run()`, grava
+`status=RUNNING` e `rollback_status=pending` via `persist()` (o runtime passa
+`self.store.save(task)`). Depois do efeito, observa o estado esperado
+(`{"sha16": previous_content_hash}` ou `{"absent": True}`) e fecha:
+CONFIRMED (`verified_by=observed_state`), UNVERIFIED (tool diz ok, estado não
+observado) ou FAILED. `rolled_back` = observado, nunca o ok da tool.
+
+**Anterior não capturado nunca é apagado.** COMPENSATABLE sem
+`previous_content` str + `previous_content_hash` é recusado. Antes apagava o
+ficheiro e devolvia `rolled_back=True` (DATA_LOSS + falso rollback). Anterior
+vazio (`""`) é capturado e reposto.
+
+**Recuperação (`reconcile_rollback`, chamado no fim de `_reconcile_inflight`).**
+RUNNING fecha por observação: estado esperado presente → CONFIRMED
+(`recovery:observed_state`), senão UNKNOWN; `inflight=True`. Nunca repete a
+compensação. Janelas: W0 nada; W1 UNKNOWN; W2 CONFIRMED; W3 intocado; alvo
+adulterado → UNKNOWN. SIGKILL real num subprocess coberto.
+
+**Residual.** `_resolve_if_worker_lost` (W5) não chama `reconcile_rollback`: um
+rollback em voo numa task de worker perdido só fecha no próximo resume.
+
+Testes: `tests/test_m36_4_rollback_ledger.py` (12).
