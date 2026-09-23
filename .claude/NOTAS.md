@@ -303,3 +303,30 @@ persistido e `max_planner_violations` (default 3) o limite.
 só existia para servir o `stdout_scan` e a docstring ainda o anunciava; a
 cascata de padrões voltou inline em `classify_failure()`, idêntica a HEAD.
 Não há hoje nenhum caminho que aplique padrões a `step.output`.
+
+## M36.3c — contabilidade de replaneamento e obsolescência (FECHADO 2026-09-23, commit `fix: align replan accounting and staleness`)
+
+**Três conceitos separados (invariante).** `plan_version` = epoch do plano
+executável, só avança com mudança material. `adaptive_planner.material_replans()`
+= população AUTORITATIVA (`history` com `material is True`), a única que
+`max_replans`, `checkpoint_summary`, `planning.outcome`, `outcome_learning` e
+`execution.replans` contam. Rondas de revisão (`record_plan_version`: self-review,
+deliberação) ficam no histórico com `material: False`, sem `material_key`, sem
+avançar o epoch.
+
+**Um evento material = uma entrada = um incremento.** NODE:
+`record_structural_replan` (scope NODE). SUBTREE/GOAL: o `structural` é passado a
+`replan()`; com estratégia material junta-se à MESMA entrada, sem ela é
+`record_structural_replan`. `hierarchy.hierarchical_replans` é só observabilidade.
+
+**Portão de orçamento antes de qualquer mutação** (`_replan_refused`), inclusive
+para nós: estagnação de nós repetida fica limitada por `max_replans`.
+
+**Chaves de ciclo:** só entradas com `material_key` (replans de estratégia);
+`_material_key` resolve o rótulo REPLAN para `previous_strategy`.
+
+**Limites conhecidos.** (1) Um resume com `max_replans` esgotado já não
+recomputa a estratégia (recusa emitida). (2) Registos de outcome antigos têm
+`replans` a contar revisões; os novos só materiais (mistura em decision_policy
+até o histórico rodar). (3) `hierarchical_replans` perde-se quando um replan de
+estratégia material substitui `planning` (pré-existente).

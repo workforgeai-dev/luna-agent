@@ -512,25 +512,63 @@ def classify_outcome(task) -> str:
 
 
 def record_plan_version(task, *, trigger: str, reason: str) -> None:
-    """Missão M16 Fase 9: PLAN v1 -> v2, nunca apagando a v1. Só regista se
-    decide_strategy() já correu para esta task (task.context['planning']
-    existe) — nunca cria estado de planning fora do ciclo normal. Reusa
-    agent/executive.py::record_replan() para a observabilidade genérica
-    (recovery_actions); isto acrescenta o que é específico do planner:
-    versão, estratégia anterior, e a nova estratégia fica REPLAN (ronda de
-    reparação/reengajamento — não uma nova decisão de estratégia do zero,
-    mesmo princípio de _self_review()/_round_deliberation(): preservar
-    trabalho já feito, nunca reiniciar)."""
+    """Missão M16 Fase 9: regista uma ronda de revisão (self-review,
+    deliberação de equipa) no histórico, nunca apagando o que lá está. Só
+    regista se decide_strategy() já correu para esta task
+    (task.context['planning'] existe) — nunca cria estado de planning fora do
+    ciclo normal. Reusa agent/executive.py::record_replan() para a
+    observabilidade genérica (recovery_actions); a estratégia fica rotulada
+    REPLAN (ronda de reparação — não uma nova decisão do zero).
+
+    M36.3c: uma ronda de revisão NÃO é um replaneamento material. Reexecuta o
+    MESMO plano, por isso não avança `plan_version` (o epoch do plano
+    executável, que M29 usa para obsolescência), não entra no orçamento
+    `max_replans` e não tem `material_key`: não é uma identidade de plano, e
+    não pode alimentar a detecção de ciclos. A obsolescência da verificação
+    depois de uma revisão que executa passos é explícita em
+    `AgentRuntime._self_review()` (`verification.invalidate`)."""
     if not isinstance(task.context, dict) or "planning" not in task.context:
         return
     pl = task.context["planning"]
     pl.setdefault("history", []).append({
         "version": pl.get("plan_version", 1), "strategy": pl.get("strategy", ""),
         "trigger": trigger, "reason": reason[:200], "ts": time.time(),
+        "scope": "REVIEW", "material": False,
+    })
+    # o rótulo REPLAN não é uma estratégia: a identidade real fica em
+    # previous_strategy, e uma segunda revisão não a pode apagar
+    if pl.get("strategy") != "REPLAN":
+        pl["previous_strategy"] = pl.get("strategy", "")
+    pl["strategy"] = "REPLAN"
+    pl["last_updated"] = time.time()
+
+
+def material_replans(planning: Optional[dict]) -> list:
+    """M36.3c: a população AUTORITATIVA de replaneamentos materiais — cada
+    entrada do histórico que avançou `plan_version`, seja estratégia (M17) ou
+    estrutura hierárquica (M28). Revisões e recomputações sem mudança ficam no
+    histórico, mas não contam aqui: é isto que `max_replans` consome."""
+    return [h for h in (planning or {}).get("history", []) if h.get("material") is True]
+
+
+def record_structural_replan(task, *, trigger: str, reason: str, scope: str,
+                             node_id: str, hierarchy_version: int) -> None:
+    """M36.3c: a hierarquia (M28) mudou o plano executável sem mudar a
+    estratégia. Mesmo histórico, mesmo epoch: `plan_version` avança uma vez,
+    e a verificação anterior fica obsoleta. A identidade do evento é
+    (scope, node_id, hierarchy_version); não leva `material_key`, porque a
+    chave de estratégia não mudou e a detecção de ciclos é sobre estratégias
+    (a escalada de nós tem a sua, em `hierarchy.localise_failure`)."""
+    if not isinstance(task.context, dict) or "planning" not in task.context:
+        return
+    pl = task.context["planning"]
+    pl.setdefault("history", []).append({
+        "version": pl.get("plan_version", 1), "strategy": pl.get("strategy", ""),
+        "trigger": trigger, "reason": reason[:200], "ts": time.time(),
+        "scope": scope, "material": True, "node_id": node_id,
+        "hierarchy_version": hierarchy_version,
     })
     pl["plan_version"] = pl.get("plan_version", 1) + 1
-    pl["previous_strategy"] = pl.get("strategy", "")
-    pl["strategy"] = "REPLAN"
     pl["last_updated"] = time.time()
 
 
@@ -545,11 +583,17 @@ _MATERIAL_KEYS = ("strategy", "complexity", "skill_id", "skill_action", "team_mo
 
 
 def _material_key(planning: dict) -> tuple:
-    return tuple(planning.get(k) for k in _MATERIAL_KEYS)
+    # M36.3c: REPLAN é o rótulo de uma ronda de revisão (record_plan_version),
+    # nunca devolvido por decide_strategy(); a estratégia em vigor é a anterior.
+    # Sem isto, qualquer replan depois de uma revisão parecia material.
+    chave = {k: planning.get(k) for k in _MATERIAL_KEYS}
+    if chave["strategy"] == "REPLAN":
+        chave["strategy"] = planning.get("previous_strategy", "")
+    return tuple(chave[k] for k in _MATERIAL_KEYS)
 
 
 def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
-          skill_registry=None, memory_store=None) -> dict:
+          skill_registry=None, memory_store=None, structural: Optional[dict] = None) -> dict:
     """Missão M17 Fase A (preflight M16): torna REPLAN real. Antes desta
     missão, `record_plan_version()` só registava que uma ronda de reparação
     aconteceu — NUNCA recomputava a decisão de planeamento. Isto corrige
@@ -569,7 +613,14 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
     chamador via `steps_done`), o chamador deve tratar `loop_detected=True`
     como razão para parar de replanear automaticamente, nunca este módulo a
     decidir isso sozinho (não tem acesso a steps aqui por desenho: mantém a
-    decisão de quando ESCALAR fora do planner, em execution_controller.py)."""
+    decisão de quando ESCALAR fora do planner, em execution_controller.py).
+
+    M36.3c: `structural` ({scope, node_id, hierarchy_version}) é uma mudança
+    hierárquica SUBTREE/GOAL já aplicada pelo chamador. Com estratégia
+    material, é o MESMO evento (uma entrada, um incremento); sem ela, a
+    mudança estrutural continua material e é registada por
+    `record_structural_replan()` — `replanned=False` (não há estratégia nova
+    que regenere `task.plan`), `material=True` (o epoch avançou)."""
     old = task.context.get("planning") if isinstance(task.context, dict) else None
     if not isinstance(old, dict) or not old:
         return {"replanned": False, "material": False, "reason": "sem decisão de planeamento prévia"}
@@ -579,13 +630,23 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
     new_dict = new_decision.to_dict()
     new_key = _material_key(new_dict)
     material = old_key != new_key
-    prior_keys = {tuple(h.get("material_key", ())) for h in old.get("history", [])}
+    # só identidades reais de plano: entradas de revisão/estruturais não têm
+    # material_key, e uma tupla vazia não é um plano já visto
+    prior_keys = {tuple(h["material_key"]) for h in old.get("history", []) if h.get("material_key")}
     loop_detected = material and new_key in prior_keys
+
+    if not material and structural:
+        record_structural_replan(task, trigger=trigger, reason=reason, **structural)
+        pl = task.context["planning"]
+        return {"replanned": False, "material": True, "strategy": pl.get("strategy", ""),
+               "scope": structural["scope"],
+               "reason": "mudança hierárquica sem mudança de estratégia"}
 
     pl = task.context.setdefault("planning", {})
     history_entry = {"version": pl.get("plan_version", 1), "strategy": pl.get("strategy", ""),
                      "material_key": list(old_key), "trigger": trigger, "reason": reason[:200],
-                     "ts": time.time(), "material": material}
+                     "ts": time.time(), "material": material, "scope": "STRATEGY",
+                     **(structural or {})}
     pl.setdefault("history", []).append(history_entry)
 
     if not material:
@@ -594,7 +655,7 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
                "reason": "sinais recomputados sem mudança material — plano mantido"}
 
     new_dict["plan_version"] = pl.get("plan_version", 1) + 1
-    new_dict["previous_strategy"] = pl.get("strategy", "")
+    new_dict["previous_strategy"] = old_key[0]   # estratégia real, nunca o rótulo REPLAN
     new_dict["history"] = pl["history"]
     task.context["planning"] = new_dict
     return {"replanned": True, "material": True, "loop_detected": loop_detected,

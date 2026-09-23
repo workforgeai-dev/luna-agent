@@ -90,7 +90,7 @@ _case("C.DistinctFailuresNeverStagnate", _cat_distinct_failures_never_stagnate)
 
 
 def _cat_budget_within_limit():
-    t = _task(planning={"history": [{}, {}]})
+    t = _task(planning={"history": [{"material": True}] * 2})
     cfg = AgentConfig(); cfg.max_replans = 3
     return execctl.budget_exhausted(t, cfg) is None
 
@@ -99,7 +99,7 @@ _case("D.BudgetWithinLimit", _cat_budget_within_limit)
 
 
 def _cat_budget_exhausted():
-    t = _task(planning={"history": [{}, {}, {}]})
+    t = _task(planning={"history": [{"material": True}] * 3})
     cfg = AgentConfig(); cfg.max_replans = 3
     return execctl.budget_exhausted(t, cfg) == "max_replans"
 

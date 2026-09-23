@@ -465,11 +465,12 @@ class AgentRuntime:
             # sem que este módulo precise de um segundo escritor.
             _planning = task.context.get("planning") if isinstance(task.context, dict) else None
             if _planning:
+                from .adaptive_planner import material_replans
                 log.emit("planning.outcome", strategy=_planning.get("strategy", ""),
                          complexity=_planning.get("complexity", ""), team_mode=_planning.get("team_mode", False),
                          skill_id=_planning.get("skill_id", ""), skill_action=_planning.get("skill_action", ""),
                          plan_version=_planning.get("plan_version", 1),
-                         replans=len(_planning.get("history", [])),
+                         replans=len(material_replans(_planning)),
                          task_status=task.status.value,
                          validation_verdict=(task.validation or {}).get("verdict", ""))
             # M20: mesmo ponto único (finally, depois de sync_completion_from_task
@@ -1563,41 +1564,77 @@ class AgentRuntime:
         escolhido ANTES de se tocar na estratégia. STEP e NODE resolvem-se
         dentro da hierarquia sem regenerar plano nenhum — um argumento errado
         no passo sete não é razão para deitar fora seis passos verificados.
-        Só SUBTREE e GOAL chegam ao Adaptive Planner."""
+        Só SUBTREE e GOAL chegam ao Adaptive Planner.
+
+        M36.3c: todo o replaneamento material, de qualquer nível, passa pela
+        MESMA contabilidade: consome `max_replans`, avança `plan_version` uma
+        vez (a verificação anterior fica obsoleta), repõe o contador de
+        estagnação e emite UM `execution.replan`. Com o orçamento esgotado
+        não há replaneamento nenhum — nem de nó."""
         from . import hierarchy as hier
+        structural = None
         if failure_class and hier.state_if_any(task):
             resultado = self._replan_hierarchical(task, log, trigger=trigger, reason=reason,
                                                   failure_class=failure_class)
-            if resultado is not None:
+            if "structural" not in resultado:
                 return resultado
+            structural = resultado["structural"]
+        else:
+            recusa = self._replan_refused(task, log, trigger=trigger)
+            if recusa:
+                return recusa
         from .adaptive_planner import replan as _replan_strategy
         result = _replan_strategy(task, trigger=trigger, reason=reason, route=self._exec_route,
                                   broker_plan=self._broker_plan, config=self.config,
-                                  skill_registry=self.skill_registry, memory_store=self.memory_store)
+                                  skill_registry=self.skill_registry, memory_store=self.memory_store,
+                                  structural=structural)
         if isinstance(task.context, dict) and "executive" in task.context:
             from .executive import record_replan
             record_replan(task, reason=f"{trigger}: {reason}"[:200])
+        if result.get("material"):
+            self._account_material_replan(task)
         if result.get("replanned"):
-            from . import execution_controller as execctl
-            ex_state = execctl.state(task)
-            ex_state["consecutive_failures"] = 0
-            ex_state["last_failure_signature"] = ""
-            ex_state["replans"] = ex_state.get("replans", 0) + 1
             self._plan(task, log)
         log.emit("execution.replan", trigger=trigger, replanned=bool(result.get("replanned")),
                  material=bool(result.get("material")), loop_detected=bool(result.get("loop_detected")),
-                 strategy=result.get("strategy", ""), previous_strategy=result.get("previous_strategy", ""))
+                 strategy=result.get("strategy", ""), previous_strategy=result.get("previous_strategy", ""),
+                 scope=(structural or {}).get("scope", "STRATEGY"))
         self.store.save(task)
         return result
 
+    def _replan_refused(self, task: Task, log: EventLog, *, trigger: str) -> Optional[dict]:
+        """M36.3c: o portão de orçamento, antes de qualquer mutação de plano ou
+        de hierarquia. None = pode replanear."""
+        from . import execution_controller as execctl
+        exhausted = execctl.budget_exhausted(task, self.config)
+        if not exhausted:
+            return None
+        log.emit("execution.replan", trigger=trigger, replanned=False, material=False,
+                 loop_detected=False, strategy="", previous_strategy="",
+                 budget_exhausted=exhausted)
+        return {"replanned": False, "material": False, "budget_exhausted": exhausted,
+                "reason": f"orçamento '{exhausted}' esgotado"}
+
+    def _account_material_replan(self, task: Task) -> None:
+        """M36.3c: um replaneamento material desbloqueia a estagnação, e
+        `execution.replans` espelha a população autoritativa (nunca um
+        segundo contador que possa divergir dela)."""
+        from . import execution_controller as execctl
+        from .adaptive_planner import material_replans
+        ex_state = execctl.state(task)
+        ex_state["consecutive_failures"] = 0
+        ex_state["last_failure_signature"] = ""
+        ex_state["replans"] = len(material_replans(task.context.get("planning")))
+
     def _replan_hierarchical(self, task: Task, log: EventLog, *, trigger: str, reason: str,
-                             failure_class: str) -> Optional[dict]:
+                             failure_class: str) -> dict:
         """Missão M28: escolhe o MENOR nível que resolve, e preserva tudo o
         que não depende do que falhou.
 
-        Devolve None quando o nível escolhido é SUBTREE/GOAL — aí o caminho
-        normal do M17 continua, como sempre. Um bom planeador hierárquico
-        preserva trabalho válido; um mau regenera tudo."""
+        Quando o nível escolhido é SUBTREE/GOAL devolve {"structural": ...} —
+        aí o caminho normal do M17 continua, e a mudança hierárquica entra no
+        MESMO evento material (M36.3c: nunca dois). Um bom planeador
+        hierárquico preserva trabalho válido; um mau regenera tudo."""
         from . import hierarchy as hier
         from . import failure_intelligence as fi
         st = hier.state_if_any(task)
@@ -1628,6 +1665,9 @@ class AgentRuntime:
             # tem nada a mexer e nenhum trabalho se perde
             return {"replanned": False, "material": False, "level": "STEP",
                     "reason": loc["reason"]}
+        recusa = self._replan_refused(task, log, trigger=trigger)
+        if recusa:
+            return {**recusa, "level": loc["level"]}
         if loc["level"] == "NODE":
             r = hier.replan_subtree(task, loc["node_id"], level="NODE", trigger=trigger,
                                     reason=reason, project_id=task.project)
@@ -1637,8 +1677,19 @@ class AgentRuntime:
             log.emit("hierarchy.replanned", level="NODE", node=loc["node_id"],
                      affected=len(r.get("affected", [])),
                      preserved=len(r.get("preserved", [])), version=r.get("version", 0))
+            material = bool(r.get("replanned"))
+            if material:
+                # M36.3c: o nó mudou o plano executável — mesmo epoch, mesmo
+                # orçamento, mesmo evento que um replan de estratégia
+                from .adaptive_planner import record_structural_replan
+                record_structural_replan(task, trigger=trigger, reason=reason, scope="NODE",
+                                         node_id=loc["node_id"],
+                                         hierarchy_version=r.get("version", 0))
+                self._account_material_replan(task)
+            log.emit("execution.replan", trigger=trigger, replanned=material, material=material,
+                     loop_detected=False, strategy="", previous_strategy="", scope="NODE")
             self.store.save(task)
-            return {"replanned": bool(r.get("replanned")), "material": True, "level": "NODE",
+            return {"replanned": material, "material": material, "level": "NODE",
                     "preserved": r.get("preserved", []), "reason": loc["reason"]}
         # SUBTREE/GOAL: a hierarquia marca o que cai, e o M17 segue o seu
         # caminho normal de recomputar a estratégia
@@ -1647,7 +1698,9 @@ class AgentRuntime:
         log.emit("hierarchy.replanned", level=loc["level"], node=loc["node_id"],
                  affected=len(r.get("affected", [])), preserved=len(r.get("preserved", [])),
                  version=r.get("version", 0))
-        return None
+        return {"structural": {"scope": loc["level"], "node_id": loc["node_id"],
+                               "hierarchy_version": r.get("version", 0)}
+                if r.get("replanned") else None}
 
     def _estado_terminal(self, task: Task, log: EventLog) -> TaskState:
         """O CONTRATO DE CONCLUSÃO (M36.1). Três proposições, e cada estado
@@ -1930,10 +1983,11 @@ class AgentRuntime:
                       "limitations": v2.to_dict()["limitations"]}
             task.validation = merged
             # M29: a reparação mudou o estado, logo a verificação anterior
-            # deixou de valer. `record_plan_version()` acima já incrementou o
-            # plano, o que marca os resultados guardados como obsoletos; sem
-            # re-verificar aqui, o fecho da task leria uma verificação que já
-            # não descreve o que existe — e verificação obsoleta não se usa.
+            # deixou de valer. M36.3c: a revisão não muda o plano, logo não
+            # avança `plan_version`; a obsolescência é esta invalidação
+            # explícita, porque houve passos novos. Sem re-verificar aqui, o
+            # fecho da task leria uma verificação que já não descreve o que
+            # existe — e verificação obsoleta não se usa.
             from . import verification as verif
             verif.invalidate(task, reason=f"reparação de self-review após {verdict}")
             self._verify_criteria(task, log)

@@ -205,6 +205,7 @@ def build_outcome_record(task, *, trust: str) -> dict:
     princípio de agent/epistemic.py::evidence_from_tool_result())."""
     from . import execution_controller as execctl
     from . import failure_intelligence as fi
+    from .adaptive_planner import material_replans
     planning = (task.context.get("planning") or {}) if isinstance(task.context, dict) else {}
     exec_plan = (task.context.get("exec_plan") or {}) if isinstance(task.context, dict) else {}
     resource_placement = (task.context.get("resource_placement") or {}) if isinstance(task.context, dict) else {}
@@ -267,7 +268,8 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "resource_downgraded": bool(resource_placement.get("downgraded", False)),
         "resource_failure": resource_failure,
         "verification_level": planning.get("verification_level", ""),
-        "replans": len(planning.get("history", [])),
+        # M36.3c: atrito real (decision_policy.utility), não rondas de revisão
+        "replans": len(material_replans(planning)),
         "consecutive_failures_peak": ex_state.get("total_failures", 0),
         "repair_used": bool(validated_repairs),
         "repair_strategies": sorted({r["strategy"] for r in validated_repairs}),

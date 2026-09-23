@@ -398,12 +398,16 @@ class TestPlanVersioning(unittest.TestCase):
         record_plan_version(t, trigger="self-review", reason="teste")
         self.assertNotIn("planning", t.context)
 
-    def test_records_history_and_bumps_version(self):
+    def test_records_history_without_bumping_version(self):
+        # M36.3c: uma revisão reexecuta o MESMO plano — fica no histórico, mas
+        # não é um replan material: não avança o epoch nem consome max_replans
         t = _task()
         t.context["planning"] = PlanningDecision(strategy="PLAN", plan_version=1).to_dict()
         record_plan_version(t, trigger="self-review", reason="veredicto FAIL (validation_failure)")
         pl = t.context["planning"]
-        self.assertEqual(pl["plan_version"], 2)
+        self.assertEqual(pl["plan_version"], 1)
+        self.assertIs(pl["history"][0]["material"], False)
+        self.assertNotIn("material_key", pl["history"][0])
         self.assertEqual(pl["previous_strategy"], "PLAN")
         self.assertEqual(pl["strategy"], "REPLAN")
         self.assertEqual(len(pl["history"]), 1)
@@ -417,7 +421,8 @@ class TestPlanVersioning(unittest.TestCase):
         record_plan_version(t, trigger="self-review", reason="primeira reparação")
         record_plan_version(t, trigger="team-deliberation", reason="segunda reparação")
         pl = t.context["planning"]
-        self.assertEqual(pl["plan_version"], 3)
+        self.assertEqual(pl["plan_version"], 1)             # M36.3c: revisões não avançam o epoch
+        self.assertEqual(pl["previous_strategy"], "TEAM")   # a 2ª revisão não apaga a estratégia real
         self.assertEqual(len(pl["history"]), 2)
         self.assertEqual(pl["history"][0]["trigger"], "self-review")
         self.assertEqual(pl["history"][1]["trigger"], "team-deliberation")

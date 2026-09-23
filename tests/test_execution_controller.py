@@ -98,7 +98,7 @@ class TestBudgetExhausted(unittest.TestCase):
         self.assertIsNone(execctl.budget_exhausted(t, cfg))
 
     def test_reaching_max_replans_is_exhausted(self):
-        t = _task(planning={"history": [{"v": 1}, {"v": 2}, {"v": 3}]})
+        t = _task(planning={"history": [{"v": 1, "material": True}, {"v": 2, "material": True}, {"v": 3, "material": True}]})
         cfg = AgentConfig(); cfg.max_replans = 3
         self.assertEqual(execctl.budget_exhausted(t, cfg), "max_replans")
 
@@ -110,7 +110,7 @@ class TestBudgetExhausted(unittest.TestCase):
 
 class TestCheckpoint(unittest.TestCase):
     def test_summary_counts_done_and_failed_steps(self):
-        t = _task(planning={"plan_version": 2, "history": [{"v": 1}]},
+        t = _task(planning={"plan_version": 2, "history": [{"v": 1, "material": True}]},
                   executive={"uncertainty": "LOW"})
         t.steps = [_step(1, True), _step(2, False), _step(3, True)]
         t.current_step = 3

@@ -115,9 +115,14 @@ def budget_exhausted(task, config) -> Optional[str]:
     """Missão M17: orçamentos COMPLEMENTARES a max_steps (já aplicado dentro
     do próprio loop de _execute()) — replans. Devolve o NOME do orçamento
     esgotado (para o evento/erro ser explicável), ou None se tudo dentro do
-    limite."""
+    limite.
+
+    M36.3c: só replaneamentos MATERIAIS (estratégia ou hierarquia) consomem o
+    orçamento. Rondas de revisão/deliberação e recomputações sem mudança
+    ficam no histórico, mas três revisões não podem esgotar max_replans."""
+    from .adaptive_planner import material_replans
     planning = task.context.get("planning") if isinstance(task.context, dict) else None
-    replans = len((planning or {}).get("history", []))
+    replans = len(material_replans(planning))
     if replans >= getattr(config, "max_replans", 3):
         return "max_replans"
     return None
@@ -130,6 +135,7 @@ def checkpoint_summary(task) -> dict:
     PERSISTÊNCIA real continua a ser TaskStore.save(task) (já chamada a cada
     passo); isto é só o que se torna visível no evento `execution.checkpoint`
     e no que um resume precisa de inspeccionar primeiro."""
+    from .adaptive_planner import material_replans
     planning = task.context.get("planning", {}) if isinstance(task.context, dict) else {}
     executive = task.context.get("executive", {}) if isinstance(task.context, dict) else {}
     ex_state = state(task)
@@ -144,7 +150,7 @@ def checkpoint_summary(task) -> dict:
         "steps_failed": len(failed),
         "uncertainty": executive.get("uncertainty", "UNKNOWN"),
         "pending_confirmation": bool(getattr(task, "pending_confirmation", None)),
-        "replans": len(planning.get("history", [])),
+        "replans": len(material_replans(planning)),
         "consecutive_failures": ex_state.get("consecutive_failures", 0),
         # M28: um resume de uma task hierárquica precisa de saber em que nó
         # estava e quanto trabalho VERIFICADO existe para preservar. Chave
