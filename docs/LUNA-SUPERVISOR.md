@@ -37,3 +37,5 @@ Verified on 2026-09-23:
 - a Claude process deliberately frozen with `SIGSTOP` was detected as `frozen process`;
 - the supervisor stopped the frozen session and launched recovery session `restart_count=1` with the same phase;
 - `tests/test_luna_supervisor.py`: 5 passed.
+
+Final audit on 2026-09-24: a checkpoint only counts when its `status` matches its kind (`DONE` in `.done.json`, `FAILED` in `.failed.json`), and the supervisor lock lives under `STATE_DIR` at call time so tests never touch the live lock. `tests/test_luna_supervisor.py`: 9 passed.

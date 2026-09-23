@@ -13,7 +13,6 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = Path.home() / ".cache" / "luna" / "supervisor"
 STATE_DIR.mkdir(parents=True, exist_ok=True)
-LOCK_PATH = STATE_DIR / "supervisor.lock"
 ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 
 ACTIVE_STAT = {"R", "S", "D", "I"}
@@ -142,7 +141,8 @@ def read_checkpoint(phase: str, kind: str = "done") -> dict[str, Any] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
-    return data if isinstance(data, dict) and data.get("phase") == phase else None
+    valid = isinstance(data, dict) and data.get("phase") == phase and data.get("status") == kind.upper()
+    return data if valid else None
 
 
 def clear_checkpoints(phase: str) -> None:
@@ -154,7 +154,7 @@ def clear_checkpoints(phase: str) -> None:
 
 def acquire_lock():
     import fcntl
-    fh = LOCK_PATH.open("w")
+    fh = (STATE_DIR / "supervisor.lock").open("w")
     try:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

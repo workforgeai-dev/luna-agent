@@ -463,7 +463,8 @@ não cair no caminho antigo.
 **Compatibilidade.** Checkpoints antigos sem `effect_identity` mantêm o
 comportamento legado conservador.
 
-Testes: `tests/test_m37_effect_attribution.py` (25). CE-3 não começado.
+Testes: `tests/test_m37_effect_attribution.py` (25). CE-3 fechado depois, em
+`d71f2a3` (`tests/test_ce3_resume_order.py`).
 
 ## M37.2 · concorrência em voo no mesmo alvo e rollback em worker_lost (FECHADO 2026-09-23, commit `fix: close inflight concurrency and worker recovery gaps`)
 
@@ -670,3 +671,22 @@ Testes: `tests/test_m36_4_rollback_ledger.py` (12).
 **Bloqueio operacional fechado.** `bin/luna-supervisor` usa as sessões background nativas do Claude Code e mantém estado durável em `~/.cache/luna/supervisor/`. Impede duas sessões supervisionadas no mesmo `~/ai`, não usa `git clean`/`git add -A`, reconhece conclusão por checkpoint JSON durável (`<phase>.done.json`) em vez de texto/UI, preserva o working tree durante recovery e reinicia uma sessão congelada até ao limite configurado.
 
 **Prova executada:** sessão normal supervisionada concluída com checkpoint; processo Claude deliberadamente congelado com `SIGSTOP` foi detectado como `frozen process`, terminado e substituído por uma recovery session com `restart_count=1` e novo session id. `tests/test_luna_supervisor.py` = 5 passed.
+
+## 2026-09-24 · Auditoria final (FINAL-CLOSEOUT)
+
+**Dois defeitos reproduzidos e corrigidos no supervisor.** `read_checkpoint` não
+validava `status`: `<phase>.done.json` com `"status":"FAILED"` contava como DONE.
+Agora `status` tem de ser `kind.upper()`. `LOCK_PATH` era fixado no import a partir
+do `STATE_DIR` real: os testes que fazem monkeypatch de `STATE_DIR` batiam no lock
+global e falhavam sempre que um supervisor real corria (isto é, em qualquer fase
+supervisionada que corra a suite). O lock passa a ser `STATE_DIR / "supervisor.lock"`
+no momento da aquisição. As duas regressões novas falham no código anterior.
+
+**Evidência.** Suite completa 3191 passed, 20 skipped, 0 failed (o flake
+`test_mcp::test_19b` não apareceu). Focados: M36.3d 15, M36.4 12, M37.1 25, M37.2 21,
+M37.3 12, supervisor 9; CE-3/4/5 35. Smokes `ai`/`--cap security`/`bin/hack` rc=0.
+`ai doctor`: OPERACIONAL COM AVISOS (QDRANT e TÚNEL UM790 em WARN).
+
+**Nota operacional.** Uma sessão Claude isolada em worktree não pode correr git
+contra o checkout principal: o commit fica no branch do worktree e a integração em
+`main` é um `git merge --ff-only` manual.

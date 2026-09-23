@@ -75,3 +75,22 @@ def test_missing_session_fails_after_restart_budget(tmp_path, monkeypatch):
     state = mod.load_state("phase-fail")
     assert state["status"] == "FAILED"
     assert state["stall_reason"].startswith("Claude session disappeared")
+
+
+def test_checkpoint_status_must_match_kind(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    mod.checkpoint_path("p", "done").write_text(json.dumps({"phase": "p", "status": "FAILED"}))
+    mod.checkpoint_path("p", "failed").write_text(json.dumps({"phase": "p", "status": "DONE"}))
+    assert mod.read_checkpoint("p", "done") is None
+    assert mod.read_checkpoint("p", "failed") is None
+    mod.checkpoint_path("p", "done").write_text(json.dumps({"phase": "p", "status": "DONE"}))
+    assert mod.read_checkpoint("p", "done") == {"phase": "p", "status": "DONE"}
+
+
+def test_lock_follows_state_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    fh = mod.acquire_lock()
+    try:
+        assert Path(fh.name) == tmp_path / "supervisor.lock"
+    finally:
+        fh.close()

@@ -1,8 +1,11 @@
-# LUNA — Fecho final de engenharia (M36.1 → M36.3c)
+# LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-23. HEAD no fecho: `1f4408c`.
+Data de fecho: 2026-09-24. HEAD auditado: `16c6bac` (main). A auditoria final
+acrescenta um commit por cima (correcção do supervisor + este documento); ver
+secção 9.
 
-Este documento é o relatório final e o runbook operacional do ciclo M36. Serve
+Este documento é o relatório final e o runbook operacional dos ciclos M36 e M37
+e do supervisor durável de sessões Claude Code. Serve
 para duas coisas: saber o que ficou fechado e com que prova, e saber como pôr a
 LUNA a correr e diagnosticá-la sem reabrir trabalho já decidido.
 
@@ -54,6 +57,32 @@ O ciclo M36 fechou a semântica de conclusão e de recuperação do runtime:
   conceitos separados. Um evento material = uma entrada = um incremento. O
   portão de orçamento (`_replan_refused`) corre antes de qualquer mutação,
   incluindo replans de nó.
+- **M36.3d, residuais de replaneamento.** Resume com orçamento esgotado é
+  recusado sem mutar `planning`; outcomes novos levam
+  `replans_semantics: "material"` e os legados não entram na média;
+  `hierarchical_replans` sobrevive a replan de estratégia.
+- **M36.4, rollback durável.** A compensação é write-ahead em
+  `step.transaction["rollback"]` (RUNNING antes do efeito), fecha por
+  observação (CONFIRMED/UNVERIFIED/FAILED) e `reconcile_rollback()` fecha um
+  rollback em voo sem o repetir. Anterior não capturado nunca é apagado.
+- **M37.1, identidade de efeito.** `write_file` em voo guarda
+  `intended_sha256` e, quando seguro, `previous_sha256`; a reconciliação
+  atribui APPLIED/NOT_APPLIED por identidade de conteúdo e UNKNOWN a qualquer
+  outro conteúdo. A existência sozinha deixou de dar APPLIED (fecha CE-2).
+- **M37.2, concorrência em voo.** `agent/effect_lock.py` serializa
+  `write_file`/`delete` por alvo canónico (mutex em processo + `flock`),
+  desde antes da classificação até depois de `mark_committed`, em runtime,
+  rollback e equipa (fecha CE-1 para escritores internos). `worker_lost`
+  reconcilia a compensação em voo por observação.
+- **M37.3, confirmação fora do lock.** Nenhuma espera por humano acontece com
+  o `effect_lock` detido; a simulação e a classificação autoritativas são
+  recalculadas sob o lock depois da aprovação.
+- **Supervisor (`bin/luna-supervisor`).** Corre fases Claude Code em sessões
+  background, com estado em `~/.cache/luna/supervisor/`. Conclusão só por
+  checkpoint JSON durável (`<phase>.done.json`); sessão desaparecida, terminada
+  ou congelada sem checkpoint gera recovery limitada por `--max-restarts`
+  (default 2), depois FAILED. Nunca faz `git clean` nem `git add -A`; a
+  recovery parte do working tree existente. Ver `docs/LUNA-SUPERVISOR.md`.
 
 O detalhe dos invariantes está em `.claude/NOTAS.md`, que continua a ser a fonte
 autoritativa do raciocínio por trás de cada decisão.
@@ -67,25 +96,46 @@ autoritativa do raciocínio por trás de cada decisão.
 | M36.3a | `4b057de` | fix: make recovery crash-consistent | `tests/test_m36_3a_recovery.py` |
 | M36.3b | `7e71ddb` | fix: harden recovery intelligence | `tests/test_m36_3b_recovery_intelligence.py` |
 | M36.3c | `1f4408c` | fix: align replan accounting and staleness | `tests/test_m36_3c_replan.py` |
+| CE-3 | `d71f2a3` | fix: reconcile inflight before resume validation | `tests/test_ce3_resume_order.py` |
+| CE-4 | `5e104f1` | fix: make task persistence power-loss durable | `tests/test_ce4_durable_save.py` |
+| CE-5 | `2c138a7` | fix: log team transaction verification failures | `tests/test_ce5_team_verification_event.py` |
+| M36.1 W1/W6 | `f55c1eb` | fix: close verification criteria and node failure gaps | `tests/test_m36_1_w1_w6.py` |
+| M36.4 | `c97abd3` | fix: make compensation rollback durable in the M18 step ledger | `tests/test_m36_4_rollback_ledger.py` |
+| W2-W5 | `0f1abb3` | fix: close requirement and worker outcome invariants | `tests/test_w2_w5_audit.py` |
+| M36.2b | `3457681` | fix: close deterministic content proof gaps | `tests/test_m36_2_content_proof.py` |
+| M37.1 | `4a9083b` | fix: strengthen inflight effect attribution | `tests/test_m37_effect_attribution.py` |
+| M36.3d | `2e4e0c6` | fix: close replan semantic residuals | `tests/test_m36_3d_replan_residuals.py` |
+| M37.2 | `1b8d506` | fix: close inflight concurrency and worker recovery gaps | `tests/test_m37_2_inflight_concurrency.py` |
+| M37.3 | `3f5721b` | fix: release effect lock before interactive confirmation | `tests/test_m37_3_confirm_lock.py` |
+| Supervisor | `fcfe0c3`, `16c6bac` | feat: add durable Claude Code supervisor; fix: require durable checkpoint for supervisor completion | `tests/test_luna_supervisor.py` |
 
 ## 4. Evidência de verificação
 
-Resultados verificados no fecho (2026-09-23):
+Resultados da auditoria final (2026-09-24, sobre `16c6bac` + correcção do
+supervisor da secção 8):
 
-- **Suite completa** (`tests/e2e` excluído): **2992 passed, 20 skipped,
-  200 subtests**.
-- **Testes focados de M36.3c**: **78 passed**. Regressões dos marcos anteriores
-  (M36.1, M36.2, M36.3a, M36.3b) todas verdes.
+- **Suite completa** (`pytest tests/ -q --ignore=tests/e2e`): **3191 passed,
+  20 skipped, 234 subtests passed**, 0 failed.
+- **Testes focados** (cada ficheiro isolado e todos juntos, 94 passed):
+  M36.3d 15, M36.4 12, M37.1 25, M37.2 21, M37.3 12, supervisor 9.
+  CE-3/CE-4/CE-5: 35 passed.
+- **`git diff --check`**: limpo.
 - **Smoke reais** (todos com exit code 0):
   - `ai` geral, «2+2»: devolveu `4`.
-  - `ai --cap security`: rota SECURITY / DEEP / LOCAL / agentes=1 /
-    `cy4k:latest`; completou uma explicação de SHA-256.
-  - `bin/hack`: rota SECURITY / DEEP / LOCAL / agentes=1 / `cy4k:latest`;
-    completou uma explicação de TCP vs UDP.
-- **`ai doctor`**:
-  - OK: LLM, models, embed, state, tasks, sectools, MCP, artifacts.
-  - WARN: QDRANT e túnel UM790, porque `localhost:6333` não estava disponível.
-    Degradação controlada para RAG vazio/só denso.
+  - `ai --cap security`: `[rota: SECURITY]`,
+    `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
+  - `bin/hack`: `[rota: SECURITY]`,
+    `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
+- **`ai doctor`**: `OPERACIONAL COM AVISOS`.
+  - OK: LLM (16 modelos), MODELOS, EMBED (bge-m3), SPARSE, RERANK (não
+    necessários com RAG offline), ESTADO, TASKS, SECTOOLS (26), MCP, ARTIFACTS.
+  - **WARN: QDRANT** (`127.0.0.1:6333` indisponível, RAG degrada para vazio) e
+    **WARN: TÚNEL** (UM790 inalcançável, denso puro). Nenhum dos dois está
+    saudável neste fecho; ambos são opcionais (secção 5).
+- **Supervisor em uso real**: esta própria auditoria correu como fase
+  `FINAL-CLOSEOUT` sob `bin/luna-supervisor` (estado `agent_status=busy`,
+  `restart_count=0`). A prova de recovery com `SIGSTOP` de 2026-09-23 está em
+  `docs/LUNA-SUPERVISOR.md`.
 
 Não foram corridos benchmarks neste fecho.
 
@@ -136,10 +186,15 @@ estão levantados e não bloqueia os smoke checks.
 
 - **Um RUNNING persistido nunca é um DONE nem uma reexecução.** No arranque,
   `_reconcile_inflight()` fecha-o em FAILED; o veredicto de efeito (APPLIED /
-  NOT_APPLIED / UNKNOWN) fica em `step.recovery`. Na dúvida o veredicto é
-  APPLIED ou UNKNOWN, nunca NOT_APPLIED.
-- **Ordem no arranque**, igual em single-agent e em equipa: reconcile, rebuild
-  de history, trabalho novo.
+  NOT_APPLIED / UNKNOWN) fica em `step.recovery`. Com `effect_identity`
+  (M37.1) o veredicto vem da identidade de conteúdo; conteúdo que não é nem o
+  pretendido nem o anterior é UNKNOWN, nunca NOT_APPLIED.
+- **Ordem no arranque**, igual em single-agent e em equipa: reconcile (inclui
+  `reconcile_rollback`), revalidação de estado obsoleto (CE-3), rebuild de
+  history, trabalho novo.
+- **Worker perdido** (`jobs._resolve_if_worker_lost`): task FAILED com
+  `execution_outcome.state=UNKNOWN`, passos RUNNING com efeito UNKNOWN,
+  compensação em voo reconciliada por observação; nunca reexecuta.
 - **A reconciliação não conta como falha**: não chama `record_step_outcome()`
   nem `_on_step_failure()`; ser morto pelo SO não é estagnação.
 - **O history reconstruído é contexto, não prova.** Só `next_action()` o
@@ -157,21 +212,18 @@ Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
 
 ### M36.3a: recuperação (CE-1 a CE-5)
 
-- **CE-1, corrida last-writer no mesmo ficheiro.** Dois papéis a escrever o
-  mesmo ficheiro em paralelo envenenam o `previous_content_hash` um do outro: A
-  prepara (h0), B escreve (h1), o processo morre antes de A executar, e a
-  reconciliação vê h1≠h0 com pós-condição OK e dá APPLIED a um passo que nunca
-  correu. A escrita de A perde-se em silêncio. Não há falso DONE nem duplicação
-  cega; a corrida de conteúdo já existiria por last-writer-wins. O teste de dois
-  workers usa alvos distintos e não a cobre.
-- **CE-2, APPLIED conservador em `write_file` grande/binário pré-existente.**
-  Sem hash anterior guardado (> `COMPENSATION_MAX_CHARS` ou não-texto), cai na
-  pós-condição de existência e dá APPLIED mesmo sem escrita. É a política
-  conservadora declarada.
-- **CE-3, revalidate observa RUNNING antes do reconcile.**
-  `revalidate_before_resume()` e `_replan()` correm antes do reconcile e vêem
-  passos ainda RUNNING. Sem efeito externo; paridade exacta entre equipa e
-  single-agent.
+- **CE-1, corrigido para escritores internos (M37.1 + M37.2).** A corrida
+  last-writer no mesmo ficheiro deixou de envenenar a atribuição: o
+  `effect_lock` serializa escritores LUNA por alvo canónico e a reconciliação
+  por identidade dá UNKNOWN (não APPLIED) a conteúdo alheio. Continua aberto
+  para escritores externos (ver M37.2 abaixo).
+- **CE-2, corrigido (M37.1).** Anterior grande/binário/com segredo fica sem
+  hash e já não cai em APPLIED por existência: só o conteúdo pretendido
+  atribui APPLIED, o resto é UNKNOWN. Checkpoints antigos sem
+  `effect_identity` mantêm o comportamento legado.
+- **CE-3, corrigido (`d71f2a3`).** A revalidação de resume corre dentro de
+  `AgentRuntime.run()` depois de `_reconcile_inflight()`, por isso já não vê
+  passos RUNNING. Testes: `tests/test_ce3_resume_order.py`.
 - **CE-4, corrigido.** `persistence.save()` faz flush + `fsync` do tmp antes
   de `os.replace` e `fsync` do directório depois: durável contra falha de
   energia em POSIX com fsync de directório. Erros reais de fsync propagam; um
@@ -185,19 +237,58 @@ Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
   single-agent. Estado da task, rollback, política e conclusão inalterados.
   Testes: `tests/test_ce5_team_verification_event.py`.
 
-Também fora do âmbito de M36.3a: `simulation.py::rollback_transaction` executa
-a compensação (`comp_spec.run()`) sem Step próprio, fora do ledger.
+A compensação (`rollback_transaction`) passou a ser durável no ledger do
+próprio passo em M36.4 (`step.transaction["rollback"]`), sem Step próprio.
 
-### M36.3c: replaneamento
+### M36.3c/M36.3d: replaneamento
 
-1. **Resume com `max_replans` esgotado** já não recomputa a estratégia; é
-   emitida a recusa.
-2. **Registos de outcome históricos** têm `replans` com o significado antigo
-   (contavam revisões); os novos contam só replans materiais. A mistura afecta
-   `decision_policy` até o histórico rodar.
-3. **`hierarchical_replans` é campo observacional** e perde-se quando um
-   replan de estratégia material substitui `planning` (comportamento
-   pré-existente).
+1. **Resume com `max_replans` esgotado** é recusado sem recomputar a
+   estratégia nem mutar `planning` (M36.3d R1).
+2. **Registos de outcome legados** (sem `replans_semantics`) contam para a
+   taxa de desfecho mas não para a média de `replans` até o histórico rodar
+   (`_MAX_OUTCOMES_SCANNED`); não há conversão fiável de revisões para
+   materiais.
+3. **`hierarchical_replans`** é copiado para o novo `planning` quando a
+   estratégia muda (M36.3d R3); continua a ser só observacional.
+
+### M37.1/M37.2/M37.3: efeitos em voo
+
+- APPLIED por identidade significa **efeito presente, não prova causal** (outro
+  escritor pode ter escrito o mesmo conteúdo; repetir seria nulo).
+- O `effect_lock` é advisory: escritores externos à LUNA não o respeitam;
+  `state_root` diferentes não se serializam entre si; `delete` de uma
+  directoria não serializa com escritas a ficheiros dentro dela.
+- A compensação calcula a chave de lock a partir de `step.args` persistidos;
+  se o `path` tiver sido redigido, corre sem lock.
+- `worker_lost` fecha passos RUNNING com efeito UNKNOWN sem reclassificar por
+  identidade; só a compensação em voo é reconciliada por observação.
+- Na equipa, a confirmação de um papel segura `self._lock`: outros papéis que
+  cheguem à policy esperam pelo humano (semântica de um único
+  `pending_confirmation`). O humano aprova a acção, não o estado: se o alvo
+  mudar durante a confirmação, a escrita avança sobre o estado novo e a
+  transacção regista-o.
+- Passos confirmáveis emitem `simulation.performed` duas vezes (`locked=False`
+  e `locked=True`).
+
+### Supervisor
+
+- **Corrigido nesta auditoria.** (1) `read_checkpoint` aceitava qualquer
+  `status`: um `<phase>.done.json` com `"status":"FAILED"` era lido como
+  conclusão DONE (e um `.failed.json` com `DONE` como falha). Agora o `status`
+  tem de coincidir com o tipo de checkpoint. (2) `LOCK_PATH` era fixado no
+  import a partir do `STATE_DIR` real, por isso os testes que redireccionam
+  `STATE_DIR` tentavam o lock global e falhavam (`another luna-supervisor
+  instance is running`) sempre que um supervisor real estava activo, ou seja,
+  em qualquer fase supervisionada que corresse a suite. O lock segue agora o
+  `STATE_DIR`. Regressões: `test_checkpoint_status_must_match_kind`,
+  `test_lock_follows_state_dir` (falham os dois no código anterior).
+- A detecção de inactividade só dispara com `status == "busy"`; um processo
+  congelado (`T`) é detectado em qualquer estado.
+- `restart_count` é lido do estado anterior da fase: relançar uma fase que já
+  gastou o orçamento dá FAILED ao primeiro stall. É deliberadamente limitado,
+  não reinicia a zero.
+- O checkpoint prova que a sessão declarou conclusão de forma durável; não
+  prova por si a qualidade do trabalho. A evidência é a da secção 4.
 
 ### M36.1: avisos da auditoria (W1 a W6)
 
@@ -206,16 +297,12 @@ a compensação (`comp_spec.run()`) sem Step próprio, fora do ledger.
   (prova total dava PARTIAL; o gate B2 já impedia COMPLETED). O corte foi
   removido: `verify_goal` avalia todos os critérios sanitizados, com a mesma
   sanitização e cache por critério. Testes em `tests/test_m36_1_w1_w6.py`.
-- **W2, cópia rasa em `Task.from_dict`.** A cópia do dict é rasa, e
-  `refresh_requirement_coverage` pode mutar o contexto/estrutura do chamador.
-- **W3, `covered` decorativo.** O campo `covered` dos requisitos declarados é
-  derivado e deixou de ser lido pela produção desde que a cobertura passou a ser
-  recomputada.
-- **W4, confiança por omissão em `kind`/`target`.** Em `declared_requirements`,
-  `kind` e `target` continuam em trust-by-omission desde M35.2; `gap_class`,
-  `covered` e `criterion` não são confiados.
-- **W5, `worker_lost` → FAILED.** Em `jobs.py`, a transição continua
-  epistemicamente questionável; fora do âmbito.
+- **W2 a W5, RESOLVIDOS (`0f1abb3`).** `Task.from_dict` faz `deepcopy`;
+  `covered` deixou de ser escrito e é descartado na rehidratação; esquema
+  fechado de requisitos (`requirement_schema_error`), inválidos saem como
+  UNPROVABLE; `worker_lost` fica FAILED com `execution_outcome` UNKNOWN e
+  `completion_state` UNCERTAIN, nunca aprendido. Testes:
+  `tests/test_w2_w5_audit.py`.
 - **W6, `node_failed` sem teste directo. RESOLVIDO.** Testes directos do
   produtor `_hierarchy_fail_node`/`mark_failed` em `tests/test_m36_1_w1_w6.py`:
   nó activo FAILED com razão, evento emitido uma vez, dependente BLOCKED, pai
@@ -233,9 +320,30 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-```
-HEAD: 1f4408c fix: align replan accounting and staleness (branch main)
+HEAD auditado de `main`: `16c6bac`. A auditoria final foi feita num worktree
+isolado (branch `worktree-final-closeout`, base `16c6bac`) e acrescenta um
+único commit, `fix: validate supervisor checkpoint status and isolate its lock`,
+com `bin/luna-supervisor`, `tests/test_luna_supervisor.py`, este documento e
+`.claude/NOTAS.md`. Integrar em `main` é um fast-forward
+(`git merge --ff-only worktree-final-closeout`). Sem remote configurado.
 
+```
+16c6bac fix: require durable checkpoint for supervisor completion
+3f5721b fix: release effect lock before interactive confirmation
+1b8d506 fix: close inflight concurrency and worker recovery gaps
+2e4e0c6 fix: close replan semantic residuals
+fcfe0c3 feat: add durable Claude Code supervisor
+3457681 fix: close deterministic content proof gaps
+adb52fd docs: record M36.4 rollback ledger in session notes
+0f1abb3 fix: close requirement and worker outcome invariants
+c97abd3 fix: make compensation rollback durable in the M18 step ledger
+f1b8f13 test: make bare pytest import the agent package
+f55c1eb fix: close verification criteria and node failure gaps
+2c138a7 fix: log team transaction verification failures
+5e104f1 fix: make task persistence power-loss durable
+d71f2a3 fix: reconcile inflight before resume validation
+4a9083b fix: strengthen inflight effect attribution
+c4f49b7 docs: close LUNA M36 engineering cycle
 1f4408c fix: align replan accounting and staleness
 7e71ddb fix: harden recovery intelligence
 4b057de fix: make recovery crash-consistent
@@ -254,8 +362,6 @@ experiments/media-worker-um790/artifacts/2165947bfa4eca8a.png
 remote_workers/
 ```
 
-Este documento (`docs/LUNA-FINAL-CLOSEOUT.md`) é a única adição do fecho e não
-tem commit.
 
 ## 10. Não reabrir, salvo mudança de âmbito
 
@@ -264,8 +370,14 @@ explícita, não um bug report:
 
 - Write-ahead de Step RUNNING e reconciliação para FAILED + `step.recovery`,
   sem reexecução, em `_execute()` e no Team.
-- Política conservadora do veredicto de efeito (APPLIED/UNKNOWN na dúvida,
-  nunca NOT_APPLIED), incluindo CE-2.
+- Política do veredicto de efeito: identidade de conteúdo quando existe
+  (M37.1), UNKNOWN na dúvida, nunca NOT_APPLIED sem observação do anterior;
+  checkpoints legados mantêm a política conservadora antiga.
+- `effect_lock` por alvo canónico, adquirido antes da classificação e solto
+  depois de `mark_committed`; ordem effect lock → `self._lock` na equipa;
+  nenhuma confirmação humana com o lock detido (M37.2/M37.3).
+- Supervisor: conclusão só por checkpoint JSON durável com `status` coerente;
+  recovery limitada; nunca `git clean` nem `git add -A`.
 - A reconciliação não conta como falha nem como estagnação.
 - History reconstruído como contexto, fora da evidência e do completion gate.
 - stdout não é fonte de causa; `stdout_scan` foi removido de propósito.
@@ -277,7 +389,7 @@ explícita, não um bug report:
   portão de orçamento antes de qualquer mutação.
 - Via de prova de conteúdo limitada a `min_lines`, `min_sections`,
   `has_section`; as três classes UNPROVABLE da secção 8 continuam UNPROVABLE.
-- CE-1, CE-2, CE-3 e as limitações de M36.3c como fronteiras aceites;
-  CE-4 (fsync) e CE-5 (evento de verificação em equipa) fechados depois do ciclo. Resolver CE-1 (lock por ficheiro) é
-  trabalho novo, não correcção deste ciclo.
+- CE-1 a CE-5 fechados (CE-1 só para escritores internos). As limitações da
+  secção 8 (lock advisory, `state_root` distintos, `delete` de directoria,
+  M36.3c/M36.3d) são fronteiras aceites; resolvê-las é trabalho novo.
 - Qdrant e UM790 opcionais, com degradação controlada do RAG.
