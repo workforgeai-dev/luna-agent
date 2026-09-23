@@ -118,7 +118,7 @@ class AgentRuntime:
         self.skill_registry = build_skill_registry(config)   # ai_skills (SEPARADO, missão M15)
 
     # -- API pública --------------------------------------------------------
-    def run(self, task: Task, *, surface: str = "ai") -> Task:
+    def run(self, task: Task, *, surface: str = "ai", revalidate: bool = False) -> Task:
         log = EventLog(self.config.logs_dir, task.id)
         wd = Path(task.working_directory).resolve()
         manager = None
@@ -211,6 +211,19 @@ class AgentRuntime:
             else:
                 self.registry = self.local_registry
             task.tools = list(self.registry)
+            # CE-3: passos persistidos em RUNNING fecham-se AQUI, com o registo
+            # combinado acima, antes de qualquer decisão de obsolescência ou
+            # replaneamento. A revalidação (só num resume) vê o estado já
+            # reconciliado; `routed` ainda é o persistido, como sempre foi.
+            # As chamadas em `_execute()`/`TeamCoordinator.run()` ficam sem
+            # RUNNING para fechar, logo não reconciliam nem emitem de novo.
+            self._reconcile_inflight(task, ToolContext(wd, self.config.tool_timeout), log)
+            if revalidate:
+                from .execution_controller import revalidate_before_resume
+                stale = revalidate_before_resume(task, self.config)
+                if stale["stale"]:
+                    log.emit("execution.stale_state", reasons=stale["reasons"])
+                    task.context["_resume_stale_reasons"] = stale["reasons"]
             # World Model (missão M11 Fase 11): vista de leitura sobre o MESMO
             # registo combinado acima — risco/local-vs-mcp por tool, persistido
             # com a task (nunca um segundo Tool Registry).

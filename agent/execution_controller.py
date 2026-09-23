@@ -192,12 +192,15 @@ def revalidate_before_resume(task, config) -> dict:
 
     Nunca decide sozinho o que fazer com uma suposição obsoleta — só
     devolve `{"stale": bool, "reasons": [...]}` para o chamador (
-    `TaskManager.resume()`) decidir se um replaneamento se justifica."""
+    `AgentRuntime.run(revalidate=True)`, pedido por `TaskManager.resume()`)
+    decidir se um replaneamento se justifica."""
     reasons = []
     # missão M36.3a: um passo persistido em RUNNING é o sinal mais forte de
     # estado obsoleto que existe — começou e nunca registou resultado, logo o
     # efeito é indeterminado. Só se assinala aqui; quem o FECHA é
-    # `AgentRuntime._reconcile_inflight()`, com os verificadores de M18.
+    # `AgentRuntime._reconcile_inflight()`, com os verificadores de M18. No
+    # resume (CE-3) o reconcile corre antes desta função, pelo que isto só
+    # dispara para quem observa o store a meio de um passo.
     for step in getattr(task, "steps", []) or []:
         if getattr(step, "status", None) is not None and step.status.value == "RUNNING":
             reasons.append(f"passo {step.n} ({step.tool}): iniciado e sem resultado registado "

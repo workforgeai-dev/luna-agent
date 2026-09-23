@@ -142,7 +142,8 @@ class TaskManager:
         return out
 
     # -- execução (mesmo caminho para `ai agent` e para resume) -----------
-    def run(self, task: Task, confirm: ConfirmFn, progress: Optional[ProgressFn] = None) -> Task:
+    def run(self, task: Task, confirm: ConfirmFn, progress: Optional[ProgressFn] = None,
+            *, revalidate: bool = False) -> Task:
         self.clear_control(task.id)
         store = self.artifact_store(task.project)
 
@@ -179,7 +180,7 @@ class TaskManager:
         # surface (ai/hack/osint) da task é a MESMA decisão do broker na CLI:
         # uma fonte só — a decisão mostrada ao utilizador é a que o runtime aplica.
         surface = task.context.get("surface", "ai") if isinstance(task.context, dict) else "ai"
-        task = runtime.run(task, surface=surface)
+        task = runtime.run(task, surface=surface, revalidate=revalidate)
         self._finalize_artifacts(task, store)
         self._note_proactive_writes(task)
         self._note_world_model(task, store)
@@ -280,16 +281,15 @@ class TaskManager:
         # corrigidas sozinhas (nada de rollback automático nem de repetir um
         # passo com side effects): só alimentam o replaneamento real que
         # AgentRuntime.run() já faz ao ser invocado com planning pré-existente.
-        from .execution_controller import revalidate_before_resume
-        stale = revalidate_before_resume(task, self.config)
-        if stale["stale"]:
-            log.emit("execution.stale_state", reasons=stale["reasons"])
-            task.context["_resume_stale_reasons"] = stale["reasons"]
+        # CE-3: a revalidação corre dentro de `AgentRuntime.run()`, DEPOIS de
+        # `_reconcile_inflight()` fechar os passos em RUNNING — o reconcile
+        # precisa do registo combinado da task, que só existe lá. Aqui ela
+        # veria um RUNNING que o reconcile vai fechar logo a seguir.
         self.clear_control(task.id)
         log.emit("task.resumed", from_status=task.status.value)
         task.status = TaskState.RUNNING
         self.store.save(task)
-        return self.run(task, confirm, progress)
+        return self.run(task, confirm, progress, revalidate=True)
 
     # -- ciclo de vida -----------------------------------------------------
     def pause(self, task_id: str) -> Optional[Task]:
