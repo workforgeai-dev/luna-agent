@@ -21,6 +21,8 @@ horizonte (execution_controller.py, M17)."""
 from __future__ import annotations
 
 import hashlib
+import locale
+import sys
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -327,7 +329,80 @@ def prepare_transaction(step, simulation: SimulationResult, transaction: Transac
                 txn["previous_content_hash"] = hashlib.sha256(prev.encode()).hexdigest()[:16]
         except ToolError:
             pass
+    if spec.name == "write_file":
+        txn.update(_write_identity(args, ctx, transaction))
     return txn
+
+
+# ---------------------------------------------------------------------------
+# M37.1 (CE-1/CE-2): identidade de conteúdo por bytes, sem guardar conteúdo.
+# `previous_content_hash` só existe para texto pequeno e sem segredo (é o
+# hash de `previous_content`, que a compensação precisa de guardar). Para
+# atribuir um efeito em voo não é preciso guardar nada, só comparar: o hash
+# do que ESTE passo ia escrever e o hash, em bytes, do que lá estava.
+# ---------------------------------------------------------------------------
+# O anterior só tem hash se for lido inteiro, passar o filtro de segredos e
+# ser esses MESMOS bytes a ir para o hash (um hash persistido de um segredo é
+# atacável por dicionário quando o resto do ficheiro é conhecido). Acima do
+# limite não há hash anterior: o anterior intacto deixa de provar
+# NOT_APPLIED e só o conteúdo pretendido atribui (UNKNOWN no resto).
+PREVIOUS_HASH_MAX_BYTES = 1024 * 1024
+# Marca a transacção como M37.1 mesmo quando nenhum hash pôde ser guardado
+# (pretendido com segredo, anterior grande ou com segredo): sem ela a
+# reconciliação cairia na leitura antiga e atribuiria APPLIED por existência.
+EFFECT_IDENTITY_VERSION = 1
+
+
+def _sha256_file(p, max_bytes: int) -> Optional[str]:
+    try:
+        if not p.is_file() or p.stat().st_size > max_bytes:
+            return None
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for bloco in iter(lambda: f.read(1 << 20), b""):
+                h.update(bloco)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _intended_write_bytes(args: dict) -> Optional[bytes]:
+    """Os bytes que `tools._write_file` escreve: `Path.write_text(content)`
+    sem encoding explícito, ou seja o encoding "locale" de `io` (UTF-8 em
+    UTF-8 mode, senão `locale.getencoding()`), sem tradução de newline em
+    POSIX. Conteúdo com segredo é recusado pela tool antes do disco e chega
+    redigido ao estado persistido: não há hash a guardar."""
+    content = args.get("content")
+    if not isinstance(content, str) or looks_secret(content):
+        return None
+    enc = "utf-8" if sys.flags.utf8_mode else locale.getencoding()
+    try:
+        return content.encode(enc)
+    except (UnicodeEncodeError, LookupError):
+        return None
+
+
+def _write_identity(args: dict, ctx, transaction: TransactionClass) -> dict:
+    from .tools import ToolError
+    out = {"effect_identity": EFFECT_IDENTITY_VERSION}
+    pretendido = _intended_write_bytes(args)
+    if pretendido is not None:
+        out["intended_sha256"] = hashlib.sha256(pretendido).hexdigest()
+        out["intended_size"] = len(pretendido)
+    if transaction == TransactionClass.COMPENSATABLE:
+        try:
+            p = ctx.resolve(str(args.get("path", "")))
+        except ToolError:
+            return out
+        try:
+            if not p.is_file() or p.stat().st_size > PREVIOUS_HASH_MAX_BYTES:
+                return out
+            dados = p.read_bytes()
+        except OSError:
+            return out
+        if len(dados) <= PREVIOUS_HASH_MAX_BYTES and not looks_secret(dados.decode("utf-8", errors="replace")):
+            out["previous_sha256"] = hashlib.sha256(dados).hexdigest()
+    return out
 
 
 _VERIFIERS = {"write_file": "_verify_write_file", "delete": "_verify_delete"}
@@ -414,6 +489,8 @@ def classify_inflight_effect(step, spec, ctx) -> dict:
     post = verify_postconditions(spec, args, ctx, executed_ok=False)
     detalhe = str(post.get("detail", ""))[:200]
     txn = step.transaction or {}
+    if step.tool == "write_file" and txn.get("effect_identity"):
+        return _classify_write_by_identity(args, txn, post, detalhe, ctx)
     prev_hash = txn.get("previous_content_hash", "")
     if prev_hash:
         try:
@@ -439,6 +516,53 @@ def classify_inflight_effect(step, spec, ctx) -> dict:
                 "detail": f"o alvo era novo e continua ausente: {detalhe}"}
     return {"effect": EFFECT_UNKNOWN, "verified_by": "",
             "detail": f"pós-condição não verifica e não há estado anterior registado: {detalhe}"}
+
+
+def _classify_write_by_identity(args: dict, txn: dict, post: dict, detalhe: str, ctx) -> dict:
+    """M37.1: `write_file` com identidade de conteúdo na transacção.
+
+    CE-1: a pós-condição de existência não distingue a escrita DESTE passo da
+    de outro escritor do mesmo alvo (outro papel da equipa, processo externo);
+    por isso a existência sozinha nunca atribui APPLIED. Só o conteúdo
+    pretendido, byte a byte, atribui. CE-2: o hash anterior em bytes vai até
+    `PREVIOUS_HASH_MAX_BYTES` (não `COMPENSATION_MAX_CHARS`, aceita binário),
+    e sem ele um conteúdo estranho é UNKNOWN, nunca APPLIED por existência.
+
+    APPLIED aqui afirma efeito PRESENTE, não causa: estado igual ao pretendido
+    é APPLIED mesmo quando também era o anterior ou foi outro escritor a
+    deixá-lo. O estado não distingue essas histórias e repetir seria nulo.
+    Sem `intended_sha256` (conteúdo com segredo, que a tool recusa antes do
+    disco) nada atribui APPLIED."""
+    from .tools import ToolError
+    try:
+        p = ctx.resolve(str(args.get("path", "")))
+    except ToolError:
+        return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+                "detail": f"alvo irresolúvel a partir dos argumentos persistidos: {detalhe}"}
+    tamanho = txn.get("intended_size")
+    pretendido = txn.get("intended_sha256", "")
+    try:
+        mesmo_tamanho = bool(pretendido) and isinstance(tamanho, int) and p.is_file() and p.stat().st_size == tamanho
+    except OSError:
+        mesmo_tamanho = False
+    if mesmo_tamanho and _sha256_file(p, max_bytes=tamanho) == pretendido:
+        return {"effect": EFFECT_APPLIED, "verified_by": "transaction:intended_sha256",
+                "detail": f"o conteúdo actual é o que este passo ia escrever: {detalhe}"}
+    anterior = txn.get("previous_sha256", "")
+    if anterior and _sha256_file(p, PREVIOUS_HASH_MAX_BYTES) == anterior:
+        return {"effect": EFFECT_NOT_APPLIED, "verified_by": "transaction:previous_content_hash",
+                "detail": "o estado anterior está intacto"}
+    if not post.get("ok"):
+        if txn.get("class") == TransactionClass.REVERSIBLE.value:
+            return {"effect": EFFECT_NOT_APPLIED, "verified_by": "transaction:REVERSIBLE",
+                    "detail": f"o alvo era novo e continua ausente: {detalhe}"}
+        return {"effect": EFFECT_PARTIAL,
+                "verified_by": "transaction:previous_content_hash" if anterior else "transaction:COMPENSATABLE",
+                "detail": f"o alvo existia e já não existe: {detalhe}"}
+    return {"effect": EFFECT_UNKNOWN, "verified_by": "transaction:effect_identity",
+            "detail": ("o conteúdo actual não é o que este passo ia escrever"
+                       + (" nem o anterior" if anterior else ", e o anterior não tem hash")
+                       + f" — outro escritor ou escrita incompleta, efeito não atribuível: {detalhe}")}
 
 
 def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm) -> dict:

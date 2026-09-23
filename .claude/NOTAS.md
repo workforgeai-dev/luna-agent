@@ -330,3 +330,31 @@ recomputa a estratégia (recusa emitida). (2) Registos de outcome antigos têm
 `replans` a contar revisões; os novos só materiais (mistura em decision_policy
 até o histórico rodar). (3) `hierarchical_replans` perde-se quando um replan de
 estratégia material substitui `planning` (pré-existente).
+
+## M37.1 · atribuição de efeito em voo por identidade de conteúdo (CE-1/CE-2) (FECHADO 2026-09-23, commit `fix: strengthen inflight effect attribution`)
+
+**Identidade no `write_file`.** A transacção em voo guarda `effect_identity: 1`,
+`intended_sha256`/`intended_size` (SHA-256 dos bytes que a tool vai escrever,
+mesmo encoding de `Path.write_text`) e, só quando é seguro, `previous_sha256`
+(SHA-256 em bytes do alvo anterior: COMPENSATABLE, ficheiro até
+`PREVIOUS_HASH_MAX_BYTES` = 1 MiB, aceita binário, sem segredo).
+
+**Reconciliação (`_classify_write_by_identity`).**
+- Conteúdo actual == pretendido: APPLIED. Significa **efeito presente, não prova
+  causal**: pode ter sido outro escritor ou já ser o anterior; repetir seria nulo.
+- Conteúdo actual == anterior: NOT_APPLIED.
+- Alvo ausente: NOT_APPLIED se era novo (REVERSIBLE), PARTIAL se existia.
+- Qualquer outro conteúdo (outro escritor, escrita incompleta): UNKNOWN (CE-1).
+  A existência sozinha nunca atribui APPLIED.
+- CE-2: anterior grande/binário/com segredo fica sem hash e deixa de cair em
+  APPLIED por existência; só o pretendido atribui, o resto é UNKNOWN.
+
+**Segredos (invariante).** Nem conteúdo nem hashes de conteúdo com segredo são
+persistidos (hash de segredo é atacável por dicionário). Sem `intended_sha256`
+nada atribui APPLIED. `effect_identity` marca a transacção mesmo sem hashes, para
+não cair no caminho antigo.
+
+**Compatibilidade.** Checkpoints antigos sem `effect_identity` mantêm o
+comportamento legado conservador.
+
+Testes: `tests/test_m37_effect_attribution.py` (25). CE-3 não começado.
