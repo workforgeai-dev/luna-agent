@@ -346,6 +346,35 @@ def requirement_criterion(req: dict) -> str:
     return criterio if direct_evidence(criterio) else ""
 
 
+def requirement_covered(req: dict) -> bool:
+    """M36.1: a cobertura ACTUAL de um requisito. Uma só definição, sem cache.
+
+    `covered` era calculado uma vez, em `establish_goal`, e ficava congelado no
+    estado persistido. Uma task escrita em disco antes de existir uma via de
+    prova ficava presa a essa fotografia para sempre: registar o produtor de
+    evidência em `_PROVA_POR_REQUISITO` não a desbloqueava, e removê-lo não a
+    voltava a bloquear. O campo persistido passa a ser uma cópia de leitura
+    desta função — quem decide é sempre o registo de vias de prova ACTUAL."""
+    return bool(requirement_criterion(req))
+
+
+def refresh_requirement_coverage(context) -> None:
+    """Recalcula `criterion`/`covered` de todos os requisitos de um contexto.
+
+    Chamada na criação (`establish_goal`) e na rehidratação
+    (`contracts.Task.from_dict`), para que nenhum consumidor tenha de saber se
+    o estado que está a ler veio de um objecto vivo ou de um checkpoint."""
+    if not isinstance(context, dict):
+        return
+    requisitos = (context.get("executive") or {}).get("declared_requirements")
+    if not isinstance(requisitos, list):
+        return
+    for req in requisitos:
+        if isinstance(req, dict):
+            req["criterion"] = requirement_criterion(req)
+            req["covered"] = requirement_covered(req)
+
+
 def establish_goal(task, route) -> dict:
     """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
     USER GOAL (interpretação, com confiança marcada). Determinístico — a
@@ -450,7 +479,10 @@ def establish_goal(task, route) -> dict:
         req["text"] = redact_secrets(req["text"])
         criterio = requirement_criterion(req)
         req["criterion"] = criterio
-        req["covered"] = bool(criterio)
+        # M36.1: o campo é uma cópia de leitura de `requirement_covered()`, e
+        # é recalculado na rehidratação. Quem pergunta pela cobertura pergunta
+        # à função, nunca ao campo (ver `verification.uncovered_requirements`).
+        req["covered"] = requirement_covered(req)
         if criterio and criterio not in st["success_criteria"]:
             st["success_criteria"].append(criterio)
             declarados.append(criterio)
@@ -823,26 +855,50 @@ def sync_completion_from_task(task) -> None:
             st["completion_state"] = g["completion_state"]
             st["verification_reason"] = g["reason"]
         else:
-            st["completion_state"] = _VERDICT_TO_COMPLETION.get(verdict, "COMPLETE")
-        # Nunca COMPLETE em silêncio com ambiguidade/conflito por resolver.
-        # Mesma ordem de severidade de assess_uncertainty(): conflito aberto
-        # (Fase 15, sem VERIFIER para o resolver com evidência determinística)
-        # pesa mais do que uma pergunta em aberto (Fase 9/17) — por isso o
-        # conflito é verificado primeiro, independentemente do resultado do
-        # downgrade anterior.
-        if st["completion_state"] == "COMPLETE":
-            conflicts = (task.context.get("team") or {}).get("conflicts", [])
-            # missão M13 Fase 7 (final answer gate): uma resposta cuja claim
-            # epistémica ficou CONFLICTING nunca é COMPLETE em silêncio —
-            # mesmo downgrade que já existia para conflitos da equipa, agora
-            # também para o claim da própria resposta final.
-            from .epistemic import find_claim
-            answer_claim = find_claim(task, subject=task.request)
-            if (any(c.get("status") == "OPEN" for c in conflicts)
-                    or (answer_claim and answer_claim["status"] == "CONFLICTING")):
-                st["completion_state"] = "CONFLICTING"
-            elif st.get("open_questions"):
-                st["completion_state"] = "UNCERTAIN"
+            projectado = _VERDICT_TO_COMPLETION.get(verdict, "COMPLETE")
+            # M36.1 (B1): um veredicto de validação NÃO é uma refutação do
+            # objectivo. `validate()` verifica a execução; um FAIL de nível
+            # `execution` diz que um passo correu mal, não que a obrigação
+            # ficou provada falsa. Projectado aqui em cima de um COMPLETED já
+            # escrito, produzia `status=COMPLETED` com `completion_state=
+            # FAILED` no mesmo objecto — a contradição que este espelho existe
+            # para não ter. Quem refuta de facto nunca chega aqui: a evidência
+            # negativa directa (check de conteúdo falhado, fora de sonda) põe
+            # a task em FAILED em `runtime.run()`, ANTES do estado terminal, e
+            # um critério REFUTADO dá `completion_state=FAILED` pelo gate, no
+            # ramo de cima. Sobra a ausência de prova, e ausência de prova
+            # chama-se UNCERTAIN. A semântica de FAILED não muda, nem há
+            # autoridade nova: há um verdict que deixa de decidir o que não
+            # sabe.
+            if projectado == "FAILED":
+                projectado = "UNCERTAIN"
+                st["verification_reason"] = (
+                    "validação sem refutação do objectivo (verdict FAIL de "
+                    "execução): ausência de prova, não fracasso")
+            st["completion_state"] = projectado
+        # Nunca COMPLETE em silêncio com ambiguidade por resolver.
+        #
+        # M36.1 (C1): o downgrade por CONFLITO saiu daqui. A regra — conflito
+        # de equipa OPEN ou claim epistémica CONFLICTING nunca dão COMPLETE em
+        # silêncio — mantém-se inteira, mas passou a ser lida por
+        # `verification._conflito_por_resolver`, DENTRO de `gate_completion()`,
+        # isto é, no ponto onde o estado terminal se decide. Aplicada aqui, ela
+        # chegava tarde: `_estado_terminal` já tinha escrito COMPLETED e este
+        # bloco punha CONFLICTING ao lado, no mesmo objecto — a contradição que
+        # M35 fechou para a verificação, ainda aberta para os conflitos.
+        #
+        # A não-contradição passa a ser ESTRUTURAL, não uma coincidência: quem
+        # decidiu COMPLETED foi o mesmo `gate_completion()` que este ramo
+        # espelha, e ele é uma função determinística do estado. Um COMPLETED
+        # escrito sem passar pelo gate é um erro desse writer, não algo que
+        # este espelho deva mascarar — por isso não há guarda aqui.
+        #
+        # `open_questions` fica: uma pergunta em aberto não é refutação nem
+        # conflito, UNCERTAIN não contradiz COMPLETED, e a fronteira entre
+        # "pedido ambíguo" e "obrigação por provar" é matéria do contrato de
+        # conclusão, não deste espelho.
+        if st["completion_state"] == "COMPLETE" and st.get("open_questions"):
+            st["completion_state"] = "UNCERTAIN"
         # missão M29: até aqui, `success_criteria` eram texto LISTADO e nunca
         # verificado — um veredicto EXECUTED, cujas próprias limitations dizem
         # "conteúdo NÃO verificado independentemente", chegava a COMPLETE com

@@ -1566,8 +1566,39 @@ class AgentRuntime:
         return None
 
     def _estado_terminal(self, task: Task, log: EventLog) -> TaskState:
-        """M35: o estado terminal tem de ser COMPATÍVEL com o que a verificação
-        sustenta. Antes desta missão não era: `task.status = COMPLETED` era
+        """O CONTRATO DE CONCLUSÃO (M36.1). Três proposições, e cada estado
+        afirma exactamente uma:
+
+            COMPLETED   PROVA TOTAL. Toda a obrigação declarada tem via de
+                        prova conhecida E prova positiva, directa, não-stale e
+                        suficiente. As duas metades contam: uma obrigação sem
+                        via de prova não sai da conta por ser difícil de
+                        provar, senão declarar mais aumentava a hipótese de
+                        concluir.
+            INCOMPLETE  PROVA EM FALTA. A execução terminou e pelo menos uma
+                        das metades falhou, sem que nada tenha sido refutado.
+            FAILED      REFUTAÇÃO. Existe evidência directa NEGATIVA sobre uma
+                        obrigação relevante.
+
+        As duas distinções que este contrato existe para não deixar colapsar:
+
+            INCOMPLETE ≠ FAILED     ausência de prova não é prova de ausência.
+                                    Quem aprende, promove skills ou conta
+                                    amostras trata INCOMPLETE como não
+                                    conclusivo, nunca como fracasso observado.
+            UNPROVEN ≠ UNPROVABLE   as duas formas de ficar INCOMPLETE não são
+                                    a mesma. UNPROVEN tem via de prova e a
+                                    prova não está feita: correr o verificador
+                                    resolve. UNPROVABLE não tem via nenhuma:
+                                    nenhuma execução resolve, falta código. A
+                                    projecção grosseira é a mesma, a acção que
+                                    pedem é oposta — e é por isso que a
+                                    distinção vive em `completion_gaps`, ao
+                                    lado dos resultados por critério, em vez de
+                                    num quinto TaskState.
+
+        M35: o estado terminal tem de ser COMPATÍVEL com o que a verificação
+        sustenta. Antes dessa missão não era: `task.status = COMPLETED` era
         atribuído sem ler a verificação nenhuma, e uma task com
         `completion_state=FAILED` gravado no mesmo objecto saía COMPLETED —
         medido 3 vezes em 3 no piloto M35.
@@ -1604,8 +1635,13 @@ class AgentRuntime:
             log.emit("task.failed", reason="verification FAILED",
                      verified=v["verified"], total=v["total"])
             return TaskState.FAILED
+        # M36.1: as duas classes de lacuna contadas à parte. Um INCOMPLETE com
+        # `unprovable>0` não pede nova tentativa nenhuma — pede código.
+        gaps = v.get("completion_gaps") or []
         log.emit("task.incomplete", completion_state=estado,
-                 verified=v["verified"], total=v["total"], reason=v["reason"])
+                 verified=v["verified"], total=v["total"], reason=v["reason"],
+                 unproven=sum(1 for g in gaps if g["gap_class"] == "UNPROVEN"),
+                 unprovable=sum(1 for g in gaps if g["gap_class"] == "UNPROVABLE"))
         return TaskState.INCOMPLETE
 
     def _validate(self, task: Task, log: EventLog) -> None:

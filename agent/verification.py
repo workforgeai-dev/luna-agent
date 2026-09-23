@@ -1347,13 +1347,100 @@ def uncovered_requirements(task) -> list[dict]:
     """M35.2: os requisitos que o pedido declara e que nada consegue provar.
 
     Lê-se do estado executivo, ao lado de `declared_criteria` e pela mesma via,
-    para não existirem duas representações do mesmo facto nem um import novo
-    entre executive e verification. Quem decide a cobertura é
-    `executive.requirement_criterion`, no momento em que o objectivo é
-    estabelecido; aqui só se conta quem ficou de fora."""
+    para não existirem duas representações do mesmo facto. Quem decide a
+    cobertura é `executive.requirement_criterion`.
+
+    M36.1: a cobertura é RECALCULADA aqui, não lida do campo persistido. O
+    campo dizia o que era verdade no instante em que o objectivo foi
+    estabelecido, e uma task rehidratada de um checkpoint antigo ficava presa a
+    essa fotografia — registar a via de prova em `_PROVA_POR_REQUISITO` não a
+    desbloqueava. O import é deferido para manter executive e verification sem
+    dependência de módulo (executive já importa daqui pela mesma via)."""
+    from .executive import requirement_covered
     ctx = getattr(task, "context", None) or {}
     declarados = (ctx.get("executive") or {}).get("declared_requirements") or []
-    return [r for r in declarados if isinstance(r, dict) and not r.get("covered")]
+    return [r for r in declarados
+            if isinstance(r, dict) and not requirement_covered(r)]
+
+
+def completion_gaps(task) -> list[dict]:
+    """M36.1: as obrigações declaradas SEM prova, cada uma com a razão. Duas
+    classes, e a diferença entre elas é operacional, não de grau:
+
+        UNPROVEN    existe via de prova conhecida e a prova não está feita —
+                    nunca correu, ficou INSUFFICIENT/PARTIAL, ou expirou.
+                    Accionável: correr o verificador resolve.
+        UNPROVABLE  não existe via de prova conhecida. Nenhuma execução resolve
+                    isto; falta CÓDIGO (um produtor de evidência e o padrão que
+                    lhe corresponde). É dívida do sistema, não da task.
+
+    A relação é determinística e recalculada a cada leitura:
+
+        UNPROVABLE  ⇔  executive.requirement_criterion(req) == ""
+
+    A classe é DERIVADA, nunca lida do estado. Se viesse persistida, bastaria a
+    um agente escrever `gap_class: UNPROVEN` num requisito para comprar a
+    própria conclusão — e o campo é exactamente aquele em que valeria a pena
+    mentir.
+
+    Uma REFUTAÇÃO não é lacuna e não entra aqui: FAILED e CONFLICTING são prova
+    positiva de que algo é falso, e chamar-lhes "por provar" trocava a
+    informação mais forte que a verificação produziu por "não sei"."""
+    from .executive import requirement_criterion
+    ctx = getattr(task, "context", None) or {}
+    ex = ctx.get("executive") or {}
+    gaps = [{"gap_class": "UNPROVABLE", "kind": r.get("kind", ""),
+             "target": r.get("target", ""), "criterion": "",
+             "reason": "sem via de prova conhecida",
+             "text": str(r.get("text", ""))[:160]}
+            for r in uncovered_requirements(task)]
+    requisitos = [r for r in (ex.get("declared_requirements") or [])
+                  if isinstance(r, dict)]
+    kind_por_criterio = {c: r.get("kind", "") for r in requisitos
+                         if (c := requirement_criterion(r))}
+    st = state_if_any(task)
+    por_criterio = {r.get("criterion"): r for r in (st.get("results") or {}).values()}
+    for criterio in ex.get("declared_criteria") or []:
+        estado = (por_criterio.get(criterio) or {}).get("status", "UNVERIFIED")
+        if estado in ("VERIFIED", "FAILED", "CONFLICTING"):
+            continue
+        # M36.1 (B2-a): `criterion` é a IDENTIDADE da lacuna e vai INTEIRO.
+        # `target` e `text` são representação (log/UI) e continuam cortados a
+        # 160. Enquanto a identidade também vinha cortada, dois critérios
+        # distintos que partilhassem os primeiros 160 caracteres — dois
+        # entregáveis na mesma directoria funda — colapsavam num só, e um
+        # resultado VERIFIED para o primeiro mascarava a lacuna do segundo no
+        # gate. A identidade de um critério já era, em todo o resto do
+        # ficheiro, a string exacta (é assim que `por_criterio` casa, duas
+        # linhas acima); um prefixo não é identidade de nada.
+        gaps.append({"gap_class": "UNPROVEN",
+                     "kind": kind_por_criterio.get(criterio, "criterion"),
+                     "target": str(criterio)[:160], "criterion": str(criterio),
+                     "reason": f"critério declarado por provar ({estado})",
+                     "text": str(criterio)[:160]})
+    return gaps
+
+
+def _conflito_por_resolver(task) -> str:
+    """M36.1 (C1): a informação conflituosa, lida a tempo de impedir COMPLETED.
+
+    A regra não é nova e não é uma segunda autoridade: era o downgrade que
+    `executive.sync_completion_from_task` já fazia — conflito de equipa OPEN
+    (M10 Fase 15) ou claim epistémica da resposta final CONFLICTING (M13 Fase
+    7) nunca dão COMPLETE em silêncio. Estava aplicada ao campo errado e depois
+    do facto: `_estado_terminal` escrevia COMPLETED e o espelho punha
+    CONFLICTING ao lado. Mesma regra, mesmo texto, lida onde se decide.
+
+    Devolve a razão, ou "" quando não há conflito nenhum por resolver."""
+    ctx = getattr(task, "context", None) or {}
+    conflitos = (ctx.get("team") or {}).get("conflicts") or []
+    if any(isinstance(c, dict) and c.get("status") == "OPEN" for c in conflitos):
+        return "conflito de equipa por resolver (OPEN)"
+    pedido = getattr(task, "request", "") or ""
+    claim = epistemic.find_claim(task, subject=pedido) if pedido.strip() else None
+    if claim and claim.get("status") == "CONFLICTING":
+        return "claim epistémica da resposta final CONFLICTING"
+    return ""
 
 
 def _razao_por_cobrir(por_cobrir: list) -> str:
@@ -1363,13 +1450,21 @@ def _razao_por_cobrir(por_cobrir: list) -> str:
             f"conhecida ({alvos})")[:200]
 
 
-def _bloqueio_por_cobertura(por_cobrir: list) -> dict:
-    """UNCERTAIN, não FAILED: nada foi refutado, só não foi provado.
+def _razao_sem_resultado(criterios: list) -> str:
+    return (f"{len(criterios)} critério(s) declarado(s) sem resultado de "
+            f"verificação ({', '.join(str(c) for c in criterios[:4])})")[:200]
 
-    `total=0` é literal e não um valor em falta — não existe critério nenhum a
-    contar, e é precisamente esse o problema que se está a reportar."""
-    return {"completion_state": "UNCERTAIN", "verified": 0, "total": 0,
-            "reason": _razao_por_cobrir(por_cobrir)}
+
+def _bloqueio(estado: str, razoes: list) -> dict:
+    """O bloqueio que não vem dos resultados por critério, mas da ausência
+    deles ou de informação contraditória ao lado.
+
+    UNCERTAIN/CONFLICTING e nunca FAILED: nada foi refutado, só não foi
+    provado. `verified=0`/`total=0` é literal e não um valor em falta — não
+    existe critério nenhum relevante a contar, e é precisamente esse o problema
+    que se está a reportar."""
+    return {"completion_state": estado, "verified": 0, "total": 0,
+            "reason": "; ".join(razoes)[:240]}
 
 
 def gate_completion(task) -> Optional[dict]:
@@ -1397,35 +1492,93 @@ def gate_completion(task) -> Optional[dict]:
     mas da AUSÊNCIA deles: um requisito que o pedido declara e que nenhum
     critério consegue provar. Um critério INSUFFICIENT já bloqueava; um
     requisito que nunca chegou a ser critério era, até aqui, indistinguível de
-    um requisito inexistente. É a mesma honestidade aplicada um nível acima."""
+    um requisito inexistente. É a mesma honestidade aplicada um nível acima.
+
+    M36.1 acrescenta a quarta fonte, pela mesma razão e com o mesmo método: um
+    CONFLITO por resolver (equipa ou claim da resposta final). A regra já
+    existia em `executive.sync_completion_from_task`, aplicada ao
+    `completion_state` DEPOIS de o estado terminal estar escrito — ver
+    `_conflito_por_resolver`. Aqui não há autoridade nova: há a mesma regra,
+    lida a tempo.
+
+    E a quinta, pela mesma razão outra vez: um critério DECLARADO sobre o qual
+    não existe resultado de verificação nenhum. Não entrava na agregação por
+    não existir, e "não existe" lia-se como "não se opõe".
+
+    O resultado transporta ainda `completion_gaps` (M36.1): as obrigações sem
+    prova, classificadas em UNPROVEN e UNPROVABLE. É informação, não decisão —
+    a ordem de bloqueio é a de sempre. Mas a quinta fonte LÊ-SE dela (B2), e
+    daí decorre o invariante que faltava: se há gap, o gate nunca devolve
+    `None`. UNPROVABLE vem de um requisito por cobrir, que bloqueia; UNPROVEN
+    ou não tem resultado, e bloqueia aqui, ou tem um resultado não-VERIFIED,
+    e então a agregação existe e já não é COMPLETE."""
+    gaps = completion_gaps(task)
     por_cobrir = uncovered_requirements(task)
+    conflito = _conflito_por_resolver(task)
     st = state_if_any(task)
+    # M36.1 (B2): o bloqueio por critério declarado sem prova LÊ-SE DOS GAPS,
+    # e não de uma segunda travessia de `declared_criteria` com condição
+    # própria. Eram dois leitores do mesmo facto a discordar:
+    # `completion_gaps()` reportava UNPROVEN sempre, o gate só quando a
+    # verificação tinha corrido, e no caminho legado o gate devolvia `None`
+    # com uma lacuna activa — COMPLETED com o objectivo por provar, que é
+    # exactamente o falso sucesso que M36.1 existe para impedir. Uma fonte,
+    # uma condição: se há gap, há bloqueio. A correspondência é pela string
+    # COMPLETA do critério (B2-a): comparar prefixos de 160 fazia dois
+    # critérios longos com o mesmo início contarem como um, e o resultado do
+    # primeiro dava por satisfeito o segundo. É a mesma identidade que
+    # `completion_gaps()` usa para casar resultado com critério.
+    com_resultado = {str(r.get("criterion"))
+                     for r in ((st or {}).get("results") or {}).values()}
+    sem_resultado = [g["criterion"] for g in gaps
+                     if g["gap_class"] == "UNPROVEN"
+                     and g["criterion"] not in com_resultado]
     if not st or not st["results"]:
-        # Sem verificação nenhuma, `None` significa "nada a opor" e o runtime
-        # conclui. Com requisitos por cobrir há muito a opor, e o silêncio
-        # seria o falso sucesso de novo.
-        return _bloqueio_por_cobertura(por_cobrir) if por_cobrir else None
-    ctx = getattr(task, "context", None) or {}
-    declarados = set(((ctx.get("executive") or {}).get("declared_criteria") or []))
-    relevantes = [r for r in st["results"].values()
-                  if r.get("criterion") in declarados
-                  or r.get("status") in ("FAILED", "CONFLICTING")]
-    ag = _agregar_completion(relevantes)
-    if not por_cobrir:
-        return ag
-    if ag is None:
-        ag = _bloqueio_por_cobertura(por_cobrir)
+        # Sem verificação nenhuma E sem lacuna nenhuma, `None` significa "nada
+        # a opor" e o runtime conclui. Com requisitos por cobrir, um critério
+        # declarado por provar ou um conflito aberto há muito a opor, e o
+        # silêncio seria o falso sucesso de novo.
+        ag = None
     else:
-        # Só se rebaixa COMPLETE, e só para UNCERTAIN. FAILED e CONFLICTING
-        # ficam como estão: uma refutação é informação mais forte do que uma
-        # lacuna, e trocá-la por "não sei" perdia a razão real. Nada aqui
-        # promove estado nenhum — a cobertura só tira, nunca dá.
-        if ag["completion_state"] == "COMPLETE":
-            ag["completion_state"] = "UNCERTAIN"
-        ag["reason"] = f"{ag['reason']}; {_razao_por_cobrir(por_cobrir)}"[:240]
-    ag["uncovered_requirements"] = [
-        {"kind": r.get("kind", ""), "target": r.get("target", ""),
-         "text": str(r.get("text", ""))[:160]} for r in por_cobrir]
+        ctx = getattr(task, "context", None) or {}
+        declarados = list((ctx.get("executive") or {}).get("declared_criteria") or [])
+        relevantes = [r for r in st["results"].values()
+                      if r.get("criterion") in set(declarados)
+                      or r.get("status") in ("FAILED", "CONFLICTING")]
+        # M36.1: um critério DECLARADO sem resultado NENHUM não entra em
+        # `relevantes` — a agregação só pondera o que existe — e uma task com
+        # dois entregáveis declarados, um verificado e o outro nunca
+        # verificado, agregava 1/1 e saía COMPLETE com uma lacuna UNPROVEN
+        # registada ao lado. COMPLETED é prova TOTAL: ausência de resultado é
+        # ausência de prova.
+        ag = _agregar_completion(relevantes)
+    # As quatro fontes de bloqueio que não vêm da agregação, por ordem de
+    # severidade (a de assess_uncertainty(): um conflito aberto pesa mais do
+    # que uma lacuna). Todas só TIRAM: nenhuma promove estado nenhum, e FAILED
+    # e CONFLICTING ficam como estão — uma refutação é informação mais forte do
+    # que uma lacuna, e trocá-la por "não sei" perdia a razão real.
+    bloqueios = []
+    if conflito:
+        bloqueios.append(("CONFLICTING", conflito))
+    if por_cobrir:
+        bloqueios.append(("UNCERTAIN", _razao_por_cobrir(por_cobrir)))
+    if sem_resultado:
+        bloqueios.append(("UNCERTAIN", _razao_sem_resultado(sem_resultado)))
+    if ag is None:
+        if not bloqueios:
+            return None
+        ag = _bloqueio(bloqueios[0][0], [r for _, r in bloqueios])
+    else:
+        for estado, razao in bloqueios:
+            if ag["completion_state"] == "COMPLETE":
+                ag["completion_state"] = estado
+            ag["reason"] = f"{ag['reason']}; {razao}"[:240]
+    if por_cobrir:
+        ag["uncovered_requirements"] = [
+            {"kind": r.get("kind", ""), "target": r.get("target", ""),
+             "text": str(r.get("text", ""))[:160]} for r in por_cobrir]
+    if gaps:
+        ag["completion_gaps"] = gaps
     return ag
 
 

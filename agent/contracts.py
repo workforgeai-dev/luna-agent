@@ -202,4 +202,14 @@ class Task:
             steps.append(Step(**s))
         d["steps"] = steps
         known = {f for f in cls.__dataclass_fields__}
-        return cls(**{k: v for k, v in d.items() if k in known})
+        task = cls(**{k: v for k, v in d.items() if k in known})
+        # M36.1: a cobertura dos requisitos declarados é recalculada à entrada,
+        # contra o registo ACTUAL de vias de prova. O campo `covered` gravado
+        # no checkpoint diz o que era verdade quando a task foi criada, e uma
+        # task retomada ficava presa a essa fotografia nos dois sentidos:
+        # registar o produtor de evidência não a desbloqueava, removê-lo não a
+        # voltava a bloquear. Import deferido: executive não é dependência de
+        # módulo de contracts, é o contrário.
+        from .executive import refresh_requirement_coverage
+        refresh_requirement_coverage(task.context)
+        return task
