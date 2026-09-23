@@ -1,8 +1,8 @@
 # LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-24. HEAD auditado: `16c6bac` (main). A auditoria final
-acrescenta um commit por cima (correcção do supervisor + este documento); ver
-secção 9.
+Data de fecho: 2026-09-24. HEAD final de `main`: `b951e56`. A auditoria final
+partiu de `16c6bac` num worktree isolado e foi integrada em `main` por fast-forward;
+ver secção 9.
 
 Este documento é o relatório final e o runbook operacional dos ciclos M36 e M37
 e do supervisor durável de sessões Claude Code. Serve
@@ -107,12 +107,12 @@ autoritativa do raciocínio por trás de cada decisão.
 | M36.3d | `2e4e0c6` | fix: close replan semantic residuals | `tests/test_m36_3d_replan_residuals.py` |
 | M37.2 | `1b8d506` | fix: close inflight concurrency and worker recovery gaps | `tests/test_m37_2_inflight_concurrency.py` |
 | M37.3 | `3f5721b` | fix: release effect lock before interactive confirmation | `tests/test_m37_3_confirm_lock.py` |
-| Supervisor | `fcfe0c3`, `16c6bac` | feat: add durable Claude Code supervisor; fix: require durable checkpoint for supervisor completion | `tests/test_luna_supervisor.py` |
+| Supervisor | `fcfe0c3`, `16c6bac`, `b951e56` | feat: add durable Claude Code supervisor; fix: require durable checkpoint for supervisor completion | `tests/test_luna_supervisor.py` |
 
 ## 4. Evidência de verificação
 
-Resultados da auditoria final (2026-09-24, sobre `16c6bac` + correcção do
-supervisor da secção 8):
+Resultados da auditoria final (2026-09-24, base `16c6bac` + correcções do
+supervisor integradas em `b951e56`):
 
 - **Suite completa** (`pytest tests/ -q --ignore=tests/e2e`): **3191 passed,
   20 skipped, 234 subtests passed**, 0 failed.
@@ -320,14 +320,16 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-HEAD auditado de `main`: `16c6bac`. A auditoria final foi feita num worktree
-isolado (branch `worktree-final-closeout`, base `16c6bac`) e acrescenta um
-único commit, `fix: validate supervisor checkpoint status and isolate its lock`,
-com `bin/luna-supervisor`, `tests/test_luna_supervisor.py`, este documento e
-`.claude/NOTAS.md`. Integrar em `main` é um fast-forward
-(`git merge --ff-only worktree-final-closeout`). Sem remote configurado.
+HEAD final de `main`: `b951e56`. A auditoria final foi feita num worktree
+isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o commit
+`b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`,
+com `bin/luna-supervisor`, `tests/test_luna_supervisor.py`, este documento,
+`.claude/NOTAS.md` e `docs/LUNA-SUPERVISOR.md`. Esse commit foi integrado em
+`main` por fast-forward (`git merge --ff-only worktree-final-closeout`). Sem remote
+configurado.
 
 ```
+b951e56 fix: validate supervisor checkpoint status and isolate its lock
 16c6bac fix: require durable checkpoint for supervisor completion
 3f5721b fix: release effect lock before interactive confirmation
 1b8d506 fix: close inflight concurrency and worker recovery gaps
