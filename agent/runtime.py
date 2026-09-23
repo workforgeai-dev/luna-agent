@@ -1559,8 +1559,10 @@ class AgentRuntime:
             from . import simulation as sim
             result = sim.rollback_transaction(
                 step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
-                wd=tctx.working_directory, task=task, confirm=self.confirm)
+                wd=tctx.working_directory, task=task, confirm=self.confirm,
+                persist=lambda: self.store.save(task))
             log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),
+                     rollback_state=(step.transaction.get("rollback") or {}).get("status", ""),
                      reason=result.get("reason", "")[:200])
 
     def _replan(self, task: Task, log: EventLog, *, trigger: str, reason: str,
@@ -2079,6 +2081,15 @@ class AgentRuntime:
             log.emit("recovery.inflight_step", n=step.n, tool=step.tool,
                      effect=veredicto["effect"], verified_by=veredicto["verified_by"],
                      detail=veredicto["detail"][:200])
+            self.store.save(task)
+        # M36.4: uma compensação interrompida (write-ahead em RUNNING) fecha-se
+        # pela observação do alvo, nunca pela intenção, e nunca se repete.
+        for step in task.steps:
+            rb = sim.reconcile_rollback(step, tctx)
+            if rb is None:
+                continue
+            log.emit("recovery.inflight_rollback", n=step.n, tool=step.tool,
+                     state=rb["status"], verified_by=rb["verified_by"], detail=rb["detail"][:200])
             self.store.save(task)
 
     @staticmethod

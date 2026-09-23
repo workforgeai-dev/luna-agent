@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import locale
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -565,10 +566,20 @@ def _classify_write_by_identity(args: dict, txn: dict, post: dict, detalhe: str,
                        + f" — outro escritor ou escrita incompleta, efeito não atribuível: {detalhe}")}
 
 
-def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm) -> dict:
+def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm,
+                         persist=None) -> dict:
     """Rollback REAL, nunca automático: passa outra vez por PolicyEngine
     (a MESMA autoridade de qualquer tool call), nunca fabrica sucesso.
-    Devolve {"rolled_back": bool, "reason": str, "detail": str}."""
+    Devolve {"rolled_back": bool, "reason": str, "detail": str}.
+
+    M36.4: a compensação é um efeito como outro qualquer e fica no MESMO
+    registo durável do passo (`step.transaction`), sem ledger novo. Antes de
+    correr, `transaction["rollback"]` é escrito em RUNNING com o estado
+    esperado e persistido (`persist`, o `TaskStore.save` da task); depois, o
+    estado real é observado e só um estado igual ao esperado dá CONFIRMED.
+    O `ok` da tool de compensação não chega: sem observação, é UNVERIFIED.
+    Um SIGKILL entre as duas gravações deixa RUNNING no disco, e
+    `reconcile_rollback()` decide pela observação, nunca pela intenção."""
     txn = step.transaction or {}
     cls = txn.get("class")
     if cls not in (TransactionClass.REVERSIBLE.value, TransactionClass.COMPENSATABLE.value):
@@ -576,18 +587,28 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
     if not txn.get("committed"):
         return {"rolled_back": False, "reason": "transação nunca foi committed — nada para reverter", "detail": ""}
     path = str((step.args or {}).get("path", ""))
+    prev = txn.get("previous_content")
+    # O anterior só conta como capturado com o hash ao lado: `prepare_transaction`
+    # grava os dois juntos, e "" é um anterior válido (ficheiro vazio).
+    capturado = isinstance(prev, str) and bool(txn.get("previous_content_hash"))
     if step.tool == "write_file":
-        prev = txn.get("previous_content")
-        if prev:
+        if capturado:
             comp_spec, comp_args = registry.get("write_file"), {"path": path, "content": prev}
-        else:
+            esperado = {"sha16": txn["previous_content_hash"]}
+        elif cls == TransactionClass.REVERSIBLE.value:
             comp_spec, comp_args = registry.get("delete"), {"path": path}
+            esperado = {"absent": True}
+        else:
+            # COMPENSATABLE sem anterior capturado (grande, binário, secreto):
+            # apagar destruía o ficheiro e não repunha nada.
+            return {"rolled_back": False,
+                    "reason": "conteúdo anterior não foi capturado — compensação indisponível", "detail": ""}
     elif step.tool == "delete":
-        prev = txn.get("previous_content")
-        if not prev:
+        if not capturado:
             return {"rolled_back": False,
                     "reason": "conteúdo anterior não foi capturado — compensação indisponível", "detail": ""}
         comp_spec, comp_args = registry.get("write_file"), {"path": path, "content": prev}
+        esperado = {"sha16": txn["previous_content_hash"]}
     else:
         return {"rolled_back": False, "reason": f"tool '{step.tool}' sem mecanismo de rollback conhecido",
                 "detail": ""}
@@ -601,9 +622,75 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
         approved = confirm(step, PolicyResult(decision.decision, decision.risk, decision.reason))
         if not approved:
             return {"rolled_back": False, "reason": "rollback não confirmado pelo utilizador", "detail": ""}
+    step.transaction["rollback"] = {"status": ROLLBACK_RUNNING, "tool": comp_spec.name,
+                                    "expected": esperado, "started_at": round(time.time(), 3)}
+    step.transaction["rollback_status"] = "pending"
+    if persist:
+        persist()                      # write-ahead: a intenção sobrevive ao SIGKILL
     ok, out, err = comp_spec.run(comp_args, tctx)
-    step.transaction["rollback_status"] = "ok" if ok else "failed"
-    return {"rolled_back": ok, "reason": "" if ok else redact_secrets(err[:200]), "detail": redact_secrets(out[:200])}
+    observado, detalhe = _observe_expected(esperado, path, tctx)
+    if observado:
+        estado, verified_by = ROLLBACK_CONFIRMED, "observed_state"
+    else:
+        estado, verified_by = (ROLLBACK_UNVERIFIED if ok else ROLLBACK_FAILED), ""
+    _close_rollback(step, estado, verified_by, detalhe)
+    if persist:
+        persist()
+    motivo = "" if observado else redact_secrets(
+        (err if not ok else f"compensação sem prova: {detalhe}")[:200])
+    return {"rolled_back": observado, "reason": motivo, "detail": redact_secrets(out[:200])}
+
+
+ROLLBACK_RUNNING = "RUNNING"
+ROLLBACK_CONFIRMED = "CONFIRMED"
+ROLLBACK_UNVERIFIED = "UNVERIFIED"     # a tool disse ok, o estado não o confirma
+ROLLBACK_FAILED = "FAILED"
+ROLLBACK_UNKNOWN = "UNKNOWN"           # interrompido e o estado não prova nada
+_ROLLBACK_STATUS = {ROLLBACK_CONFIRMED: "ok", ROLLBACK_UNVERIFIED: "unverified",
+                    ROLLBACK_FAILED: "failed", ROLLBACK_UNKNOWN: "unknown"}
+
+
+def _observe_expected(esperado: dict, path: str, ctx) -> tuple[bool, str]:
+    """O estado real do alvo é o estado anterior à transacção? Mesmas medidas
+    de `prepare_transaction` (ausência; sha256[:16] do texto)."""
+    from .tools import ToolError
+    try:
+        p = ctx.resolve(path)
+    except ToolError as e:
+        return False, f"alvo irresolúvel: {e}"[:200]
+    if esperado.get("absent"):
+        return (not p.exists()), ("alvo ausente" if not p.exists() else "alvo ainda existe")
+    actual = _hash_actual(p)
+    if actual and actual == esperado.get("sha16"):
+        return True, "conteúdo igual ao anterior"
+    return False, "conteúdo difere do anterior" if p.exists() else "alvo ausente"
+
+
+def _close_rollback(step, estado: str, verified_by: str, detalhe: str) -> None:
+    rb = step.transaction["rollback"]
+    rb.update({"status": estado, "verified_by": verified_by, "detail": detalhe[:200],
+               "finished_at": round(time.time(), 3)})
+    step.transaction["rollback_status"] = _ROLLBACK_STATUS[estado]
+
+
+def reconcile_rollback(step, ctx) -> Optional[dict]:
+    """M36.4: uma compensação encontrada em RUNNING no estado persistido foi
+    interrompida entre o write-ahead e o registo do resultado. Não se repete
+    (repetir é um segundo efeito, com a mesma incerteza) e não se afirma: o
+    estado do alvo é observado, e só o estado anterior prova o rollback.
+    Qualquer outra leitura é UNKNOWN, nunca `ok`. Devolve o registo fechado, ou
+    None quando não havia compensação em voo."""
+    rb = (step.transaction or {}).get("rollback")
+    if not isinstance(rb, dict) or rb.get("status") != ROLLBACK_RUNNING:
+        return None
+    esperado = rb.get("expected") if isinstance(rb.get("expected"), dict) else {}
+    observado, detalhe = (_observe_expected(esperado, str((step.args or {}).get("path", "")), ctx)
+                          if esperado else (False, "estado esperado não registado"))
+    _close_rollback(step, ROLLBACK_CONFIRMED if observado else ROLLBACK_UNKNOWN,
+                    "recovery:observed_state" if observado else "",
+                    f"compensação interrompida; {detalhe}")
+    rb["inflight"] = True
+    return rb
 
 
 # ---------------------------------------------------------------------------
