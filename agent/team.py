@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Optional
 
 from .contracts import Decision, Step, StepStatus, Task, TaskState
+from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
 from .planner import next_action, validate_action
 from .tools import ToolContext
@@ -376,110 +377,115 @@ class TeamCoordinator:
             spec = self.rt.registry.get(tool_name)
             tctx = ToolContext(wd, self.rt.config.tool_timeout)
             from . import simulation as sim
-            with self._lock:
-                n = len(task.steps) + 1
-                step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
-                           tool=tool_name, args=safe_args)
-                if spec is None:
-                    step.status = StepStatus.FAILED
-                    step.ok = False
-                    step.error = f"tool desconhecida: {tool_name}"
-                    task.steps.append(step)
-                    history.append(self.rt._hist(step))
-                    self.rt.store.save(task)
-                    continue
-                decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
-                step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
-                log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
-                         decision=decision.decision.value, team_role=role)
-                self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
-                                 decision=decision.decision.value, thought=step.description,
-                                 team_role=role)
-                if decision.decision == Decision.DENY:
-                    step.status, step.ok = StepStatus.BLOCKED, False
-                    step.error = "negado pela policy: " + decision.reason
-                    task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
-                    continue
-                if decision.decision == Decision.CONFIRM:
-                    # MESMA semântica do caminho single-agent (_execute()): sem TTY/
-                    # background, ConfirmationDeferred é apanhada AQUI (não propaga
-                    # para fora do papel) — a task fica WAITING_CONFIRMATION e
-                    # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
-                    # A chamada a self.rt.confirm() bloqueia DENTRO do lock — serializa
-                    # de propósito outros papéis a pedir confirmação ao mesmo tempo
-                    # (evita prompts intercalados no mesmo terminal).
-                    task.status = TaskState.WAITING_CONFIRMATION
-                    task.pending_confirmation = {
-                        "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                        "reason": decision.reason,
-                        "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
-                    self.rt.store.save(task)
-                    try:
-                        approved = self.rt.confirm(step, decision)
-                    except ConfirmationDeferred:
-                        task.current_step = n - 1
-                        log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
+            # M37.2 (CE-1): lock do alvo ANTES de `self._lock` (ordem fixa, sem
+            # deadlock) e mantido até ao commit: dois papéis no mesmo alvo nunca
+            # preparam a partir do mesmo `previous_sha256`. Alvos diferentes não
+            # se esperam.
+            with effect_lock(effect_lock_dir(self.rt.config), tool_name, args, tctx):
+                with self._lock:
+                    n = len(task.steps) + 1
+                    step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
+                               tool=tool_name, args=safe_args)
+                    if spec is None:
+                        step.status = StepStatus.FAILED
+                        step.ok = False
+                        step.error = f"tool desconhecida: {tool_name}"
+                        task.steps.append(step)
+                        history.append(self.rt._hist(step))
                         self.rt.store.save(task)
-                        return history, False, False   # não é cancel; o chamador vê status WAITING_CONFIRMATION
-                    task.pending_confirmation = None
-                    task.status = TaskState.RUNNING
-                    if not approved:
-                        step.status, step.ok = StepStatus.SKIPPED, False
-                        step.error = "não confirmado pelo utilizador"
+                        continue
+                    decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
+                    step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
+                    log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
+                             decision=decision.decision.value, team_role=role)
+                    self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                                     decision=decision.decision.value, thought=step.description,
+                                     team_role=role)
+                    if decision.decision == Decision.DENY:
+                        step.status, step.ok = StepStatus.BLOCKED, False
+                        step.error = "negado pela policy: " + decision.reason
                         task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
                         continue
-                # reserva o slot ANTES de largar o lock: nenhum outro papel pode
-                # reutilizar este `n` enquanto a tool (potencialmente lenta) corre.
-                #
-                # missão M36.3a (write-ahead): reservar o slot em memória não
-                # chegava. O `store.save` só acontecia DEPOIS de `spec.run()`,
-                # por isso um SIGKILL entre o efeito e esse save deixava o
-                # ficheiro escrito e o store sem rasto nenhum do passo — nem
-                # `revalidate_before_resume()` nem o papel retomado tinham como
-                # saber que a operação existiu, e o trabalho recomeçava do zero
-                # sobre um efeito já aplicado. Mesma sequência de
-                # `AgentRuntime._execute()`: transação preparada, RUNNING,
-                # append, save, e SÓ ENTÃO largar o lock e executar.
-                #
-                # A transação vem do MESMO mecanismo de M18 que o caminho
-                # single-agent usa (nenhum formato novo): é dela que sai o
-                # `previous_content_hash` sem o qual `classify_inflight_effect()`
-                # não distingue um `write_file` que não chegou a correr de um
-                # que correu, quando o ficheiro já existia antes.
-                txn_cls = sim.classify_transaction(spec, args, tctx)
-                if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
-                    step.transaction = sim.prepare_transaction(
-                        step, sim.SimulationResult(operation=tool_name), txn_cls,
-                        spec=spec, args=args, ctx=tctx)
-                step.status = StepStatus.RUNNING
-                step.started_at = time.time()
-                task.steps.append(step)
-                # `save(task)` serializa a task INTEIRA a partir do objecto
-                # partilhado: os RUNNING dos outros papéis vão no mesmo
-                # snapshot, nunca são apagados por este.
-                self.rt.store.save(task)
-            try:
-                ok, out, err = spec.run(args, tctx)
-            except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
-                ok, out, err = False, "", f"{type(e).__name__}: {e}"
-            with self._lock:
-                step.finished_at = time.time()
-                step.ok = ok
-                step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
-                step.status = StepStatus.DONE if ok else StepStatus.FAILED
-                # M18: uma transação preparada TEM de ser fechada aqui. Sem
-                # isto, `revalidate_before_resume()` via PREPARE sem COMMIT e
-                # declarava obsoleto um passo de equipa que terminou bem.
-                if step.transaction:
-                    sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
-                    # CE-5: mesmo evento e mesma condição de `_execute()`.
-                    verification = step.transaction.get("verification") or {}
-                    if ok and not verification.get("ok", True):
-                        log.emit("transaction.verification_failed", n=n, tool=tool_name,
-                                 detail=redact_secrets(str(verification.get("detail", "")))[:200])
-                task.current_step = len(task.steps)
-                history.append(self.rt._hist(step))
-                self.rt.store.save(task)
+                    if decision.decision == Decision.CONFIRM:
+                        # MESMA semântica do caminho single-agent (_execute()): sem TTY/
+                        # background, ConfirmationDeferred é apanhada AQUI (não propaga
+                        # para fora do papel) — a task fica WAITING_CONFIRMATION e
+                        # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
+                        # A chamada a self.rt.confirm() bloqueia DENTRO do lock — serializa
+                        # de propósito outros papéis a pedir confirmação ao mesmo tempo
+                        # (evita prompts intercalados no mesmo terminal).
+                        task.status = TaskState.WAITING_CONFIRMATION
+                        task.pending_confirmation = {
+                            "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                            "reason": decision.reason,
+                            "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
+                        self.rt.store.save(task)
+                        try:
+                            approved = self.rt.confirm(step, decision)
+                        except ConfirmationDeferred:
+                            task.current_step = n - 1
+                            log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
+                            self.rt.store.save(task)
+                            return history, False, False   # não é cancel; o chamador vê status WAITING_CONFIRMATION
+                        task.pending_confirmation = None
+                        task.status = TaskState.RUNNING
+                        if not approved:
+                            step.status, step.ok = StepStatus.SKIPPED, False
+                            step.error = "não confirmado pelo utilizador"
+                            task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
+                            continue
+                    # reserva o slot ANTES de largar o lock: nenhum outro papel pode
+                    # reutilizar este `n` enquanto a tool (potencialmente lenta) corre.
+                    #
+                    # missão M36.3a (write-ahead): reservar o slot em memória não
+                    # chegava. O `store.save` só acontecia DEPOIS de `spec.run()`,
+                    # por isso um SIGKILL entre o efeito e esse save deixava o
+                    # ficheiro escrito e o store sem rasto nenhum do passo — nem
+                    # `revalidate_before_resume()` nem o papel retomado tinham como
+                    # saber que a operação existiu, e o trabalho recomeçava do zero
+                    # sobre um efeito já aplicado. Mesma sequência de
+                    # `AgentRuntime._execute()`: transação preparada, RUNNING,
+                    # append, save, e SÓ ENTÃO largar o lock e executar.
+                    #
+                    # A transação vem do MESMO mecanismo de M18 que o caminho
+                    # single-agent usa (nenhum formato novo): é dela que sai o
+                    # `previous_content_hash` sem o qual `classify_inflight_effect()`
+                    # não distingue um `write_file` que não chegou a correr de um
+                    # que correu, quando o ficheiro já existia antes.
+                    txn_cls = sim.classify_transaction(spec, args, tctx)
+                    if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                        step.transaction = sim.prepare_transaction(
+                            step, sim.SimulationResult(operation=tool_name), txn_cls,
+                            spec=spec, args=args, ctx=tctx)
+                    step.status = StepStatus.RUNNING
+                    step.started_at = time.time()
+                    task.steps.append(step)
+                    # `save(task)` serializa a task INTEIRA a partir do objecto
+                    # partilhado: os RUNNING dos outros papéis vão no mesmo
+                    # snapshot, nunca são apagados por este.
+                    self.rt.store.save(task)
+                try:
+                    ok, out, err = spec.run(args, tctx)
+                except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
+                    ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                with self._lock:
+                    step.finished_at = time.time()
+                    step.ok = ok
+                    step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
+                    step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                    # M18: uma transação preparada TEM de ser fechada aqui. Sem
+                    # isto, `revalidate_before_resume()` via PREPARE sem COMMIT e
+                    # declarava obsoleto um passo de equipa que terminou bem.
+                    if step.transaction:
+                        sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
+                        # CE-5: mesmo evento e mesma condição de `_execute()`.
+                        verification = step.transaction.get("verification") or {}
+                        if ok and not verification.get("ok", True):
+                            log.emit("transaction.verification_failed", n=n, tool=tool_name,
+                                     detail=redact_secrets(str(verification.get("detail", "")))[:200])
+                    task.current_step = len(task.steps)
+                    history.append(self.rt._hist(step))
+                    self.rt.store.save(task)
             self.rt.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120],
                              team_role=role)
         return history, False, completed

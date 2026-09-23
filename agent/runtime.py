@@ -8,12 +8,14 @@ import json
 import os
 import time
 import traceback
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
 from .contracts import (Autonomy, Decision, Step, StepStatus, Task, TaskState)
+from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import build_knowledge, redact_secrets
 from .memory import build_memory_store
 from .documents import build_document_store
@@ -945,154 +947,162 @@ class AgentRuntime:
             # spec.run() quando a própria simulação falha (nunca um "tentar
             # e ver").
             from . import simulation as sim
-            eff = sim.effect_class(spec, args)
-            txn_cls = sim.classify_transaction(spec, args, tctx)
-            rehearsal = sim.decide_rehearsal(
-                eff, txn_cls, consecutive_failures=execctl.state(task).get("consecutive_failures", 0),
-                has_preview=spec.preview is not None)
-            simulation_result = None
-            if rehearsal == sim.REHEARSAL_SIMULATE:
-                simulation_result = sim.simulate_step(spec, args, tctx)
-                step.simulation = simulation_result.to_dict()
-                log.emit("simulation.performed", n=n, tool=tool_name, ok=simulation_result.ok,
-                         unsupported=simulation_result.unsupported, reversibility=txn_cls.value,
-                         confidence=simulation_result.confidence)
-                if not simulation_result.ok:
-                    failure_class = sim.classify_execution_failure(simulation_result)
-                    step.status = StepStatus.FAILED
+            # M37.2 (CE-1): classificação, transacção, efeito e commit sob o lock
+            # do alvo resolvido: nenhum outro escritor interno prepara a partir do
+            # mesmo estado anterior. Tools não mutantes não trancam nada.
+            with ExitStack() as target_lock:
+                target_lock.enter_context(effect_lock(effect_lock_dir(self.config), tool_name, args, tctx))
+                eff = sim.effect_class(spec, args)
+                txn_cls = sim.classify_transaction(spec, args, tctx)
+                rehearsal = sim.decide_rehearsal(
+                    eff, txn_cls, consecutive_failures=execctl.state(task).get("consecutive_failures", 0),
+                    has_preview=spec.preview is not None)
+                simulation_result = None
+                if rehearsal == sim.REHEARSAL_SIMULATE:
+                    simulation_result = sim.simulate_step(spec, args, tctx)
+                    step.simulation = simulation_result.to_dict()
+                    log.emit("simulation.performed", n=n, tool=tool_name, ok=simulation_result.ok,
+                             unsupported=simulation_result.unsupported, reversibility=txn_cls.value,
+                             confidence=simulation_result.confidence)
+                    if not simulation_result.ok:
+                        failure_class = sim.classify_execution_failure(simulation_result)
+                        step.status = StepStatus.FAILED
+                        step.ok = False
+                        step.error = (f"[{failure_class}] " +
+                                     ("; ".join(simulation_result.warnings) or "simulação recusou o passo"))[:2000]
+                        log.emit("simulation.blocked", n=n, tool=tool_name, failure_class=failure_class,
+                                 reason=step.error[:200])
+                        task.steps.append(step); history.append(self._hist(step))
+                        execctl.record_step_outcome(task, step)
+                        from . import failure_intelligence as fi
+                        fi.resolve_pending_repair_verification(task, step)
+                        # nada foi executado: soltar o alvo antes da recuperação,
+                        # que pode replanear (LLM) ou sondar sem prazo.
+                        target_lock.close()
+                        self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
+                        self.store.save(task)
+                        continue
+                elif rehearsal == sim.REHEARSAL_UNSUPPORTED:
+                    log.emit("simulation.unsupported", n=n, tool=tool_name, effect=eff.value)
+                if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                    step.transaction = sim.prepare_transaction(
+                        step, simulation_result or sim.SimulationResult(operation=tool_name), txn_cls,
+                        spec=spec, args=args, ctx=tctx)
+
+                decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
+                                              task=task)
+                step.risk = decision.risk
+                step.decision = decision.decision
+                step.reason = decision.reason
+                log.emit("tool.requested", n=n, tool=tool_name, args=safe_args,
+                         risk=decision.risk.value, decision=decision.decision.value)
+                self.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                              decision=decision.decision.value, thought=step.description)
+
+                if decision.decision == Decision.DENY:
+                    step.status = StepStatus.BLOCKED
                     step.ok = False
-                    step.error = (f"[{failure_class}] " +
-                                 ("; ".join(simulation_result.warnings) or "simulação recusou o passo"))[:2000]
-                    log.emit("simulation.blocked", n=n, tool=tool_name, failure_class=failure_class,
-                             reason=step.error[:200])
+                    step.error = "negado pela policy: " + decision.reason
+                    log.emit("tool.denied", n=n, reason=decision.reason)
+                    if spec.mcp_id:
+                        log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason=decision.reason)
                     task.steps.append(step); history.append(self._hist(step))
                     execctl.record_step_outcome(task, step)
                     from . import failure_intelligence as fi
                     fi.resolve_pending_repair_verification(task, step)
-                    self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
                     self.store.save(task)
                     continue
-            elif rehearsal == sim.REHEARSAL_UNSUPPORTED:
-                log.emit("simulation.unsupported", n=n, tool=tool_name, effect=eff.value)
-            if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
-                step.transaction = sim.prepare_transaction(
-                    step, simulation_result or sim.SimulationResult(operation=tool_name), txn_cls,
-                    spec=spec, args=args, ctx=tctx)
 
-            decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
-                                          task=task)
-            step.risk = decision.risk
-            step.decision = decision.decision
-            step.reason = decision.reason
-            log.emit("tool.requested", n=n, tool=tool_name, args=safe_args,
-                     risk=decision.risk.value, decision=decision.decision.value)
-            self.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
-                          decision=decision.decision.value, thought=step.description)
+                if decision.decision == Decision.CONFIRM:
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.pending_confirmation = {
+                        "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                        "reason": decision.reason,
+                        "fingerprint": self._confirm_fingerprint(tctx.working_directory, tool_name, safe_args)}
+                    log.emit("tool.confirmation_required", n=n, tool=tool_name, risk=decision.risk.value)
+                    self.store.save(task)
+                    try:
+                        approved = self.confirm(step, decision)
+                    except ConfirmationDeferred:
+                        # sobrevive ao fecho da CLI: fica WAITING_CONFIRMATION com a acção pendente
+                        task.current_step = n - 1
+                        log.emit("task.confirmation_deferred", n=n, tool=tool_name)
+                        self.store.save(task)
+                        return
+                    task.pending_confirmation = None
+                    task.status = TaskState.RUNNING
+                    if not approved:
+                        step.status = StepStatus.SKIPPED
+                        step.ok = False
+                        step.error = "não confirmado pelo utilizador"
+                        log.emit("tool.denied", n=n, reason="utilizador recusou")
+                        if spec.mcp_id:
+                            log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason="utilizador recusou")
+                        task.steps.append(step); history.append(self._hist(step))
+                        execctl.record_step_outcome(task, step)
+                        from . import failure_intelligence as fi
+                        fi.resolve_pending_repair_verification(task, step)
+                        self.store.save(task)
+                        continue
+                    log.emit("tool.approved", n=n, tool=tool_name)
+                    if spec.mcp_id:
+                        log.emit("mcp.tool_confirmed", mcp_id=spec.mcp_id, tool=tool_name)
+                elif spec.mcp_id:
+                    log.emit("mcp.tool_allowed", mcp_id=spec.mcp_id, tool=tool_name)
 
-            if decision.decision == Decision.DENY:
-                step.status = StepStatus.BLOCKED
-                step.ok = False
-                step.error = "negado pela policy: " + decision.reason
-                log.emit("tool.denied", n=n, reason=decision.reason)
-                if spec.mcp_id:
-                    log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason=decision.reason)
-                task.steps.append(step); history.append(self._hist(step))
-                execctl.record_step_outcome(task, step)
-                from . import failure_intelligence as fi
-                fi.resolve_pending_repair_verification(task, step)
-                self.store.save(task)
-                continue
-
-            if decision.decision == Decision.CONFIRM:
-                task.status = TaskState.WAITING_CONFIRMATION
-                task.pending_confirmation = {
-                    "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                    "reason": decision.reason,
-                    "fingerprint": self._confirm_fingerprint(tctx.working_directory, tool_name, safe_args)}
-                log.emit("tool.confirmation_required", n=n, tool=tool_name, risk=decision.risk.value)
+                # executar
+                # missão M36.3a (write-ahead): o passo entra no estado PERSISTIDO
+                # antes de `spec.run()` poder produzir efeito nenhum. Sem isto, um
+                # SIGKILL entre o efeito e o `append` final deixava o ficheiro
+                # escrito e `task.steps` vazio — nem `revalidate_before_resume()`
+                # nem o modelo tinham como saber que a operação existiu, e o
+                # resume repetia-a às cegas. `step` é o MESMO objecto que fica
+                # actualizado no fim: append é aqui e só aqui, nunca duplicado.
+                step.status = StepStatus.RUNNING
+                step.started_at = time.time()
+                task.steps.append(step)
+                task.current_step = len(task.steps)
                 self.store.save(task)
                 try:
-                    approved = self.confirm(step, decision)
-                except ConfirmationDeferred:
-                    # sobrevive ao fecho da CLI: fica WAITING_CONFIRMATION com a acção pendente
-                    task.current_step = n - 1
-                    log.emit("task.confirmation_deferred", n=n, tool=tool_name)
-                    self.store.save(task)
-                    return
-                task.pending_confirmation = None
-                task.status = TaskState.RUNNING
-                if not approved:
-                    step.status = StepStatus.SKIPPED
-                    step.ok = False
-                    step.error = "não confirmado pelo utilizador"
-                    log.emit("tool.denied", n=n, reason="utilizador recusou")
-                    if spec.mcp_id:
-                        log.emit("mcp.tool_denied", mcp_id=spec.mcp_id, tool=tool_name, reason="utilizador recusou")
-                    task.steps.append(step); history.append(self._hist(step))
-                    execctl.record_step_outcome(task, step)
-                    from . import failure_intelligence as fi
-                    fi.resolve_pending_repair_verification(task, step)
-                    self.store.save(task)
-                    continue
-                log.emit("tool.approved", n=n, tool=tool_name)
-                if spec.mcp_id:
-                    log.emit("mcp.tool_confirmed", mcp_id=spec.mcp_id, tool=tool_name)
-            elif spec.mcp_id:
-                log.emit("mcp.tool_allowed", mcp_id=spec.mcp_id, tool=tool_name)
-
-            # executar
-            # missão M36.3a (write-ahead): o passo entra no estado PERSISTIDO
-            # antes de `spec.run()` poder produzir efeito nenhum. Sem isto, um
-            # SIGKILL entre o efeito e o `append` final deixava o ficheiro
-            # escrito e `task.steps` vazio — nem `revalidate_before_resume()`
-            # nem o modelo tinham como saber que a operação existiu, e o
-            # resume repetia-a às cegas. `step` é o MESMO objecto que fica
-            # actualizado no fim: append é aqui e só aqui, nunca duplicado.
-            step.status = StepStatus.RUNNING
-            step.started_at = time.time()
-            task.steps.append(step)
-            task.current_step = len(task.steps)
-            self.store.save(task)
-            try:
-                ok, out, err = spec.run(args, tctx)
-            except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
-                ok, out, err = False, "", f"{type(e).__name__}: {e}"
-            step.finished_at = time.time()
-            step.ok = ok
-            # segredos nunca persistem em step.output/step.error/event log/task.errors,
-            # seja qual for a tool — antes só write_file era redigido (o eco do
-            # caminho), e o stdout/stderr real de `run` (ou de qualquer outra tool)
-            # passava em claro para o estado da task e para o event log.
-            step.output = redact_secrets(out[:8000])
-            step.error = redact_secrets(err[:2000])
-            step.status = StepStatus.DONE if ok else StepStatus.FAILED
-            # M26.1: drenar o canal estruturado SEMPRE, mesmo em falha. O mesmo
-            # ToolContext é partilhado por todos os passos da task; deixar
-            # resíduo fazia o passo seguinte herdar observações do anterior.
-            # Só se converte em evidência quando o passo correu bem.
-            emitted = tctx.take_structured()
-            # ...mas o resultado do processo não é observação multimodal: é um
-            # facto sobre ESTE passo, e é precisamente no passo FALHADO que faz
-            # falta. Sai do lote antes do `if ok` e nunca chega ao pipeline de
-            # media, que se declara ponto único de entrada de media no estado
-            # epistémico e não tem nada a fazer com um returncode.
-            for ev in emitted:
-                if ev.get("kind") == "process_result":
-                    step.exit_code = ev.get("returncode")
-            emitted = [ev for ev in emitted if ev.get("kind") != "process_result"]
-            if ok and emitted:
-                self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
-            # missão M18: só verifica pós-condição/marca committed para passos
-            # que passaram por prepare_transaction() (transaction não-vazio) —
-            # nunca para ATOMIC/NON_TRANSACTIONAL/UNKNOWN, onde não há nada
-            # preparado. Verificação DETERMINÍSTICA (Path.exists()/etc.),
-            # nunca assume que ok=True da própria tool já prova o estado real.
-            if step.transaction:
-                sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
-                verification = step.transaction.get("verification") or {}
-                if ok and not verification.get("ok", True):
-                    log.emit("transaction.verification_failed", n=n, tool=tool_name,
-                             detail=redact_secrets(str(verification.get("detail", "")))[:200])
+                    ok, out, err = spec.run(args, tctx)
+                except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
+                    ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                step.finished_at = time.time()
+                step.ok = ok
+                # segredos nunca persistem em step.output/step.error/event log/task.errors,
+                # seja qual for a tool — antes só write_file era redigido (o eco do
+                # caminho), e o stdout/stderr real de `run` (ou de qualquer outra tool)
+                # passava em claro para o estado da task e para o event log.
+                step.output = redact_secrets(out[:8000])
+                step.error = redact_secrets(err[:2000])
+                step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                # M26.1: drenar o canal estruturado SEMPRE, mesmo em falha. O mesmo
+                # ToolContext é partilhado por todos os passos da task; deixar
+                # resíduo fazia o passo seguinte herdar observações do anterior.
+                # Só se converte em evidência quando o passo correu bem.
+                emitted = tctx.take_structured()
+                # ...mas o resultado do processo não é observação multimodal: é um
+                # facto sobre ESTE passo, e é precisamente no passo FALHADO que faz
+                # falta. Sai do lote antes do `if ok` e nunca chega ao pipeline de
+                # media, que se declara ponto único de entrada de media no estado
+                # epistémico e não tem nada a fazer com um returncode.
+                for ev in emitted:
+                    if ev.get("kind") == "process_result":
+                        step.exit_code = ev.get("returncode")
+                emitted = [ev for ev in emitted if ev.get("kind") != "process_result"]
+                if ok and emitted:
+                    self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
+                # missão M18: só verifica pós-condição/marca committed para passos
+                # que passaram por prepare_transaction() (transaction não-vazio) —
+                # nunca para ATOMIC/NON_TRANSACTIONAL/UNKNOWN, onde não há nada
+                # preparado. Verificação DETERMINÍSTICA (Path.exists()/etc.),
+                # nunca assume que ok=True da própria tool já prova o estado real.
+                if step.transaction:
+                    sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
+                    verification = step.transaction.get("verification") or {}
+                    if ok and not verification.get("ok", True):
+                        log.emit("transaction.verification_failed", n=n, tool=tool_name,
+                                 detail=redact_secrets(str(verification.get("detail", "")))[:200])
             if not ok:
                 if err.strip():  # exit!=0 sem stderr (ex.: pytest a reportar falhas) não é erro de tool
                     task.record_error("tool", redact_secrets(f"{tool_name}: {err[:200]}"), step=n)
@@ -1557,10 +1567,13 @@ class AgentRuntime:
                          failure_class=outcome.get("failure_class", ""))
         elif outcome.get("strategy") == "APPLY_COMPENSATION":
             from . import simulation as sim
-            result = sim.rollback_transaction(
-                step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
-                wd=tctx.working_directory, task=task, confirm=self.confirm,
-                persist=lambda: self.store.save(task))
+            # M37.2: a compensação é um efeito mutante no mesmo alvo; mesmo lock
+            # (reentrante na thread que já o detém).
+            with effect_lock(effect_lock_dir(self.config), step.tool or "", step.args or {}, tctx):
+                result = sim.rollback_transaction(
+                    step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
+                    wd=tctx.working_directory, task=task, confirm=self.confirm,
+                    persist=lambda: self.store.save(task))
             log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),
                      rollback_state=(step.transaction.get("rollback") or {}).get("status", ""),
                      reason=result.get("reason", "")[:200])

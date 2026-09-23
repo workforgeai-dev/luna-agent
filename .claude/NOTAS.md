@@ -465,6 +465,61 @@ comportamento legado conservador.
 
 Testes: `tests/test_m37_effect_attribution.py` (25). CE-3 não começado.
 
+## M37.2 · concorrência em voo no mesmo alvo e rollback em worker_lost (FECHADO 2026-09-23, commit `fix: close inflight concurrency and worker recovery gaps`)
+
+**CE-1 eliminado para escritores internos.** `agent/effect_lock.py`: `effect_lock(dir, tool, args, ctx)`
+serializa `write_file`/`delete` por alvo canónico (`ctx.resolve`, symlinks resolvidos).
+Duas camadas: mutex em processo por alvo e `flock` exclusivo em
+`<state_root>/locks/effects/<sha256(alvo)>.lock` (aberto com `O_CLOEXEC`). O kernel
+liberta o flock quando o processo morre, por isso não há limpeza de locks órfãos.
+Reentrante por thread: a compensação no mesmo alvo dentro da janela do passo não se bloqueia a si própria.
+
+**Invariante de janela.** O lock é adquirido ANTES de `classify_transaction`/`prepare_transaction`
+(REVERSIBLE vs COMPENSATABLE e `previous_sha256` dependem do estado do alvo) e só sai
+depois de `spec.run` + `mark_committed` + evento de verificação. Isto aplica-se em:
+- `AgentRuntime._execute` (o bloco inclui o save write-ahead RUNNING);
+- `_on_step_failure` (rollback);
+- `TeamCoordinator._run_role`.
+
+**Ordem de locks na equipa:** effect lock primeiro, `self._lock` (ledger partilhado) por dentro;
+nunca ao contrário. Alvos diferentes não se esperam: há um teste com barreira dentro de `run()`.
+
+**W5 com compensação em voo.** `JobManager._resolve_if_worker_lost` chama
+`sim.reconcile_rollback(step, ToolContext(task.working_directory))` para cada passo,
+antes de marcar FAILED. CONFIRMED só com o estado esperado observado
+(`recovery:observed_state`), senão UNKNOWN. Nunca re-executa. Emite
+`recovery.inflight_rollback` com `cause=worker_lost`. Mesmo mecanismo do resume.
+
+**Achados do verifier (corrigidos):**
+- a simulação recusada chamava `_on_step_failure` (que pode replanear via LLM) com o alvo trancado. Agora usa `ExitStack` e solta o alvo antes da recuperação; há teste que falha sem a correcção;
+- em `jobs.py`, uma excepção no reconcile impedia fechar a task. Agora a task é marcada FAILED e o `.worker` removido primeiro, e só depois se reconcilia (se falhar, o rollback fica RUNNING e o resume trata).
+
+**Evidência** (`tests/test_m37_2_inflight_concurrency.py`, 21 testes, estáveis em 5 execuções seguidas).
+Suite completa: 3174 passed, 20 skipped, 1 failed. A falha é `test_mcp::test_19b`, que faz um `pgrep -f "sleep 120"` global e apanhou os `bash -l -c sleep 120; ...` do supervisor externo que corre em paralelo; não é regressão.
+Os 21 testes cobrem:
+- 2 papéis no mesmo ficheiro: no máximo 1 escritor activo, 2 Steps DONE persistidos,
+  `previous_sha256` do segundo == `intended_sha256` do primeiro;
+- segundo escritor morto: NOT_APPLIED (não UNKNOWN);
+- **controlo sem lock:** reproduz UNKNOWN, o que prova que é o lock que fecha a classe;
+- alvos diferentes concorrentes;
+- processo externo detém o alvo;
+- flock entre processos, e SIGKILL liberta-o;
+- SIGKILL real antes e depois da escrita: NOT_APPLIED / APPLIED, lock livre;
+- worker_lost:
+  - W2: CONFIRMED;
+  - W1: UNKNOWN sem rerun;
+  - alvo adulterado: UNKNOWN;
+  - workspace da task e não o cwd;
+  - SIGKILL real do worker a meio da compensação: CONFIRMED por observação.
+
+**Limitações reais (não cobertas):**
+- escritores externos à LUNA não respeitam o lock (é advisory);
+- `state_root` diferentes não se serializam entre si;
+- `delete` de uma directoria não serializa com escritas a ficheiros dentro dela (a chave é o caminho exacto);
+- a compensação calcula a chave a partir de `step.args` persistidos. Se o `path` tiver sido redigido, o alvo não bate certo e a compensação corre sem lock;
+- uma confirmação interactiva (`confirm`) corre com o alvo trancado, pelo que outro escritor do mesmo alvo espera pelo humano;
+- worker_lost continua a fechar passos RUNNING com `effect` UNKNOWN (não reclassifica por identidade); só a compensação em voo é reconciliada por observação.
+
 ## M36.1 · W1/W6 da auditoria (FECHADO 2026-09-23, commit `fix: close verification criteria and node failure gaps`)
 
 **W1.** `verify_goal` cortava em `_MAX_CRITERIA = 12` (removido). Efeito medido:

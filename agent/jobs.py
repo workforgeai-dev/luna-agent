@@ -226,11 +226,28 @@ class JobManager:
                                  "inflight": True, "detail": "worker perdido a meio do passo"}
                 step.error = ("[RECOVERY:UNKNOWN] worker perdido antes de registar "
                               "resultado")[:2000]
+        # M37.2 (resíduo W5): uma compensação em voo fecha já, pelo MESMO
+        # `reconcile_rollback` do resume, observando o alvo no workspace da
+        # task. CONFIRMED só com o estado esperado observado; senão UNKNOWN.
+        # Nunca repete a compensação. Corre depois de fechar a task e soltar o
+        # `.worker`: uma falha aqui deixa o rollback RUNNING (o resume trata),
+        # nunca a task presa.
         task.status = TaskState.FAILED
         task.finished_at = task.updated_at = agora
         self.tm.store.save(task)
         lock.unlink(missing_ok=True)
-        EventLog(self.config.logs_dir, task.id).emit("job.worker_lost", pid=pid)
+        log = EventLog(self.config.logs_dir, task.id)
+        log.emit("job.worker_lost", pid=pid)
+        from . import simulation as sim
+        from .tools import ToolContext
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
+        for step in task.steps:
+            rb = sim.reconcile_rollback(step, tctx)
+            if rb is None:
+                continue
+            self.tm.store.save(task)
+            log.emit("recovery.inflight_rollback", n=step.n, tool=step.tool, state=rb["status"],
+                     verified_by=rb["verified_by"], detail=rb["detail"][:200], cause="worker_lost")
         return task
 
     # -- observação ----------------------------------------------------------
