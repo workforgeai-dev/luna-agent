@@ -1595,7 +1595,7 @@ class AgentRuntime:
                 return resultado
             structural = resultado["structural"]
         else:
-            recusa = self._replan_refused(task, log, trigger=trigger)
+            recusa = self._replan_refused(task, log, trigger=trigger, reason=reason)
             if recusa:
                 return recusa
         from .adaptive_planner import replan as _replan_strategy
@@ -1617,16 +1617,28 @@ class AgentRuntime:
         self.store.save(task)
         return result
 
-    def _replan_refused(self, task: Task, log: EventLog, *, trigger: str) -> Optional[dict]:
+    def _replan_refused(self, task: Task, log: EventLog, *, trigger: str,
+                        reason: str = "") -> Optional[dict]:
         """M36.3c: o portão de orçamento, antes de qualquer mutação de plano ou
-        de hierarquia. None = pode replanear."""
+        de hierarquia. None = pode replanear.
+
+        M36.3d: vale para TODOS os gatilhos, `resume` incluído, e é a mesma
+        política da execução fresca. O orçamento é derivado do histórico
+        persistido (`material_replans`), por isso um resume não traz orçamento
+        novo. Recusado, nada muda: nem `decide_strategy()` corre, nem
+        `plan_version`, `history`, `strategy` ou `task.plan` mexem; a execução
+        continua com o plano em vigor, e a próxima necessidade de replanear
+        (estagnação) termina FAILED como terminaria sem resume. Um resume
+        nunca conclui nada: o estado final continua a sair da execução e do
+        contrato de conclusão. A razão do pedido (ex.: estado obsoleto
+        detectado ao retomar) fica no evento de recusa, nunca descartada."""
         from . import execution_controller as execctl
         exhausted = execctl.budget_exhausted(task, self.config)
         if not exhausted:
             return None
         log.emit("execution.replan", trigger=trigger, replanned=False, material=False,
                  loop_detected=False, strategy="", previous_strategy="",
-                 budget_exhausted=exhausted)
+                 budget_exhausted=exhausted, reason=reason[:200])
         return {"replanned": False, "material": False, "budget_exhausted": exhausted,
                 "reason": f"orçamento '{exhausted}' esgotado"}
 
@@ -1680,7 +1692,7 @@ class AgentRuntime:
             # tem nada a mexer e nenhum trabalho se perde
             return {"replanned": False, "material": False, "level": "STEP",
                     "reason": loc["reason"]}
-        recusa = self._replan_refused(task, log, trigger=trigger)
+        recusa = self._replan_refused(task, log, trigger=trigger, reason=reason)
         if recusa:
             return {**recusa, "level": loc["level"]}
         if loc["level"] == "NODE":

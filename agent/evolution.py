@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Optional
 
 from .decision_policy import (compare, regression_axes, regression_check, utility)
-from .outcome_learning import aggregate
+from .outcome_learning import admit_replans, aggregate
 
 # ---------------------------------------------------------------------------
 # O QUE PODE EVOLUIR — e, sobretudo, o que não pode e porquê
@@ -748,6 +748,8 @@ class EvolutionStore:
                 if record.get("task_id") and record["task_id"] not in pa["task_ids"]:
                     pa["task_ids"].append(record["task_id"])
                 for chave in _METRICS:
+                    if chave == "replans" and not admit_replans(pa, record):
+                        continue
                     v = record.get(chave)
                     if isinstance(v, bool):
                         v = 1.0 if v else 0.0

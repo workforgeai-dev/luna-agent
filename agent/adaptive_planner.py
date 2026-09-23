@@ -657,6 +657,10 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
     new_dict["plan_version"] = pl.get("plan_version", 1) + 1
     new_dict["previous_strategy"] = old_key[0]   # estratégia real, nunca o rótulo REPLAN
     new_dict["history"] = pl["history"]
+    # observabilidade hierárquica (M28): não é contabilidade, mas não se perde
+    # com a substituição; `material_replans()` continua a ler só `history`
+    if "hierarchical_replans" in pl:
+        new_dict["hierarchical_replans"] = pl["hierarchical_replans"]
     task.context["planning"] = new_dict
     return {"replanned": True, "material": True, "loop_detected": loop_detected,
            "strategy": new_dict["strategy"], "previous_strategy": new_dict["previous_strategy"]}

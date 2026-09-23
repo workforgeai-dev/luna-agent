@@ -55,6 +55,32 @@ _GATE_MAX_CI_WIDTH = {"EMERGING": 1.0, "SUPPORTED": 0.45, "STRONG": 0.25}
 
 _MAX_OUTCOMES_SCANNED = 1000   # mesmo limite de agent/memory.py::sweep_expired()
 
+# M36.3d: o que a métrica `replans` de um registo significa. Antes de M36.3c
+# contava também rondas de revisão (self-review/deliberação); desde então só
+# replaneamentos materiais. Registos sem a chave são legados e mantêm-se como
+# estão: nunca reescritos, nunca misturados com os novos na mesma média.
+REPLANS_SEMANTICS = "material"
+LEGACY_REPLANS_SEMANTICS = "legacy_review_inclusive"
+
+
+def replans_semantics(meta: dict) -> str:
+    return (meta or {}).get("replans_semantics") or LEGACY_REPLANS_SEMANTICS
+
+
+def admit_replans(acc: dict, record: dict) -> bool:
+    """M36.3d: pode o `replans` deste registo somar ao acumulador persistido
+    `acc["metrics"]["replans"]` (post_activation de policies/evoluções)?
+    Só com a semântica actual. Um acumulador criado antes do marcador tem a
+    soma antiga: é preservado em `replans_legacy`, nunca somado ao novo."""
+    if replans_semantics(record) != REPLANS_SEMANTICS:
+        return False
+    if acc.get("replans_semantics") != REPLANS_SEMANTICS:
+        antigo = acc["metrics"].pop("replans", None)
+        if antigo is not None:
+            acc["metrics"]["replans_legacy"] = antigo
+        acc["replans_semantics"] = REPLANS_SEMANTICS
+    return True
+
 
 def outcome_state(task) -> dict:
     """Efémero em task.context['learning'] — mesmo padrão de
@@ -275,6 +301,7 @@ def build_outcome_record(task, *, trust: str) -> dict:
         "verification_level": planning.get("verification_level", ""),
         # M36.3c: atrito real (decision_policy.utility), não rondas de revisão
         "replans": len(material_replans(planning)),
+        "replans_semantics": REPLANS_SEMANTICS,
         "consecutive_failures_peak": ex_state.get("total_failures", 0),
         "repair_used": bool(validated_repairs),
         "repair_strategies": sorted({r["strategy"] for r in validated_repairs}),
@@ -404,7 +431,8 @@ def aggregate(store, project_id: str, *, filters: dict, config,
     if store is None:
         return {"n": 0, "successes": 0, "success_rate": 0.0, "ci": (0.0, 1.0),
                "ci_width": 1.0, "gate": "INSUFFICIENT_DATA", "filters": filters,
-               "metrics": {}, "task_ids": [], "policy_versions": []}
+               "metrics": {}, "task_ids": [], "policy_versions": [],
+               "incompatible_metrics": {}}
     items = store.list(project_id, type="OUTCOME", limit=_MAX_OUTCOMES_SCANNED)
     n, successes, partial, failures = 0, 0, 0, 0
     somas: dict[str, float] = {m: 0.0 for m in metrics}
@@ -412,6 +440,7 @@ def aggregate(store, project_id: str, *, filters: dict, config,
     task_ids: list[str] = []
     versoes: set = set()
     descartados = 0
+    incompativeis: dict[str, int] = {}
     for it in items:
         meta = it.get("meta") or {}
         if eligible is not None and not eligible(meta):
@@ -446,6 +475,11 @@ def aggregate(store, project_id: str, *, filters: dict, config,
             task_ids.append(meta["task_id"])
         versoes.add(int(meta.get("policy_version", 0) or 0))
         for m in metrics:
+            if m == "replans" and replans_semantics(meta) != REPLANS_SEMANTICS:
+                # M36.3d: semântica antiga, outra grandeza. O desfecho conta
+                # para a taxa; o valor não entra na média, e fica contado.
+                incompativeis[m] = incompativeis.get(m, 0) + 1
+                continue
             v = meta.get(m)
             if isinstance(v, bool):
                 v = 1.0 if v else 0.0
@@ -461,7 +495,7 @@ def aggregate(store, project_id: str, *, filters: dict, config,
            "filters": filters,
            "metrics": {m: round(somas[m] / contas[m], 4) for m in metrics if contas[m]},
            "task_ids": task_ids, "policy_versions": sorted(versoes),
-           "skipped": descartados,
+           "skipped": descartados, "incompatible_metrics": incompativeis,
            "verifiable_rate": round(n / (n + descartados), 3) if (n + descartados) else 0.0}
 
 

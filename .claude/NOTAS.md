@@ -392,6 +392,50 @@ recomputa a estratégia (recusa emitida). (2) Registos de outcome antigos têm
 `replans` a contar revisões; os novos só materiais (mistura em decision_policy
 até o histórico rodar). (3) `hierarchical_replans` perde-se quando um replan de
 estratégia material substitui `planning` (pré-existente).
+Os três fechados em M36.3d (abaixo).
+
+## M36.3d · residuais semânticos de replaneamento (FECHADO 2026-09-23, commit `fix: close replan semantic residuals`)
+
+**R1 · resume com orçamento esgotado.** O orçamento é derivado do histórico
+persistido (`material_replans`), logo um resume nunca traz orçamento novo.
+`_replan_refused` vale para o gatilho `resume` e para a execução fresca de um
+`planning` persistido (o ramo `else` de `run()` é o mesmo): recusado, nem
+`decide_strategy()` corre, nem `plan_version`/`history`/`strategy`/`task.plan`
+mexem; a razão (ex.: estado obsoleto) fica no evento de recusa
+(`reason`). A estagnação seguinte termina FAILED (`execution.escalated`
+`budget_exhausted=max_replans`), nunca `task.completed`. Depois do resume o
+estado relido continua esgotado.
+
+**R2 · semântica explícita de `replans` nos outcomes.** Registos novos levam
+`replans_semantics: "material"`; sem a chave = `legacy_review_inclusive`
+(revisões incluídas), nunca reescritos. `aggregate()` conta o desfecho legado
+para a taxa mas não mistura o valor na média de `replans`; ficam contados em
+`incompatible_metrics`. Acumuladores `post_activation` (decision_policy,
+evolution) passam por `admit_replans`: legado não soma; o primeiro registo
+actual move a soma antiga para `metrics.replans_legacy` e começa a nova.
+
+**R3 · observabilidade hierárquica.** `adaptive_planner.replan()` copia
+`hierarchical_replans` para o novo `planning` quando a estratégia muda.
+Observabilidade só: `material_replans()` continua a ler só `history`, sem
+segundo ledger. **Prova exactly-once do caminho NODE** (sem correcção
+necessária): uma entrada `history` (`record_structural_replan`), `plan_version`
++1, `hierarchy.version` +1, um `hierarchy.replanned`, um `execution.replan`
+material, `execution.replans` = `checkpoint_summary.replans` =
+`outcome.replans` = 1. NODE seguido de estratégia material directa: 2/2,
+`plan_version` 3. Round-trip `TaskStore.save/load` preserva `planning`
+inteiro; depois do reload o NODE seguinte conta uma vez e o que esgota é
+recusado sem mexer em `planning` nem na versão da hierarquia. Resume
+hierárquico: sem mudança não avança epoch; com mudança avança uma vez e
+preserva a observação.
+
+Testes: `tests/test_m36_3d_replan_residuals.py` (15). Suites relacionadas
+(m36_3c, adaptive_planner, execution_controller, m17, m28, m30, m31,
+outcome_learning): 436 passed. Suite completa: 3154 passed, 20 skipped.
+`git diff --check` limpo.
+
+**Limite.** Registos legados continuam sem média de `replans` até o histórico
+rodar (`_MAX_OUTCOMES_SCANNED`); é deliberado, não há conversão fiável de
+revisões para materiais.
 
 ## M37.1 · atribuição de efeito em voo por identidade de conteúdo (CE-1/CE-2) (FECHADO 2026-09-23, commit `fix: strengthen inflight effect attribution`)
 

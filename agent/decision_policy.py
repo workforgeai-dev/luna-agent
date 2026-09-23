@@ -42,7 +42,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from .outcome_learning import aggregate, wilson_interval
+from .outcome_learning import admit_replans, aggregate, wilson_interval
 
 # ---------------------------------------------------------------------------
 # DIMENSÕES — deliberadamente três, não nove.
@@ -569,6 +569,8 @@ class PolicyStore:
             if record.get("task_id") and record["task_id"] not in pa["task_ids"]:
                 pa["task_ids"].append(record["task_id"])
             for chave in _COST_METRICS:
+                if chave == "replans" and not admit_replans(pa, record):
+                    continue
                 v = record.get(chave)
                 if isinstance(v, bool):
                     v = 1.0 if v else 0.0
