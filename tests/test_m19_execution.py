@@ -99,7 +99,20 @@ class TestAlternativeToolReachableThroughRealLoop(_Base):
             runtime, _ = self._runtime(tmp, actions)
             task = Task(request="lê os dados", working_directory=tmp)
             task = runtime.run(task)
-            self.assertEqual(task.status, TaskState.COMPLETED)
+            # M35: era COMPLETED. Passou a INCOMPLETE, e a mudança NÃO é sobre
+            # a reparação — é sobre o gate de conclusão passar a ler a
+            # verificação. O critério de domínio DATA fica CONFLICTING porque
+            # `claim:tool:doc_read` (ok=False) e `claim:tool:read_file`
+            # (ok=True) contam como origens independentes em desacordo. São as
+            # duas verdadeiras ao mesmo tempo — a falha e a reparação — mas
+            # M29 lê isso como conflito por resolver, e concluir sobre um
+            # conflito por resolver era precisamente o que produzia falsos
+            # sucessos. Fraqueza PRÉ-EXISTENTE de M29 tornada visível, não
+            # introduzida aqui: não se toca na semântica de M29 nesta missão.
+            # O que este teste existe para provar — que ALTERNATIVE_TOOL é
+            # alcançável pelo loop real — continua verificado abaixo.
+            self.assertEqual(task.status, TaskState.INCOMPLETE)
+            self.assertNotEqual(task.status, TaskState.COMPLETED)
             self.assertEqual(len(task.steps), 2)
             self.assertEqual(task.steps[0].tool, "doc_read")
             self.assertEqual(task.steps[0].status, StepStatus.FAILED)

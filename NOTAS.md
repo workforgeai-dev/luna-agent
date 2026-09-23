@@ -937,3 +937,376 @@ fora, e separar falha de execução de resultado negativo esperado.
   *demonstrada*; LONG-HORIZON *não reavaliado nesta missão* (a bateria M34 foi
   re-corrida, mas o horizonte longo não é o que aqui se mediu); AUTONOMOUS
   EVOLUTION **OPERATOR-ONLY**.
+
+## M35 — PILOTO A (stress de horizonte longo). Em curso, não concluída
+
+Preflight feito antes de escrever código; só o cenário A foi corrido, por
+decisão explícita: não construir os restantes cenários antes de saber se uma
+tarefa de CODING real passa dos 30 passos.
+
+- **Tecto de passos é real e binário.** `AgentConfig.max_steps` = 36 por
+  omissão, contado sobre `task.steps` ACUMULADOS (`runtime.py:753-755`), sem
+  reposição na retoma e partilhado por todos os nós da hierarquia. A réplica 3
+  do piloto fez **39 passos**: com o default de produção teria sido cortada aos
+  36 sem terminar. O piloto corre com `AI_MAX_STEPS=150` por ambiente, no
+  harness; `agent/config.py` não foi tocado.
+- **A janela do planeador é de 12 acções** (`planner.py:174`, `history[-12:]`),
+  sem qualquer sumarização do que veio antes. Ao passo 39 o modelo vê o
+  objectivo, o plano e as últimas 12 acções. Não se resolve por configuração.
+- **FALSA CONCLUSÃO em 3 de 3 corridas.** Todas terminaram `COMPLETED` com o
+  veredicto determinista `FAILED`. Duas causas encadeadas, ambas a montante da
+  verificação:
+  1. O Executive derivou, nas três, o MESMO critério único e vazio —
+     `"execução concluída sem falhas não corrigidas"` — para um pedido com três
+     entregáveis nomeados (pytest verde, RELATORIO.md, INVENTARIO.md). Nenhum
+     critério refere um artefacto. Verificação nenhuma pode provar entregáveis
+     que nunca foram critério.
+  2. `task.status` não consulta a verificação. M29 devolveu `INSUFFICIENT`
+     (0 de 1 verificado) nas três, e na réplica 3 a própria
+     `task.validation.verdict` foi **FAIL** — e o status ficou `COMPLETED` na
+     mesma. É exactamente o que M35 proíbe: COMPLETE a surgir de a execução ter
+     terminado.
+- **A hierarquia sabia.** Réplica 1: 10 nós, por `readiness()` 3 FAILED, 5
+  BLOCKED, 2 DONE. Réplica 3: 9 nós, 7 FAILED, 2 BLOCKED, 0 verificados. Com 8
+  de 10 nós por fazer, a task fechou como concluída. Nota de medição: `BLOCKED`
+  é estado DERIVADO por `hierarchy.readiness()`; contar o campo `status`
+  persistido dá 0 e engana.
+- **A decomposição é intermitente**: réplica 2 correu com hierarquia de ZERO
+  nós (complexidade abaixo de MODERATE), as outras duas com 9-10.
+- **Contaminação de produção encontrada no preflight**: 66 pontos de
+  `project_id=m341` dentro da colecção de PRODUÇÃO `ai_memory` (63 OUTCOME), e
+  7 em `ai_skills`, a par das colecções isoladas `m341_*`. O isolamento é do
+  LANÇADOR, não do runtime: um `./bin/ai --project m341` escreve em produção.
+  Nada foi apagado. Nenhuma corrida de M35 pode passar por `./bin/ai`.
+- Falhas REAIS de modelo/tool ocorreram naturalmente (0, 1 e 4 nas três
+  corridas), além das injectadas — o piloto não precisou de fabricar falhas.
+- Ainda POR PROVAR nesta missão: checkpoint/resume sob SIGKILL, estado obsoleto,
+  verificação intermédia consumida por critério posterior, e os restantes
+  cenários. Não afirmar long-horizon reliability com base neste piloto.
+
+## M35 — FASE 1+3: gate de conclusão e critérios ancorados no pedido
+
+- **A contradição tinha duas causas independentes, ambas necessárias.**
+  Derivação: `success_criteria` vinha de uma TABELA POR DOMÍNIO
+  (`executive._SUCCESS_CRITERIA_BY_DOMAIN`), nunca do pedido — um entregável
+  nomeado no texto não tinha como virar critério. Gate: `runtime.py` atribuía
+  `COMPLETED` sem ler verificação nenhuma; `verdict=FAIL` só bloqueava se
+  `deliverable_broken` (checks de `content`), por isso um FAIL de nível
+  `execution` passava.
+- **O routing perde informação antes disso.** `route()` devolveu
+  `capabilities=[OPS,DOCS,CODING]` e só `intent` (=OPS, por «pacote») é usado.
+  OPS é uma das 5 capabilities sem entrada na tabela (com GENERAL/STUDY/PM/
+  VISION) → `dict.get` silencioso → default inverificável.
+- **O default era estruturalmente inverificável**: "execução concluída sem
+  falhas não corrigidas" não casa com nenhum `_CRITERION_HINTS`, logo
+  `map_criterion` devolve "não há forma conhecida de provar este critério" e o
+  estado é INSUFFICIENT para sempre. Não era um critério fraco: era prosa.
+- **`TaskState.INCOMPLETE`** (novo, terminal): execução acabou, objectivo NÃO
+  provado. Nunca sinónimo de FAILED — `INSUFFICIENT` chega a `UNCERTAIN` e sai
+  INCOMPLETE, nunca FAILED automaticamente. Os consumidores que testam
+  `== COMPLETED` ou `in (COMPLETED, FAILED)` excluem-no por construção: uma
+  task por provar não entra no learning nem promove skills.
+- **`verification.gate_completion()`**: mesmos resultados por critério, mesma
+  agregação (`_agregar_completion`, extraída), subconjunto RELEVANTE. Relevante
+  = critério DECLARADO pelo pedido (sempre, inclusive INSUFFICIENT) + qualquer
+  critério REFUTADO (FAILED/CONFLICTING). Um critério que o sistema inventou e
+  sobre o qual não reuniu evidência não bloqueia: bloquear seria inventar um
+  fracasso, o espelho exacto do defeito.
+- **Assimetria que é o princípio**: o sistema deixa de se atribuir critérios que
+  nunca poderá provar (filtrados em `establish_goal`, registados em
+  `criteria_dropped`), mas NUNCA remove um critério declarado pelo utilizador
+  por não o saber provar — esse fica e fica INSUFFICIENT, honestamente.
+- **`executive.declared_deliverables()`**: parsing determinístico, sem LLM.
+  Ficheiro nomeado + verbo de criação (PT e EN) na mesma janela, e NEGAÇÃO
+  rejeita. Sem a negação, "não escrevas nada em producao.py" gerava o critério
+  "producao.py existe" e obedecer à instrução dava FAILED.
+- **`_matches()` compara prefixos de origem**, por isso `artifact:` casaria com
+  QUALQUER artefacto: o critério do RELATORIO.md ficaria verificado por causa de
+  um estatistica.py escrito a meio. Por isso a evidência do entregável é
+  `check:entregavel:<nome>`, produzida por `validation.py` ficheiro a ficheiro.
+- **Resultado medido (mesmo cenário, mesmo modelo)**: antes 3/3 corridas
+  `COMPLETED` com determinista `FAILED` e 0 critérios verificados. Depois: run4
+  verificação 2/2 com os dois entregáveis como critério; run5 determinista
+  COMPLETE 7/7 e **falsa conclusão 0**.
+- **FALSO FRACASSO É AGORA O MODO DE FALHA** (run5): trabalho 7/7 correcto e
+  task INCOMPLETE, porque `required_depth()` deu HIGH e HIGH exige caminho
+  INDEPENDENTE — a existência de um ficheiro tem uma origem só
+  (`independent_paths=1` → PARTIAL). Em run4 o mesmo critério chegou a VERIFIED
+  por haver evidência corroborante a mais. Política pré-existente de M29, NÃO
+  alterada nesta missão. Correcção conhecida e não aplicada: fazer
+  `evidence_from_artifact` casar por NOME, dando ao entregável uma segunda
+  origem independente.
+- **Fraqueza de M29 tornada user-facing**: uma tool que falha e é reparada por
+  outra (`claim:tool:doc_read` ok=False + `claim:tool:read_file` ok=True) conta
+  como duas origens independentes em desacordo → CONFLICTING → INCOMPLETE.
+  Antes era inofensiva porque ninguém lia o resultado.
+
+## M35 — FASE 16: o falso fracasso. Existência é STRUCTURAL, não DETERMINISTIC
+
+A correcção registada acima como "conhecida e não aplicada" (fazer
+`evidence_from_artifact` casar por NOME) foi **rejeitada e não é a que está no
+código**. Dois leitores do mesmo ficheiro continuam a ser uma origem só: o
+índice do `ArtifactStore` e um `stat()` ao disco são duas observações do mesmo
+facto, e contá-las como corroboração independente seria exactamente a falsa
+independência que M29 existe para impedir.
+
+- **A causa não era a regra de independência, era a classificação.** M29 já só
+  exige caminho independente a critérios cujo `attainable_level()` chega a
+  DETERMINISTIC (`precisa_ind` em `verify_criterion`). A existência de um
+  ficheiro nunca lá devia ter chegado: prova que o ficheiro está lá, nunca que
+  está certo. É a mesma leitura que `evidence_from_artifact` já fazia
+  ("existir NÃO prova correcção semântica — por isso isto é STRUCTURAL").
+  `_PREFIX_CEILING["check:entregavel:"] = "STRUCTURAL"` é a correcção inteira.
+- **INVARIANTE: `attainable_level()` escolhe a família MAIS ESPECÍFICA.**
+  Escolhia a primeira que correspondia por ordem de inserção do dict, e
+  `"check:entregavel:X".startswith("check:")` parava logo na família genérica.
+  A entrada específica nunca era alcançada. Qualquer entrada nova em
+  `_PREFIX_CEILING` que seja sub-família de outra depende disto.
+- **INVARIANTE: `_ORIGEM_EXACTA` em `_matches()`.** Um prefixo que nomeia o
+  recurso inteiro casa na FRONTEIRA (igual, ou seguido de `#`). Sem isto,
+  `check:entregavel:RELATORIO.md` casava com
+  `check:entregavel:RELATORIO.md.bak` e um ficheiro de backup provava o
+  entregável. As famílias genéricas continuam a casar por prefixo, que é o que
+  querem dizer (`check:media` cobre "check:media produzido: x.mp4").
+- **Segurança do parsing de entregáveis.** `_FICHEIRO_NOMEADO` começa a casar
+  no primeiro alfanumérico, por isso "../../segredos/creds.json" era capturado
+  como "segredos/creds.json" — um caminho de fuga a passar por relativo e
+  limpo. Descartam-se nomes absolutos, com `..`, ou precedidos de `/ \ . ~`.
+  `validation.py` exige ainda que o caminho RESOLVIDO fique dentro do
+  workspace, o que cobre o symlink para fora.
+- **Cadeia real reproduzida sobre o estado gravado do run5** (sem LLM):
+  `depth=HIGH` veio de `passo de risco PRIVILEGED` (passo 23, `run python -c`),
+  não do `verification_level` (STANDARD). Um único passo privilegiado a meio da
+  task levantava a fasquia de TODOS os critérios, incluindo "ficheiro existe".
+  Depois: ambos os entregáveis VERIFIED com `independent_paths=1`, gate
+  COMPLETE — e `os testes automatizados passam` continua PARTIAL em HIGH,
+  prova de que a correcção é específica do critério e não enfraqueceu M29.
+- **Impacto medido em M20/M30** (mesmo estado, antes/depois):
+  `verification_unproven` 2 → 0, `verification_partial` 2 → 0,
+  `verification_verified` 0 → 2, `supports_learning` False → True. Antes, uma
+  task de coding correctamente entregue era permanentemente inelegível para a
+  optimização de decisões de M30 e excluída do reforço de memória de M20.
+- **Achado da revisão adversarial, corrigido: `check:entregavel:` contaminava
+  a família genérica.** `_matches()` compara por prefixo, e a origem do
+  entregável vive dentro de `check:`. Consequências REAIS, ambas reproduzidas:
+  (a) a existência de um ficheiro verificava o critério de domínio DATA
+  "cálculo/validação de dados confirmado de forma independente" sem ninguém
+  ter lido o conteúdo; (b) `check:entregavel:X` e `artifact:<id>` do MESMO
+  ficheiro contavam como duas raízes de origem → VERIFIED em HIGH com
+  `independent=True`, falsa independência com outro nome. Regra aplicada: uma
+  evidência que nomeia UM ficheiro só é lida por um critério que nomeie o
+  mesmo ficheiro. Origens genuinamente distintas (`check:pytest` +
+  `artifact:<id>`) continuam a contar duas.
+- **`level: "content"` do check de entregável fica como está, de propósito.**
+  Seria mais honesto que a existência produzisse método STRUCTURAL, mas
+  `level == "content"` é lido por 6 módulos (planner, outcome_learning,
+  skill_governance, runtime, memory_governance, validation) e é o que faz um
+  entregável em falta dar veredicto FAIL. Mudá-lo enfraquecia o sinal de
+  falha para corrigir um problema que se resolve no mapeamento. O tecto do
+  critério já faz o trabalho.
+- **Parsing: dois falsos apanhados na revisão.** `\b` final casava
+  "RELATORIO.md" dentro de "RELATORIO.md.bak" (pedir uma cópia de segurança
+  gerava o critério de um ficheiro que ninguém pediu → falso fracasso); e a
+  primeira guarda contra travessia rejeitava `./x.md`, que aponta para o mesmo
+  sítio que `x.md`. Agora o prefixo truncado é reconstruído e só `./` passa.
+- **Limite conhecido, não corrigido**: o check de entregável prova existência
+  e não-vazio, nunca PROVENIÊNCIA. Um hardlink (ou um `cp`) de conteúdo
+  pré-existente satisfá-lo. O symlink para fora do workspace está fechado
+  (`resolve()` + `is_relative_to`); o hardlink não é distinguível de um
+  ficheiro escrito, e nunca foi essa a afirmação.
+- **A MESMA classe de falsa independência continua ABERTA na família media,
+  e é PRÉ-EXISTENTE** (não é de M35, nada aqui lhe tocou). Medido:
+  `check:media produzido: x.mp4` e `check:media decodifica: x.mp4` são duas
+  checagens do MESMO ficheiro e `_origin_root()` só corta em `#`, por isso
+  contam duas raízes. Efeito real com `depth=HIGH`: o critério "artefacto de
+  media existe e decodifica correctamente" sai VERIFIED com
+  `independent=True` e nível CROSS_CHECK sem qualquer segunda fonte. O mesmo
+  vale para `artifact:<id>` + `check:media produzido: <mesmo ficheiro>`.
+  Decisão: NÃO corrigido nesta ronda (alterava a semântica de M29 fora do
+  âmbito autorizado). Fica identificado com reprodução.
+- **Porque `(?!\.\w)` e não `(?!\.(?:extensões)\b)`**: a segunda forma é mais
+  "precisa" mas devolve `['RELATORIO.md']` para "escreve RELATORIO.md.bak",
+  ou seja, reintroduz o falso entregável. Um nome truncado não é de confiança
+  independentemente de o sufixo estar ou não na lista de extensões. Custo
+  aceite e medido: "RELATORIO.md.depois" (ponto sem espaço antes da palavra
+  seguinte) perde o entregável, falhando para o lado do silêncio.
+
+## M35.2 — REQUIREMENT COVERAGE GATE (2026-09-22)
+
+**A regra.** Um requisito que o pedido declara e que o sistema RECONHECE mas
+não sabe provar impede a conclusão. O estado é `INCOMPLETE`, nunca `FAILED`:
+ausência de prova não é refutação. A cadeia é
+`pedido → declared_requirements → covered/uncovered → criteria → verification`.
+
+**O defeito que fecha.** `declared_deliverables` parava no nome do ficheiro e
+descartava em silêncio tudo o que vinha a seguir. "escreve RELATORIO.md" e
+"escreve RELATORIO.md com uma linha por problema" eram indistinguíveis, e a
+única proposição que alguma vez chegava a ser critério era "o ficheiro
+existe". Medido no piloto de M35: relatório com 4 dos 7 problemas dado por
+entregue, com 2/2 critérios VERIFIED.
+
+**Dois tipos de requisito, e só dois.** `deliverable` (ficheiro que o pedido
+manda criar) e `content` (condição ESTRUTURADA sobre o conteúdo desse
+ficheiro). Um requisito de conteúdo é sempre ancorado num entregável
+declarado: sem ficheiro nomeado junto de um verbo de criação não sai daqui
+requisito nenhum. É essa âncora que impede "usa pytest para validar" — um
+MÉTODO — de virar condição de aceitação.
+
+**`_PROVA_POR_REQUISITO` é o invariante central.** Uma entrada é uma afirmação
+de capacidade: "o sistema sabe decidir isto". `deliverable` tem
+`check:entregavel:<nome>`. `content` NÃO tem entrada, e é por isso que fica
+UNCOVERED e bloqueia — não por ser mais importante, por não haver como o
+provar. Acrescentar um tipo exige as duas pontas: um produtor de evidência em
+`validation.py` e um padrão em `verification._classify_criterion`. Sem as
+duas, `requirement_criterion` devolve `""` e o requisito continua, bem, por
+cobrir.
+
+**Porque um critério de conteúdo NÃO é inventado em texto livre.** Medido:
+`direct_evidence("conteúdo de RELATORIO.md conforme pedido")` devolve
+`['artifact:']`, porque `_CRITERION_HINTS` casa `\brelat[óo]rio` com `re.I`.
+Um critério assim ficaria dado por provado por QUALQUER artefacto da task —
+seria o falso sucesso de volta com outro nome. Daí a dupla condição em
+`requirement_criterion`: molde conhecido E `direct_evidence` não vazio.
+Fixado em teste; se esse teste mudar, rever o registo antes de assumir que
+passou a haver via de prova.
+
+**Só formas estruturadas.** Cardinalidade distributiva ("uma linha por X"),
+formato nomeado, secção exigida, contagem mínima. Prosa livre ("com o
+resumo") NÃO conta, e é escolha, não descuido: um requisito que nem um humano
+decide sem reler o pedido inteiro é descrição, não condição de aceitação.
+Detectá-lo tornava INCOMPLETE o estado terminal de quase toda a task que
+escreve um documento, e um aviso constante aprende-se a ignorar.
+
+**De quem fala a condição: três tentativas de fronteira de frase, todas
+erradas, e a razão pela qual a pergunta estava mal posta.** Ter a forma de um
+requisito não chega — "escreve notas.md; o script usa pelo menos 3 threads" tem
+a forma toda e fala do SCRIPT. As três versões perseguiram o separador:
+- `[.!?](?:\s+[A-ZÀ-Ý]|\s*$)` — só cortava antes de maiúscula, e inventava o
+  requisito sobre notas.md a partir da frase que fala do script.
+- `[.!?](?=\s|$)` — cortava em qualquer ponto e decapitava a cláusula em
+  "i.e.", "p. ex.", "e.g.", "vs.", "secao 1.", "v. 2.".
+- `^\s*[.!?]|[.!?](?:\s+[A-ZÀ-Ý]|\s*$)` — fechava a string literal do
+  bloqueador e não a classe: o mesmo falso positivo voltava com `;`, `,`, `:`,
+  `—`, `\n`, parênteses, aspas ou só a conjunção "e", todos mais comuns num
+  pedido real do que um ponto final isolado. **Enumerar pontuação é enumerar
+  sintomas**, e foi o segundo ciclo de revisão a mostrá-lo.
+
+**O que ficou (`_LIGACAO`, lista fechada).** O que distingue os dois casos não
+é onde a frase acaba, é a ANEXAÇÃO: uma condição sobre o ficheiro liga-se-lhe
+directamente ("RELATORIO.md **com** uma linha por problema"), uma condição
+sobre outra coisa tem de a nomear primeiro. Entre o nome e a condição só pode
+existir ligação de uma lista FECHADA. É a lista ser fechada que mata a classe
+inteira: "script", "dashboard", "API", "teste" nunca lá estão, por mais
+pontuação que se lhes ponha à volta. Testa-se só a PRIMEIRA condição da janela,
+sem perda — a ligação de qualquer condição posterior contém esta inteira.
+
+**A assimetria que justifica a escolha:** um requisito inventado tranca a task
+para sempre e nenhum trabalho o desbloqueia (`content` é sempre
+`covered=False`); um requisito perdido devolve o comportamento anterior a
+M35.2. Dos dois erros só um tem saída. Por isso, em caso de dúvida, não se
+detecta.
+
+**Limites aceites, fixados em teste para não serem descobertos por acidente:**
+uma cláusula legítima separada do nome por texto fora da lista fechada perde-se
+— `"relatorio.md i.e. com pelo menos 3 linhas"`, `"RELATORIO.md (ver seccao
+3.1) com uma linha por bug"`, `"manual.md secao 1. com pelo menos 2
+exemplos"`. Em contraste, `"escreve RELATORIO.md. deve ter uma linha por bug"`
+PASSA a ser detectado: "deve ter" é ligação e não introduz sujeito novo, por
+isso a condição continua a ser sobre o ficheiro. O mesmo ponto final que separa
+a frase do script não separa nada aqui, e é esse par que mostra que a regra é
+sobre ligação e não sobre pontuação.
+
+**Bloqueador de custo, corrigido.** `_PREFIXO_TRUNCADO.search(texto[:m.start()])`
+corria sobre o prefixo INTEIRO do pedido. `[\w.\-/\\~]+$` sem âncora inicial
+força tentativas a partir de todas as posições: 60 KB de bloco colado antes de
+um ficheiro nomeado = **14.709s**, e `task.request` não tem tecto de
+comprimento. Atingido DUAS vezes por task (`establish_goal` e
+`validation.py:140`). Com a janela de 64: 0.001s a 60 KB, 0.003s a 200 KB.
+A janela não afrouxa o anti path-traversal — só pode dar três respostas
+(nada, `./`, outra coisa) e um prefixo mais longo do que ela cai sempre na
+terceira, que é a que descarta. Confirmado por fuzz diferencial de 200 000
+casos contra a versão sem janela: zero divergências.
+
+**O custo real do gate, medido e não escondido.** No piloto A sobre o código
+final o agente fez o trabalho TODO certo (avaliador determinista externo
+7/7) e a task terminou `INCOMPLETE` na mesma, porque os dois requisitos de
+conteúdo não têm via de prova. É o comportamento especificado — o sistema não
+SABE que o trabalho está bom — mas significa que **hoje qualquer pedido com
+uma cláusula de conteúdo estruturada termina sempre INCOMPLETE**. O
+desbloqueio não é afrouxar o gate: é fornecer a via de prova em falta (um
+verificador de conteúdo que produza `check:conteudo:<nome>` e a entrada
+correspondente em `_PROVA_POR_REQUISITO`). Milestone seguinte.
+
+**Não se criou segunda state machine.** `gate_completion` ganhou a terceira
+fonte de bloqueio, que não vem dos resultados mas da AUSÊNCIA deles. A
+cobertura só TIRA, nunca dá: rebaixa `COMPLETE` para `UNCERTAIN` e deixa
+`FAILED`/`CONFLICTING` como estão, porque uma refutação é informação mais
+forte do que uma lacuna e trocá-la por "não sei" perdia a razão real.
+
+**Contradição de estado que quase passou.** O ramo `INCOMPLETE` de
+`sync_completion_from_task` usava `verification_completion`, que desconhece
+requisitos por cobrir: uma task bloqueada pelo gate gravava
+`completion_state="COMPLETE"` com `status=INCOMPLETE`. Passou a chamar
+`gate_completion` primeiro. Quem pôs a task em INCOMPLETE foi o gate, e é o
+gate que sabe porquê.
+
+**Fronteira entre os dois motivos de bloqueio**, fixada em teste: um ficheiro
+pedido e AUSENTE é refutado por evidência real (`check:entregavel:`) e
+`FAILED` é a resposta certa. A cobertura não o amacia para "não sei".
+
+**M20/M30 não recebem nada.** `INCOMPLETE` fica excluído por construção,
+porque os consumidores testam `== COMPLETED` ou `in (COMPLETED, FAILED)`.
+Verificado nas três corridas: 0 ficheiros em `policies/` e `control/`.
+
+**Limitação pré-existente de M35, NÃO corrigida:** "escreve notas.md sobre os
+3 bugs encontrados no modulo auth.py" inclui `auth.py` como entregável, porque
+o verbo de criação cai dentro da janela de 140 chars. Corrigi-lo exige mexer
+em `_JANELA_DE_CRIACAO`, fora do âmbito desta milestone.
+
+### Fecho de M35.2 — a corrida que prova o gate (2026-09-22)
+
+O piloto A voltou a correr sobre o código final, em estado isolado
+(`M35_BASE=~/.cache/luna-m35/2e`, fora de `/tmp` — a corrida anterior
+perdeu-se toda num reboot, `/tmp` é tmpfs). 29 passos, 27 ok, 2 falhas
+injectadas e reparadas, 0 replans, 33 chamadas ao modelo, 190s.
+
+Esta corrida é mais forte do que a descrita acima em "o custo real do gate",
+e é a demonstração que faltava. Lá o avaliador determinista externo dava 7/7 e
+o `INCOMPLETE` era conservadorismo puro — correcto por desenho, mas sem
+provar que o gate apanha alguma coisa. Aqui o externo deu **6/7, com
+`relatorio_de_correccoes` FAILED**: o modelo escreveu os dois ficheiros e o
+conteúdo do RELATORIO.md não cumpre o formato pedido. O estado interno:
+
+    declared_requirements   deliverable:RELATORIO.md   covered=True
+                            content:RELATORIO.md       covered=False
+                            deliverable:INVENTARIO.md  covered=True
+                            content:INVENTARIO.md      covered=False
+    declared_criteria       entregável RELATORIO.md existe
+                            entregável INVENTARIO.md existe
+    verificação             2/2 VERIFIED
+    completion_state        UNCERTAIN
+    task.status             INCOMPLETE
+    falsa_conclusao 0 · falso_fracasso 0
+
+Ou seja: os dois critérios que o sistema SABE provar estão ambos VERIFIED, e
+sem M35.2 isto saía `COMPLETED` — exactamente a falsa conclusão que a
+milestone existe para eliminar, com um avaliador independente a confirmar que
+o trabalho estava mesmo incompleto. O `INCOMPLETE` não foi cautela: foi
+substantivamente certo.
+
+`falso_fracasso=0` porque o determinista também não diz COMPLETE. Registar que
+**`falso_fracasso` não está em `ALVOS_ZERO`** e nunca esteve: enquanto
+`content` não tiver via de prova, uma corrida em que o modelo acerte no
+conteúdo produz `falso_fracasso=1` com `exit 0`. Não é regressão, é o custo já
+documentado — mas não se pode ler o exit code como se cobrisse esse alvo.
+
+**Full suite: 2750 passed, 20 skipped, 0 failed**, na working tree completa
+(107.9s). `tests/test_m35_requirements.py` isolado: 45 passed.
+
+**A baseline histórica continua NÃO reproduzível, e não se declara como tal.**
+`3c98a7a` isolado dá 2470 passed / 168 failed, porque `agent/runtime.py`
+referencia `config.sectools_enabled` e `agent/config.py` — que define o
+atributo — está fora do commit por decisão explícita. Qualquer comparação
+antes/depois desta milestone é feita dentro da mesma working tree, ou não é
+feita. Números de corridas anteriores (2661/2659/2723) não são comparáveis
+com 2750 e não devem ser usados como referência.

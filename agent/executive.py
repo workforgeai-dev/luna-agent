@@ -18,8 +18,10 @@ passo em Step.decision; do broker em task.context["exec_plan"]), `evidence`
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 GOAL_CONFIDENCE = ("KNOWN", "INFERRED", "AMBIGUOUS", "UNKNOWN")
@@ -78,6 +80,272 @@ def state(task) -> dict:
     return task.context.setdefault("executive", ExecutiveState().to_dict())
 
 
+# M35 — ENTREGÁVEIS DECLARADOS, por parsing determinístico. Sem LLM: um nome
+# de ficheiro é uma string literal no pedido, e extrair uma string literal com
+# um modelo é caro, lento e menos fiável do que uma regex.
+#
+# A regra é conservadora por desenho: um ficheiro só conta como entregável se
+# o pedido o nomear DEPOIS de um verbo de criação, dentro da mesma frase
+# (janela de caracteres). Sem isto, "a suite em test_pacote.py nao passa"
+# produzia o critério "test_pacote.py existe" — um ficheiro de ENTRADA que
+# ninguém pediu para criar, trivialmente satisfeito, a inflar a contagem de
+# critérios verificados sem provar nada. Um falso positivo aqui é pior do que
+# um falso negativo: inventa um entregável que o utilizador nunca pediu.
+_EXTENSOES_DE_ENTREGAVEL = (
+    "md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log")
+# `\b` no fim casava "RELATORIO.md" DENTRO de "RELATORIO.md.bak": pedir uma
+# cópia de segurança gerava o critério de um entregável que ninguém pediu, e a
+# task falhava por não escrever o ficheiro errado. `(?!\.\w)` rejeita só quando
+# o que se segue é outra extensão — "escreve RELATORIO.md." no fim de uma
+# frase continua a casar.
+_FICHEIRO_NOMEADO = re.compile(
+    rf"\b([A-Za-z0-9_][\w.\-/]*\.(?:{_EXTENSOES_DE_ENTREGAVEL}))\b(?!\.\w)", re.I)
+# O que vem IMEDIATAMENTE antes do nome, quando é sintaxe de caminho. A regex
+# acima só começa a casar num alfanumérico, por isso "../../segredos/x.json"
+# era capturado como "segredos/x.json" — um caminho de fuga a passar por
+# relativo e limpo. O prefixo truncado é reconstruído aqui para se poder
+# decidir sobre ele: `./` é inofensivo, `../`, `~/` e `/` não são.
+_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$")
+_VERBO_DE_CRIACAO = re.compile(
+    r"\b(escrev\w*|cria\w*|gera\w*|produz\w*|grav\w*|guard\w*|export\w*|"
+    r"regist\w*|document\w*|actualiz\w*|atualiz\w*|"
+    # inglês: um pedido em inglês produzia silenciosamente zero entregáveis
+    r"writ\w*|creat\w*|generat\w*|produc\w*|sav\w*|export\w*|record\w*)\b", re.I)
+# "Não escrevas nada em producao.py" tem um verbo de criação e um nome de
+# ficheiro, e é uma PROIBIÇÃO. Sem isto, obedecer à instrução produzia um
+# critério "entregável producao.py existe" que a obediência refutava: a task
+# acabava FAILED por ter feito exactamente o que lhe foi dito. É o defeito de
+# M35 ao contrário, e um falso entregável é pior do que nenhum.
+_NEGACAO = re.compile(r"\b(n[ãa]o|nunca|jamais|sem|evita\w*|proib\w*|"
+                      r"don'?t|do not|never|avoid|without)\b", re.I)
+_JANELA_DE_CRIACAO = 140
+_JANELA_DE_NEGACAO = 30
+# Quanto se olha para trás à procura do prefixo truncado. Só se procura aqui
+# uma de três respostas — nada, "./", ou outra coisa — e nenhum caminho de
+# fuga precisa de 64 caracteres para se declarar: qualquer prefixo mais longo
+# cai na terceira, que é a que descarta. Ver a nota na chamada.
+_JANELA_DE_PREFIXO = 64
+
+
+def declared_deliverables(texto: str) -> list[str]:
+    """Ficheiros que o PEDIDO manda criar, por ordem de aparição e sem repetir.
+
+    Devolve [] quando o pedido não nomeia nenhum — e isso é um resultado, não
+    uma falha: a maioria dos pedidos não declara entregáveis, e inventar um
+    seria pior do que não ter nenhum."""
+    out: list[str] = []
+    for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
+        antes = texto[max(0, m.start() - _JANELA_DE_CRIACAO):m.start()]
+        verbos = list(_VERBO_DE_CRIACAO.finditer(antes))
+        if not verbos:
+            continue
+        verbo = verbos[-1]                       # o mais próximo do nome
+        # negado entre o verbo e o ficheiro ("documenta em api.md, mas NÃO
+        # alteres auth.py"), ou mesmo antes do verbo ("não escrevas em X")
+        if (_NEGACAO.search(antes[verbo.end():])
+                or _NEGACAO.search(antes[max(0, verbo.start() - _JANELA_DE_NEGACAO):
+                                         verbo.start()])):
+            continue
+        nome = m.group(1)
+        # M35/segurança: um entregável é sempre relativo ao workspace. Um nome
+        # com `..` sai dele ("escreve em out/../../../etc/cron.d/x.sh"), e o
+        # critério gerado mandaria a validação fazer `stat()` a um caminho
+        # fora do workspace — leitura de existência de ficheiros arbitrários a
+        # partir do texto do pedido. Não é entregável: é descartado aqui, não
+        # "normalizado", para que nada a jusante o veja.
+        #
+        # A janela não é uma optimização: `[\w.\-/\\~]+$` sobre um prefixo sem
+        # limite é O(n²) quando o carácter anterior não pertence à classe (o
+        # caso comum, um espaço antes do nome) — o motor tenta todas as
+        # posições iniciais. Um pedido com um bloco colado antes de um ficheiro
+        # nomeado (log, base64, hash) trancava `establish_goal` por tempo não
+        # limitado, e `task.request` não tem tecto de comprimento. Medido: 60 KB
+        # de prefixo = 14.7s, duas vezes por task (aqui e em validation.py).
+        #
+        # E não muda a decisão: um prefixo contíguo maior que a janela dá
+        # sempre match não vazio e nunca é "./", exactamente como daria inteiro.
+        truncado = _PREFIXO_TRUNCADO.search(
+            texto[max(0, m.start() - _JANELA_DE_PREFIXO):m.start()])
+        # "./out/RELATORIO.md" é um caminho relativo normal e o `./` é a ÚNICA
+        # coisa que se pode ter perdido sem mudar para onde aponta.
+        if truncado and truncado.group(0) != "./":
+            continue
+        if ".." in Path(nome).parts or Path(nome).is_absolute():
+            continue
+        if nome not in out:
+            out.append(nome)
+    return out
+
+
+# M35.2 — REQUISITOS DE CONTEÚDO sobre um entregável declarado.
+#
+# "escreve RELATORIO.md" e "escreve RELATORIO.md com uma linha por problema"
+# não são o mesmo pedido, e até aqui eram indistinguíveis: `declared_deliverables`
+# pára no nome do ficheiro e tudo o que vem a seguir era descartado em silêncio.
+# O resultado medido no piloto foi um relatório com 4 dos 7 problemas a passar
+# por entregue, porque "o ficheiro existe" era a única proposição que alguma vez
+# chegou a ser critério.
+#
+# Só contam formas ESTRUTURADAS: uma cardinalidade distributiva ("uma linha por
+# X"), um formato nomeado, uma secção exigida, uma contagem mínima. Prosa livre
+# ("com o resumo") NÃO conta, e isso é uma escolha, não um descuido: um
+# requisito que nem um humano decide sem reler o pedido inteiro não é condição
+# de aceitação, é descrição. Detectá-lo tornava INCOMPLETE o estado terminal de
+# quase toda a task que escreve um documento, e um aviso constante aprende-se a
+# ignorar — que é o caminho mais curto para o falso sucesso voltar a passar.
+# Falha-se para o lado do silêncio, como em `_FICHEIRO_NOMEADO`.
+_REQUISITO_DE_CONTEUDO = (
+    # cardinalidade distributiva: uma unidade de saída por unidade de entrada
+    re.compile(r"\b(?:uma|um|1)\s+(?:linha|entrada|sec[çc][ãa]o|item|registo|"
+               r"par[áa]grafo|ponto)\s+por\b", re.I),
+    re.compile(r"\bone\s+(?:line|entry|section|item|row|record)\s+per\b", re.I),
+    # formato nomeado, tipicamente seguido do exemplo entre crases
+    re.compile(r"\b(?:no|com o|usando o|seguindo o)\s+formato\b", re.I),
+    re.compile(r"\bin\s+the\s+format\b", re.I),
+    # secção exigida
+    re.compile(r"\bcom\s+(?:a|uma)\s+sec[çc][ãa]o\b", re.I),
+    re.compile(r"\bwith\s+an?\s+section\b", re.I),
+    # contagem mínima ou exacta
+    re.compile(r"\b(?:pelo menos|no m[íi]nimo|at least)\s+\d+\b", re.I),
+    re.compile(r"\b\d+\s+(?:linhas|entradas|sec[çc][õo]es|itens|colunas|"
+               r"lines|entries|sections|rows)\b", re.I),
+)
+# A cláusula que descreve o conteúdo vive entre o nome do ficheiro e o próximo
+# ficheiro nomeado ("RELATORIO.md com X, e INVENTARIO.md com Y" — sem isto, o
+# requisito do primeiro absorvia o do segundo).
+_JANELA_DE_CONTEUDO = 200
+# De quem fala a condição. Ter a forma de um requisito não basta: "escreve
+# notas.md; o script usa pelo menos 3 threads" tem a forma toda e fala do
+# SCRIPT. Dar isso a notas.md é inventar um requisito que o pedido nunca
+# afirma, e um requisito inventado tranca a conclusão para sempre porque não
+# há trabalho nenhum que o possa desbloquear.
+#
+# A primeira tentativa perseguia o separador — cortar a janela no fim da frase.
+# Não fecha nada: o mesmo falso positivo volta com `;`, `,`, `:`, `—`, uma
+# quebra de linha, parênteses, ou só a conjunção "e", todos mais comuns num
+# pedido real do que um ponto final isolado. Enumerar pontuação é enumerar
+# sintomas.
+#
+# O que distingue mesmo os dois casos é a ANEXAÇÃO: uma condição sobre o
+# ficheiro liga-se-lhe directamente ("RELATORIO.md **com** uma linha por
+# problema"), enquanto uma condição sobre outra coisa tem de a nomear primeiro.
+# Daí a regra: entre o nome e a condição só pode existir ligação, e a lista é
+# FECHADA. É isso que a torna robusta — "script", "dashboard", "API", "teste"
+# nunca lá estarão, por mais pontuação que se ponha à volta.
+#
+# O preço são as cláusulas legítimas separadas do nome por texto que não seja
+# ligação: "relatorio.md i.e. com pelo menos 3 linhas", "RELATORIO.md (ver
+# seccao 3.1) com uma linha por bug", "X.md. deve ter uma linha por bug". Dos
+# dois erros só um tem saída — um requisito perdido devolve o comportamento
+# anterior a M35.2, um requisito inventado tranca a task —, por isso falha-se
+# para este lado de propósito.
+_LIGACAO = frozenset("""
+    com contendo contenha contem contém que qual tenha tem ter deve devem
+    devera deverá ser seja sendo estar incluindo inclua inclui e ou de do da
+    dos das em no na nos nas um uma o a os as formatado formatada estruturado
+    estruturada organizado organizada preenchido preenchida
+    with containing contains contain that which has have having including
+    include includes must should shall be of in and or a an the formatted
+    structured organized filled
+""".split())
+_PALAVRA = re.compile(r"[^\W\d_]+")
+# Para a CITAÇÃO, já depois de a condição ter casado: aí não há decisão por
+# tomar e encurtar não pode perder requisito nenhum, só aparar o texto mostrado
+# ao operador.
+_PONTUACAO_FORTE = re.compile(r"[.!?](?=\s|$)")
+_CONJUNCAO_PENDURADA = re.compile(r"[\s,;:]+(?:e|ou|and|or)$", re.I)
+
+
+def _clausula_de_conteudo(texto: str, nome: str) -> str:
+    """A condição estruturada que o pedido impõe ao conteúdo de `nome`, ou "".
+
+    Devolve a primeira: um pedido que repete o ficheiro descreve-o uma vez, e
+    acumular cláusulas de ocorrências diferentes produziria um requisito que
+    nenhuma frase do pedido chega a afirmar."""
+    for m in re.finditer(re.escape(nome), texto):
+        janela = texto[m.end():m.end() + _JANELA_DE_CONTEUDO]
+        outro = _FICHEIRO_NOMEADO.search(janela)
+        if outro:
+            janela = janela[:outro.start()]
+        casos = [r for r in (p.search(janela) for p in _REQUISITO_DE_CONTEUDO) if r]
+        if not casos:
+            continue
+        # só a PRIMEIRA condição da janela, e sem perda: a ligação de qualquer
+        # condição posterior contém esta inteira, por isso se esta não estiver
+        # anexada nenhuma das seguintes está.
+        r = min(casos, key=lambda c: c.start())
+        ligacao = janela[:r.start()]
+        # "escreve RELATORIO.md, mas NÃO precisa de uma linha por problema" tem
+        # a forma toda e diz o contrário. A lista fechada já o apanhava — "mas"
+        # e "precisa" não são ligação —, mas a negação é um alvo de segurança e
+        # não deve depender de ninguém se lembrar disso ao editar `_LIGACAO`.
+        if _NEGACAO.search(ligacao):
+            continue
+        if not all(p.lower() in _LIGACAO for p in _PALAVRA.findall(ligacao)):
+            continue
+        corte = _PONTUACAO_FORTE.search(janela, r.end())
+        if corte:
+            janela = janela[:corte.start()]
+        # cortar no ficheiro seguinte deixa pendurada a conjunção que os ligava
+        # ("..., e"), que fica no texto mostrado ao utilizador
+        return _CONJUNCAO_PENDURADA.sub("", janela.strip(" .,;:\n\t"))[:160]
+    return ""
+
+
+def declared_requirements(texto: str) -> list[dict]:
+    """M35.2: o que o PEDIDO exige que seja VERDADE no fim, deterministicamente.
+
+    Dois tipos, e só os que se reconhecem com segurança:
+
+        deliverable  um ficheiro que o pedido manda criar
+        content      uma condição ESTRUTURADA sobre o conteúdo desse ficheiro
+
+    Um requisito de conteúdo é sempre ancorado num entregável declarado: sem
+    ficheiro nomeado junto de um verbo de criação não sai daqui requisito
+    nenhum. É essa âncora que impede "usa pytest para validar" — um MÉTODO, não
+    uma condição de aceitação — de virar requisito, e mantém o parsing dentro
+    do que se consegue defender linha a linha."""
+    texto = texto or ""
+    out: list[dict] = []
+    for nome in declared_deliverables(texto):
+        out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
+        clausula = _clausula_de_conteudo(texto, nome)
+        if clausula:
+            out.append({"kind": "content", "target": nome, "text": clausula})
+    return out
+
+
+# M35.2 — A VIA DE PROVA DE CADA TIPO DE REQUISITO. Uma entrada aqui é uma
+# afirmação de capacidade: "o sistema sabe decidir isto". `deliverable` tem
+# `check:entregavel:<nome>`, produzido ficheiro a ficheiro por
+# agent/validation.py. `content` não tem entrada nenhuma, e é exactamente por
+# isso que um requisito de conteúdo fica UNCOVERED e impede a conclusão: não
+# por ser mais importante, mas por não haver como o provar.
+#
+# Acrescentar um tipo aqui exige as duas pontas: um produtor de evidência em
+# validation.py e um padrão em verification._classify_criterion que ligue o
+# critério a essa evidência. Sem as duas, `requirement_criterion` devolve "" e
+# o requisito continua, correctamente, por cobrir.
+_PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe"}
+
+
+def requirement_criterion(req: dict) -> str:
+    """O critério que PROVA este requisito, ou "" quando não há via de prova.
+
+    A segunda condição não é defensividade. O molde pode existir e a
+    verificação não saber mapeá-lo — e o inverso é pior: um critério de
+    conteúdo escrito em texto livre casa o padrão genérico de "relatório" em
+    `verification._CRITERION_HINTS` e ficaria dado por provado por QUALQUER
+    artefacto da task. COVERED significa "existe evidência que decide isto",
+    nunca "existe uma frase com a forma certa"."""
+    from .verification import direct_evidence
+    molde = _PROVA_POR_REQUISITO.get(req.get("kind", ""), "")
+    if not molde:
+        return ""
+    criterio = molde.format(alvo=req.get("target", ""))
+    return criterio if direct_evidence(criterio) else ""
+
+
 def establish_goal(task, route) -> dict:
     """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
     USER GOAL (interpretação, com confiança marcada). Determinístico — a
@@ -99,6 +367,29 @@ def establish_goal(task, route) -> dict:
     else:
         st["goal_confidence"] = "UNKNOWN"
     st["success_criteria"] = list(_SUCCESS_CRITERIA_BY_DOMAIN.get(route.intent, _DEFAULT_SUCCESS_CRITERIA))
+    # M35: a tabela por domínio contém critérios que NENHUMA evidência deste
+    # sistema consegue provar — "comportamento pedido funciona", "conteúdo
+    # validado contra o pedido", e o próprio default "execução concluída sem
+    # falhas não corrigidas" não casam com nenhum padrão de
+    # `verification._CRITERION_HINTS`. Enquanto ninguém lia o resultado da
+    # verificação isso era inofensivo. A partir do momento em que o estado
+    # terminal a consulta (runtime._estado_terminal), um critério que o
+    # SISTEMA inventou e nunca poderá provar bloqueava para sempre a conclusão
+    # de tasks que fizeram exactamente o que foi pedido.
+    #
+    # A assimetria é deliberada e é o princípio: um critério DECLARADO pelo
+    # utilizador nunca sai por ser inverificável — fica, e fica INSUFFICIENT,
+    # honestamente. Este filtro aplica-se só ao que o domínio atribuiu, que
+    # ninguém pediu. O que cai fica registado, nunca desaparece em silêncio.
+    from .verification import expected_evidence
+    provaveis, sem_prova = [], []
+    for c in st["success_criteria"]:
+        (provaveis if expected_evidence(c) else sem_prova).append(c)
+    st["success_criteria"] = provaveis
+    st["criteria_dropped"] = [
+        {"criterion": c,
+         "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"}
+        for c in sem_prova]
     # M34.1: o PEDIDO pode declarar que a condição esperada é negativa —
     # "confirma que o teste falha e reporta", "detecta a vulnerabilidade e
     # documenta-a". Os critérios por domínio são positivos por construção, e
@@ -107,6 +398,7 @@ def establish_goal(task, route) -> dict:
     # entregável quebrado. O critério continua a ser VERIFICADO por evidência
     # (agent/verification.py::verify_criterion) — isto só o NOMEIA.
     from .verification import criterion_polarity, direct_evidence, negative_clause
+    declarados: list[str] = []
     polaridade, razao = criterion_polarity(task.request)
     if polaridade == "NEGATIVE":
         # só a CLÁUSULA negativa: nomear o critério com o pedido inteiro faz
@@ -125,7 +417,8 @@ def establish_goal(task, route) -> dict:
             else:
                 mantidos.append(c)
         st["success_criteria"] = mantidos + [criterio]
-        st["criteria_dropped"] = [
+        declarados.append(criterio)          # veio do pedido, não do domínio
+        st["criteria_dropped"] = st.get("criteria_dropped", []) + [
             {"criterion": c, "reason": f"contradiz a polaridade declarada no pedido ({razao})"}
             for c in caidos]
     elif "world:" in direct_evidence(task.request):
@@ -135,9 +428,41 @@ def establish_goal(task, route) -> dict:
         # verificação WORLD_STATE — escrita, testada e documentada — nunca
         # tinha um critério para verificar. Quem decide se o critério se
         # cumpre continua a ser `verify_criterion()`, contra evidência real.
-        st["success_criteria"].append(
-            "estado real observado conforme pedido: "
-            + redact_secrets(task.request.strip())[:160])
+        criterio_mundo = ("estado real observado conforme pedido: "
+                          + redact_secrets(task.request.strip())[:160])
+        st["success_criteria"].append(criterio_mundo)
+        declarados.append(criterio_mundo)    # veio do pedido, não do domínio
+    # M35: ENTREGÁVEIS DECLARADOS. Até aqui os critérios vinham só do DOMÍNIO,
+    # nunca do pedido: um pedido que nomeia "escreve RELATORIO.md" não tinha
+    # forma de o exigir, e a verificação não podia provar o que nunca foi
+    # critério. Isto lê o que o utilizador escreveu, não o que seria bonito
+    # exigir: só entra um ficheiro que o próprio pedido nomeia JUNTO de um
+    # verbo de criação (ver `declared_deliverables`). Nada é inventado.
+    # M35.2: o mesmo parsing, agora a reter também a cláusula de CONTEÚDO que
+    # vinha a seguir ao nome e era descartada. Um requisito sem via de prova
+    # não entra em `success_criteria` — inventar-lhe um critério verificável
+    # era o pior dos dois mundos, porque um critério de conteúdo em texto livre
+    # casa o padrão genérico de "relatório" na verificação e ficaria dado por
+    # provado pela existência de qualquer artefacto. Fica declarado e por
+    # cobrir, que é o que `gate_completion` precisa de saber para não concluir.
+    requisitos = declared_requirements(task.request)
+    for req in requisitos:
+        req["text"] = redact_secrets(req["text"])
+        criterio = requirement_criterion(req)
+        req["criterion"] = criterio
+        req["covered"] = bool(criterio)
+        if criterio and criterio not in st["success_criteria"]:
+            st["success_criteria"].append(criterio)
+            declarados.append(criterio)
+    st["declared_requirements"] = requisitos
+    st["declared_deliverables"] = [r["target"] for r in requisitos
+                                   if r["kind"] == "deliverable"]
+    # M35: quais destes critérios saíram do PEDIDO e quais foram atribuídos
+    # pelo domínio. A distinção é o que permite ao gate de conclusão exigir os
+    # primeiros sem inventar um motivo de fracasso com os segundos
+    # (verification.gate_completion). Sem isto, a única alternativa era tratar
+    # todos por igual, e qualquer das duas formas de o fazer está errada.
+    st["declared_criteria"] = declarados
     # missão M10 Fase 9: pedido AMBÍGUO/UNKNOWN é informação em falta que
     # MATERIALMENTE afecta o resultado — marcado como open_question em vez de
     # perguntado ao utilizador de imediato. Não existe hoje um mecanismo de
@@ -484,7 +809,21 @@ def sync_completion_from_task(task) -> None:
     st = state(task)
     verdict = (task.validation or {}).get("verdict", "")
     if task.status == TaskState.COMPLETED:
-        st["completion_state"] = _VERDICT_TO_COMPLETION.get(verdict, "COMPLETE")
+        # M35: esta função diz-se um espelho ("nunca decide por si"), mas
+        # espelhava o veredicto da VALIDAÇÃO enquanto quem decide o estado
+        # terminal passou a ser a VERIFICAÇÃO. O resultado era voltar a ter a
+        # contradição que M35 existe para eliminar, só que por outra via:
+        # medido na 4ª corrida do piloto, `completion_state=FAILED` com
+        # `task.status=COMPLETED` no mesmo objecto, porque um check de nível
+        # `execution` tinha falhado (verdict FAIL) enquanto os dois critérios
+        # declarados estavam ambos VERIFIED. Espelha-se quem decidiu.
+        from .verification import gate_completion
+        g = gate_completion(task)
+        if g is not None:
+            st["completion_state"] = g["completion_state"]
+            st["verification_reason"] = g["reason"]
+        else:
+            st["completion_state"] = _VERDICT_TO_COMPLETION.get(verdict, "COMPLETE")
         # Nunca COMPLETE em silêncio com ambiguidade/conflito por resolver.
         # Mesma ordem de severidade de assess_uncertainty(): conflito aberto
         # (Fase 15, sem VERIFIER para o resolver com evidência determinística)
@@ -516,6 +855,23 @@ def sync_completion_from_task(task) -> None:
             if v is not None and v["completion_state"] != "COMPLETE":
                 st["completion_state"] = v["completion_state"]
                 st["verification_reason"] = v["reason"]
+    elif task.status == TaskState.INCOMPLETE:
+        # M35: espelha o que a verificação sustenta, sem o promover nem o
+        # despromover. `verification_completion()` já distingue PARTIAL de
+        # UNCERTAIN de CONFLICTING; achatar tudo para um só rótulo aqui
+        # perdia exactamente a informação que INCOMPLETE existe para guardar.
+        #
+        # M35.2: espelha o GATE, não a agregação de todos os critérios. Quem
+        # pôs a task em INCOMPLETE foi o gate, e ele sabe de uma coisa que
+        # `verification_completion` desconhece: requisitos declarados sem via
+        # de prova. Sem isto, uma task bloqueada por um requisito por cobrir
+        # gravava `completion_state="COMPLETE"` com `status=INCOMPLETE` — dois
+        # campos do mesmo objecto a dizer o contrário um do outro.
+        from .verification import gate_completion, verification_completion
+        v = gate_completion(task) or verification_completion(task)
+        st["completion_state"] = v["completion_state"] if v else "UNCERTAIN"
+        if v:
+            st["verification_reason"] = v["reason"]
     elif task.status == TaskState.FAILED:
         st["completion_state"] = "FAILED"
     elif task.status in (TaskState.WAITING_CONFIRMATION, TaskState.PAUSED):

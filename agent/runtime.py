@@ -347,7 +347,7 @@ class AgentRuntime:
                     log.emit("task.failed", reason="validation FAIL",
                              deliverable_broken=True)
                 else:
-                    task.status = TaskState.COMPLETED
+                    task.status = self._estado_terminal(task, log)
         except LLMError as e:
             task.status = TaskState.FAILED
             task.record_error("model", str(e))
@@ -493,7 +493,8 @@ class AgentRuntime:
                        lambda: self._experiment(task, outcome["record"], log))
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
-                            TaskState.PAUSED: "paused"}.get(task.status, "failed"
+                            TaskState.PAUSED: "paused",
+                            TaskState.INCOMPLETE: "incomplete"}.get(task.status, "failed"
                             if task.status == TaskState.FAILED else "checkpoint"),
                  status=task.status.value)
         return task
@@ -1554,6 +1555,49 @@ class AgentRuntime:
                  affected=len(r.get("affected", [])), preserved=len(r.get("preserved", [])),
                  version=r.get("version", 0))
         return None
+
+    def _estado_terminal(self, task: Task, log: EventLog) -> TaskState:
+        """M35: o estado terminal tem de ser COMPATÍVEL com o que a verificação
+        sustenta. Antes desta missão não era: `task.status = COMPLETED` era
+        atribuído sem ler a verificação nenhuma, e uma task com
+        `completion_state=FAILED` gravado no mesmo objecto saía COMPLETED —
+        medido 3 vezes em 3 no piloto M35.
+
+        A regra já existia, aplicada ao campo errado: `sync_completion_from_task`
+        (executive.py) consulta `verification_completion()` e faz o downgrade de
+        `completion_state`. Isto não é um segundo gate nem uma segunda
+        taxonomia: é a MESMA função, lida no ponto onde o estado terminal se
+        decide, em vez de só depois dele, num campo que ninguém consulta.
+
+        Três saídas, e nenhuma delas inventa nada:
+
+            verificação ausente   -> COMPLETED (o caminho pré-M29, intocado)
+            COMPLETE              -> COMPLETED
+            FAILED                -> FAILED     (a verificação REFUTOU o objectivo)
+            PARTIAL/UNCERTAIN/    -> INCOMPLETE (não provado: nem sucesso, nem
+            CONFLICTING              fracasso inventado)
+
+        INSUFFICIENT chega aqui já traduzido para UNCERTAIN por
+        `verification_completion()`, e sai INCOMPLETE — nunca FAILED. A
+        distinção fina (VERIFIED/FAILED/INSUFFICIENT/UNKNOWN/CONFLICTING)
+        continua a viver, intacta, nos resultados por critério de M29; o
+        `task.status` é a projecção grosseira, e a sua única obrigação é não
+        contradizer a fina."""
+        from .verification import gate_completion
+        v = gate_completion(task)
+        if v is None:
+            return TaskState.COMPLETED
+        estado = v["completion_state"]
+        if estado == "COMPLETE":
+            return TaskState.COMPLETED
+        if estado == "FAILED":
+            task.record_error("verification", f"objectivo refutado: {v['reason']}")
+            log.emit("task.failed", reason="verification FAILED",
+                     verified=v["verified"], total=v["total"])
+            return TaskState.FAILED
+        log.emit("task.incomplete", completion_state=estado,
+                 verified=v["verified"], total=v["total"], reason=v["reason"])
+        return TaskState.INCOMPLETE
 
     def _validate(self, task: Task, log: EventLog) -> None:
         task.status = TaskState.VALIDATING

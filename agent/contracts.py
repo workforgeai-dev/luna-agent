@@ -40,12 +40,22 @@ class TaskState(str, Enum):
     PAUSED = "PAUSED"                              # suspensa por pedido; retomável
     VALIDATING = "VALIDATING"
     COMPLETED = "COMPLETED"
+    # M35: a execução acabou, mas o objectivo NÃO ficou provado. Não é sucesso
+    # e não é fracasso — é ausência de prova, e tem de ser dizível. Sem este
+    # estado, um critério que a verificação não consegue provar só podia sair
+    # como COMPLETED (falso sucesso, medido 3 vezes em 3 no piloto M35) ou como
+    # FAILED (fracasso inventado). INCOMPLETE nunca é sinónimo de FAILED: quem
+    # aprende, promove skills ou conta amostras trata-o como "não conclusivo",
+    # e é por isso que os consumidores que testam `== COMPLETED` ou
+    # `in (COMPLETED, FAILED)` o excluem naturalmente.
+    INCOMPLETE = "INCOMPLETE"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
 
     @property
     def terminal(self) -> bool:
-        return self in (TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED)
+        return self in (TaskState.COMPLETED, TaskState.INCOMPLETE,
+                        TaskState.FAILED, TaskState.CANCELLED)
 
 
 class RiskLevel(str, Enum):

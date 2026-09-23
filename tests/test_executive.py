@@ -109,11 +109,25 @@ class TestSuccessCriteria(unittest.TestCase):
         st = establish_goal(t, route)
         self.assertIn("testes automatizados passam", st["success_criteria"])
 
-    def test_unknown_domain_falls_back_to_default_criteria(self):
+    def test_unknown_domain_no_longer_invents_an_unprovable_criterion(self):
+        """M35: este teste exigia o CONTRÁRIO — que um domínio fora da tabela
+        recebesse o critério default e a lista nunca ficasse vazia. Era esse o
+        defeito: o default ("execução concluída sem falhas não corrigidas") não
+        casa com nenhum padrão de `_CRITERION_HINTS`, nunca pode ser provado, e
+        ficava a sustentar uma conclusão que ninguém verificou. Medido 3 vezes
+        em 3 no piloto M35, com `intent=OPS`.
+
+        A lista PODE ficar vazia, e vazia é honesto: significa que o sistema
+        não sabe nomear nenhum critério verificável para este pedido. O que
+        não pode é fingir que tem um."""
         t = _task()
         route = Route(intent="PM", capabilities=["PM"], matched=["prazo"], forced=False)
         st = establish_goal(t, route)
-        self.assertTrue(st["success_criteria"])   # nunca vazio
+        self.assertNotIn("execução concluída sem falhas não corrigidas",
+                         st["success_criteria"])
+        self.assertTrue(any("sem via de prova" in d["reason"]
+                            for d in st.get("criteria_dropped", [])),
+                        "o critério caiu, mas tem de ficar registado que caiu")
 
     def test_each_domain_gets_its_own_criteria_not_shared_mutable_list(self):
         t1, t2 = _task("a"), _task("b")

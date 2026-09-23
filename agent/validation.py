@@ -129,6 +129,30 @@ def validate(task, working_directory: Path) -> Validation:
                      "ok": not unrecovered,
                      "detail": detail})
 
+    # M35: ENTREGÁVEIS DECLARADOS no pedido. É a prova determinística que
+    # faltava: sem ela, "escreve RELATORIO.md" não tinha nenhuma verificação
+    # capaz de o exigir, e a ausência do ficheiro passava despercebida com a
+    # task dada por concluída. Existir e não estar vazio é tudo o que isto
+    # prova — o CONTEÚDO não é validado aqui, e é por isso que o nível é
+    # `content` mas o critério correspondente só afirma existência.
+    from .executive import declared_deliverables
+    raiz = working_directory.resolve()
+    for nome in declared_deliverables(getattr(task, "request", "") or ""):
+        p = working_directory / nome
+        # o ficheiro tem de estar DENTRO do workspace depois de resolvido: um
+        # symlink `RELATORIO.md -> /etc/hostname` existe e não está vazio, e
+        # sem isto provava o entregável sem nada ter sido escrito.
+        try:
+            dentro = p.resolve().is_relative_to(raiz)
+        except OSError:
+            dentro = False
+        existe = dentro and p.is_file() and p.stat().st_size > 0
+        v.checks.append({
+            "check": f"entregavel:{nome}", "level": "content", "ok": existe,
+            "detail": (f"{p.stat().st_size} bytes" if existe
+                       else f"{nome} fora do workspace" if not dentro
+                       else f"{nome} ausente ou vazio no workspace")})
+
     # 2) para código que alterou ficheiros: compilar/testar
     if wrote_files and is_py:
         rc, out = _run(["python3", "-m", "py_compile",

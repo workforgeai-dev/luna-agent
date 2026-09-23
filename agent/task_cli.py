@@ -140,7 +140,12 @@ def main(argv) -> int:
     if args.cmd == "resume":
         t = tm.resume(args.id, _make_confirm(args.yes), _make_progress(args.verbose))
         if not t: print(RED("task não encontrada"), file=sys.stderr); return 1
-        _show(tm, t); return 0 if t.status != TaskState.FAILED else 1
+        # M35: `!= FAILED` dava 0 a uma task INCOMPLETE — verificação que nunca
+        # provou o objectivo a sair como sucesso num `ai task resume X && deploy`.
+        # Mesma leitura de jobs.py: não-terminal é retomável, INCOMPLETE não é sucesso.
+        _show(tm, t)
+        return 0 if t.status in (TaskState.COMPLETED, TaskState.WAITING_CONFIRMATION,
+                                 TaskState.PAUSED) else 1
     if args.cmd == "pause":
         t = tm.pause(args.id)
         if not t: print(RED("task não encontrada"), file=sys.stderr); return 1

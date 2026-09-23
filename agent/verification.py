@@ -534,6 +534,10 @@ def evidence_from_cross_source(sources: list, *, claim: str,
 #   (b) `py_compile` PASS sozinho dava VERIFIED ao critério dos testes, sem
 #       que um único teste tivesse corrido — falso sucesso por fuga de
 #       critério, o erro mais caro que M29 existe para impedir.
+# M35: forma canónica de um critério de entregável declarado, produzida por
+# `executive.establish_goal` a partir de `executive.declared_deliverables`.
+_ENTREGAVEL_DECLARADO = re.compile(r"entreg[áa]vel\s+(\S+)\s+existe", re.I)
+
 _CRITERION_HINTS = (
     (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b", re.I),
      ("check:pytest",), ("check:py_compile",)),
@@ -559,6 +563,16 @@ def _classify_criterion(criterion: str) -> tuple:
     Em cache porque os critérios de sucesso de um domínio repetem-se em todas
     as tasks: sem isto, separar directo de pré-requisito custava três vezes
     mais do que a lista plana que substituiu."""
+    # M35: um entregável declarado no pedido exige evidência DAQUELE ficheiro,
+    # não de um ficheiro qualquer. `_matches()` compara prefixos de origem, e
+    # "artifact:" casaria com qualquer artefacto registado na task — um
+    # critério "RELATORIO.md existe" ficaria VERIFIED por causa de um
+    # estatistica.py escrito a meio. O prefixo é por isso o nome do próprio
+    # check (`check:entregavel:<nome>`), que agent/validation.py produz por
+    # entregável. Não é uma taxonomia nova: é o mesmo `check:` de sempre.
+    m = _ENTREGAVEL_DECLARADO.search(criterion)
+    if m:
+        return ((f"check:entregavel:{m.group(1)}",), ())
     directos, prereq = [], []
     for padrao, d, p in _CRITERION_HINTS:
         if padrao.search(criterion):
@@ -601,7 +615,23 @@ def expected_evidence(criterion: str) -> list[str]:
 # um verificador prova o conteúdo; observar o mundo prova estado real.
 _PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
                    "claim:": "DETERMINISTIC", "cross:": "CROSS_CHECK",
-                   "world:": "WORLD"}
+                   "world:": "WORLD",
+                   # M35: A EXISTÊNCIA DE UM FICHEIRO É STRUCTURAL, NÃO
+                   # DETERMINISTIC. O método de prova é determinístico (o
+                   # ficheiro está lá ou não está), mas o que a proposição
+                   # PODE provar é existência, nunca correcção — exactamente
+                   # a mesma leitura que `artifact:` já tinha, e pela mesma
+                   # razão ("existir não prova correcção semântica",
+                   # evidence_from_artifact).
+                   #
+                   # Isto não abre excepção nenhuma à independência: a regra
+                   # de M29 já só exige caminho independente a critérios cujo
+                   # tecto chega a DETERMINISTIC (ver `precisa_ind` em
+                   # verify_criterion). Pôr a existência de um entregável no
+                   # escalão determinístico foi um erro de classificação
+                   # meu, e tornava HIGH estruturalmente inatingível: um
+                   # ficheiro tem uma origem só, por mais leitores que tenha.
+                   "check:entregavel:": "STRUCTURAL"}
 
 
 def attainable_level(criterion: str) -> str:
@@ -619,15 +649,44 @@ def attainable_level(criterion: str) -> str:
     tectos = []
     for p in esperado:
         # `p` pode ser mais específico do que a família ("check:pytest" dentro
-        # de "check:"), por isso o tecto é o da família que o contém
-        familia = next((f for f in _PREFIX_CEILING if p.startswith(f)), "")
+        # de "check:"), por isso o tecto é o da família que o contém.
+        # A família tem de ser a MAIS ESPECÍFICA que corresponde: com `next()`
+        # sobre a ordem de inserção, "check:entregavel:x" parava em "check:"
+        # e a entrada específica nunca era alcançada.
+        familia = max((f for f in _PREFIX_CEILING if p.startswith(f)),
+                      key=len, default="")
         tectos.append(_LEVEL_RANK[_PREFIX_CEILING.get(familia, "EXECUTED")])
     return LEVEL[max(tectos)]
 
 
+# M35: um prefixo que já nomeia o recurso INTEIRO tem de casar na fronteira.
+# `check:entregavel:RELATORIO.md` é prefixo de `check:entregavel:RELATORIO.md.bak`,
+# e sem isto um ficheiro de backup provava o entregável — falsa correspondência
+# de caminho. As famílias genéricas continuam a casar por prefixo, que é
+# exactamente o que querem dizer: `check:media` cobre "check:media produzido: x".
+_ORIGEM_EXACTA = ("check:entregavel:",)
+
+
 def _matches(evidence: dict, prefixos: list) -> bool:
     origem = evidence.get("origin", "")
-    return any(origem.startswith(p) for p in prefixos)
+    especifica = origem.startswith(_ORIGEM_EXACTA)
+    for p in prefixos:
+        if p.startswith(_ORIGEM_EXACTA):
+            # `#` separa sub-observações da MESMA origem (ver `_origin_root`)
+            if origem == p or origem.startswith(p + "#"):
+                return True
+        elif especifica:
+            # a evidência nomeia UM ficheiro; só um critério que nomeie o mesmo
+            # ficheiro é provado por ela. Sem isto, `check:entregavel:X` casava
+            # com a família genérica `check:` e a existência de um ficheiro
+            # verificava "cálculo/validação de dados confirmado" (domínio DATA)
+            # sem ninguém ter lido o que lá estava dentro. Pior: contava como
+            # segunda raiz de origem ao lado de `artifact:<id>` do MESMO
+            # ficheiro, que é falsa independência com outro nome.
+            continue
+        elif origem.startswith(p):
+            return True
+    return False
 
 
 def map_criterion(criterion: str, evidence: list) -> dict:
@@ -1256,18 +1315,118 @@ def verification_completion(task) -> Optional[dict]:
     resultados = list(st["results"].values())
     if not resultados:
         return None
+    return _agregar_completion(resultados)
+
+
+_COMPLETION_POR_ESTADO = {"VERIFIED": "COMPLETE", "PARTIAL": "PARTIAL",
+                          "FAILED": "FAILED", "CONFLICTING": "CONFLICTING",
+                          "STALE": "UNCERTAIN", "INSUFFICIENT": "UNCERTAIN",
+                          "UNAVAILABLE": "UNCERTAIN"}
+
+
+def _agregar_completion(resultados: list) -> Optional[dict]:
+    """A agregação de sempre, extraída para ter UM só sítio onde existe.
+
+    `verification_completion()` aplica-a a todos os resultados;
+    `gate_completion()` aplica-a ao subconjunto relevante. A regra de
+    agregação é a mesma nos dois — o que muda é a amostra, nunca a semântica."""
+    if not resultados:
+        return None
     pior = min(resultados, key=lambda r: _STATUS_SEVERITY.get(r["status"], 9))
     verificados = sum(1 for r in resultados if r["status"] == "VERIFIED")
-    agregado = {"VERIFIED": "COMPLETE", "PARTIAL": "PARTIAL", "FAILED": "FAILED",
-                "CONFLICTING": "CONFLICTING", "STALE": "UNCERTAIN",
-                "INSUFFICIENT": "UNCERTAIN", "UNAVAILABLE": "UNCERTAIN"}
-    estado = agregado.get(pior["status"], "UNCERTAIN")
+    estado = _COMPLETION_POR_ESTADO.get(pior["status"], "UNCERTAIN")
     if estado == "COMPLETE" and verificados < len(resultados):
         estado = "PARTIAL"
     return {"completion_state": estado, "verified": verificados,
             "total": len(resultados),
             "reason": f"{verificados}/{len(resultados)} critérios verificados; "
                       f"pior estado {pior['status']}: {pior['reason']}"[:240]}
+
+
+def uncovered_requirements(task) -> list[dict]:
+    """M35.2: os requisitos que o pedido declara e que nada consegue provar.
+
+    Lê-se do estado executivo, ao lado de `declared_criteria` e pela mesma via,
+    para não existirem duas representações do mesmo facto nem um import novo
+    entre executive e verification. Quem decide a cobertura é
+    `executive.requirement_criterion`, no momento em que o objectivo é
+    estabelecido; aqui só se conta quem ficou de fora."""
+    ctx = getattr(task, "context", None) or {}
+    declarados = (ctx.get("executive") or {}).get("declared_requirements") or []
+    return [r for r in declarados if isinstance(r, dict) and not r.get("covered")]
+
+
+def _razao_por_cobrir(por_cobrir: list) -> str:
+    alvos = ", ".join(f"{r.get('kind') or '?'}:{r.get('target') or '?'}"
+                      for r in por_cobrir[:4])
+    return (f"{len(por_cobrir)} requisito(s) do pedido sem via de prova "
+            f"conhecida ({alvos})")[:200]
+
+
+def _bloqueio_por_cobertura(por_cobrir: list) -> dict:
+    """UNCERTAIN, não FAILED: nada foi refutado, só não foi provado.
+
+    `total=0` é literal e não um valor em falta — não existe critério nenhum a
+    contar, e é precisamente esse o problema que se está a reportar."""
+    return {"completion_state": "UNCERTAIN", "verified": 0, "total": 0,
+            "reason": _razao_por_cobrir(por_cobrir)}
+
+
+def gate_completion(task) -> Optional[dict]:
+    """M35: o que a verificação sustenta sobre os critérios RELEVANTES para
+    decidir o estado terminal. Não é um segundo gate nem uma segunda
+    taxonomia: são os MESMOS resultados por critério, a MESMA agregação, sobre
+    um subconjunto declarado.
+
+    Relevante é:
+
+      1. todo o critério DECLARADO pelo pedido (entregáveis nomeados,
+         polaridade negativa declarada, estado do mundo pedido). Estes contam
+         sempre, inclusive quando ficam INSUFFICIENT — é o caso
+         "declared + unprovable" e a resposta honesta é não concluir.
+      2. qualquer critério, mesmo atribuído pelo domínio, cuja verificação o
+         REFUTOU (FAILED) ou encontrou evidência contraditória (CONFLICTING).
+         Uma refutação nunca se ignora por o critério não ter sido pedido.
+
+    O que fica de fora é só isto: um critério que o SISTEMA inventou e sobre o
+    qual não conseguiu reunir evidência nenhuma. Bloquear a conclusão com base
+    nele seria inventar um motivo de fracasso — o espelho exacto do defeito que
+    M35 encontrou, e igualmente desonesto.
+
+    M35.2 acrescenta a terceira fonte de bloqueio, que não vem dos resultados
+    mas da AUSÊNCIA deles: um requisito que o pedido declara e que nenhum
+    critério consegue provar. Um critério INSUFFICIENT já bloqueava; um
+    requisito que nunca chegou a ser critério era, até aqui, indistinguível de
+    um requisito inexistente. É a mesma honestidade aplicada um nível acima."""
+    por_cobrir = uncovered_requirements(task)
+    st = state_if_any(task)
+    if not st or not st["results"]:
+        # Sem verificação nenhuma, `None` significa "nada a opor" e o runtime
+        # conclui. Com requisitos por cobrir há muito a opor, e o silêncio
+        # seria o falso sucesso de novo.
+        return _bloqueio_por_cobertura(por_cobrir) if por_cobrir else None
+    ctx = getattr(task, "context", None) or {}
+    declarados = set(((ctx.get("executive") or {}).get("declared_criteria") or []))
+    relevantes = [r for r in st["results"].values()
+                  if r.get("criterion") in declarados
+                  or r.get("status") in ("FAILED", "CONFLICTING")]
+    ag = _agregar_completion(relevantes)
+    if not por_cobrir:
+        return ag
+    if ag is None:
+        ag = _bloqueio_por_cobertura(por_cobrir)
+    else:
+        # Só se rebaixa COMPLETE, e só para UNCERTAIN. FAILED e CONFLICTING
+        # ficam como estão: uma refutação é informação mais forte do que uma
+        # lacuna, e trocá-la por "não sei" perdia a razão real. Nada aqui
+        # promove estado nenhum — a cobertura só tira, nunca dá.
+        if ag["completion_state"] == "COMPLETE":
+            ag["completion_state"] = "UNCERTAIN"
+        ag["reason"] = f"{ag['reason']}; {_razao_por_cobrir(por_cobrir)}"[:240]
+    ag["uncovered_requirements"] = [
+        {"kind": r.get("kind", ""), "target": r.get("target", ""),
+         "text": str(r.get("text", ""))[:160]} for r in por_cobrir]
+    return ag
 
 
 def verification_outcome(task) -> Optional[str]:
