@@ -517,8 +517,58 @@ Os 21 testes cobrem:
 - `state_root` diferentes não se serializam entre si;
 - `delete` de uma directoria não serializa com escritas a ficheiros dentro dela (a chave é o caminho exacto);
 - a compensação calcula a chave a partir de `step.args` persistidos. Se o `path` tiver sido redigido, o alvo não bate certo e a compensação corre sem lock;
-- uma confirmação interactiva (`confirm`) corre com o alvo trancado, pelo que outro escritor do mesmo alvo espera pelo humano;
+- ~~uma confirmação interactiva (`confirm`) corre com o alvo trancado~~ (fechado em M37.3);
 - worker_lost continua a fechar passos RUNNING com `effect` UNKNOWN (não reclassifica por identidade); só a compensação em voo é reconciliada por observação.
+
+## M37.3 · confirmação interactiva fora do lock do alvo (FECHADO 2026-09-23, commit `fix: release effect lock before interactive confirmation`)
+
+**Invariante.** Nenhuma espera por um humano (`confirm`, incluindo `ConfirmationDeferred`)
+acontece com o `effect_lock` de um alvo detido. Ordem em `AgentRuntime._execute`:
+1. `rehearse(locked=False)`: classificação + simulação sem lock. Serve só para não pedir
+   confirmação de um passo que a simulação já recusa (não tranca, não pergunta);
+2. `policy.decide` e, se CONFIRM, `confirm` sem lock. Recusa/DENY/adiamento: nenhum lock,
+   nenhuma `prepare_transaction`, `step.transaction` vazio;
+3. aprovado: `effect_lock` do alvo, e `rehearse(locked=True)` recalcula a simulação e a
+   classificação. A autoritativa é esta: os eventos `simulation.performed/blocked` levam `locked`;
+4. `prepare_transaction` sob o lock (o `previous_content_hash`/`previous_sha256` é o do
+   estado que vai ser mutado, mesmo que outro escritor tenha mexido durante a confirmação);
+5. RUNNING persistido, `spec.run`, `mark_committed`, soltar o lock;
+6. simulação recusada sob lock: `target_lock.close()` antes de `_on_step_failure`.
+
+`TeamCoordinator._run_role`: policy + confirmação só sob `self._lock` (continua a haver
+um único `pending_confirmation` de cada vez), sem lock de alvo. Depois
+`effect_lock` → `self._lock` (ordem M37.2 inalterada), e aí o `n` é **renumerado**
+(`n = step.n = len(task.steps) + 1`) porque outro papel pode ter gravado passos durante a
+confirmação. O `n` de `tool.requested`/`pending_confirmation` é provisório.
+
+A compensação (`simulation.rollback_transaction`) segue a mesma regra: kwarg novo
+`target_lock` (fábrica de context manager), tomado só depois da confirmação da
+compensação. `_on_step_failure` passa-lhe o mesmo `effect_lock`. Chamadores sem o kwarg
+ficam como estavam (sem lock).
+
+**Evidência** (`tests/test_m37_3_confirm_lock.py`, 12 testes, 10 falham no código M37.2):
+- runtime e equipa: confirmação lenta (1,5 s) com o alvo livre para outra thread; na
+  equipa, o segundo papel no mesmo alvo espera na camada de cima (`self._lock`) e os
+  dois passos acabam DONE com hashes encadeados;
+- recusa e adiamento: zero aquisições do lock (espião no `effect_lock` do módulo), sem transacção;
+- o alvo muda durante a confirmação: `previous_content_hash` = hash do conteúdo mudado,
+  e `prepare_transaction` corre com o alvo trancado (verificado por outra thread);
+- simulação aprova sem lock e recusa sob lock: FAILED, sem transacção, recuperação com o alvo livre;
+- simulação recusada antes da confirmação: não pergunta, não tranca;
+- compensação com CONFIRM: alvo livre durante a confirmação, reposição feita;
+- equipa: alvos diferentes, ambos confirmados, entram em `run()` ao mesmo tempo (barreira).
+
+M37.2+M37.3: 33 passed, 3 execuções seguidas estáveis. Suite completa: 3186 passed, 20 skipped, 1 failed (test_mcp::test_19b apanha o `sleep 120` na linha de comando da própria sessão do supervisor; não é regressão). Verifier: sem bloqueadores. Limitação extra: passos confirmáveis emitem simulation.performed duas vezes (locked=False antes da confirmação, locked=True depois); distinguíveis pelo campo `locked`.
+
+**Limitações reais:**
+- na equipa, a confirmação de um papel segura `self._lock`, por isso qualquer outro papel
+  (mesmo de outro alvo) que chegue à policy espera pelo humano. Era já assim antes (é a
+  semântica de um `pending_confirmation`), agora sem prender o alvo;
+- um papel B que já tenha o alvo e espere `self._lock` durante a confirmação de A segura o
+  alvo nesse intervalo (espera indirecta de terceiros no mesmo alvo); não há deadlock, porque
+  A não segura `self._lock` quando pede o alvo;
+- o que o humano aprova é a acção (tool+args), não o estado: se o alvo mudar durante a
+  confirmação, a escrita avança sobre o estado novo (a transacção regista-o correctamente).
 
 ## M36.1 · W1/W6 da auditoria (FECHADO 2026-09-23, commit `fix: close verification criteria and node failure gaps`)
 

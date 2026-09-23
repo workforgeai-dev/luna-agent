@@ -947,11 +947,10 @@ class AgentRuntime:
             # spec.run() quando a própria simulação falha (nunca um "tentar
             # e ver").
             from . import simulation as sim
-            # M37.2 (CE-1): classificação, transacção, efeito e commit sob o lock
-            # do alvo resolvido: nenhum outro escritor interno prepara a partir do
-            # mesmo estado anterior. Tools não mutantes não trancam nada.
-            with ExitStack() as target_lock:
-                target_lock.enter_context(effect_lock(effect_lock_dir(self.config), tool_name, args, tctx))
+
+            def rehearse(locked: bool):
+                """Classificação + simulação. Devolve (txn_cls, simulation_result) ou
+                None quando a simulação recusou o passo (bookkeeping já feito)."""
                 eff = sim.effect_class(spec, args)
                 txn_cls = sim.classify_transaction(spec, args, tctx)
                 rehearsal = sim.decide_rehearsal(
@@ -963,7 +962,7 @@ class AgentRuntime:
                     step.simulation = simulation_result.to_dict()
                     log.emit("simulation.performed", n=n, tool=tool_name, ok=simulation_result.ok,
                              unsupported=simulation_result.unsupported, reversibility=txn_cls.value,
-                             confidence=simulation_result.confidence)
+                             confidence=simulation_result.confidence, locked=locked)
                     if not simulation_result.ok:
                         failure_class = sim.classify_execution_failure(simulation_result)
                         step.status = StepStatus.FAILED
@@ -971,23 +970,26 @@ class AgentRuntime:
                         step.error = (f"[{failure_class}] " +
                                      ("; ".join(simulation_result.warnings) or "simulação recusou o passo"))[:2000]
                         log.emit("simulation.blocked", n=n, tool=tool_name, failure_class=failure_class,
-                                 reason=step.error[:200])
+                                 reason=step.error[:200], locked=locked)
                         task.steps.append(step); history.append(self._hist(step))
                         execctl.record_step_outcome(task, step)
                         from . import failure_intelligence as fi
                         fi.resolve_pending_repair_verification(task, step)
-                        # nada foi executado: soltar o alvo antes da recuperação,
-                        # que pode replanear (LLM) ou sondar sem prazo.
-                        target_lock.close()
-                        self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
-                        self.store.save(task)
-                        continue
-                elif rehearsal == sim.REHEARSAL_UNSUPPORTED:
+                        return None
+                elif rehearsal == sim.REHEARSAL_UNSUPPORTED and not locked:
                     log.emit("simulation.unsupported", n=n, tool=tool_name, effect=eff.value)
-                if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
-                    step.transaction = sim.prepare_transaction(
-                        step, simulation_result or sim.SimulationResult(operation=tool_name), txn_cls,
-                        spec=spec, args=args, ctx=tctx)
+                return txn_cls, simulation_result
+
+            # M37.3: policy e confirmação correm SEM o lock do alvo (um humano
+            # nunca segura o alvo de outro escritor). A simulação corre primeiro
+            # sem lock só para não pedir confirmação de um passo já recusado; a
+            # autoritativa é recalculada sob o lock (M37.2, CE-1), junto com a
+            # transacção, o efeito e o commit. Tools não mutantes não trancam nada.
+            with ExitStack() as target_lock:
+                if rehearse(locked=False) is None:
+                    self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
+                    self.store.save(task)
+                    continue
 
                 decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
                                               task=task)
@@ -1049,6 +1051,24 @@ class AgentRuntime:
                         log.emit("mcp.tool_confirmed", mcp_id=spec.mcp_id, tool=tool_name)
                 elif spec.mcp_id:
                     log.emit("mcp.tool_allowed", mcp_id=spec.mcp_id, tool=tool_name)
+
+                # M37.3: só agora, aprovado, se tranca o alvo. O estado pode ter
+                # mudado durante a confirmação: simulação e `previous_content_hash`
+                # são recalculados sob o lock, sobre o estado que vai ser mutado.
+                target_lock.enter_context(effect_lock(effect_lock_dir(self.config), tool_name, args, tctx))
+                rehearsed = rehearse(locked=True)
+                if rehearsed is None:
+                    # nada foi executado: soltar o alvo antes da recuperação,
+                    # que pode replanear (LLM) ou sondar sem prazo.
+                    target_lock.close()
+                    self._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
+                    self.store.save(task)
+                    continue
+                txn_cls, simulation_result = rehearsed
+                if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                    step.transaction = sim.prepare_transaction(
+                        step, simulation_result or sim.SimulationResult(operation=tool_name), txn_cls,
+                        spec=spec, args=args, ctx=tctx)
 
                 # executar
                 # missão M36.3a (write-ahead): o passo entra no estado PERSISTIDO
@@ -1568,12 +1588,14 @@ class AgentRuntime:
         elif outcome.get("strategy") == "APPLY_COMPENSATION":
             from . import simulation as sim
             # M37.2: a compensação é um efeito mutante no mesmo alvo; mesmo lock
-            # (reentrante na thread que já o detém).
-            with effect_lock(effect_lock_dir(self.config), step.tool or "", step.args or {}, tctx):
-                result = sim.rollback_transaction(
-                    step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
-                    wd=tctx.working_directory, task=task, confirm=self.confirm,
-                    persist=lambda: self.store.save(task))
+            # (reentrante na thread que já o detém). M37.3: tomado só depois da
+            # eventual confirmação, dentro de rollback_transaction.
+            result = sim.rollback_transaction(
+                step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
+                wd=tctx.working_directory, task=task, confirm=self.confirm,
+                persist=lambda: self.store.save(task),
+                target_lock=lambda: effect_lock(effect_lock_dir(self.config), step.tool or "",
+                                                step.args or {}, tctx))
             log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),
                      rollback_state=(step.transaction.get("rollback") or {}).get("status", ""),
                      reason=result.get("reason", "")[:200])

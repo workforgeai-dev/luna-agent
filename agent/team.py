@@ -377,63 +377,70 @@ class TeamCoordinator:
             spec = self.rt.registry.get(tool_name)
             tctx = ToolContext(wd, self.rt.config.tool_timeout)
             from . import simulation as sim
+            # M37.3: policy e confirmação só sob `self._lock` (uma confirmação de
+            # cada vez), NUNCA sob o lock do alvo: um humano a decidir não segura
+            # o alvo de outro papel. `n` aqui é provisório.
+            with self._lock:
+                n = len(task.steps) + 1
+                step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
+                           tool=tool_name, args=safe_args)
+                if spec is None:
+                    step.status = StepStatus.FAILED
+                    step.ok = False
+                    step.error = f"tool desconhecida: {tool_name}"
+                    task.steps.append(step)
+                    history.append(self.rt._hist(step))
+                    self.rt.store.save(task)
+                    continue
+                decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
+                step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
+                log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
+                         decision=decision.decision.value, team_role=role)
+                self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                                 decision=decision.decision.value, thought=step.description,
+                                 team_role=role)
+                if decision.decision == Decision.DENY:
+                    step.status, step.ok = StepStatus.BLOCKED, False
+                    step.error = "negado pela policy: " + decision.reason
+                    task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
+                    continue
+                if decision.decision == Decision.CONFIRM:
+                    # MESMA semântica do caminho single-agent (_execute()): sem TTY/
+                    # background, ConfirmationDeferred é apanhada AQUI (não propaga
+                    # para fora do papel) — a task fica WAITING_CONFIRMATION e
+                    # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
+                    # A chamada a self.rt.confirm() bloqueia DENTRO de `self._lock` (mas
+                    # fora de qualquer lock de alvo) — serializa de propósito outros
+                    # papéis a pedir confirmação ao mesmo tempo (evita prompts
+                    # intercalados no mesmo terminal).
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.pending_confirmation = {
+                        "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                        "reason": decision.reason,
+                        "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
+                    self.rt.store.save(task)
+                    try:
+                        approved = self.rt.confirm(step, decision)
+                    except ConfirmationDeferred:
+                        task.current_step = n - 1
+                        log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
+                        self.rt.store.save(task)
+                        return history, False, False   # não é cancel; o chamador vê status WAITING_CONFIRMATION
+                    task.pending_confirmation = None
+                    task.status = TaskState.RUNNING
+                    if not approved:
+                        step.status, step.ok = StepStatus.SKIPPED, False
+                        step.error = "não confirmado pelo utilizador"
+                        task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
+                        continue
             # M37.2 (CE-1): lock do alvo ANTES de `self._lock` (ordem fixa, sem
             # deadlock) e mantido até ao commit: dois papéis no mesmo alvo nunca
             # preparam a partir do mesmo `previous_sha256`. Alvos diferentes não
-            # se esperam.
+            # se esperam. M37.3: só depois da aprovação.
             with effect_lock(effect_lock_dir(self.rt.config), tool_name, args, tctx):
                 with self._lock:
-                    n = len(task.steps) + 1
-                    step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
-                               tool=tool_name, args=safe_args)
-                    if spec is None:
-                        step.status = StepStatus.FAILED
-                        step.ok = False
-                        step.error = f"tool desconhecida: {tool_name}"
-                        task.steps.append(step)
-                        history.append(self.rt._hist(step))
-                        self.rt.store.save(task)
-                        continue
-                    decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
-                    step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
-                    log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
-                             decision=decision.decision.value, team_role=role)
-                    self.rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
-                                     decision=decision.decision.value, thought=step.description,
-                                     team_role=role)
-                    if decision.decision == Decision.DENY:
-                        step.status, step.ok = StepStatus.BLOCKED, False
-                        step.error = "negado pela policy: " + decision.reason
-                        task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
-                        continue
-                    if decision.decision == Decision.CONFIRM:
-                        # MESMA semântica do caminho single-agent (_execute()): sem TTY/
-                        # background, ConfirmationDeferred é apanhada AQUI (não propaga
-                        # para fora do papel) — a task fica WAITING_CONFIRMATION e
-                        # sobrevive; `ai job approve <id>` retoma depois (missão M7 intacta).
-                        # A chamada a self.rt.confirm() bloqueia DENTRO do lock — serializa
-                        # de propósito outros papéis a pedir confirmação ao mesmo tempo
-                        # (evita prompts intercalados no mesmo terminal).
-                        task.status = TaskState.WAITING_CONFIRMATION
-                        task.pending_confirmation = {
-                            "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                            "reason": decision.reason,
-                            "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
-                        self.rt.store.save(task)
-                        try:
-                            approved = self.rt.confirm(step, decision)
-                        except ConfirmationDeferred:
-                            task.current_step = n - 1
-                            log.emit("task.confirmation_deferred", n=n, tool=tool_name, team_role=role)
-                            self.rt.store.save(task)
-                            return history, False, False   # não é cancel; o chamador vê status WAITING_CONFIRMATION
-                        task.pending_confirmation = None
-                        task.status = TaskState.RUNNING
-                        if not approved:
-                            step.status, step.ok = StepStatus.SKIPPED, False
-                            step.error = "não confirmado pelo utilizador"
-                            task.steps.append(step); history.append(self.rt._hist(step)); self.rt.store.save(task)
-                            continue
+                    # outro papel pode ter gravado passos entre soltar self._lock e adquirir o alvo
+                    n = step.n = len(task.steps) + 1
                     # reserva o slot ANTES de largar o lock: nenhum outro papel pode
                     # reutilizar este `n` enquanto a tool (potencialmente lenta) corre.
                     #

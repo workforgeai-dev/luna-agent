@@ -24,6 +24,7 @@ import hashlib
 import locale
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -567,7 +568,7 @@ def _classify_write_by_identity(args: dict, txn: dict, post: dict, detalhe: str,
 
 
 def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm,
-                         persist=None) -> dict:
+                         persist=None, target_lock=None) -> dict:
     """Rollback REAL, nunca automático: passa outra vez por PolicyEngine
     (a MESMA autoridade de qualquer tool call), nunca fabrica sucesso.
     Devolve {"rolled_back": bool, "reason": str, "detail": str}.
@@ -622,20 +623,23 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
         approved = confirm(step, PolicyResult(decision.decision, decision.risk, decision.reason))
         if not approved:
             return {"rolled_back": False, "reason": "rollback não confirmado pelo utilizador", "detail": ""}
-    step.transaction["rollback"] = {"status": ROLLBACK_RUNNING, "tool": comp_spec.name,
-                                    "expected": esperado, "started_at": round(time.time(), 3)}
-    step.transaction["rollback_status"] = "pending"
-    if persist:
-        persist()                      # write-ahead: a intenção sobrevive ao SIGKILL
-    ok, out, err = comp_spec.run(comp_args, tctx)
-    observado, detalhe = _observe_expected(esperado, path, tctx)
-    if observado:
-        estado, verified_by = ROLLBACK_CONFIRMED, "observed_state"
-    else:
-        estado, verified_by = (ROLLBACK_UNVERIFIED if ok else ROLLBACK_FAILED), ""
-    _close_rollback(step, estado, verified_by, detalhe)
-    if persist:
-        persist()
+    # M37.3: `target_lock` (o effect lock do alvo) só entra depois da
+    # confirmação: um humano nunca segura o alvo de outro escritor.
+    with (target_lock() if target_lock else nullcontext()):
+        step.transaction["rollback"] = {"status": ROLLBACK_RUNNING, "tool": comp_spec.name,
+                                        "expected": esperado, "started_at": round(time.time(), 3)}
+        step.transaction["rollback_status"] = "pending"
+        if persist:
+            persist()                      # write-ahead: a intenção sobrevive ao SIGKILL
+        ok, out, err = comp_spec.run(comp_args, tctx)
+        observado, detalhe = _observe_expected(esperado, path, tctx)
+        if observado:
+            estado, verified_by = ROLLBACK_CONFIRMED, "observed_state"
+        else:
+            estado, verified_by = (ROLLBACK_UNVERIFIED if ok else ROLLBACK_FAILED), ""
+        _close_rollback(step, estado, verified_by, detalhe)
+        if persist:
+            persist()
     motivo = "" if observado else redact_secrets(
         (err if not ok else f"compensação sem prova: {detalhe}")[:200])
     return {"rolled_back": observado, "reason": motivo, "detail": redact_secrets(out[:200])}
