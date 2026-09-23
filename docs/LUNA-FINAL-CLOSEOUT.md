@@ -178,10 +178,12 @@ Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
   FS que recuse fsync de directório (EINVAL/ENOTSUP) degrada para
   durabilidade de processo com aviso `DurabilityUnavailable` e
   `TaskStore.dir_durable = False`. Testes: `tests/test_ce4_durable_save.py`.
-- **CE-5, falha de verificação de transacção em equipa sem evento.** Quando
-  `mark_committed()` devolve `verification.ok=False` no caminho de equipa, o
-  sinal fica no estado (e `revalidate_before_resume()` apanha-o), mas não é
-  emitido `transaction.verification_failed` no event log.
+- **CE-5, corrigido.** O caminho de equipa emite agora
+  `transaction.verification_failed` quando `mark_committed()` deixa
+  `verification.ok=False` numa tool que devolveu ok: um evento por passo, com
+  `n`, `tool` e `detail` redigido e limitado a 200, paridade exacta com o
+  single-agent. Estado da task, rollback, política e conclusão inalterados.
+  Testes: `tests/test_ce5_team_verification_event.py`.
 
 Também fora do âmbito de M36.3a: `simulation.py::rollback_transaction` executa
 a compensação (`comp_spec.run()`) sem Step próprio, fora do ledger.
@@ -269,7 +271,7 @@ explícita, não um bug report:
   portão de orçamento antes de qualquer mutação.
 - Via de prova de conteúdo limitada a `min_lines`, `min_sections`,
   `has_section`; as três classes UNPROVABLE da secção 8 continuam UNPROVABLE.
-- CE-1, CE-2, CE-3 e CE-5 e as limitações de M36.3c como fronteiras aceites;
-  CE-4 (fsync) fechado depois do ciclo. Resolver CE-1 (lock por ficheiro) é
+- CE-1, CE-2, CE-3 e as limitações de M36.3c como fronteiras aceites;
+  CE-4 (fsync) e CE-5 (evento de verificação em equipa) fechados depois do ciclo. Resolver CE-1 (lock por ficheiro) é
   trabalho novo, não correcção deste ciclo.
 - Qdrant e UM790 opcionais, com degradação controlada do RAG.

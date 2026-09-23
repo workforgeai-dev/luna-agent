@@ -472,6 +472,11 @@ class TeamCoordinator:
                 # declarava obsoleto um passo de equipa que terminou bem.
                 if step.transaction:
                     sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
+                    # CE-5: mesmo evento e mesma condição de `_execute()`.
+                    verification = step.transaction.get("verification") or {}
+                    if ok and not verification.get("ok", True):
+                        log.emit("transaction.verification_failed", n=n, tool=tool_name,
+                                 detail=redact_secrets(str(verification.get("detail", "")))[:200])
                 task.current_step = len(task.steps)
                 history.append(self.rt._hist(step))
                 self.rt.store.save(task)

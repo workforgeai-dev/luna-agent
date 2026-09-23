@@ -214,9 +214,12 @@ fronteira:
    propaga (nunca se reporta gravação durável falsa); só EINVAL/ENOTSUP no
    fsync do directório degrada, com aviso `DurabilityUnavailable` único e
    `TaskStore.dir_durable = False`. Testes: `tests/test_ce4_durable_save.py`.
-5. O caminho de equipa não emite `transaction.verification_failed` quando
-   `mark_committed()` devolve `verification.ok=False`. O sinal fica no estado e
-   `revalidate_before_resume()` apanha-o; falta só no event log.
+5. ~~Equipa sem `transaction.verification_failed`~~ **Corrigido (CE-5).**
+   `TeamCoordinator._run_role()` emite o evento logo após `mark_committed()`,
+   com a mesma condição (`ok` e `verification.ok=False`) e os mesmos campos
+   (`n`, `tool`, `detail` redigido e cortado a 200) de `_execute()`. Só
+   observabilidade: estado, rollback, política e conclusão inalterados.
+   Testes: `tests/test_ce5_team_verification_event.py`.
 
 **Isto é contexto, não prova.** O history tem um único consumidor,
 `next_action()`. Não entra em `gather_evidence`, não cria verification results,
