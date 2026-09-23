@@ -37,3 +37,41 @@ def test_process_snapshot_unknown_pid():
     stat, args = mod.process_snapshot(999999999)
     assert stat == ""
     assert args == ""
+
+
+def test_missing_session_triggers_recovery_instead_of_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    starts = []
+    checkpoints = iter([None, {"phase": "phase-loss", "status": "DONE"}])
+    agents = iter([None, {"id": "recovered", "pid": None, "status": "busy"}])
+
+    monkeypatch.setattr(mod, "start_claude", lambda prompt, *, name, phase: starts.append((name, phase)) or ("initial" if len(starts) == 1 else "recovered"))
+    monkeypatch.setattr(mod, "agents", lambda: [])
+    monkeypatch.setattr(mod, "find_agent", lambda sid: next(agents))
+    monkeypatch.setattr(mod, "read_checkpoint", lambda phase, kind="done": next(checkpoints) if kind == "done" else None)
+    monkeypatch.setattr(mod, "run_cmd", lambda argv, timeout=15.0: type("P", (), {"stdout": ""})())
+    monkeypatch.setattr(mod, "git_fingerprint", lambda: "git")
+    monkeypatch.setattr(mod, "process_snapshot", lambda pid: ("", ""))
+    monkeypatch.setattr(mod, "has_active_children", lambda pid: False)
+    monkeypatch.setattr(mod, "stop_claude", lambda sid: None)
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: None)
+
+    assert mod.supervisor_run("phase-loss", "test", idle_seconds=1, stall_seconds=1, max_restarts=1) == 0
+    assert starts == [("luna:phase-loss", "phase-loss"), ("luna:phase-loss:recovery1", "phase-loss")]
+    state = mod.load_state("phase-loss")
+    assert state["status"] == "DONE"
+    assert state["restart_count"] == 1
+
+
+def test_missing_session_fails_after_restart_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(mod, "start_claude", lambda prompt, *, name, phase: "initial")
+    monkeypatch.setattr(mod, "agents", lambda: [])
+    monkeypatch.setattr(mod, "find_agent", lambda sid: None)
+    monkeypatch.setattr(mod, "run_cmd", lambda argv, timeout=15.0: type("P", (), {"stdout": ""})())
+    monkeypatch.setattr(mod, "git_fingerprint", lambda: "git")
+
+    assert mod.supervisor_run("phase-fail", "test", idle_seconds=1, stall_seconds=1, max_restarts=0) == 2
+    state = mod.load_state("phase-fail")
+    assert state["status"] == "FAILED"
+    assert state["stall_reason"].startswith("Claude session disappeared")

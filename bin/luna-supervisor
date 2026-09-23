@@ -264,11 +264,31 @@ def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds:
             frozen = bool(stat.startswith("T"))
             active_worker = has_active_children(pid)
 
-            if agent is None:
-                state["status"] = "DONE"
-                state["finished_at"] = ts
+            status = str(agent.get("status", "")) if agent else ""
+            session_missing = agent is None
+            if session_missing:
+                state["status"] = "STALLED"
+                state["stalled_at"] = ts
+                state["stall_reason"] = "Claude session disappeared without a durable checkpoint"
                 save_state(state)
-                return 0
+                restart_count += 1
+                if restart_count > max_restarts:
+                    state["restart_count"] = restart_count
+                    state["status"] = "FAILED"
+                    state["finished_at"] = ts
+                    save_state(state)
+                    return 2
+                state["restart_count"] = restart_count
+                save_state(state)
+                sid = start_claude(full_prompt + " A prior Claude session disappeared without a completion checkpoint; preserve all current durable work.", name=f"luna:{phase}:recovery{restart_count}", phase=phase)
+                state["session_id"] = sid
+                state["status"] = "RUNNING"
+                state["started_at"] = ts
+                state["last_activity_at"] = ts
+                state["last_log_hash"] = ""
+                save_state(state)
+                print(f"RESTART={sid}", flush=True)
+                continue
 
             status = str(agent.get("status", ""))
             state["agent_status"] = status
@@ -279,9 +299,28 @@ def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds:
             idle_for = ts - float(state.get("last_activity_at", state["started_at"]))
 
             if status not in {"busy", "running"} and status:
-                state["status"] = status.upper()
+                state["status"] = "STALLED"
+                state["stalled_at"] = ts
+                state["stall_reason"] = f"Claude session ended with status={status!r} without a durable checkpoint"
                 save_state(state)
-                return 0
+                restart_count += 1
+                if restart_count > max_restarts:
+                    state["restart_count"] = restart_count
+                    state["status"] = "FAILED"
+                    state["finished_at"] = ts
+                    save_state(state)
+                    return 2
+                state["restart_count"] = restart_count
+                save_state(state)
+                sid = start_claude(full_prompt + " A prior Claude session ended without a completion checkpoint; preserve all current durable work.", name=f"luna:{phase}:recovery{restart_count}", phase=phase)
+                state["session_id"] = sid
+                state["status"] = "RUNNING"
+                state["started_at"] = ts
+                state["last_activity_at"] = ts
+                state["last_log_hash"] = ""
+                save_state(state)
+                print(f"RESTART={sid}", flush=True)
+                continue
 
             if frozen or (idle_for >= stall_seconds and not active_worker and status == "busy"):
                 state["status"] = "STALLED"
