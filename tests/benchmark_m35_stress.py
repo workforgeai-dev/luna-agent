@@ -56,6 +56,7 @@ from agent.contracts import Autonomy            # noqa: E402
 from agent.taskmanager import TaskManager       # noqa: E402
 
 from tests import m35_scenarios as S            # noqa: E402
+from tests import step_identity as _ident       # noqa: E402
 
 PROJECTO = "m35"
 CENARIO = "A_coding"
@@ -140,9 +141,15 @@ def eventos(cfg, task_id: str) -> list[dict]:
 
 
 def _assinatura(passo) -> str:
-    """Identidade de um passo para detectar repetição: a tool e os argumentos,
-    nunca o índice."""
-    return f"{passo.tool}:{json.dumps(passo.args, sort_keys=True, default=str)[:200]}"
+    """Identidade de um passo para detectar repetição: a tool e os argumentos
+    INTEIROS, nunca o índice.
+
+    A versão anterior serializava com `sort_keys=True` e cortava aos 200
+    caracteres. Como `content` ordena antes de `path`, o corte comia o caminho
+    e duas escritas distintas ficavam com a mesma assinatura: neste mesmo
+    cenário, 4 duplicados reportados para 2 reais. Ver `tests/step_identity`.
+    """
+    return _ident.identidade_do_passo(passo)
 
 
 # Repetir uma LEITURA ou uma verificação não é desperdício: correr a suite

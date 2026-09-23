@@ -50,6 +50,7 @@ from agent.contracts import Autonomy            # noqa: E402
 from agent.taskmanager import TaskManager       # noqa: E402
 
 from tests import m34_scenarios as S            # noqa: E402
+from tests import step_identity as _ident       # noqa: E402
 
 PROJECTO = "m34"
 CHECKPOINTS_ATE_MATAR = 5
@@ -71,8 +72,12 @@ def eventos(cfg, task_id: str) -> list[dict]:
 
 def _assinatura(passo) -> str:
     """Identidade de um passo para detectar repetição depois do resume: a
-    tool e os argumentos, não o índice."""
-    return f"{passo.tool}:{json.dumps(passo.args, sort_keys=True, default=str)[:200]}"
+    tool e os argumentos INTEIROS, não o índice.
+
+    O truncamento aos 200 caracteres que aqui estava colidia escritas
+    diferentes (`content` ordena antes de `path`, e o corte comia o caminho).
+    Ver `tests/step_identity`."""
+    return _ident.identidade_do_passo(passo)
 
 
 # Repetir uma LEITURA ou uma verificação não é desperdício: correr a suite de
