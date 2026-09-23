@@ -181,6 +181,22 @@ def run_checks(config, fix: bool = False) -> list[Check]:
     else:
         checks.append(Check("TASKS", OK, "todos os JSON de tasks legíveis"))
 
+    # --- Ferramentas de segurança do host (sectools, missão M-A) --------------
+    if getattr(config, "sectools_enabled", False):
+        try:
+            from .sectools import sectool_status
+            present, missing = sectool_status()
+            if present:
+                caps = sorted({p["capability"] for p in present})
+                checks.append(Check("SECTOOLS", OK,
+                                    f"{len(present)} ferramentas registadas ({', '.join(caps)})"
+                                    + ("; ausentes: " + ", ".join(missing) if missing else "")))
+            else:
+                checks.append(Check("SECTOOLS", WARN,
+                                    "nenhuma ferramenta de segurança do host presente"))
+        except Exception as e:  # noqa: BLE001
+            checks.append(Check("SECTOOLS", WARN, f"inventário sectools indisponível: {e}"))
+
     # --- MCP -----------------------------------------------------------------
     if config.mcp_enabled:
         try:

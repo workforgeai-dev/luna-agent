@@ -166,6 +166,13 @@ class AgentConfig:
     # se unshare/userns indisponível. Pode ser desligado p/ servidores que não gostem de userns.
     mcp_isolate: bool = field(default_factory=lambda: os.environ.get("AI_MCP_ISOLATE", "1") != "0")
 
+    # --- Ferramentas de segurança do host (missão M-A: bridge capability→tool).
+    # Regista como ToolSpecs (risco declarado, argv directo, sem shell) as
+    # ferramentas de segurança/OSINT JÁ instaladas no sistema — nunca instala
+    # nada. AI_SECTOOLS=0 desliga todo o registo (kill-switch do operador); as
+    # ferramentas continuam a existir no PATH como sempre estiveram.
+    sectools_enabled: bool = field(default_factory=lambda: os.environ.get("AI_SECTOOLS", "1") != "0")
+
     def __post_init__(self):
         # coerção defensiva: aceitar strings nos campos de caminho
         self.state_root = Path(self.state_root).expanduser()
