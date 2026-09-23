@@ -269,7 +269,7 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
             if limite not in limitacoes:
                 limitacoes.append(limite)
             continue
-        ok, detalhe = content_rule_result(regra, texto)
+        ok, detalhe = content_rule_result(regra, texto, alvo)
         if ok is None:
             # a régua correu e não decidiu. Mesmo tratamento da fonte ilegível,
             # e pela mesma razão: `ok` só aceita veredictos, e o falso que lá

@@ -93,7 +93,7 @@ def state(task) -> dict:
 # critérios verificados sem provar nada. Um falso positivo aqui é pior do que
 # um falso negativo: inventa um entregável que o utilizador nunca pediu.
 _EXTENSOES_DE_ENTREGAVEL = (
-    "md|markdown|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log")
+    "md|markdown|rst|adoc|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log")
 # `\b` no fim casava "RELATORIO.md" DENTRO de "RELATORIO.md.bak": pedir uma
 # cópia de segurança gerava o critério de um entregável que ninguém pediu, e a
 # task falhava por não escrever o ficheiro errado. `(?!\.\w)` rejeita só quando
@@ -389,8 +389,12 @@ _FIM_DE_NOME = (r"(?:e|ou|and|or|com|sem|with|que|qual|which|deve|devem|"
                 r"must|should|contendo|containing|pelo|no|nem)")
 _REGRA_SECCAO = re.compile(
     r"\b(?:com\s+(?:a|uma)\s+sec[çc][ãa]o|with\s+an?\s+section)\s+"
+    # «com uma secção POR componente» é cardinalidade distributiva, não uma
+    # secção chamada «por componente»
+    r"(?!(?:por|per)\b)"
     r"(?:chamada|intitulada|called|named|titled)?\s*"
-    r"(?:de|do|da|of|the)?\s*"
+    # a preposição só como palavra inteira: sem `\s+` comia o «da» de «database»
+    r"(?:(?:de|do|da|of|the)\s+)?"
     r"(?:[\"'«]([^\"'»\n]{1,60})[\"'»]"
     rf"|((?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}"
     rf"(?:[ \t]+(?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}){{0,3}}))", re.I)
@@ -414,6 +418,126 @@ _SITIOS_DE_OBRIGACAO = _REQUISITO_DE_CONTEUDO + _SECCAO_COORDENADA
 _CABECALHO = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]*$", re.M)
 _MARKDOWN = (".md", ".markdown")
 
+# M36.2b — SECÇÕES FORA DO MARKDOWN, só onde existe parser. Cada extensão tem a
+# sua noção de cabeçalho, e só essa conta: um `#` num `.py` é um comentário, um
+# `[x]` num `.txt` é texto. Extensão sem entrada aqui não tem régua de secção,
+# e o requisito continua UNPROVABLE.
+_RST_TITULO = re.compile(
+    r"^(?:([=\-~^\"'`#*+:.<>_])\1+[ \t]*\n)?([^\s].*?)[ \t]*\n([=\-~^\"'`#*+:.<>_])\3+[ \t]*$",
+    re.M)
+# o Asciidoctor aceita também a forma markdown (`## Título`)
+_ADOC_TITULO = re.compile(r"^(?:={1,6}|#{1,6})[ \t]+(.+?)[ \t]*$", re.M)
+
+
+def _titulos_rst(texto: str) -> list[str]:
+    # o sublinhado tem de ter pelo menos o comprimento do título: é isso que
+    # separa um título de uma linha de texto seguida de um separador curto.
+    # A fonte chega sem tradução de newlines: com CRLF o `\r` antes do `$`
+    # escondia todos os sublinhados, e um documento certo dava FAILED
+    texto = texto.replace("\r\n", "\n")
+    return [m.group(2) for m in _RST_TITULO.finditer(texto)
+            if len(m.group(0).splitlines()[-1].rstrip()) >= len(m.group(2))]
+
+
+def _titulos_html(texto: str) -> list[str]:
+    from html.parser import HTMLParser
+
+    class _H(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.titulos, self._dentro = [], None
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                self._dentro = []
+
+        def handle_endtag(self, tag):
+            if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and self._dentro is not None:
+                self.titulos.append(" ".join("".join(self._dentro).split()))
+                self._dentro = None
+
+        def handle_data(self, data):
+            if self._dentro is not None:
+                self._dentro.append(data)
+
+    h = _H()
+    h.feed(texto)
+    h.close()
+    return [t for t in h.titulos if t]
+
+
+def _titulos_ini(texto: str) -> list[str] | None:
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None, strict=True)
+    try:
+        cp.read_string(texto)
+    except configparser.Error:
+        return None
+    # `sections()` omite a DEFAULT, que é uma secção escrita no ficheiro
+    padrao = [cp.default_section] if re.search(
+        rf"^[ \t]*\[{cp.default_section}\][ \t]*$", texto, re.M) else []
+    return padrao + cp.sections()
+
+
+def _titulos_toml(texto: str) -> list[str] | None:
+    import tomllib
+    try:
+        dados = tomllib.loads(texto)
+    except tomllib.TOMLDecodeError:
+        return None
+    # `[tabela]` e `[[array de tabelas]]` são ambos secções
+    return [k for k, v in dados.items() if isinstance(v, dict) or (
+        isinstance(v, list) and v and all(isinstance(x, dict) for x in v))]
+
+
+_SECCOES_POR_EXTENSAO = {
+    ".md": lambda t: _CABECALHO.findall(t),
+    ".markdown": lambda t: _CABECALHO.findall(t),
+    ".rst": _titulos_rst,
+    ".html": _titulos_html,
+    ".htm": _titulos_html,
+    ".adoc": lambda t: _ADOC_TITULO.findall(t),
+    ".ini": _titulos_ini,
+    ".toml": _titulos_toml,
+}
+
+
+def _parser_de_seccoes(alvo: str):
+    return _SECCOES_POR_EXTENSAO.get(Path(alvo).suffix.lower())
+
+
+# M36.2b — FORMATO NOMEADO com validador estrutural. Só CSV e JSON, e só pelo
+# NOME: «no formato CSV `nome,idade`» traz um exemplo que a régua não mede, e
+# por isso o lookahead recusa a regra quando o nome é seguido de exemplo — o
+# sítio fica por cobrir e o requisito continua UNPROVABLE.
+_REGRA_FORMATO = re.compile(
+    r"\b(?:(?:no|em|com\s+o|usando\s+o|seguindo\s+o)\s+formato|in\s+the\s+format)"
+    r"\s+(csv|json)\b(?![ \t]*[:`(\"'«])", re.I)
+# M36.2b — CARDINALIDADE DISTRIBUTIVA com o conjunto ENUMERADO no pedido:
+# «uma linha por serviço: nginx, redis e postgres». Sem a enumeração («uma
+# linha por problema») a pergunta «quantos?» é a que a task foi fazer, e
+# continua UNPROVABLE. Os itens são palavras, não ficheiros: um nome de
+# ficheiro na lista corta a cláusula em `_clausula_de_conteudo` e a obrigação
+# fica, correctamente, por cobrir.
+_ITEM = r"[^\W_][\w-]{0,40}"
+_REGRA_DISTRIBUTIVA = re.compile(
+    r"\b(?:uma|um|1|one)\s+(linha|entrada|registo|line|entry|row|record|"
+    r"sec[çc][ãa]o|section)\s+(?:por|per)\s+(?:cada\s+|each\s+)?"
+    r"[^\W\d_][\w-]*(?:\s+[^\W\d_][\w-]*){0,2}\s*[:(]\s*"
+    rf"({_ITEM}(?:\s*,\s*{_ITEM})*(?:\s*,?\s+(?:e|and)\s+{_ITEM})?)\)?", re.I)
+_NAO_E_ITEM = frozenset({"etc", "outros", "outras", "others"})
+# O que pode seguir-se a uma regra de formato ou a uma enumeração para ela ser
+# a regra INTEIRA: fim, pontuação forte, ou outra cláusula. Sem isto a régua
+# provava menos do que o pedido («nginx, redis e postgres e mysql» perdia o
+# mysql, «base de dados» virava `base`, «JSON Lines» virava `json`, «CSV ou
+# JSON» exigia CSV). Qualquer outra cauda recusa a regra, e o sítio fica por
+# cobrir: UNPROVABLE.
+_FECHO_DE_REGRA = re.compile(
+    r"[ \t]*(?:$|[;\n)]|[.!?](?:\s|$)|,?[ \t]*(?:(?:e|and)[ \t]+)?"
+    r"(?:com|with|sem|without|pelo|at|no\s+formato|in\s+the\s+format|"
+    r"contendo|containing)\b)", re.I)
+_MAX_REGRA = 160
+
 
 def _slug(texto: str) -> str:
     """Identidade textual comparável: sem acentos, sem maiúsculas, sem
@@ -429,8 +553,26 @@ def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
     """TODAS as regras decidíveis da cláusula, cada uma com o texto que consome.
 
     O intervalo `(início, fim)` não é decoração: é ele que diz qual das
-    obrigações visíveis no pedido é que aquela regra chega a cobrir."""
+    obrigações visíveis no pedido é que aquela regra chega a cobrir.
+
+    `markdown` quer dizer, desde M36.2b, «o alvo tem parser de secções»."""
     achados: list[tuple[int, int, str]] = []
+    for m in _REGRA_FORMATO.finditer(texto):
+        if not _FECHO_DE_REGRA.match(texto, m.end()):
+            continue
+        achados.append((m.start(), m.end(), f"format:{m.group(1).lower()}"))
+    for m in _REGRA_DISTRIBUTIVA.finditer(texto):
+        if not _FECHO_DE_REGRA.match(texto, m.end()):
+            continue
+        itens = sorted({_slug(i) for i in re.split(r"\s*,\s*|\s+(?:e|and)\s+",
+                                                   m.group(2), flags=re.I) if i.strip()})
+        if not itens or any(not i or i in _NAO_E_ITEM for i in itens):
+            continue
+        seccao = m.group(1).lower().startswith("sec")
+        if seccao and not markdown:
+            continue
+        achados.append((m.start(), m.end(),
+                        f"{'per_section' if seccao else 'per_line'}:{','.join(itens)}"))
     for m in _REGRA_MIN_SECCOES.finditer(texto):
         n = int(m.group(1))
         if markdown and n > 0:
@@ -474,7 +616,7 @@ def content_rule(req: dict) -> str:
     texto = str(req.get("text", ""))
     if not alvo:
         return ""
-    regras = _regras_atomicas(texto, alvo.lower().endswith(_MARKDOWN))
+    regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
     if not regras:
         return ""
     for padrao in _SITIOS_DE_OBRIGACAO:
@@ -485,7 +627,11 @@ def content_rule(req: dict) -> str:
     # ordem canónica: as mesmas obrigações escritas por ordem inversa têm de
     # produzir o MESMO critério, senão a evidência de uma corrida não casa com
     # o critério de outra e o requisito fica eternamente por provar
-    return "+".join(sorted({regra for _, _, regra in regras}))
+    regra = "+".join(sorted({regra for _, _, regra in regras}))
+    # o critério tem tecto de comprimento (`verification._MAX_TEXT`); uma regra
+    # que não cabe nele não chegava a ser critério, e o requisito ficava
+    # COVERED sem prova possível
+    return regra if len(regra) <= _MAX_REGRA else ""
 
 
 def _cardinal(arg: str) -> int:
@@ -507,7 +653,7 @@ def _contem(palavras: list[str], alvo: list[str]) -> bool:
                for i in range(len(palavras) - len(alvo) + 1))
 
 
-def content_rule_result(regra: str, texto: str) -> tuple[bool | None, str]:
+def content_rule_result(regra: str, texto: str, alvo: str = "") -> tuple[bool | None, str]:
     """Aplica uma regra ao conteúdo LIDO. Determinística, sem modelo, sem rede.
 
     Devolve `(veredicto, detalhe)` com veredicto TRI-ESTADO: True satisfaz,
@@ -529,7 +675,7 @@ def content_rule_result(regra: str, texto: str) -> tuple[bool | None, str]:
     if len(partes) > 1:
         vereditos, detalhes = [], []
         for parte in partes:
-            ok, detalhe = content_rule_result(parte, texto)
+            ok, detalhe = content_rule_result(parte, texto, alvo)
             vereditos.append(ok)
             detalhes.append(f"{parte}: {detalhe}")
         junto = "; ".join(detalhes)
@@ -560,9 +706,25 @@ def content_rule_result(regra: str, texto: str) -> tuple[bool | None, str]:
             return False, f"{fisicas} linha(s) no total, exigidas {n}"
         return None, (f"{vivas} linha(s) não vazia(s) em {fisicas} linha(s), "
                       f"exigidas {n}: contagem indecisa, sem veredicto")
+    if nome == "format":
+        return _formato(arg, texto)
+    if nome in ("min_sections", "has_section", "per_section"):
+        # sem alvo (chamada directa, testes antigos) a régua é a de markdown
+        parser = _parser_de_seccoes(alvo) if alvo else _SECCOES_POR_EXTENSAO[".md"]
+        if parser is None:
+            raise ValueError(f"regra de secção sem parser para {alvo!r}: {regra!r}")
+        titulos = parser(texto)
+        if titulos is None:
+            # o ficheiro não se deixa ler como o formato que a extensão diz: não
+            # se sabe que secções tem, que é diferente de saber que não as tem
+            return None, f"{Path(alvo).suffix} malformado: secções indecidíveis"
+    if nome == "per_line":
+        return _distributiva([l for l in texto.splitlines() if l.strip()], arg, "linha")
+    if nome == "per_section":
+        return _distributiva(titulos, arg, "secção")
     if nome == "min_sections":
         n = _cardinal(arg)
-        achados = len(_CABECALHO.findall(texto))
+        achados = len(titulos)
         return achados >= n, f"{achados} cabeçalho(s), exigidos {n}"
     if nome == "has_section":
         alvo = [p for p in arg.split("_") if p]
@@ -573,11 +735,89 @@ def content_rule_result(regra: str, texto: str) -> tuple[bool | None, str]:
         # deles era converter uma limitação do matcher numa refutação. Como
         # sequência CONTÍGUA de palavras inteiras: «Riscos Operacionais» não é
         # satisfeito por «Riscos», nem «Riscos» por «Riscoso».
-        for titulo in _CABECALHO.findall(texto):
+        for titulo in titulos:
             if _contem([p for p in _slug(titulo).split("_") if p], alvo):
                 return True, f"cabeçalho «{titulo.strip()[:40]}»"
         return False, f"nenhum cabeçalho contém «{' '.join(alvo)}»"
     raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+
+
+def _formato(fmt: str, texto: str) -> tuple[bool | None, str]:
+    """Validação estrutural de um formato nomeado. A pergunta é «isto É um
+    documento FMT?», e um parse que falha responde-lhe: aqui o malformado é
+    refutação, ao contrário das secções num ficheiro malformado."""
+    texto = texto.lstrip("\ufeff")
+    if not texto.strip():
+        return False, f"vazio, não é {fmt.upper()}"
+    if fmt == "json":
+        import json
+
+        def _nao_json(c):
+            # NaN/Infinity são extensão do Python, não JSON
+            raise ValueError(f"{c} não é JSON")
+        try:
+            dados = json.loads(texto, parse_constant=_nao_json)
+        except ValueError as e:
+            return False, f"JSON inválido: {str(e)[:80]}"
+        return True, f"JSON válido ({type(dados).__name__})"
+    if fmt == "csv":
+        larguras = _larguras_csv(texto, ",")
+        if larguras and len(larguras) == 1 and larguras != {1}:
+            return True, f"CSV com {larguras.pop()} coluna(s) em todas as linhas"
+        # antes de refutar, outro dialecto que o explique: um CSV com `;` e
+        # vírgulas dentro dos campos tem larguras irregulares em `,` e não está
+        # errado. A régua de vírgula não sabe decidir, e diz isso.
+        for sep in (";", "\t"):
+            outra = _larguras_csv(texto, sep)
+            if outra and len(outra) == 1 and outra != {1}:
+                return None, f"CSV em dialecto {sep!r}, não em vírgulas: indecidível"
+        if larguras is None:
+            return False, "CSV inválido: aspas mal formadas"
+        if larguras == {1}:
+            return None, "uma só coluna: indistinguível de texto simples"
+        return False, f"CSV com número de colunas irregular: {sorted(larguras)}"
+    raise ValueError(f"formato sem validador: {fmt!r}")
+
+
+def _larguras_csv(texto: str, sep: str) -> set[int] | None:
+    import csv
+    import io
+    try:
+        linhas = [r for r in csv.reader(io.StringIO(texto), delimiter=sep, strict=True) if r]
+    except csv.Error:
+        return None
+    return {len(r) for r in linhas}
+
+
+def _distributiva(unidades: list[str], arg: str, nome: str) -> tuple[bool | None, str]:
+    """Uma unidade (linha, secção) POR item enumerado: cada item tem a sua, e
+    nenhuma unidade serve dois itens. É um emparelhamento, não uma contagem:
+    três itens na mesma linha não são uma linha por item."""
+    itens = [i for i in arg.split(",") if i]
+    if not itens:
+        raise ValueError(f"regra distributiva sem itens: {arg!r}")
+    palavras = [[p for p in _slug(u).split("_") if p] for u in unidades]
+    candidatas = {i: [k for k, ps in enumerate(palavras)
+                      if _contem(ps, [p for p in i.split("_") if p])] for i in itens}
+    sem = [i for i in itens if not candidatas[i]]
+    if sem:
+        return False, f"nenhuma {nome} para: {', '.join(sem)}"
+    dono: dict[int, str] = {}
+
+    def aumenta(item, vistos):
+        for k in candidatas[item]:
+            if k not in vistos:
+                vistos.add(k)
+                if k not in dono or aumenta(dono[k], vistos):
+                    dono[k] = item
+                    return True
+        return False
+
+    emparelhados = sum(aumenta(i, set()) for i in itens)
+    if emparelhados < len(itens):
+        return False, (f"{len(itens)} item(ns) partilham {nome}s: só {emparelhados} "
+                       f"têm {nome} própria")
+    return True, f"uma {nome} própria para cada um de {len(itens)} item(ns)"
 
 
 def content_obligations(texto: str) -> list[dict]:

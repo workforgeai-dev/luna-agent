@@ -75,10 +75,65 @@ ter via de prova para três regras decidíveis sem LLM — `min_lines:N`,
 
 **Continua UNPROVABLE (e está certo):** cardinalidade distributiva («uma linha
 por ficheiro»), formato nomeado («no formato CSV»), secções em não-markdown.
+(Parcialmente fechado em M36.2b, ver secção seguinte.)
 
 **Armadilha reparada:** `test_m35_requirements.py` fazia `del
 _PROVA_POR_REQUISITO["content"]` num `finally`; agora que a entrada existe por
 omissão, isso apagava a via de prova para todos os testes seguintes do processo.
+
+## 2026-09-23 · M36.2b: lacunas de prova determinística de conteúdo (FECHADO, commit `fix: close deterministic content proof gaps`)
+
+**Gramática suportada (exacta), além de `min_lines`/`min_sections`/`has_section`:**
+
+- **`format:csv` / `format:json`**: `(no|em|com o|usando o|seguindo o) formato
+  | in the format` + `CSV|JSON` pelo NOME. Recusada se seguida de exemplo
+  (`:`, `` ` ``, `(`, aspas, `«`). JSON: `json.loads` estrito (NaN/Infinity
+  refutam); vazio ou parse falhado refuta. CSV: `csv.reader(strict=True)` em
+  `,`, largura constante ≥ 2 → VERIFIED; largura constante noutro dialecto
+  (`;`, `\t`) → `None`; uma só coluna → `None`; aspas mal formadas ou larguras
+  irregulares → FAILED.
+- **`per_line:<itens>` / `per_section:<itens>`**: `(uma|um|1|one)
+  (linha|entrada|registo|line|entry|row|record|secção|section) (por|per)
+  [cada|each] <1-3 palavras> (:|() <enumeração>`, com enumeração `a, b e c` /
+  `a, b and c`. Itens são palavras (`[^\W_][\w-]{0,40}`), slugificados e
+  ordenados. `etc/outros/outras/others` recusam a regra. Sem enumeração
+  explícita no pedido («uma linha por problema») não há regra. Veredicto por
+  emparelhamento bipartido (Kuhn), não contagem: cada item precisa de unidade
+  PRÓPRIA; itens a partilhar a mesma linha refutam. `per_section` só onde há
+  parser de secções.
+- **Secções fora do markdown, por extensão** (`_SECCOES_POR_EXTENSAO`): `.md`,
+  `.markdown` (ATX), `.rst` (sublinhado ≥ título, CRLF normalizado), `.html`,
+  `.htm` (`h1`-`h6` via `HTMLParser`), `.adoc` (`=`/`#` 1-6), `.ini`
+  (`configparser` strict, inclui `[DEFAULT]` escrito), `.toml` (`tomllib`,
+  tabelas e arrays de tabelas). INI/TOML malformados → `None` (secções
+  indecidíveis, não refutação). `.rst`/`.adoc` entraram em
+  `_EXTENSOES_DE_ENTREGAVEL`.
+- **`_FECHO_DE_REGRA`**: formato e enumeração só contam se forem a regra
+  INTEIRA (fim, `;`, `)`, pontuação forte, ou nova cláusula `com/with/sem/
+  pelo/no formato/contendo`). Qualquer outra cauda («JSON Lines», «CSV ou
+  JSON», «e mysql» a mais) recusa → sítio por cobrir → UNPROVABLE.
+- **Tecto `_MAX_REGRA = 160`**: regra composta mais longa → `""`, porque não
+  caberia em `verification._MAX_TEXT` e o requisito ficaria COVERED sem prova.
+- `_REGRA_SECCAO` rejeita `secção por|per …` (é distributiva) e a preposição
+  (`de|do|da|of|the`) só casa como palavra inteira (não come o «da» de
+  «database»).
+
+**Invariantes:** `content_rule_result(regra, texto, alvo)` escolhe o parser pela
+extensão do alvo; sem alvo (chamadas antigas) cai no markdown; regra de secção
+para extensão sem parser levanta. Formato malformado REFUTA (a pergunta é «isto
+é FMT?»); secções num ficheiro malformado NÃO refutam. A prova continua presa ao
+alvo (`check:conteudo:<alvo>#<regra>` em `_ORIGEM_EXACTA`) e ao sha lido
+(`invalidate_changed_content`): outro ficheiro certo ou conteúdo reescrito não
+provam o critério.
+
+**Continua UNPROVABLE:** distributiva sem enumeração explícita ou com lista
+aberta; itens que são nomes de ficheiro (cortam a cláusula); formato dado por
+exemplo; formatos sem validador (YAML, XML, TSV, JSON Lines, TOML/INI como
+«formato»); alternativas («CSV ou JSON»); secções em extensões sem parser
+(`.txt`, `.py`, `.sh`, `.sql`, `.yaml`, `.xml`, `.json`, `.csv`, `.log`, `.pdf`);
+`exactamente N`, `no máximo N`, `pelo menos 0`; segunda secção por coordenação;
+regras compostas acima de 160 caracteres; qualquer requisito semântico
+(qualidade, tom, correcção factual).
 
 ## 2026-09-23 · M19: rc=1 deixa de ser falha do passo
 

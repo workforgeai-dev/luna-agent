@@ -9,7 +9,8 @@ o que entra nele é a única coisa que este ficheiro testa.
     DECIDÍVEL       min_lines:N, min_sections:N, has_section:<slug>
     UNPROVABLE      tudo o resto — cardinalidade distributiva («uma linha por
                     ficheiro»), formato nomeado («no formato CSV»), secções
-                    em ficheiros que não são markdown
+                    em ficheiros que não são markdown (M36.2b fecha parte
+                    disto: ver test_m36_2b_content_proof.py)
 
 A prova é uma régua, não uma opinião: conta linhas não vazias e cabeçalhos ATX
 de bytes lidos do disco. Nenhum modelo participa, e nada que o agente AFIRME
@@ -417,8 +418,10 @@ class TestSondaAdversarial(_ComWorkspace):
         """A forma dada por EXEMPLO não é especificação, e continua sem régua
         mesmo quando traz um número decidível ao lado: provar a contagem e
         calar o formato seria anunciar que o formato foi verificado."""
-        for texto in ("no formato CSV com pelo menos 3 linhas",
-                      "com pelo menos 3 linhas no formato JSON",
+        # M36.2b: CSV/JSON pelo NOME passaram a ter régua (ver
+        # test_m36_2b_content_proof.py); pelo exemplo, ou outro formato, não.
+        for texto in ("no formato CSV `nome,idade` com pelo menos 3 linhas",
+                      "com pelo menos 3 linhas no formato YAML",
                       "com o formato XML e pelo menos 2 secções",
                       "com pelo menos 3 linhas, uma linha por ficheiro"):
             with self.subTest(texto=texto):
