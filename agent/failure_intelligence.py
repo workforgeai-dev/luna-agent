@@ -136,12 +136,32 @@ def state(task) -> dict:
     })
 
 
+def _cause_suffix(step) -> str:
+    """Discriminante determinístico de causa para um passo que executou mesmo
+    um processo. Sem ele, todo o `run` que falhe sem stderr colapsa na mesma
+    chave `run:UNKNOWN:` — um erro de recolha do pytest, um usage error e um
+    "nenhum teste recolhido" partilhavam orçamento de reparação, e o segundo
+    de QUALQUER um deles escalava por causa do primeiro de OUTRO.
+
+    O exit code, e não o comando, porque a chave tem de ser estável entre
+    tentativas: o executor varia as flags (`-q`, `-x`, caminho) da mesma
+    sonda, e um comando cru na chave reiniciava a contagem a cada variação,
+    que é exactamente o que a protecção de ciclo existe para impedir.
+    Calculado AQUI e não nos chamadores porque os quatro call sites têm de
+    produzir a mesma chave — se record_repair_attempt() gravasse uma e
+    select_repair() lesse outra, `attempts` ficava em zero para sempre."""
+    rc = getattr(step, "exit_code", None)
+    if step.tool != "run" or rc is None:
+        return ""
+    return f"exit{rc}"
+
+
 def cause_key(step, failure_class: str, cause: str = "") -> str:
     """Assinatura de CAUSA (não de erro cru como execution_controller.py) —
     duas reparações com argumentos DIFERENTES mas a mesma causa diagnosticada
     partilham esta chave, o que a assinatura tool:erro[:120] de M17 não
     capta (ver docs, secção LOOP PROTECTION)."""
-    return f"{step.tool}:{failure_class}:{cause}"[:160]
+    return f"{step.tool}:{failure_class}:{cause or _cause_suffix(step)}"[:160]
 
 
 # ---------------------------------------------------------------------------
@@ -601,9 +621,67 @@ def verify_repair(task, repair_step) -> str:
 # contorna policy/confirmação" fica garantida por AUSÊNCIA de call site, não
 # só por um `if` interno (ver docs, secção REPAIR SAFETY).
 # ---------------------------------------------------------------------------
+# A sonda como PROGRAMA invocado: no início do comando ou de um segmento
+# (`;`/`&&`/`||`/pipe), possivelmente com caminho (`.venv/bin/pytest`), ou a
+# seguir a `-m`/`run`/`exec` (`python -m pytest`, `uv run pytest`). NÃO casa
+# "pytest" como argumento no meio (`pip install pytest-xdist`, `grep -l pytest`).
+# Mesmas duas sondas que `is_probe_step()` reconhece para `run`, mas exigindo
+# posição de programa — é só isso que esta constante acrescenta.
+_PROBE_INVOCATION = re.compile(
+    r"(?:^|[;&|]\s*|\s(?:-m|run|exec)\s+)(?:[\w./-]*/)?(?:pytest3?|py_compile)(?:\s|$)")
+
+
+def _is_red_test_result(step) -> bool:
+    """Uma sonda de testes que CORREU e reportou testes vermelhos (rc=1) é um
+    resultado de validação, não uma falha reparável do passo.
+
+    A taxonomia deste módulo é ao nível do PASSO; "os testes falham" é um
+    facto de VALIDATION ao nível da TASK, que classify_task_failure_class()
+    já cobre e que o docstring de classify_failure() proíbe duplicar aqui. Sem
+    esta porta, todo o pytest vermelho entrava como UNKNOWN, gastava RESEARCH
+    à primeira ocorrência e ESCALATE à segunda — e ESCALATE mata o nó.
+
+    Estreita de propósito, e as quatro condições são todas necessárias:
+
+      is_probe_step     um `run` qualquer com rc=1 não é um veredicto de teste;
+      invoca a sonda    `is_probe_step()` aceita QUALQUER comando que contenha a
+                        substring "pytest" — o que lá basta (só decide se uma
+                        sonda falhada conta como defeito do entregável) mas aqui
+                        não: `pip install pytest-xdist` ou `grep -l pytest *.py`
+                        a falhar a sério com rc=1 e stderr vazio (o pip escreve
+                        erros em stdout) ficariam engolidos para sempre. Exige-se
+                        que "pytest" seja o programa invocado, não uma palavra no
+                        meio dos argumentos. `is_probe_step()` NÃO é alterada:
+                        esta é uma condição mais forte só para esta porta;
+      exit_code == 1    rc=2/4/5 são a sonda a NÃO produzir veredicto, e essas
+                        continuam a ter direito a failure intelligence;
+      error vazio       preserva a precedência de tudo o que já é classificado
+                        a partir de step.error. Um pytest morto a meio por OOM,
+                        por [REMOTE_FAILED] ou por timeout traz texto no
+                        stderr, e continua a ser RESOURCE/REMOTE/INFRASTRUCTURE
+                        como sempre foi.
+
+    As restantes classes que não dependem de step.error não são alcançáveis
+    aqui: um passo recusado pela simulação traz `[CLASS]` em step.error e nem
+    chega a executar (logo exit_code é None), TRANSACTION exige
+    `committed` verdadeiro (que um passo falhado não tem), e IDEMPOTENCY exige
+    `spec.idempotent is False`, que a tool `run` não declara."""
+    from .validation import is_probe_step
+    return (getattr(step, "exit_code", None) == 1
+            and not (step.error or "").strip()
+            and is_probe_step(step)
+            and bool(_PROBE_INVOCATION.search((step.args or {}).get("command", ""))))
+
+
 def after_step_failure(task, step, *, spec, tctx, config) -> dict:
     if step.ok is not False:
         return {"strategy": "NONE"}
+    if _is_red_test_result(step):
+        # NONE antes de qualquer escrita de estado: sem record_repair_attempt(),
+        # sem entrada em attempts_by_cause, e runtime.py devolve-se a si mesmo
+        # antes de emitir failure.diagnosed (ver _on_step_failure).
+        return {"strategy": "NONE", "reason": "sonda de testes com veredicto vermelho "
+                                              "(rc=1) — resultado de validação, não falha do passo"}
     failure_class = classify_failure(task, step, spec=spec)
     diagnosis = diagnose(task, step, failure_class, spec=spec, tctx=tctx)
     decision = select_repair(task, step, failure_class, diagnosis, config=config, spec=spec)

@@ -111,6 +111,12 @@ class Step:
     ok: Optional[bool] = None
     output: str = ""
     error: str = ""
+    # Código de saída do processo, quando o passo executou mesmo um processo
+    # (só `run` o produz hoje, via o canal estruturado). None significa "não
+    # houve processo" ou "não se sabe" — nunca 0, que significa sucesso. É o
+    # que distingue um `pytest` vermelho (rc=1, resultado de validação) de um
+    # `pytest` que nem chegou a correr (rc=2/4/5), indistinguíveis por stderr.
+    exit_code: Optional[int] = None
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
     # missão M18: resultado de simulação (agent/simulation.py::SimulationResult

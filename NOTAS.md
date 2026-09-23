@@ -1310,3 +1310,47 @@ atributo — está fora do commit por decisão explícita. Qualquer comparação
 antes/depois desta milestone é feita dentro da mesma working tree, ou não é
 feita. Números de corridas anteriores (2661/2659/2723) não são comparáveis
 com 2750 e não devem ser usados como referência.
+
+## M35 — FECHO FORMAL: CLOSED WITH KNOWN LIMITATIONS (2026-09-23)
+
+`M35 = CLOSED WITH KNOWN LIMITATIONS`. Não "COMPLETE": neste sistema `COMPLETE`
+é um `completion_state` e `COMPLETED` um `TaskState`, e reusar a palavra para a
+milestone criava a confusão que ela existe para eliminar.
+
+**Última alteração de produção da milestone: rc=1 deixa de ser falha do passo.**
+O returncode viaja pelo canal estruturado de M26.1 para `step.exit_code`; a porta
+`_is_red_test_result` exige quatro condições; `cause_key()` ganha sufixo `exit<N>`.
+Detalhe e invariantes em `.claude/NOTAS.md`. Medido no run `1d28a8dac566`
+(~/.cache/luna-m35/rc1): 2 × rc=1 com zero diagnóstico e zero `node_failed`,
+4 × rc=2 diagnosticados sob `run:UNKNOWN:exit2`. Contrafactual: sem o patch
+haveria mais 2 `node_failed`.
+
+**O `falso_fracasso=1` desse run foi PREVISTO neste ficheiro a 2026-09-22** (ver
+fecho de M35.2): enquanto `content` não tiver via de prova, uma corrida em que o
+modelo acerte no conteúdo produz `falso_fracasso=1`. Classificação: *benchmark
+semantic mismatch / exposed design limitation*, NÃO bug do runtime. Auditado por
+A/B determinístico sobre os dois checkpoints reais: remover os requisitos
+`kind == "content"` de `declared_requirements` flipa `gate_completion` de
+UNCERTAIN para COMPLETE nos DOIS runs, com `verified` inalterado em 2/2. O gate é
+invariante entre baseline e pós-patch; o que mudou foi o trabalho ficar feito.
+
+**Três coisas distintas, a não colapsar:** `TaskState.FAILED` = falha real;
+`TaskState.INCOMPLETE` = prova insuficiente; `falso_fracasso` do harness = métrica
+externa que hoje agrupa `INCOMPLETE` como fracasso (`benchmark_m35_stress.py:265`,
+`diz_feito = status == "COMPLETED"`). Nunca esteve em `ALVOS_ZERO`.
+
+**Passa para M36, lista fechada:** (1) requisitos `content` sem via determinística
+de prova; (2) `RESEARCH` para UNKNOWN é no-op; (3) planner devolve JSON válido sem
+`tool` nem `done` (passos 24 e 26 do run rc1); (4) `history` reconstruída perde
+passos FAILED (run `3c219309da4d`); (5) contadores de replans com semânticas
+divergentes; (6) decidir explicitamente a relação entre critérios verificáveis
+satisfeitos, requisitos sem via de prova, `INCOMPLETE` e `COMPLETED`.
+
+**Armadilha de commit ainda aberta:** `git show HEAD:agent/runtime.py` referencia
+`sectools` em 4 sítios e `HEAD:agent/config.py` não define `sectools_enabled`.
+`99880e1` isolado está partido, tal como `3c98a7a`. Qualquer commit que toque em
+`agent/runtime.py` tem de levar `agent/config.py` junto.
+
+**Suite: 2797 passed, 20 skipped, 16 subtests** (98.80s, working tree completa).
+Referência anterior: 2750 (2026-09-22). Os ficheiros novos somam 49 testes
+recolhidos; a diferença de 2 face a 2799 fica registada por explicar.

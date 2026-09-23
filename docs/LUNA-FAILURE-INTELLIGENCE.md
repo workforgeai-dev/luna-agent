@@ -273,9 +273,12 @@ ASSINATURA CRUA (`tool:erro[:120]`) — duas tentativas de `CORRECT_ARGUMENTS`
 com argumentos DIFERENTES da MESMA causa diagnosticada nunca disparariam
 essa estagnação. `max_repair_attempts_per_cause` (novo, `AgentConfig`,
 omissão 2, env `AI_MAX_REPAIR_ATTEMPTS`) é um orçamento COMPLEMENTAR
-chaveado por `cause_key(step, failure_class)` = `f"{tool}:{classe}:"[:160]`
-— a MESMA causa, independentemente de como os argumentos mudam entre
-tentativas. Esgotado o orçamento, `select_repair()` devolve `ESCALATE`
+chaveado por `cause_key(step, failure_class)` =
+`f"{tool}:{classe}:{sufixo}"[:160]` — a MESMA causa, independentemente de
+como os argumentos mudam entre tentativas. O `sufixo` é vazio salvo para
+`run` com `step.exit_code` conhecido, onde vale `exit<N>`: um erro de
+recolha do pytest (rc=2), um usage error (rc=4) e "nenhum teste" (rc=5)
+são causas distintas e deixam de partilhar orçamento. Esgotado o orçamento, `select_repair()` devolve `ESCALATE`
 (nunca STOP silencioso, nunca "tentar mais uma vez por via das dúvidas").
 `state(task)["repairs"]` é bounded a `_MAX_REPAIRS_HISTORY` (20) entradas.
 

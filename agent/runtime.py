@@ -1001,6 +1001,15 @@ class AgentRuntime:
             # resíduo fazia o passo seguinte herdar observações do anterior.
             # Só se converte em evidência quando o passo correu bem.
             emitted = tctx.take_structured()
+            # ...mas o resultado do processo não é observação multimodal: é um
+            # facto sobre ESTE passo, e é precisamente no passo FALHADO que faz
+            # falta. Sai do lote antes do `if ok` e nunca chega ao pipeline de
+            # media, que se declara ponto único de entrada de media no estado
+            # epistémico e não tem nada a fazer com um returncode.
+            for ev in emitted:
+                if ev.get("kind") == "process_result":
+                    step.exit_code = ev.get("returncode")
+            emitted = [ev for ev in emitted if ev.get("kind") != "process_result"]
             if ok and emitted:
                 self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
             # missão M18: só verifica pós-condição/marca committed para passos

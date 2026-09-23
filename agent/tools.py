@@ -247,6 +247,13 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
                            capture_output=True, text=True, timeout=ctx.timeout)
     except subprocess.TimeoutExpired:
         return False, "", f"timeout ({ctx.timeout}s)"
+    # O returncode é a única evidência estrutural que distingue um `pytest`
+    # vermelho de um `pytest` que não chegou a correr, e o retorno da tool
+    # (contrato ToolSpec.run) deita-o fora. Vai pelo canal estruturado de
+    # M26.1, que já existe e já é drenado pelo runtime. SÓ aqui: os retornos
+    # de recusa acima e o TimeoutExpired não executaram processo nenhum, e um
+    # exit_code inventado para eles seria pior do que não o ter.
+    ctx.emit("process_result", returncode=r.returncode, command=cmd)
     out = (r.stdout or "")[-8000:]
     err = (r.stderr or "")[-4000:]
     return r.returncode == 0, out, err if r.returncode != 0 else ""
