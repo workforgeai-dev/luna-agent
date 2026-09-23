@@ -101,7 +101,6 @@ _TTL = {"WORLD_STATE": 30.0, "MODEL_CRITIC": 1800.0, "ADVERSARIAL": 1800.0,
         "SELF_REVIEW": 1800.0, "CROSS_SOURCE": 86400.0, "DIFFERENTIAL": 86400.0,
         "DETERMINISTIC": 3600.0, "STRUCTURAL": 3600.0}
 
-_MAX_CRITERIA = 12
 _MAX_TEXT = 300
 
 # Um critério é uma AFIRMAÇÃO sobre o que tem de ficar verdade. Não é um
@@ -1307,7 +1306,11 @@ def verify_goal(task, criteria: list, evidence: list, *,
     Devolve VERIFIED / PARTIAL / FAILED / CONFLICTING / INSUFFICIENT."""
     agora = _now(now)
     limpos = []
-    for c in criteria[:_MAX_CRITERIA]:
+    # M36.1 (W1): TODOS os critérios declarados, sem tecto. O corte a 12
+    # deixava o 13.º em diante sem resultado e `total` a contar só a amostra:
+    # prova completa nunca chegava a VERIFIED. O custo por critério já é
+    # limitado (`_MAX_TEXT`, cache por critério); a contagem vem do pedido.
+    for c in criteria:
         try:
             limpos.append(sanitise_criterion(c))
         except VerificationError:

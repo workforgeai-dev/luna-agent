@@ -201,8 +201,11 @@ a compensação (`comp_spec.run()`) sem Step próprio, fora do ledger.
 
 ### M36.1: avisos da auditoria (W1 a W6)
 
-- **W1, critérios acima do limite.** `_MAX_CRITERIA = 12` pode deixar
-  critérios declarados para além do 12.º sem verificação.
+- **W1, critérios acima do limite. RESOLVIDO.** `_MAX_CRITERIA = 12` deixava
+  critérios para além do 12.º sem resultado e `total` a contar só a amostra
+  (prova total dava PARTIAL; o gate B2 já impedia COMPLETED). O corte foi
+  removido: `verify_goal` avalia todos os critérios sanitizados, com a mesma
+  sanitização e cache por critério. Testes em `tests/test_m36_1_w1_w6.py`.
 - **W2, cópia rasa em `Task.from_dict`.** A cópia do dict é rasa, e
   `refresh_requirement_coverage` pode mutar o contexto/estrutura do chamador.
 - **W3, `covered` decorativo.** O campo `covered` dos requisitos declarados é
@@ -213,8 +216,11 @@ a compensação (`comp_spec.run()`) sem Step próprio, fora do ledger.
   `covered` e `criterion` não são confiados.
 - **W5, `worker_lost` → FAILED.** Em `jobs.py`, a transição continua
   epistemicamente questionável; fora do âmbito.
-- **W6, `node_failed` sem teste directo.** A propriedade só é inferida
-  indirectamente.
+- **W6, `node_failed` sem teste directo. RESOLVIDO.** Testes directos do
+  produtor `_hierarchy_fail_node`/`mark_failed` em `tests/test_m36_1_w1_w6.py`:
+  nó activo FAILED com razão, evento emitido uma vez, dependente BLOCKED, pai
+  FAILED, nós terminais intocados, falta de verificação nunca vira FAILED.
+  Nenhum bug exposto; semântica inalterada.
 
 ### M36.2: limitações de prova determinística de conteúdo
 

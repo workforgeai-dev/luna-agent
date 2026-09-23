@@ -365,3 +365,23 @@ não cair no caminho antigo.
 comportamento legado conservador.
 
 Testes: `tests/test_m37_effect_attribution.py` (25). CE-3 não começado.
+
+## M36.1 · W1/W6 da auditoria (FECHADO 2026-09-23, commit `fix: close verification criteria and node failure gaps`)
+
+**W1.** `verify_goal` cortava em `_MAX_CRITERIA = 12` (removido). Efeito medido:
+15 critérios (14 entregáveis + testes) com prova total davam `PARTIAL 11/12`;
+o gate já bloqueava pelo UNPROVEN de B2, logo o defeito era INCOMPLETE falso e
+`total` a mentir, não COMPLETED falso. Agora todos os critérios sanitizados são
+avaliados, sem tecto: o custo por critério já é limitado (`_MAX_TEXT`, cache por
+critério) e a contagem vem do pedido. Sanitização de injecção e cache inalteradas.
+
+**W6.** Só testes directos de `_hierarchy_fail_node`/`mark_failed`; nenhum bug
+exposto, semântica intocada. Invariantes cobertos: só o nó activo falha; razão
+redigida e cortada a 200; `hierarchy.node_failed` emitido uma vez; dependente
+fica BLOCKED (não FAILED); pai SUBGOAL fecha FAILED; nós DONE/FAILED/OBSOLETE não
+mutam; DONE não verificado nunca vira FAILED.
+
+Testes: `tests/test_m36_1_w1_w6.py` (12). Nota: correr M36/M29/M34/M28 juntos
+numa só invocação dá 15 falhas em `test_m36_2_content_proof.py` já na baseline
+2c138a7 (fuga de estado entre módulos por ordem); isolados e na suite completa
+passam. Não investigado.
