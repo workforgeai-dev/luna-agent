@@ -22,7 +22,7 @@ from .llm import LLM, LLMError
 from .mcp import McpManager, McpRegistry, build_combined_registry
 from .logging import EventLog
 from .persistence import TaskStore
-from .planner import make_plan, next_action
+from .planner import make_plan, next_action, validate_action
 from .policy import PolicyEngine, PolicyResult
 from .tools import ToolContext, ToolError, build_registry, effective_risk
 from .validation import validate
@@ -766,6 +766,7 @@ class AgentRuntime:
         self._reconcile_inflight(task, tctx, log)
         history = self._rebuild_history(task)
         n = len(task.steps)
+        planner_violations = 0   # M36.3b: violações de contrato CONSECUTIVAS
 
         while n < self.config.max_steps:
             sig = self.control(task.id)
@@ -855,6 +856,34 @@ class AgentRuntime:
                                       knowledge=knowledge, **_kw) if knowledge else
                           next_action(self.llm, task.request, task.plan, self.registry, history,
                                       **_kw))
+            # M36.3b: porta de contrato do planeador, ANTES de done e de
+            # tool. Uma acção vazia não cria Step, não gasta `n`, não entra
+            # como FAILED de ferramenta e não chega à failure intelligence de
+            # passo — não há passo nenhum. Fica visível no log, no estado e no
+            # history que o próprio planeador vê a seguir.
+            violation = validate_action(action)
+            if violation is not None:
+                planner_violations += 1
+                self._on_planner_violation(task, violation, log=log, n=n, history=history,
+                                           consecutive=planner_violations)
+                # o corte usa o contador LOCAL desta corrida, nunca o do
+                # estado (que é histórico): `n` não avança numa violação, logo
+                # `while n < max_steps` nunca terminaria a série sozinho, e uma
+                # task RETOMADA tem de começar com orçamento limpo.
+                if planner_violations >= fi.planner_violation_limit(self.config):
+                    detail = (f"planeador fora de contrato {planner_violations}x seguidas: "
+                              f"{violation['reason']}")[:300]
+                    task.status = TaskState.FAILED
+                    task.record_error("planner", detail, step=n)
+                    log.emit("execution.escalated", reason=detail, planner_violations=planner_violations)
+                    self.progress("failed")
+                    self.store.save(task)
+                    return
+                self.store.save(task)
+                continue
+            planner_violations = 0
+            if isinstance(task.context, dict):
+                fi.clear_planner_violations(task)
             if action.get("done"):
                 task.result = action.get("result", "").strip()
                 # missão M13 Fase 2/3/4: a resposta final entra epistemicamente
@@ -1429,6 +1458,24 @@ class AgentRuntime:
             log.emit("hierarchy.blocked", nodes=[b["node_id"] for b in bloqueados[:6]],
                      reason=bloqueados[0]["reason"][:120])
 
+    def _on_planner_violation(self, task: Task, violation: dict, *, log: EventLog, n: int,
+                              history: list[dict], consecutive: int) -> None:
+        """Missão M36.3b: diagnóstico explícito de uma acção do planeador fora
+        de contrato. NÃO cria Step (não houve execução de nada), NÃO chama
+        _on_step_failure() (não há passo nem causa de passo) e NÃO toca em
+        task.result (não foi uma conclusão). Entra no history para que a
+        próxima chamada ao planeador VEJA a sua própria violação — é a única
+        forma de o ciclo se corrigir sem inventar um passo falso."""
+        from . import failure_intelligence as fi
+        if isinstance(task.context, dict):
+            fi.record_planner_violation(task, kind=violation["kind"], reason=violation["reason"],
+                                        after_steps=n)
+        log.emit("planner.contract_violated", kind=violation["kind"],
+                 reason=violation["reason"][:200], after_steps=n, consecutive=consecutive)
+        self.progress("planner_invalid", kind=violation["kind"], reason=violation["reason"][:120])
+        history.append({"n": n, "tool": "(planner)", "args": {}, "ok": False,
+                        "summary": f"acção inválida ({violation['kind']}): {violation['reason']}"[:300]})
+
     def _on_step_failure(self, task: Task, step: Step, *, spec, tctx: ToolContext, log: EventLog) -> None:
         """Missão M19: ponto único de failure intelligence — classifica,
         diagnostica (epistémico) e selecciona reparação para um Step que
@@ -1457,6 +1504,15 @@ class AgentRuntime:
         outcome = fi.after_step_failure(task, step, spec=spec, tctx=tctx, config=self.config)
         if outcome.get("strategy") == "NONE":
             return
+        research = outcome.get("research")
+        if research:
+            # M36.3b: a investigação já CORREU dentro de after_step_failure().
+            # O evento é o registo do que foi observado e do que isso mudou —
+            # nunca uma intenção de investigar mais tarde.
+            log.emit("failure.researched", n=step.n, tool=step.tool,
+                     probes=",".join(research.get("probes", [])),
+                     findings="; ".join(research.get("findings", []))[:300],
+                     reclassified=research.get("reclassified") or "")
         log.emit("failure.diagnosed", n=step.n, tool=step.tool,
                  failure_class=outcome.get("failure_class", ""), strategy=outcome.get("strategy", ""),
                  cause_strength=outcome.get("cause_strength", ""), reason=outcome.get("reason", "")[:200])

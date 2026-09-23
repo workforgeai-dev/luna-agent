@@ -217,3 +217,89 @@ fronteira:
 **Isto é contexto, não prova.** O history tem um único consumidor,
 `next_action()`. Não entra em `gather_evidence`, não cria verification results,
 não toca no completion gate de M36.1/M36.2.
+
+## M36.3b — RESEARCH + EMPTY ACTION (FECHADO 2026-09-23, commit `fix: harden recovery intelligence`)
+
+**Dois defeitos distintos, corrigidos em conjunto, mantidos separados no código.**
+
+1. `RESEARCH` era no-op: `build_repair_action()` devolve `None` para RESEARCH,
+   nenhum ramo do runtime o consumia, e a estratégia gastava uma tentativa de
+   `attempts_by_cause` para não observar nada. Contrato novo (invariante):
+   **`select_repair` só devolve RESEARCH se `available_investigations()` não for
+   vazio**, e `after_step_failure()` corre a investigação ALI, reclassifica e
+   volta a escolher. Consequência: **RESEARCH nunca é desfecho observável de
+   `after_step_failure`** — ou virou reparação real, ou virou ESCALATE/TEAM_REVIEW.
+2. Acção vazia do planeador virava Step FAILED com `tool=""` (tool desconhecida),
+   e um erro de parsing virava `{"done": True, "result": "(planner não devolveu
+   ação válida)"}`, ou seja, COMPLETED com resultado vazio. Contrato novo: o
+   output mínimo válido é `{"done": true}` ou `{"tool": "<nome>"}`; o resto é
+   **planner contract violation**, sem Step, sem `n`, sem failure intelligence
+   de passo.
+
+**Sonda aceite (uma só, e só porque produz informação que `classify_failure`
+não tinha):** `path_exists` sobre `args['path']` — observação do sistema de
+ficheiros. Rejeitadas: `exit_code` sozinho (já está em `cause_key`), releitura
+de `step.error` (mesma informação), pesquisa via LLM (não determinística) e
+`stdout_scan` (ver «stdout não é fonte de causa», abaixo).
+
+**Orçamento.** `attempts_by_cause` conta **reparações executadas**;
+`_NON_REPAIRING_STRATEGIES = ("RESEARCH","ESCALATE","STOP")` não contam. O ciclo
+infinito que isso abriria é fechado por `research_by_cause`, contador próprio:
+uma causa é investigada no máximo uma vez. `detect_stagnation()` continua a ser
+o backstop real.
+
+**Mudança de comportamento a assumir:** `run` com rc≠0 e stderr preenchido sem
+padrão reconhecível passa a ESCALAR à PRIMEIRA ocorrência (antes gastava um
+RESEARCH no-op e escalava à segunda). Testes de M19 e de failure intelligence
+actualizados com a justificação escrita no próprio ficheiro.
+
+**stdout não é fonte de causa (invariante, auditoria de M36.3b).** `stdout_scan`
+existiu e foi **removido**. Contra-exemplos reproduzíveis: uma configuração
+ecoada (`Config aplicada: timeout=30s`), uma linha de documentação (`se vir
+'connection refused', verifique o serviço`) e um traceback antigo com
+`MemoryError: out of memory` eram convertidos em INFRASTRUCTURE/RESOURCE e
+escolhiam reparação. O defeito não é de padrões, é de canal: stdout não tem
+contrato — contém o que a ferramenta quis escrever, incluindo prosa sobre
+falhas que não aconteceram neste passo. Não há no sistema fonte estruturada que
+distinga stdout diagnóstico de funcional (`_is_red_test_result()` reconhece um
+**resultado de testes**, não uma causa), e a alternativa seria heurística NLP,
+que não é determinística. stdout continua a ser contexto para o humano e para o
+planeador; nunca reclassifica. Consequência: `available_investigations()` só
+oferece `path_exists`, e um UNKNOWN sem `args['path']` escala.
+
+**`done` + `tool` = `AMBIGUOUS_ACTION`.** Pedir «terminei» e «executa isto» ao
+mesmo tempo é contradição, não precedência: antes o loop deixava `done` ganhar e
+descartava a ferramenta em silêncio. Agora é violação e a ferramenta **nunca**
+corre. Normalização documentada: `done` **falsy** (`false/0/""/null`) é ausência
+de `done`, logo `{"done": false, "tool": "x"}` é acção de ferramenta válida — é
+o que a gramática de `ACTION_SYSTEM` já implica e rejeitá-lo custaria uma
+violação por cada `"done": false` decorativo. Ordem dos kinds: `PARSE_ERROR`
+(não houve JSON) > `AMBIGUOUS_ACTION` (acção a mais) > `EMPTY_ACTION` (acção
+nenhuma).
+
+**Orçamento de planner é LOCAL à unidade de deliberação.** Uma corrida do
+runtime ou um papel do Team: cada um com o seu contador, nenhum partilhado,
+nenhum herdado num resume. O limite vem do ponto único
+`fi.planner_violation_limit(config)`; `fi.planner_violations_exhausted()` foi
+**removida** de propósito, para que o estado persistido não possa voltar a ser
+lido como orçamento activo (só diagnóstico). No Team, `actions_emitted` e
+`planner_violations` são contadores separados: uma violação não gasta orçamento
+de acções (era um `for _ in range(budget)`), e o corte deixou de vir de
+`task.context['failure']['consecutive']`, que matava o papel B com as violações
+do papel A.
+
+**Fronteira epistémica (invariante):** a evidência de research entra como
+`DETERMINISTIC_CHECK`/`DIRECT_OBSERVATION` com
+`source="failure_intelligence:research:<probe>:<n>"` e **nunca** toca em
+`task.context['verification']`. Research não pode produzir `VERIFIED`.
+
+**Duas portas, uma validação.** `planner.validate_action()` é a única definição;
+`runtime.py` e `team.py` chamam-na. O corte usa contador LOCAL (`n` não avança
+numa violação, logo `while n < max_steps` nunca terminava a série sozinho);
+`fi.record_planner_violation`/`clear_planner_violations` guardam o estado
+persistido e `max_planner_violations` (default 3) o limite.
+
+**Self-check final (2026-09-23).** Resíduo de M1 removido: `_classify_text()`
+só existia para servir o `stdout_scan` e a docstring ainda o anunciava; a
+cascata de padrões voltou inline em `classify_failure()`, idêntica a HEAD.
+Não há hoje nenhum caminho que aplique padrões a `step.output`.

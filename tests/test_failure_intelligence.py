@@ -256,6 +256,11 @@ class TestCauseStrength(unittest.TestCase):
 class TestSelectRepair(unittest.TestCase):
     def setUp(self):
         self.cfg = AgentConfig()
+        self.td = tempfile.TemporaryDirectory()
+        self.tctx = ToolContext(working_directory=Path(self.td.name))
+
+    def tearDown(self):
+        self.td.cleanup()
 
     def test_authorization_and_confirmation_always_stop(self):
         t = _task()
@@ -354,18 +359,45 @@ class TestSelectRepair(unittest.TestCase):
             self.assertEqual(d["strategy"], "MODIFY_PLAN")
 
     def test_evidence_researches_first_then_team_review(self):
+        # M36.3b: a escada RESEARCH -> TEAM_REVIEW mantém-se, mas o primeiro
+        # degrau exige agora investigação a sério (aqui, um caminho por
+        # observar; stdout deixou de ser sonda na auditoria de M36.3b).
         t = _task()
-        s = _step()
-        d1 = fi.select_repair(t, s, "EVIDENCE", {"status": "UNKNOWN"}, config=self.cfg, spec=_spec())
+        s = _step(tool="read_file", args={"path": "alvo.txt"})
+        d1 = fi.select_repair(t, s, "EVIDENCE", {"status": "UNKNOWN"}, config=self.cfg,
+                              spec=_spec("read_file", read_only=True), tctx=self.tctx)
         self.assertEqual(d1["strategy"], "RESEARCH")
         fi.state(t)["attempts_by_cause"][fi.cause_key(s, "EVIDENCE")] = 1
-        d2 = fi.select_repair(t, s, "EVIDENCE", {"status": "UNKNOWN"}, config=self.cfg, spec=_spec())
+        d2 = fi.select_repair(t, s, "EVIDENCE", {"status": "UNKNOWN"}, config=self.cfg,
+                              spec=_spec("read_file", read_only=True), tctx=self.tctx)
         self.assertEqual(d2["strategy"], "TEAM_REVIEW")
 
-    def test_unknown_unresolved_first_attempt_researches(self):
+    def test_evidence_sem_investigacao_vai_direto_a_team_review(self):
+        t = _task()
+        d = fi.select_repair(t, _step(), "EVIDENCE", {"status": "UNKNOWN"}, config=self.cfg, spec=_spec())
+        self.assertEqual(d["strategy"], "TEAM_REVIEW")
+
+    def test_unknown_sem_investigacao_escala_a_primeira_ocorrencia(self):
+        # CONTRATO NOVO (M36.3b). Este teste esperava RESEARCH aqui, e RESEARCH
+        # era um no-op: `_step()` não tem `path` nem `output`, logo não existe
+        # sonda determinística que produza informação nova sobre este passo.
+        # A escolha antiga gastava uma tentativa do orçamento para não observar
+        # nada e a MESMA falha escalava à segunda ocorrência à mesma.
         t = _task()
         d = fi.select_repair(t, _step(), "UNKNOWN", {"status": "UNKNOWN"}, config=self.cfg, spec=_spec())
+        self.assertEqual(d["strategy"], "ESCALATE")
+        self.assertIn("investigação determinística", d["reason"])
+
+    def test_unknown_com_investigacao_disponivel_investiga(self):
+        # e o outro lado do contrato: havendo MUNDO por observar (um caminho
+        # que classify_failure() nunca consulta), RESEARCH volta a ser
+        # legítimo. stdout não conta: ver test_m36_3b_recovery_intelligence.
+        t = _task()
+        s = _step(tool="read_file", args={"path": "alvo.txt"})
+        d = fi.select_repair(t, s, "UNKNOWN", {"status": "UNKNOWN"}, config=self.cfg,
+                             spec=_spec("read_file", read_only=True), tctx=self.tctx)
         self.assertEqual(d["strategy"], "RESEARCH")
+        self.assertIn("path_exists", d["reason"])
 
     def test_unknown_after_research_escalates_never_loops_forever(self):
         t = _task()

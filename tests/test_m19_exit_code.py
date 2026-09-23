@@ -297,49 +297,85 @@ class TestSondaSemVeredicto(unittest.TestCase):
     def _after(self, task, step):
         return fi.after_step_failure(task, step, spec=_spec(), tctx=self.tctx, config=self.cfg)
 
+    # CONTRATO NOVO (M36.3b) nos quatro testes abaixo. Escreveram-se com o
+    # contrato antigo — UNKNOWN escolhia RESEARCH à primeira ocorrência — e a
+    # implementação nova prova que esse RESEARCH: (1) não produzia acção
+    # nenhuma (build_repair_action() devolve None para RESEARCH), (2) não
+    # observava nada de novo (nenhuma sonda determinística aplicável a um
+    # `run` sem stdout e sem `path`), (3) gastava mesmo assim uma tentativa do
+    # orçamento da causa, condenando a ocorrência seguinte. O que cada teste
+    # media — a SEPARAÇÃO de causas por exit code — continua medido, agora no
+    # registo que sobrevive ao contrato novo (`repairs[].cause_key` e
+    # `research_by_cause`), porque ESCALATE deixou de gastar orçamento.
+
     def test_10_rc2_continua_unknown_com_chave_exit2(self):
         t = _task()
         s = _step(command=f"{PYTEST} -q", exit_code=2)
         self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "UNKNOWN")
         out = self._after(t, s)
         self.assertEqual(out["failure_class"], "UNKNOWN")
-        self.assertEqual(out["strategy"], "RESEARCH")
-        self.assertEqual(list(fi.state(t)["attempts_by_cause"]), ["run:UNKNOWN:exit2"])
+        self.assertEqual(out["strategy"], "ESCALATE")
+        self.assertIn("sem investigação determinística", out["reason"])
+        self.assertEqual(fi.state(t)["attempts_by_cause"], {},
+                         "uma causa que ninguém pode investigar não gasta orçamento")
+        self.assertEqual([r["cause_key"] for r in fi.state(t)["repairs"]],
+                         ["run:UNKNOWN:exit2"])
 
-    def test_11_rc2_repetido_mantem_a_semantica_research_escalate(self):
+    def test_11_rc2_repetido_mantem_a_chave_e_nao_gasta_orcamento(self):
         t = _task()
         primeiro = self._after(t, _step(n=1, command=f"{PYTEST} -q", exit_code=2))
         segundo = self._after(t, _step(n=2, command=f"{PYTEST} -q", exit_code=2))
-        self.assertEqual(primeiro["strategy"], "RESEARCH")
-        self.assertEqual(segundo["strategy"], "ESCALATE")
-        self.assertEqual(fi.state(t)["attempts_by_cause"]["run:UNKNOWN:exit2"], 2)
+        self.assertEqual((primeiro["strategy"], segundo["strategy"]),
+                         ("ESCALATE", "ESCALATE"))
+        self.assertEqual(fi.state(t)["attempts_by_cause"], {})
+        self.assertEqual([r["cause_key"] for r in fi.state(t)["repairs"]],
+                         ["run:UNKNOWN:exit2", "run:UNKNOWN:exit2"])
 
     def test_12_rc5_nao_interfere_com_o_contador_de_rc2(self):
+        # o exit code separa as causas, e continua a separá-las depois de
+        # `stdout_scan` ter sido removido como sonda (auditoria de M36.3b):
+        # um `run` sem `path` não tem investigação nenhuma aplicável, logo
+        # cada rc escala à primeira ocorrência, cada um com a SUA chave.
         t = _task()
-        self._after(t, _step(n=1, command=f"{PYTEST} -q", exit_code=2))   # gasta o RESEARCH de exit2
-        out = self._after(t, _step(n=2, command=f"{PYTEST} -q", exit_code=5))
-        self.assertEqual(out["strategy"], "RESEARCH",
-                         "rc=5 é outra causa e tem o seu próprio primeiro diagnóstico")
-        att = fi.state(t)["attempts_by_cause"]
-        self.assertEqual(att, {"run:UNKNOWN:exit2": 1, "run:UNKNOWN:exit5": 1})
-        # e o inverso: o segundo rc=2 escala sem que o rc=5 lhe tenha mexido no contador
-        self.assertEqual(self._after(t, _step(n=3, command=f"{PYTEST} -q",
-                                              exit_code=2))["strategy"], "ESCALATE")
+        s2 = _step(n=1, command=f"{PYTEST} -q", exit_code=2)
+        s2.output = "collected 0 items / 1 error"
+        self.assertEqual(self._after(t, s2)["strategy"], "ESCALATE")
+        s5 = _step(n=2, command=f"{PYTEST} -q", exit_code=5)
+        s5.output = "no tests ran"
+        self.assertEqual(self._after(t, s5)["strategy"], "ESCALATE")
+        self.assertEqual(fi.state(t)["research_by_cause"], {},
+                         "stdout não é sonda: não há investigação a registar")
+        self.assertEqual([r["cause_key"] for r in fi.state(t)["repairs"]],
+                         ["run:UNKNOWN:exit2", "run:UNKNOWN:exit5"],
+                         "rc=5 é outra causa e tem a sua própria entrada")
+        self.assertEqual(fi.state(t)["attempts_by_cause"], {},
+                         "escalar não é reparar")
+        # e o inverso: o segundo rc=2 mantém a sua chave, sem colapsar com rc=5
+        s2b = _step(n=3, command=f"{PYTEST} -q", exit_code=2)
+        s2b.output = "collected 0 items / 1 error"
+        self.assertEqual(self._after(t, s2b)["strategy"], "ESCALATE")
+        self.assertEqual([r["cause_key"] for r in fi.state(t)["repairs"]][-1],
+                         "run:UNKNOWN:exit2")
 
     def test_13_rc4_nao_e_convertido_em_argument_nesta_versao(self):
         # ARGUMENT é a classe semanticamente certa para um usage error, mas
         # ARGUMENT -> CORRECT_ARGUMENTS -> build_repair_action() exige
         # args["path"], que um `run` não tem; devolveria None e
-        # after_step_failure() converte None em ESCALATE à PRIMEIRA ocorrência,
-        # ou seja, mataria o nó mais depressa do que o estado actual.
+        # after_step_failure() converte None em ESCALATE à PRIMEIRA ocorrência.
+        # M36.3b: UNKNOWN com stderr preenchido também escala à primeira, por
+        # outra razão — a cascata de padrões já leu esse stderr e não há mais
+        # canal por ler. A diferença face ao contrato antigo é só ter deixado
+        # de gastar uma tentativa do orçamento a fingir que investigava.
         t = _task()
         s = _step(command=f"{PYTEST} --flag-inexistente", exit_code=4,
                   error="error: unrecognized arguments: --flag-inexistente")
         self.assertEqual(fi.classify_failure(t, s, spec=_spec()), "UNKNOWN")
         out = self._after(t, s)
         self.assertEqual(out["failure_class"], "UNKNOWN")
-        self.assertEqual(out["strategy"], "RESEARCH")
-        self.assertEqual(list(fi.state(t)["attempts_by_cause"]), ["run:UNKNOWN:exit4"])
+        self.assertEqual(out["strategy"], "ESCALATE")
+        self.assertEqual(fi.state(t)["attempts_by_cause"], {})
+        self.assertEqual([r["cause_key"] for r in fi.state(t)["repairs"]],
+                         ["run:UNKNOWN:exit4"])
 
     def test_13b_taxonomia_nao_cresceu(self):
         self.assertEqual(len(fi.FAILURE_CLASS), 21)
@@ -388,13 +424,21 @@ class TestCadeiaReal(unittest.TestCase):
             task, s = self._corre(tmp, "test_import.py",
                                   "import modulo_que_nao_existe_de_todo\n\ndef test_y():\n    pass\n")
             self.assertEqual(s.exit_code, 2)
-            self.assertIn("run:UNKNOWN:exit2", fi.state(task)["attempts_by_cause"])
+            # M36.3b: a chave própria por exit code continua a ser o ponto, mas
+            # o registo onde sobrevive passou a ser `repairs` — um UNKNOWN que
+            # acaba em ESCALATE já não gasta orçamento, e depois da auditoria
+            # um `run` (sem `path`) também já não tem sonda nenhuma.
+            self.assertIn("run:UNKNOWN:exit2",
+                          [r["cause_key"] for r in fi.state(task)["repairs"]])
+            self.assertEqual(fi.state(task)["research_by_cause"], {})
 
     def test_rc5_chega_ao_step_com_chave_propria(self):
         with tempfile.TemporaryDirectory() as tmp:
             task, s = self._corre(tmp, "test_vazio.py", "# sem testes nenhuns\n")
             self.assertEqual(s.exit_code, 5)
-            self.assertIn("run:UNKNOWN:exit5", fi.state(task)["attempts_by_cause"])
+            self.assertIn("run:UNKNOWN:exit5",
+                          [r["cause_key"] for r in fi.state(task)["repairs"]])
+            self.assertEqual(fi.state(task)["research_by_cause"], {})
 
     def test_process_result_nunca_chega_ao_pipeline_multimodal(self):
         with tempfile.TemporaryDirectory() as tmp:

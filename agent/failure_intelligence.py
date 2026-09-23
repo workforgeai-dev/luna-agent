@@ -342,18 +342,140 @@ def cause_strength(diagnosis: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# INVESTIGAÇÃO DETERMINÍSTICA DE UMA CAUSA NÃO ESTABELECIDA (missão M36.3b).
+#
+# RESEARCH era uma deliberação sem efeito: escolhida para UNKNOWN à primeira
+# ocorrência, não produzia acção nenhuma (build_repair_action() devolve None),
+# o runtime não tinha ramo para ela, e o único efeito real era gastar uma
+# tentativa do orçamento — a segunda ocorrência da MESMA causa escalava e
+# matava o nó. Contrato novo: RESEARCH só pode ser escolhido se existir uma
+# investigação concreta que possa produzir informação NOVA, e essa
+# investigação corre mesmo.
+#
+# A ÚNICA sonda que sobrevive ao critério "informação nova, determinística,
+# sem efeito externo, semanticamente específica, já disponível no sistema":
+#
+#   path_exists   input:  step.args['path'] + ToolContext.resolve()
+#                 output: o caminho existe no mundo, agora
+#                 novo?   sim — é observação do MUNDO, não do texto do erro,
+#                         que é tudo o que classify_failure() viu
+#                 muda a classe: ausente -> PRECONDITION (e daí
+#                         REVALIDATE/CORRECT_ARGUMENTS, reparações reais)
+#
+# Auditadas e REJEITADAS de propósito (não basta ser possível):
+#   stdout_scan         REMOVIDA na auditoria de M36.3b, depois de ter existido
+#                       aqui. Corria a cascata de padrões de classify_failure() sobre step.output e a
+#                       auditoria produziu contra-exemplos reproduzíveis: uma
+#                       configuração ecoada ("Config aplicada: timeout=30s") e
+#                       uma linha de documentação ("se vir 'connection
+#                       refused', verifique o serviço") eram convertidas em
+#                       INFRASTRUCTURE e escolhiam reparação (REFRESH_STATE, ou
+#                       RETRY em tools read_only), gastando orçamento de causa.
+#                       O defeito não é de padrões: stdout é um canal SEM
+#                       contrato — mistura output funcional, eco de
+#                       configuração, documentação e diagnóstico, e o sistema
+#                       não tem nenhuma marca estruturada que os separe (o
+#                       único parser estruturado de stdout é
+#                       _is_red_test_result(), que reconhece um resultado de
+#                       TESTES, não uma causa de falha, e já corre antes de
+#                       tudo isto). Uma investigação automática não pode
+#                       converter texto incidental em causa forte o bastante
+#                       para seleccionar reparação; sem fonte estruturada que
+#                       distinga diagnóstico de eco, a única resposta correcta
+#                       é não investigar. stdout continua visível como
+#                       contexto/diagnóstico onde já estava (Step.output,
+#                       history, evidência de passo) — só deixou de
+#                       RECLASSIFICAR automaticamente um UNKNOWN.
+#   exit_code sozinho   já é consumido por _cause_suffix() (chave de causa) e
+#                       por _is_red_test_result(); um rc isolado não nomeia
+#                       causa nenhuma, e rc=127/126 trazem sempre texto no
+#                       stderr, que a cascata já leu;
+#   releitura de step.error  é exactamente o input de classify_failure() —
+#                       relê-lo produziria uma evidência sem uma única
+#                       observação nova (no-op research com outro nome);
+#   pesquisa via LLM    proibida pelo brief e pela arquitectura: research
+#                       reúne observações, não gera hipóteses.
+#
+# A evidência produzida aqui é SEMPRE observação (DETERMINISTIC_CHECK /
+# DIRECT_OBSERVATION) do passo e do mundo — nunca evidência de VERIFICAÇÃO
+# (M29/M36): investigar porque é que um passo falhou não pode, em nenhum
+# caminho, tornar um requisito verificado.
+# ---------------------------------------------------------------------------
+def available_investigations(task, step, *, tctx=None) -> list[str]:
+    """Sondas determinísticas APLICÁVEIS a este passo e ainda por correr.
+    Predicado puro: não escreve estado, não toca no mundo. Lista vazia
+    significa literalmente "não há nada novo a observar" — e é isso que
+    select_repair() exige antes de poder escolher RESEARCH."""
+    done = state(task)["evidence_gathered"].get(str(step.n), [])
+    out = []
+    if tctx is not None and str((step.args or {}).get("path", "")).strip() \
+            and "path_exists" not in done:
+        out.append("path_exists")
+    return out
+
+
+def investigate_unknown(task, step, *, spec, tctx) -> dict:
+    """Corre as sondas aplicáveis e devolve
+    {'probes', 'findings', 'evidence_ids', 'reclassified'}.
+
+    Só leitura, mesma regra de gather_evidence() ("do not perform side
+    effects merely to diagnose"): nunca reexecuta a tool, nunca chama o
+    modelo. `reclassified` é a classe que a OBSERVAÇÃO suporta, ou None
+    quando as sondas correram e não encontraram nada — e nesse caso o
+    chamador tem de escalar, não pode fingir que investigou outra vez."""
+    from . import epistemic
+    st = state(task)
+    kinds = st["evidence_gathered"].setdefault(str(step.n), [])
+    probes = available_investigations(task, step, tctx=tctx)
+    ev_ids, findings, reclass = [], [], None
+    for probe in probes:
+        if probe == "path_exists":
+            kinds.append("path_exists")
+            path = str((step.args or {}).get("path", ""))
+            try:
+                exists = tctx.resolve(path).exists()
+            except Exception:  # noqa: BLE001 - resolução falhada é ela própria evidência
+                exists = False
+            ev = epistemic.register_evidence(
+                task, type="DETERMINISTIC_CHECK",
+                source=f"failure_intelligence:research:path_exists:{step.n}",
+                reference="", source_quality="DIRECT_OBSERVATION",
+                provenance={"path": path, "exists": exists})
+            ev_ids.append(ev["id"])
+            findings.append(f"path_exists({path})={exists}")
+            if not exists and reclass is None:
+                reclass = "PRECONDITION"
+    return {"probes": probes, "findings": findings, "evidence_ids": ev_ids,
+            "reclassified": reclass}
+
+
+def research_count(task, cause_key_: str) -> int:
+    return state(task).setdefault("research_by_cause", {}).get(cause_key_, 0)
+
+
+def record_research(task, cause_key_: str) -> int:
+    """Uma causa é investigada UMA vez. Sem este contador, RESEARCH deixar de
+    gastar orçamento de reparação (que é o correcto: não executou reparação
+    nenhuma) abriria um ciclo infinito de investigar a mesma causa."""
+    rb = state(task).setdefault("research_by_cause", {})
+    rb[cause_key_] = rb.get(cause_key_, 0) + 1
+    return rb[cause_key_]
+
+
+# ---------------------------------------------------------------------------
 # SELECÇÃO DE REPARAÇÃO — guardas determinísticas explícitas, NUNCA um
 # "repair score" único (brief). O modelo pode propor (ver
 # propose_hypothesis_via_model, usado só quando UNRESOLVED); a arquitectura
 # decide sempre.
 # ---------------------------------------------------------------------------
-def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, spec=None) -> dict:
+def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, spec=None, tctx=None) -> dict:
     """Devolve {'strategy': ..., 'reason': ...}. Nunca escolhe RETRY para uma
     tool não-idempotente já tentada (a própria classificação já teria virado
     IDEMPOTENCY antes de aqui chegar — dupla protecção)."""
     st = state(task)
     ck = cause_key(step, failure_class)
     attempts = st["attempts_by_cause"].get(ck, 0)
+    researched = research_count(task, ck)
     strength = cause_strength(diagnosis)
 
     if failure_class in _NEVER_REPAIR_CLASSES:
@@ -430,9 +552,22 @@ def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, sp
         return {"strategy": "MODIFY_PLAN", "reason": f"{failure_class}: abordagem procedural precisa de mudar"}
 
     if failure_class == "EVIDENCE":
-        if attempts >= 1:
+        # M36.3b: a escada RESEARCH -> TEAM_REVIEW passa a andar com o
+        # contador de INVESTIGAÇÃO, não com o de reparações executadas —
+        # research deixou de gastar attempts_by_cause e, sem isto, EVIDENCE
+        # devolvia RESEARCH para sempre. `attempts` continua a contar para
+        # quem já tentou reparar esta causa por outra via.
+        if attempts >= 1 or researched >= 1:
             return {"strategy": "TEAM_REVIEW", "reason": "evidência insuficiente após pesquisa — pede revisão independente"}
-        return {"strategy": "RESEARCH", "reason": "evidência insuficiente — reunir mais antes de repetir"}
+        probes = available_investigations(task, step, tctx=tctx)
+        if not probes:
+            # mesma regra de UNKNOWN: RESEARCH exige investigação a sério.
+            return {"strategy": "TEAM_REVIEW",
+                    "reason": "evidência insuficiente e sem investigação determinística aplicável — "
+                              "pede revisão independente"}
+        return {"strategy": "RESEARCH",
+                "reason": "evidência insuficiente — investigação determinística disponível: "
+                          + ", ".join(probes)}
 
     if failure_class == "MODEL":
         # mesmo gate de idempotência de INFRASTRUCTURE/TRANSIENT acima —
@@ -468,9 +603,19 @@ def select_repair(task, step, failure_class: str, diagnosis: dict, *, config, sp
         return {"strategy": "REFRESH_STATE",
                "reason": "possível esgotamento de recursos — revalida headroom antes de repetir"}
 
-    # UNKNOWN
-    if strength == "UNRESOLVED" and attempts == 0:
-        return {"strategy": "RESEARCH", "reason": "causa não estabelecida — reunir evidência antes de qualquer acção"}
+    # UNKNOWN — M36.3b: RESEARCH só se houver mesmo o que investigar.
+    if strength == "UNRESOLVED" and attempts == 0 and researched == 0:
+        probes = available_investigations(task, step, tctx=tctx)
+        if probes:
+            return {"strategy": "RESEARCH",
+                    "reason": "causa não estabelecida — investigação determinística disponível: "
+                              + ", ".join(probes)}
+        return {"strategy": "ESCALATE",
+                "reason": "causa não estabelecida e sem investigação determinística aplicável — "
+                          "nada de novo a observar sobre este passo"}
+    if strength == "UNRESOLVED" and researched >= 1:
+        return {"strategy": "ESCALATE",
+                "reason": "investigação determinística já corrida e a causa continua por estabelecer"}
     return {"strategy": "ESCALATE", "reason": "causa desconhecida sem evidência adicional disponível"}
 
 
@@ -547,10 +692,17 @@ def build_repair_action(task, step, strategy: str, *, spec, tctx) -> Optional[di
 # disparariam agent/execution_controller.py::detect_stagnation() (chaves de
 # assinatura distintas), mas continuam a ser a mesma causa por reparar.
 # ---------------------------------------------------------------------------
-def record_repair_attempt(task, step, failure_class: str, strategy: str, *, outcome: str = "") -> dict:
+def record_repair_attempt(task, step, failure_class: str, strategy: str, *, outcome: str = "",
+                          counts: bool = True) -> dict:
+    """`counts=False` regista a deliberação no histórico de reparações sem
+    gastar orçamento (M36.3b): `attempts_by_cause` é o orçamento de ACÇÕES DE
+    REPARAÇÃO, e uma investigação read-only não reparou nada. O sítio onde a
+    investigação é contada é `research_by_cause` — separado de propósito, para
+    que "já tentei consertar 2x" e "já observei 1x" nunca se confundam."""
     st = state(task)
     ck = cause_key(step, failure_class)
-    st["attempts_by_cause"][ck] = st["attempts_by_cause"].get(ck, 0) + 1
+    if counts:
+        st["attempts_by_cause"][ck] = st["attempts_by_cause"].get(ck, 0) + 1
     entry = {"step": step.n, "tool": step.tool, "failure_class": failure_class,
              "cause_key": ck, "strategy": strategy, "outcome": outcome, "ts": time.time()}
     st["repairs"].append(entry)
@@ -673,6 +825,16 @@ def _is_red_test_result(step) -> bool:
             and bool(_PROBE_INVOCATION.search((step.args or {}).get("command", ""))))
 
 
+# M36.3b: o orçamento por causa conta REPARAÇÕES EXECUTADAS. Estas três não
+# reparam nada: RESEARCH observa (e tem o seu próprio contador,
+# research_by_cause), ESCALATE/STOP são desfechos — a causa deixa de ser
+# reparável, e gastar orçamento a registar isso só servia para condenar a
+# ocorrência SEGUINTE de uma causa que já tinha sido encerrada. Tudo o resto
+# (RETRY/CORRECT_ARGUMENTS/REVALIDATE/REFRESH_STATE/ALTERNATIVE_TOOL com acção
+# real, MODIFY_PLAN, TEAM_REVIEW, APPLY_COMPENSATION) continua a contar.
+_NON_REPAIRING_STRATEGIES = ("RESEARCH", "ESCALATE", "STOP")
+
+
 def after_step_failure(task, step, *, spec, tctx, config) -> dict:
     if step.ok is not False:
         return {"strategy": "NONE"}
@@ -684,8 +846,24 @@ def after_step_failure(task, step, *, spec, tctx, config) -> dict:
                                               "(rc=1) — resultado de validação, não falha do passo"}
     failure_class = classify_failure(task, step, spec=spec)
     diagnosis = diagnose(task, step, failure_class, spec=spec, tctx=tctx)
-    decision = select_repair(task, step, failure_class, diagnosis, config=config, spec=spec)
+    decision = select_repair(task, step, failure_class, diagnosis, config=config, spec=spec, tctx=tctx)
     strategy = decision["strategy"]
+    research = None
+    if strategy == "RESEARCH":
+        # M36.3b, evidence-first: causa por estabelecer -> reunir evidência
+        # determinística -> reclassificar -> voltar a escolher. A investigação
+        # corre AQUI e AGORA; não fica uma intenção pendente que ninguém
+        # executa, que era exactamente o defeito. Sem consumo de orçamento:
+        # não houve reparação nenhuma, só observação. Consequência do
+        # contrato: RESEARCH nunca sai desta função — ou virou uma reparação
+        # real (reclassificada), ou virou ESCALATE/TEAM_REVIEW.
+        research = investigate_unknown(task, step, spec=spec, tctx=tctx)
+        record_research(task, cause_key(step, failure_class))
+        if research["reclassified"]:
+            failure_class = research["reclassified"]
+            diagnosis = diagnose(task, step, failure_class, spec=spec, tctx=tctx)
+        decision = select_repair(task, step, failure_class, diagnosis, config=config, spec=spec, tctx=tctx)
+        strategy = decision["strategy"]
     if repair_loop_detected(task, step, failure_class, config=config) and strategy not in ("ESCALATE", "STOP"):
         strategy = "ESCALATE"
         decision = {"strategy": strategy, "reason": "orçamento de reparação por causa esgotado"}
@@ -696,13 +874,15 @@ def after_step_failure(task, step, *, spec, tctx, config) -> dict:
             strategy = "ESCALATE"
             decision = {"strategy": strategy, "reason": f"sem acção determinística disponível para {decision['strategy']}"}
     ck = cause_key(step, failure_class)
-    record_repair_attempt(task, step, failure_class, strategy)
+    record_repair_attempt(task, step, failure_class, strategy,
+                          counts=strategy not in _NON_REPAIRING_STRATEGIES)
     if action is not None:
         st = state(task)
         st["pending_repair_action"] = action
         st["pending_repair_verify_ck"] = ck
     return {"strategy": strategy, "reason": decision.get("reason", ""), "failure_class": failure_class,
-           "cause_strength": cause_strength(diagnosis), "action": action}
+           "cause_strength": cause_strength(diagnosis), "action": action,
+           "research": research}
 
 
 def consume_pending_repair_action(task) -> Optional[dict]:
@@ -710,6 +890,57 @@ def consume_pending_repair_action(task) -> Optional[dict]:
     action = st.get("pending_repair_action")
     st["pending_repair_action"] = None
     return action
+
+
+# ---------------------------------------------------------------------------
+# VIOLAÇÃO DE CONTRATO DO PLANEADOR (missão M36.3b). Uma acção vazia ou
+# impossível de parsear é um defeito do PLANEADOR, e a taxonomia deste módulo
+# é ao nível do PASSO — por isso NÃO ganha uma FAILURE_CLASS nova e NÃO entra
+# em attempts_by_cause: não existe Step, não existe tool, não existe causa de
+# passo a reparar. Fica observável no MESMO estado (task.context['failure']),
+# com contador próprio, e é o único sítio em todo o módulo que é alimentado
+# sem um Step falhado.
+#
+# O contador daqui é HISTÓRICO (diagnóstico, inspecção, `ai job show`), NUNCA
+# o orçamento activo de uma deliberação (auditoria de M36.3b). O orçamento é
+# sempre LOCAL a quem está a produzir as acções — a corrida do runtime, ou um
+# papel do Team — porque duas unidades de deliberação independentes não
+# partilham a culpa de um planeador: um papel esgotado por violações de outro
+# papel, ou uma task retomada que nasce já esgotada pelo estado da corrida
+# anterior, são ambos falsos esgotamentos. Por isso este módulo NÃO exporta
+# nenhum predicado "esgotado?" sobre o estado: exporta só o limite.
+# ---------------------------------------------------------------------------
+_MAX_PLANNER_VIOLATIONS = 3
+
+
+def _planner_violations(task) -> dict:
+    return state(task).setdefault("planner_violations",
+                                  {"total": 0, "consecutive": 0, "last": {}})
+
+
+def record_planner_violation(task, *, kind: str, reason: str, after_steps: int = 0) -> dict:
+    pv = _planner_violations(task)
+    pv["total"] += 1
+    pv["consecutive"] += 1
+    pv["last"] = {"kind": kind, "reason": reason[:200], "after_steps": after_steps, "ts": time.time()}
+    return pv
+
+
+def clear_planner_violations(task) -> None:
+    """Uma acção válida fecha a série: o contador é de violações CONSECUTIVAS
+    (mesma disciplina de execution_controller.consecutive_failures), nunca um
+    total que condenasse uma task longa por duas más respostas distantes."""
+    pv = state(task).get("planner_violations")
+    if pv:
+        pv["consecutive"] = 0
+
+
+def planner_violation_limit(config) -> int:
+    """Limite de violações CONSECUTIVAS por unidade de deliberação. Ponto
+    único: runtime (`AgentRuntime._execute`) e Team (`_run_role`) leem-no
+    daqui, cada um contra o SEU contador local — é o que garante que os dois
+    caminhos têm o mesmo contrato sem partilharem orçamento."""
+    return getattr(config, "max_planner_violations", _MAX_PLANNER_VIOLATIONS)
 
 
 # ---------------------------------------------------------------------------

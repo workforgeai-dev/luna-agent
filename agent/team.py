@@ -32,7 +32,7 @@ from typing import Optional
 
 from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .knowledge import redact_secrets
-from .planner import next_action
+from .planner import next_action, validate_action
 from .tools import ToolContext
 from .validation import validate
 
@@ -318,7 +318,20 @@ class TeamCoordinator:
         request = f"[PAPEL: {role} — foco: {focus}] {task.request}"
         wd = Path(task.working_directory).resolve()
         completed = False
-        for _ in range(budget):
+        from . import failure_intelligence as fi
+        # Dois orçamentos SEPARADOS, ambos locais a este papel (auditoria de
+        # M36.3b): `budget` conta trabalho deliberativo mesmo — acções de
+        # ferramenta emitidas — e `planner_violations` conta contradições do
+        # planeador, que não são trabalho nenhum. Antes eram o mesmo `for _ in
+        # range(budget)`: uma acção vazia gastava um passo de investigação que
+        # o papel nunca chegou a fazer. E o corte vinha do contador PARTILHADO
+        # em task.context['failure'], pelo que o papel B era morto por
+        # violações do papel A. Agora nenhum papel toca no orçamento do outro;
+        # o estado continua a registar tudo, mas só para diagnóstico.
+        planner_violations = 0
+        max_planner_violations = fi.planner_violation_limit(self.rt.config)
+        actions_emitted = 0
+        while actions_emitted < budget:
             with self._lock:
                 if self._cancelled(task):
                     return history, True, False
@@ -327,9 +340,36 @@ class TeamCoordinator:
             action = next_action(self.rt.llm, request, task.plan, self.rt.registry,
                                  history, knowledge=self.rt._executor_context(),
                                  task_type=("security" if capability == "SECURITY" else "planning"))
+            # M36.3b: MESMA porta de contrato do caminho single-agent
+            # (agent/runtime.py::_execute), mesma função de validação — um
+            # papel de equipa não pode ter um contrato de planeador mais
+            # permissivo do que o agente sozinho. Sem Step, sem número de
+            # passo, sem failure intelligence: não houve execução de nada.
+            violation = validate_action(action)
+            if violation is not None:
+                planner_violations += 1
+                with self._lock:
+                    fi.record_planner_violation(task, kind=violation["kind"],
+                                                reason=violation["reason"], after_steps=len(task.steps))
+                    self.rt.store.save(task)
+                log.emit("planner.contract_violated", kind=violation["kind"],
+                         reason=violation["reason"][:200], team_role=role,
+                         consecutive=planner_violations)
+                history.append({"n": len(task.steps), "tool": "(planner)", "args": {}, "ok": False,
+                                "summary": f"acção inválida ({violation['kind']}): "
+                                           f"{violation['reason']}"[:300]})
+                if planner_violations >= max_planner_violations:
+                    # o papel desiste com completed=False — o coordenador
+                    # publica REQUEST_TOOL em vez de fingir que terminou.
+                    break
+                continue
+            planner_violations = 0
+            with self._lock:
+                fi.clear_planner_violations(task)
             if action.get("done"):
                 completed = True
                 break
+            actions_emitted += 1
             tool_name = action.get("tool", "")
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)

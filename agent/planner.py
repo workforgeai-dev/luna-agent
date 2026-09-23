@@ -182,6 +182,85 @@ def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, Too
         task=task_type, temperature=0.1)
     action = _extract_json(raw)
     if action is None:
-        return {"done": True, "result": "(planner não devolveu ação válida)",
-                "_parse_error": raw[:200]}
+        # M36.3b: um erro de PARSING nunca é uma conclusão. Devolver
+        # {"done": True} aqui transformava "o planeador não produziu JSON"
+        # em "o planeador decidiu terminar" — a task acabava COMPLETED com
+        # resultado vazio e sem nada que distinguisse os dois casos.
+        return {PARSE_ERROR_KEY: raw[:200]}
     return action
+
+
+# ---------------------------------------------------------------------------
+# CONTRATO DE ACÇÃO (missão M36.3b). O output mínimo válido de next_action()
+# é EXACTAMENTE um de:
+#     {"done": true, ...}            -> terminar deliberadamente
+#     {"tool": "<nome>", ...}        -> executar uma ferramenta
+# Tudo o resto é violação de contrato do PLANEADOR, e não uma "tool
+# desconhecida": uma tool desconhecida TEM nome e simplesmente não está no
+# registry (defeito de escolha, com Step real e failure intelligence); uma
+# acção vazia não chega sequer a nomear o que queria fazer.
+#
+# As duas formas são MUTUAMENTE EXCLUSIVAS (auditoria de M36.3b): pedir ao
+# mesmo tempo "terminei" e "executa esta ferramenta" é uma contradição, não
+# uma acção com precedência. Antes desta correcção a porta aceitava
+# {"done": true, "tool": "x"} e o loop deixava `done` ganhar, descartando a
+# ferramenta em silêncio — o planeador nunca sabia que metade do que pediu
+# foi ignorada. Agora é violação, e a ferramenta NUNCA corre.
+#
+# NORMALIZAÇÃO EXPLÍCITA de `done` falsy: {"done": false, "tool": "x"} (e
+# qualquer done falsy: false/0/""/null) é tratado como AUSÊNCIA de done, ou
+# seja acção de ferramenta válida. É o que a gramática de ACTION_SYSTEM já
+# implica (a forma de agir simplesmente não traz `done`) e o que o loop já
+# fazia; não há contradição nenhuma a resolver — "ainda não terminei, faz
+# isto" é uma frase coerente. Rejeitar coexistência pura e dura custaria uma
+# violação por cada `"done": false` decorativo, que os modelos emitem muito.
+# ---------------------------------------------------------------------------
+PARSE_ERROR_KEY = "_parse_error"
+
+# PARSE_ERROR: não houve JSON. EMPTY_ACTION: houve JSON, mas sem acção
+# utilizável. AMBIGUOUS_ACTION: houve JSON e há acção a mais — duas
+# incompatíveis. A distinção é observável de propósito: só a primeira indica
+# problema de FORMATO, e só a terceira indica que o planeador se contradisse.
+ACTION_VIOLATION_KIND = ("PARSE_ERROR", "EMPTY_ACTION", "AMBIGUOUS_ACTION")
+
+
+def validate_action(action) -> dict | None:
+    """None quando a acção respeita o contrato; caso contrário
+    {'kind': ..., 'reason': ...} com a razão determinística da violação.
+
+    `done` truthy é avaliado pela mesma regra de verdade que o loop de
+    execução sempre usou (`action.get("done")`), e `done` falsy é
+    normalizado como ausência de `done` (ver bloco acima). O que esta
+    função passou a apertar é só a COEXISTÊNCIA de done truthy com uma
+    ferramenta utilizável: não escolhe precedência, recusa."""
+    if not isinstance(action, dict):
+        return {"kind": "EMPTY_ACTION",
+                "reason": f"acção não é um objeto JSON: {type(action).__name__}"}
+    if PARSE_ERROR_KEY in action:
+        return {"kind": "PARSE_ERROR",
+                "reason": "planner não devolveu JSON válido: "
+                          f"{str(action.get(PARSE_ERROR_KEY, ''))[:160]!r}"}
+    tool = action.get("tool")
+    usable_tool = isinstance(tool, str) and bool(tool.strip())
+    if action.get("done"):
+        if usable_tool:
+            # não há precedência: quem pede as duas coisas não pediu nenhuma.
+            return {"kind": "AMBIGUOUS_ACTION",
+                    "reason": "acção pede conclusão e execução ao mesmo tempo: "
+                              f"'done': {json.dumps(action.get('done'), ensure_ascii=False)} "
+                              f"com 'tool': {tool.strip()!r}"}
+        return None
+    if usable_tool:
+        return None
+    if "tool" not in action:
+        got = "sem chave 'tool'"
+    elif tool is None:
+        got = "'tool': null"
+    elif not isinstance(tool, str):
+        got = f"'tool' não é string ({type(tool).__name__})"
+    else:
+        got = "'tool' vazia"
+    if "done" in action:
+        got += f"; 'done': {json.dumps(action.get('done'), ensure_ascii=False)}"
+    return {"kind": "EMPTY_ACTION",
+            "reason": f"acção sem ferramenta utilizável e sem done=true ({got})"}
