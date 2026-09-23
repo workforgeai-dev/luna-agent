@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+STATE_DIR = Path.home() / ".cache" / "luna" / "supervisor"
+STATE_DIR.mkdir(parents=True, exist_ok=True)
+LOCK_PATH = STATE_DIR / "supervisor.lock"
+ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
+
+ACTIVE_STAT = {"R", "S", "D", "I"}
+WORKER_NAMES = {"pytest", "python", "node", "npm", "pnpm", "yarn", "git", "make", "cargo", "bash", "sh", "sleep", "ruff", "mypy"}
+
+
+def now() -> float:
+    return time.time()
+
+
+def run_cmd(argv: list[str], *, timeout: float = 15.0) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+
+
+def json_cmd(argv: list[str], *, timeout: float = 15.0) -> Any:
+    p = run_cmd(argv, timeout=timeout)
+    try:
+        return json.loads(p.stdout)
+    except Exception as exc:
+        raise RuntimeError(f"invalid JSON from {' '.join(argv)}: {p.stdout[-1000:]}") from exc
+
+
+def clean_log(raw: str) -> str:
+    return ANSI_RE.sub("", raw).replace("\r", "\n")
+
+
+def log_fingerprint(raw: str) -> str:
+    clean = clean_log(raw)
+    return hashlib.sha256(clean[-12000:].encode("utf-8", "replace")).hexdigest()
+
+
+def parse_session_id(text: str) -> str:
+    m = re.search(r"backgrounded\s*[·-]\s*([a-z0-9]+)", text, re.I)
+    if not m:
+        m = re.search(r"claude attach\s+([a-z0-9]+)", text, re.I)
+    if not m:
+        raise RuntimeError(f"could not parse Claude background session id: {text}")
+    return m.group(1)
+
+
+def agents() -> list[dict[str, Any]]:
+    data = json_cmd(["claude", "agents", "--json", "--all", "--cwd", str(REPO)])
+    return data if isinstance(data, list) else []
+
+
+def find_agent(session_id: str) -> dict[str, Any] | None:
+    for item in agents():
+        if item.get("id") == session_id or item.get("sessionId") == session_id:
+            return item
+    return None
+
+
+def process_snapshot(pid: int | None) -> tuple[str, str]:
+    if not pid:
+        return "", ""
+    p = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "stat=,args="],
+        cwd=REPO,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if p.returncode != 0 or not p.stdout.strip():
+        return "", ""
+    parts = p.stdout.strip().split(None, 1)
+    return parts[0], parts[1] if len(parts) > 1 else ""
+
+
+def has_active_children(pid: int | None) -> bool:
+    if not pid:
+        return False
+    p = subprocess.run(["ps", "-eo", "pid=,ppid=,stat=,comm="], cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    children: dict[int, list[tuple[int, str, str]]] = {}
+    for line in p.stdout.splitlines():
+        bits = line.split(None, 3)
+        if len(bits) != 4:
+            continue
+        try:
+            cpid, ppid = int(bits[0]), int(bits[1])
+        except ValueError:
+            continue
+        children.setdefault(ppid, []).append((cpid, bits[2], bits[3].lower()))
+    stack = [pid]
+    seen: set[int] = set()
+    while stack:
+        parent = stack.pop()
+        for cpid, stat, comm in children.get(parent, []):
+            if cpid in seen:
+                continue
+            seen.add(cpid)
+            if stat and stat[0] in ACTIVE_STAT and (comm in WORKER_NAMES or any(x in comm for x in WORKER_NAMES)):
+                return True
+            stack.append(cpid)
+    return False
+
+
+def git_fingerprint() -> str:
+    p = run_cmd(["git", "status", "--porcelain=v1"], timeout=10)
+    return hashlib.sha256(p.stdout.encode()).hexdigest()
+
+
+def save_state(state: dict[str, Any]) -> None:
+    state["updated_at"] = now()
+    target = STATE_DIR / f"{state['phase']}.json"
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(target)
+
+
+def load_state(phase: str) -> dict[str, Any]:
+    path = STATE_DIR / f"{phase}.json"
+    if not path.exists():
+        raise SystemExit(f"no state for phase {phase}: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def checkpoint_path(phase: str, kind: str = "done") -> Path:
+    return STATE_DIR / f"{phase}.{kind}.json"
+
+
+def read_checkpoint(phase: str, kind: str = "done") -> dict[str, Any] | None:
+    path = checkpoint_path(phase, kind)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) and data.get("phase") == phase else None
+
+
+def clear_checkpoints(phase: str) -> None:
+    for kind in ("done", "failed"):
+        path = checkpoint_path(phase, kind)
+        if path.exists():
+            path.unlink()
+
+
+def acquire_lock():
+    import fcntl
+    fh = LOCK_PATH.open("w")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("another luna-supervisor instance is running")
+    return fh
+
+
+def start_claude(prompt: str, *, name: str, phase: str) -> str:
+    done = checkpoint_path(phase, "done")
+    failed = checkpoint_path(phase, "failed")
+    prompt = prompt.rstrip() + f"\n\nMANDATORY SUPERVISOR CONTRACT: do not claim completion in prose alone. After all requested work and verification are genuinely complete, write valid JSON to {done} with at least {{\"phase\":\"{phase}\",\"status\":\"DONE\"}} and then output exactly LUNA_PHASE_DONE:{phase}. If you hit an unrecoverable blocker, write valid JSON to {failed} with {{\"phase\":\"{phase}\",\"status\":\"FAILED\"}} and then output exactly LUNA_PHASE_FAILED:{phase}. Never write either checkpoint prematurely.\n"
+    p = subprocess.run(
+        ["claude", "--bg", "--dangerously-skip-permissions", "-n", name, prompt],
+        cwd=REPO,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=30,
+    )
+    if p.returncode != 0:
+        raise RuntimeError(p.stdout)
+    return parse_session_id(p.stdout)
+
+
+def stop_claude(session_id: str) -> None:
+    subprocess.run(["claude", "stop", session_id], cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+
+
+def assert_single_active_session(allowed: str | None = None) -> None:
+    others = []
+    for item in agents():
+        sid = item.get("id") or item.get("sessionId")
+        cwd = item.get("cwd")
+        active = item.get("status") in {"busy", "running"} or item.get("state") == "working"
+        if active and cwd == str(REPO) and sid and sid != allowed:
+            others.append(f"{sid}:{item.get('name','?')}")
+    if others:
+        raise RuntimeError("another active Claude session is already using this repository: " + ", ".join(others))
+
+
+def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds: int, max_restarts: int) -> int:
+    lock = acquire_lock()
+    try:
+        state = load_state(phase) if (STATE_DIR / f"{phase}.json").exists() else None
+        restart_count = int(state.get("restart_count", 0)) if state else 0
+        clear_checkpoints(phase)
+        recovery_prefix = ""
+        assert_single_active_session()
+        if state and state.get("status") == "STALLED":
+            recovery_prefix = (
+                " Previous Claude session for this phase stalled and was stopped by the supervisor. "
+                "Inspect the current workspace, git diff and existing tests first; resume from durable state "
+                "without repeating or discarding completed work."
+            )
+        full_prompt = prompt + recovery_prefix
+        sid = start_claude(full_prompt, name=f"luna:{phase}", phase=phase)
+        state = {
+            "phase": phase,
+            "session_id": sid,
+            "status": "RUNNING",
+            "started_at": now(),
+            "last_activity_at": now(),
+            "last_log_hash": "",
+            "last_git_hash": git_fingerprint(),
+            "restart_count": restart_count,
+            "idle_seconds": idle_seconds,
+            "stall_seconds": stall_seconds,
+            "prompt_file": None,
+        }
+        save_state(state)
+        print(f"SESSION={sid}", flush=True)
+
+        while True:
+            agent = find_agent(sid)
+            raw_log = ""
+            try:
+                raw_log = run_cmd(["claude", "logs", sid], timeout=20).stdout
+            except Exception:
+                pass
+            log_hash = log_fingerprint(raw_log) if raw_log else ""
+            git_hash = git_fingerprint()
+            ts = now()
+            done_cp = read_checkpoint(phase, "done")
+            fail_cp = read_checkpoint(phase, "failed")
+            if done_cp is not None:
+                state["status"] = "DONE"
+                state["finished_at"] = ts
+                state["completion_checkpoint"] = done_cp
+                save_state(state)
+                stop_claude(sid)
+                return 0
+            if fail_cp is not None:
+                state["status"] = "FAILED"
+                state["finished_at"] = ts
+                state["failure_checkpoint"] = fail_cp
+                save_state(state)
+                stop_claude(sid)
+                return 2
+            if log_hash and log_hash != state.get("last_log_hash"):
+                state["last_activity_at"] = ts
+                state["last_log_hash"] = log_hash
+            if git_hash != state.get("last_git_hash"):
+                state["last_activity_at"] = ts
+                state["last_git_hash"] = git_hash
+            pid = int(agent["pid"]) if agent and str(agent.get("pid", "")).isdigit() else None
+            stat, args = process_snapshot(pid)
+            frozen = bool(stat.startswith("T"))
+            active_worker = has_active_children(pid)
+
+            if agent is None:
+                state["status"] = "DONE"
+                state["finished_at"] = ts
+                save_state(state)
+                return 0
+
+            status = str(agent.get("status", ""))
+            state["agent_status"] = status
+            state["pid"] = pid
+            state["process_stat"] = stat
+            state["active_worker"] = active_worker
+            state["process_args"] = args[:300]
+            idle_for = ts - float(state.get("last_activity_at", state["started_at"]))
+
+            if status not in {"busy", "running"} and status:
+                state["status"] = status.upper()
+                save_state(state)
+                return 0
+
+            if frozen or (idle_for >= stall_seconds and not active_worker and status == "busy"):
+                state["status"] = "STALLED"
+                state["stalled_at"] = ts
+                state["stall_reason"] = "frozen process" if frozen else f"no observable activity for {int(idle_for)}s"
+                save_state(state)
+                stop_claude(sid)
+                restart_count += 1
+                if restart_count > max_restarts:
+                    state["restart_count"] = restart_count
+                    state["status"] = "FAILED"
+                    save_state(state)
+                    return 2
+                state["restart_count"] = restart_count
+                save_state(state)
+                sid = start_claude(full_prompt + " A prior supervisor restart occurred; preserve all current durable work.", name=f"luna:{phase}:recovery{restart_count}", phase=phase)
+                state["session_id"] = sid
+                state["status"] = "RUNNING"
+                state["started_at"] = ts
+                state["last_activity_at"] = ts
+                state["last_log_hash"] = ""
+                save_state(state)
+                print(f"RESTART={sid}", flush=True)
+                continue
+
+            save_state(state)
+            time.sleep(10)
+    finally:
+        lock.close()
+
+
+def cmd_status(phase: str | None) -> int:
+    if phase:
+        print(json.dumps(load_state(phase), indent=2, sort_keys=True))
+    else:
+        for path in sorted(STATE_DIR.glob("*.json")):
+            print(path.name)
+            print(path.read_text(encoding="utf-8"))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Supervise Claude Code background sessions with durable phase state and stall recovery.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("phase")
+    run.add_argument("prompt_file")
+    run.add_argument("--idle-seconds", type=int, default=300)
+    run.add_argument("--stall-seconds", type=int, default=600)
+    run.add_argument("--max-restarts", type=int, default=2)
+    st = sub.add_parser("status")
+    st.add_argument("phase", nargs="?")
+    args = ap.parse_args()
+    if args.cmd == "status":
+        return cmd_status(args.phase)
+    prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+    return supervisor_run(args.phase, prompt, idle_seconds=args.idle_seconds, stall_seconds=args.stall_seconds, max_restarts=args.max_restarts)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -515,3 +515,9 @@ adulterado → UNKNOWN. SIGKILL real num subprocess coberto.
 rollback em voo numa task de worker perdido só fecha no próximo resume.
 
 Testes: `tests/test_m36_4_rollback_ledger.py` (12).
+
+## 2026-09-23 · LUNA Supervisor
+
+**Bloqueio operacional fechado.** `bin/luna-supervisor` usa as sessões background nativas do Claude Code e mantém estado durável em `~/.cache/luna/supervisor/`. Impede duas sessões supervisionadas no mesmo `~/ai`, não usa `git clean`/`git add -A`, reconhece conclusão por checkpoint JSON durável (`<phase>.done.json`) em vez de texto/UI, preserva o working tree durante recovery e reinicia uma sessão congelada até ao limite configurado.
+
+**Prova executada:** sessão normal supervisionada concluída com checkpoint; processo Claude deliberadamente congelado com `SIGSTOP` foi detectado como `frozen process`, terminado e substituído por uma recovery session com `restart_count=1` e novo session id. `tests/test_luna_supervisor.py` = 5 passed.
