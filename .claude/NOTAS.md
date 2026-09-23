@@ -126,6 +126,94 @@ tuplo de retorno.
 máximo cresce mais devagar, logo a localização de falha sobe de nível mais
 tarde. É intencional: causas distintas não devem partilhar orçamento.
 
-**Deliberadamente por corrigir:** `runtime.py:753`; planner a devolver JSON
-vazio; replans; verification incremental; semântica de `RESEARCH` (continua a
-ser um no-op que só gasta uma tentativa).
+**Deliberadamente por corrigir:** planner a devolver JSON vazio; replans;
+verification incremental; semântica de `RESEARCH` (continua a ser um no-op que
+só gasta uma tentativa). A reconstrução de history em `_execute` deixou de
+estar nesta lista — resolvida em M36.3a.
+
+## M36.3a — crash consistency + history recovery
+
+**Write-ahead.** O Step entra em `task.steps` com `status=RUNNING` e é
+persistido com `store.save()` **antes** de `spec.run()`. Sem isto, um SIGKILL
+entre o efeito e a persistência deixava o ficheiro escrito e o estado da task
+sem rasto nenhum: `revalidate_before_resume()` dizia `stale=False` e o resume
+repetia o efeito. O `task.steps.append(step)` que existia depois da execução
+**foi removido** — quem acrescentar outro ali duplica o passo.
+
+**Um RUNNING persistido nunca é um DONE e nunca é uma reexecução.**
+`_reconcile_inflight()` corre no arranque de `_execute` (antes da reconstrução
+de history, que tem de ver um estado sem RUNNING) e fecha o passo em `FAILED`
+com o veredicto de efeito em `step.recovery`. FAILED porque é terminal e nunca
+sucesso; o que distingue "falhou" de "não se sabe" é `recovery`, não o status.
+Não se reexecuta nada: `n = len(task.steps)` continua a garantir isso.
+
+**O veredicto vem de M18, não de uma segunda abstracção.**
+`simulation.classify_inflight_effect()` usa `step.transaction`
+(`previous_content_hash`, `class`) e `verify_postconditions()`. A ordem das
+perguntas não é arbitrária: `_verify_write_file` só testa existência, por isso
+um `write_file` sobre ficheiro que já existia dá pós-condição OK tenha a
+escrita ocorrido ou não — o hash do estado anterior é consultado **primeiro**.
+Na dúvida responde APPLIED ou UNKNOWN, nunca NOT_APPLIED: o erro caro é
+duplicar um efeito que já aconteceu.
+
+**A reconciliação não chama `record_step_outcome()` nem `_on_step_failure()`.**
+Ser interrompido pelo SO não é estagnar. Contar o passo em voo como falha
+consecutiva matava por estagnação uma task que só foi morta.
+
+**History reconstruído == history ao vivo, dentro de K.** `_rebuild_history()`
+preserva DONE + FAILED + BLOCKED + SKIPPED (era só DONE, nos dois sítios), com
+`_HISTORY_MAX_NAO_DONE = 5` a truncar **apenas** as não-DONE mais antigas e uma
+entrada sintética `n=0` a dizer quantas foram omitidas. Omissão silenciosa é o
+que não pode acontecer. K=5 cabe na janela `history[-12:]` que o planner já
+aplica, por isso não é configuração global nova. `_hist()` **não** foi tocada:
+as razões de BLOCKED ("negado pela policy: …") e SKIPPED ("não confirmado pelo
+utilizador") já viajavam em `step.error`.
+
+**O caminho de equipa não herda nada por ser o mesmo runtime.** `run()` faz
+`if task.context["team_mode"]: TeamCoordinator.run() else: _execute()` — if/else
+exclusivo. Tudo o que estiver só em `_execute()` (write-ahead, reconciliação,
+reconstrução de history) é INALCANÇÁVEL em team_mode. Foi o que aconteceu em
+M36.3a: `TeamCoordinator._run_role` reservava o slot em memória e só persistia
+depois de `spec.run()`, e uma equipa retomada podia fechar COMPLETED com um
+RUNNING por resolver lá dentro. Agora `_run_role` prepara a transacção, marca
+RUNNING e faz `store.save` DENTRO do lock, antes de largar o lock e executar;
+`mark_committed()` fecha a transacção no mesmo lock do fecho, senão
+`revalidate_before_resume()` via PREPARE sem COMMIT em todos os passos de
+equipa terminados. `run()` chama `_reconcile_inflight()` + `_rebuild_history()`
+no topo, pela mesma ordem de `_execute` — reconcile, rebuild, trabalho novo — e
+o resultado vai em `self._history_base`, que substitui os `history=[]` dos
+`pool.submit`. Ao contrário, um papel novo escreveria sobre um efeito em voo
+ainda por classificar. Quem persiste não apaga o RUNNING de outro papel:
+`save(task)` serializa o objecto partilhado inteiro.
+
+**`simulation.py::rollback_transaction` continua sem Step próprio.** O
+`comp_spec.run()` da compensação é um efeito real executado fora do ledger —
+conhecido, deliberadamente por corrigir, fora do âmbito de M36.3a.
+
+**Limites conhecidos da recuperação (auditoria final de M36.3a, por corrigir).**
+Nenhum é blocker e nenhum produz falso DONE, duplicação automática de efeito ou
+rerun cego; ficam aqui porque são exactamente os sítios onde a propriedade tem
+fronteira:
+1. Dois papéis a escrever o MESMO ficheiro em paralelo envenenam o
+   `previous_content_hash` um do outro: A prepara a transacção (h0), B escreve
+   (h1), o processo morre antes de A executar, e a reconciliação lê h1≠h0 com
+   pós-condição OK e dá APPLIED a um passo que nunca chegou a correr. A escrita
+   de A perde-se em silêncio. Exige um data race de conteúdo que já existiria
+   por last-writer-wins; o teste dos dois workers usa alvos distintos e não o
+   cobre.
+2. `write_file` sobre ficheiro pré-existente grande (> `COMPENSATION_MAX_CHARS`)
+   ou não-texto não tem hash guardado, cai na pós-condição de existência e dá
+   APPLIED mesmo sem escrita. É a política conservadora declarada, mas é o caso
+   em que a discriminação por hash não está disponível.
+3. `revalidate_before_resume()` e `_replan()` observam passos ainda em RUNNING,
+   porque correm antes do reconcile. Sem efeito externo, e é paridade exacta
+   entre equipa e single-agent.
+4. `persistence.save()` faz `mkstemp` + `os.replace` sem `fsync`: o modelo de
+   falha coberto é SIGKILL/morte de processo, não falha de energia.
+5. O caminho de equipa não emite `transaction.verification_failed` quando
+   `mark_committed()` devolve `verification.ok=False`. O sinal fica no estado e
+   `revalidate_before_resume()` apanha-o; falta só no event log.
+
+**Isto é contexto, não prova.** O history tem um único consumidor,
+`next_action()`. Não entra em `gather_evidence`, não cria verification results,
+não toca no completion gate de M36.1/M36.2.

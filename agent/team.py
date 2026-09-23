@@ -248,6 +248,12 @@ class TeamCoordinator:
         # a chamada LENTA (next_action/spec.run) fica FORA do lock, só a
         # reserva/confirmação/gravação do passo fica dentro.
         self._lock = threading.Lock()
+        # missão M36.3a: o que o ledger PERSISTIDO já contém quando a equipa
+        # arranca. Vazio numa task nova; numa retoma traz DONE/FAILED/BLOCKED/
+        # SKIPPED e o veredicto dos passos em voo já reconciliados. Preenchido
+        # uma única vez em `run()`, depois de `_reconcile_inflight()` — a ordem
+        # é reconcile -> rebuild -> trabalho novo, nunca ao contrário.
+        self._history_base: list[dict] = []
 
     # -- estado partilhado ----------------------------------------------------
     def _team_state(self, task: Task) -> dict:
@@ -328,6 +334,8 @@ class TeamCoordinator:
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
+            tctx = ToolContext(wd, self.rt.config.tool_timeout)
+            from . import simulation as sim
             with self._lock:
                 n = len(task.steps) + 1
                 step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
@@ -382,11 +390,36 @@ class TeamCoordinator:
                         continue
                 # reserva o slot ANTES de largar o lock: nenhum outro papel pode
                 # reutilizar este `n` enquanto a tool (potencialmente lenta) corre.
+                #
+                # missão M36.3a (write-ahead): reservar o slot em memória não
+                # chegava. O `store.save` só acontecia DEPOIS de `spec.run()`,
+                # por isso um SIGKILL entre o efeito e esse save deixava o
+                # ficheiro escrito e o store sem rasto nenhum do passo — nem
+                # `revalidate_before_resume()` nem o papel retomado tinham como
+                # saber que a operação existiu, e o trabalho recomeçava do zero
+                # sobre um efeito já aplicado. Mesma sequência de
+                # `AgentRuntime._execute()`: transação preparada, RUNNING,
+                # append, save, e SÓ ENTÃO largar o lock e executar.
+                #
+                # A transação vem do MESMO mecanismo de M18 que o caminho
+                # single-agent usa (nenhum formato novo): é dela que sai o
+                # `previous_content_hash` sem o qual `classify_inflight_effect()`
+                # não distingue um `write_file` que não chegou a correr de um
+                # que correu, quando o ficheiro já existia antes.
+                txn_cls = sim.classify_transaction(spec, args, tctx)
+                if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                    step.transaction = sim.prepare_transaction(
+                        step, sim.SimulationResult(operation=tool_name), txn_cls,
+                        spec=spec, args=args, ctx=tctx)
                 step.status = StepStatus.RUNNING
                 step.started_at = time.time()
                 task.steps.append(step)
+                # `save(task)` serializa a task INTEIRA a partir do objecto
+                # partilhado: os RUNNING dos outros papéis vão no mesmo
+                # snapshot, nunca são apagados por este.
+                self.rt.store.save(task)
             try:
-                ok, out, err = spec.run(args, ToolContext(wd, self.rt.config.tool_timeout))
+                ok, out, err = spec.run(args, tctx)
             except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
                 ok, out, err = False, "", f"{type(e).__name__}: {e}"
             with self._lock:
@@ -394,6 +427,11 @@ class TeamCoordinator:
                 step.ok = ok
                 step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
                 step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                # M18: uma transação preparada TEM de ser fechada aqui. Sem
+                # isto, `revalidate_before_resume()` via PREPARE sem COMMIT e
+                # declarava obsoleto um passo de equipa que terminou bem.
+                if step.transaction:
+                    sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
                 task.current_step = len(task.steps)
                 history.append(self.rt._hist(step))
                 self.rt.store.save(task)
@@ -462,7 +500,8 @@ class TeamCoordinator:
                 cap = member["capability"]
                 focus = _CAP_LABEL.get(cap, cap)
                 fut = pool.submit(self._run_role, task, log, role=member["role"],
-                                  capability=cap, focus=focus, history=[], budget=_ROLE_STEP_BUDGET)
+                                  capability=cap, focus=focus, history=list(self._history_base),
+                                  budget=_ROLE_STEP_BUDGET)
                 futures[fut] = idx
             for fut in as_completed(futures):
                 idx = futures[fut]
@@ -565,7 +604,7 @@ class TeamCoordinator:
             for idx, (role, question) in enumerate(targets):
                 fut = pool.submit(self._run_role, task, log, role=role, capability=cap_by_role[role],
                                   focus=f"responde a esta questão da revisão: {question}",
-                                  history=[], budget=_DELIBERATION_BUDGET)
+                                  history=list(self._history_base), budget=_DELIBERATION_BUDGET)
                 futures[fut] = idx
             for fut in as_completed(futures):
                 idx = futures[fut]
@@ -670,6 +709,22 @@ class TeamCoordinator:
 
     # -- entrada --------------------------------------------------------------
     def run(self, task: Task, log) -> None:
+        # missão M36.3a: `runtime.run()` escolhe ENTRE `TeamCoordinator.run()` e
+        # `_execute()`, nunca os dois — por isso a reconciliação de passos em voo
+        # que vive no arranque de `_execute()` era inalcançável em team_mode: uma
+        # equipa retomada depois de um SIGKILL recomeçava com o RUNNING antigo
+        # ainda aberto no store e a task podia até fechar COMPLETED com ele lá.
+        # A MESMA função é reutilizada (não há segunda implementação), e a ordem
+        # é a mesma dos passos 766-767 de `_execute`: reconcile -> rebuild ->
+        # trabalho novo. Ao contrário, um papel novo escreveria por cima de um
+        # efeito em voo ainda por classificar.
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.rt.config.tool_timeout)
+        self.rt._reconcile_inflight(task, tctx, log)
+        # o history que os papéis recebem deixa de ser `[]` numa task retomada:
+        # leva DONE/FAILED/BLOCKED/SKIPPED e o veredicto dos passos em voo já
+        # reconciliados. Calculado UMA vez, depois do reconcile; cada papel
+        # recebe uma CÓPIA (a sua history é privada até publicar um FINDING).
+        self._history_base = self.rt._rebuild_history(task)
         route, plan = self.rt._exec_route, self.rt._broker_plan
         # missão M9 Fase 10: AUTO (omissão) deixa decide_team() decidir o
         # tamanho da equipa a partir do routing; FORCE (`--team`/`team_force`)

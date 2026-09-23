@@ -124,6 +124,14 @@ class Step:
     # não simulado/não transacional, nunca um campo obrigatório novo.
     simulation: dict[str, Any] = field(default_factory=dict)
     transaction: dict[str, Any] = field(default_factory=dict)
+    # missão M36.3a: veredicto sobre um passo que ficou persistido em RUNNING
+    # (o processo morreu entre o write-ahead e o registo do resultado).
+    # {"inflight": True, "effect": APPLIED|NOT_APPLIED|PARTIAL|UNKNOWN,
+    #  "detail": str, "verified_by": str} — vazio ({}) para todos os outros
+    # passos, nunca um campo obrigatório novo. É o único sítio onde fica
+    # escrito que o efeito é indeterminado: o status é FAILED (terminal e
+    # nunca sucesso) e não distingue "falhou" de "não se sabe".
+    recovery: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = asdict(self)

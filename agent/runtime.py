@@ -33,6 +33,17 @@ def _llm_task_for(intent: str) -> str:
     dedicado (cy4k); todo o resto cai no general/planner. Slot vision intocado."""
     return "security" if intent == "SECURITY" else "planning"
 
+# missão M36.3a: estados de passo que o runtime mostra ao modelo durante a
+# corrida — e que a reconstrução tem, por isso, de repor. RUNNING não está cá
+# de propósito: é reconciliado para FAILED por `_reconcile_inflight()` antes
+# de qualquer reconstrução.
+_HISTORY_TERMINAIS = (StepStatus.DONE, StepStatus.FAILED, StepStatus.BLOCKED, StepStatus.SKIPPED)
+# Quantos passos SEM SUCESSO a reconstrução preserva. Cinco cabe na janela que
+# o planner já aplica sozinho (`planner.py`: `history[-12:]`) sem expulsar os
+# DONE recentes, e por isso não é uma segunda política de contexto nem um
+# parâmetro global novo — é o limite desta reconstrução, aqui declarado.
+_HISTORY_MAX_NAO_DONE = 5
+
 # confirm(step, policy_result) -> True (aprovar) | False (recusar)
 ConfirmFn = Callable[[Step, PolicyResult], bool]
 # progress(event, **fields) para a CLI mostrar em tempo real
@@ -750,7 +761,10 @@ class AgentRuntime:
             update_phase(task, "EXECUTING")
         from . import execution_controller as execctl
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
-        history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
+        # M36.3a: fechar primeiro qualquer passo em voo deixado por um crash —
+        # a reconstrução abaixo tem de ver um estado sem RUNNING.
+        self._reconcile_inflight(task, tctx, log)
+        history = self._rebuild_history(task)
         n = len(task.steps)
 
         while n < self.config.max_steps:
@@ -805,8 +819,11 @@ class AgentRuntime:
                     self.store.save(task)
                     return
                 # plano regenerado: reconta a partir do estado actual, nunca
-                # reexecuta passos já feitos (task.steps preservado).
-                history = [self._hist(s) for s in task.steps if s.status == StepStatus.DONE]
+                # reexecuta passos já feitos (task.steps preservado). M36.3a:
+                # as falhas que MOTIVARAM este replan são precisamente o que
+                # o modelo precisa de ver a seguir — reconstruir só com DONE
+                # apagava-as no único momento em que são indispensáveis.
+                history = self._rebuild_history(task)
                 n = len(task.steps)
                 # self._replan() -> self._plan() deixou a task em PLANNING
                 # (mesmo campo que _plan() usa sempre) — sem repor RUNNING
@@ -981,8 +998,18 @@ class AgentRuntime:
                 log.emit("mcp.tool_allowed", mcp_id=spec.mcp_id, tool=tool_name)
 
             # executar
+            # missão M36.3a (write-ahead): o passo entra no estado PERSISTIDO
+            # antes de `spec.run()` poder produzir efeito nenhum. Sem isto, um
+            # SIGKILL entre o efeito e o `append` final deixava o ficheiro
+            # escrito e `task.steps` vazio — nem `revalidate_before_resume()`
+            # nem o modelo tinham como saber que a operação existiu, e o
+            # resume repetia-a às cegas. `step` é o MESMO objecto que fica
+            # actualizado no fim: append é aqui e só aqui, nunca duplicado.
             step.status = StepStatus.RUNNING
             step.started_at = time.time()
+            task.steps.append(step)
+            task.current_step = len(task.steps)
+            self.store.save(task)
             try:
                 ok, out, err = spec.run(args, tctx)
             except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
@@ -1044,7 +1071,8 @@ class AgentRuntime:
                         except Exception as e:  # noqa: BLE001 - registo de artefacto nunca derruba a task
                             log.emit("artifact.failed", path=path, error=str(e)[:200])
             self.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120])
-            task.steps.append(step)
+            # M36.3a: `step` já está em task.steps desde o write-ahead acima —
+            # aqui só se fecha o registo, nunca se acrescenta outra vez.
             task.current_step = len(task.steps)
             history.append(self._hist(step))
             execctl.record_step_outcome(task, step)
@@ -1860,6 +1888,75 @@ class AgentRuntime:
         log = EventLog(self.config.logs_dir, task.id)
         log.emit("task.resumed", done_steps=len([s for s in task.steps if s.status == StepStatus.DONE]))
         return self.run(task)
+
+    def _rebuild_history(self, task: Task) -> list[dict]:
+        """Missão M36.3a: reconstruir o contexto de deliberação a partir do
+        estado persistido. Durante a corrida o `history` acumulado contém
+        TODOS os passos com resultado — DONE, FAILED (execução e simulação),
+        BLOCKED (policy) e SKIPPED (recusa do utilizador) — e é isso que o
+        modelo vê. A reconstrução filtrava por DONE, e por isso um resume (e
+        um replan por estagnação, que reconstrói pelo mesmo caminho) apagava
+        exactamente as falhas, os bloqueios e as recusas que explicam o que
+        está a acontecer. Esta função repõe a mesma população.
+
+        O limite `_HISTORY_MAX_NAO_DONE` existe porque uma task longa pode
+        ter dezenas de falhas e o prompt não é elástico: guarda-se a
+        totalidade dos DONE (política que já existia) e as K não-DONE mais
+        recentes. As omitidas NUNCA desaparecem em silêncio — entram como
+        uma entrada de contagem, na posição cronológica onde estavam.
+
+        Isto é contexto de deliberação, não prova: continua a passar só por
+        `next_action()` e nunca por `gather_evidence()`/`verify_goal()`."""
+        terminais = [s for s in task.steps if s.status in _HISTORY_TERMINAIS]
+        idx_nao_done = [i for i, s in enumerate(terminais) if s.status != StepStatus.DONE]
+        manter = set(idx_nao_done[-_HISTORY_MAX_NAO_DONE:])
+        omitidos = [i for i in idx_nao_done if i not in manter]
+        historico: list[dict] = []
+        for i, s in enumerate(terminais):
+            if omitidos and i == omitidos[-1]:
+                historico.append({
+                    "n": 0, "tool": "(história)", "args": {}, "ok": False,
+                    "summary": f"{len(omitidos)} passo(s) sem sucesso mais antigos omitidos "
+                               f"por limite de contexto (K={_HISTORY_MAX_NAO_DONE}); "
+                               f"o resultado deles não está aqui"})
+            if s.status == StepStatus.DONE or i in manter:
+                historico.append(self._hist(s))
+        return historico
+
+    def _reconcile_inflight(self, task: Task, tctx: ToolContext, log: EventLog) -> None:
+        """Missão M36.3a: um passo persistido em RUNNING significa que o
+        processo anterior morreu entre o write-ahead e o registo do
+        resultado. O efeito desse passo é, por definição, desconhecido.
+
+        Política, conservadora e explícita: estabelecer o efeito com os
+        verificadores determinísticos de M18 (`classify_inflight_effect`),
+        fechar o passo como FAILED — terminal, nunca sucesso, e por isso
+        nunca reexecutado por `n = len(task.steps)` — e escrever o veredicto
+        em `step.recovery`, que é onde fica dito que o efeito é
+        indeterminado. Não reexecuta, não compensa, não apaga, e não
+        inventa um estado novo.
+
+        Não chama `record_step_outcome()` nem `_on_step_failure()`: isto não
+        é uma falha do plano, é um artefacto de crash, e contá-la como
+        falha consecutiva faria uma task morrer por estagnação por ter sido
+        interrompida."""
+        from . import simulation as sim
+        for step in task.steps:
+            if step.status != StepStatus.RUNNING:
+                continue
+            veredicto = sim.classify_inflight_effect(step, self.registry.get(step.tool or ""), tctx)
+            veredicto["inflight"] = True
+            step.recovery = veredicto
+            step.status = StepStatus.FAILED
+            step.ok = False
+            if step.finished_at is None:
+                step.finished_at = time.time()
+            step.error = (f"[RECOVERY:{veredicto['effect']}] passo interrompido antes de "
+                          f"registar resultado — {veredicto['detail']}")[:2000]
+            log.emit("recovery.inflight_step", n=step.n, tool=step.tool,
+                     effect=veredicto["effect"], verified_by=veredicto["verified_by"],
+                     detail=veredicto["detail"][:200])
+            self.store.save(task)
 
     @staticmethod
     def _hist(step: Step) -> dict:

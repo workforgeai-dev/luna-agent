@@ -357,6 +357,90 @@ def mark_committed(step, spec, args: dict, ctx, *, executed_ok: bool) -> None:
     step.transaction["verification"] = verify_postconditions(spec, args, ctx, executed_ok=executed_ok)
 
 
+# ---------------------------------------------------------------------------
+# Missão M36.3a: efeito de um passo interrompido
+# ---------------------------------------------------------------------------
+EFFECT_APPLIED = "APPLIED"
+EFFECT_NOT_APPLIED = "NOT_APPLIED"
+EFFECT_PARTIAL = "PARTIAL"
+EFFECT_UNKNOWN = "UNKNOWN"
+
+_REDIGIDO = "«[redigido]»"
+
+
+def _hash_actual(p) -> str:
+    """Mesma convenção de `prepare_transaction()` (sha256[:16] do texto), para
+    que os dois hashes sejam comparáveis. "" quando não há texto legível."""
+    try:
+        if not p.is_file() or p.stat().st_size > COMPENSATION_MAX_CHARS:
+            return ""
+        return hashlib.sha256(p.read_text(errors="replace").encode()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def classify_inflight_effect(step, spec, ctx) -> dict:
+    """Um passo encontrado em RUNNING no estado persistido é um passo que
+    começou e nunca registou resultado: o processo morreu entre o
+    write-ahead e a persistência final. Esta função estabelece, SÓ com os
+    verificadores determinísticos de M18 (`postcondition_verifier`) e com o
+    que `prepare_transaction()` já guardou (`previous_content_hash`), se o
+    efeito chegou a ocorrer. Não decide nada, não compensa, não reexecuta.
+
+    Devolve `{"effect": ..., "detail": ..., "verified_by": ...}`. Na dúvida
+    responde APPLIED/UNKNOWN e nunca NOT_APPLIED: o erro caro é reexecutar
+    um efeito que já aconteceu, não deixar de reexecutar um que não
+    aconteceu (esse é visível no passo seguinte, a duplicação não é).
+
+    A ordem das perguntas importa. `_verify_write_file` só testa existência,
+    por isso um `write_file` sobre ficheiro que JÁ existia dá sempre
+    pós-condição OK, tenha a escrita ocorrido ou não; o estado anterior
+    registado na transação é que desempata, e por isso é consultado
+    primeiro."""
+    from .tools import ToolError
+    args = step.args or {}
+    if any(isinstance(v, str) and _REDIGIDO in v for v in args.values()):
+        return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+                "detail": "argumentos redigidos — o alvo real não é observável a partir do estado"}
+    if spec is None:
+        return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+                "detail": f"tool '{step.tool}' não existe no registo actual"}
+    if spec.read_only:
+        return {"effect": EFFECT_NOT_APPLIED, "verified_by": "read_only",
+                "detail": "tool read-only: nenhum efeito era possível"}
+    if spec.postcondition_verifier is None:
+        return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+                "detail": f"'{step.tool}' não tem verificador de pós-condição determinístico"}
+    post = verify_postconditions(spec, args, ctx, executed_ok=False)
+    detalhe = str(post.get("detail", ""))[:200]
+    txn = step.transaction or {}
+    prev_hash = txn.get("previous_content_hash", "")
+    if prev_hash:
+        try:
+            actual = _hash_actual(ctx.resolve(str(args.get("path", ""))))
+        except ToolError:
+            return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+                    "detail": f"alvo irresolúvel a partir dos argumentos persistidos: {detalhe}"}
+        if actual and actual == prev_hash:
+            return {"effect": EFFECT_NOT_APPLIED, "verified_by": "transaction:previous_content_hash",
+                    "detail": "o estado anterior está intacto"}
+        if post.get("ok"):
+            return {"effect": EFFECT_APPLIED, "verified_by": "transaction+postcondition",
+                    "detail": f"estado difere do anterior e a pós-condição verifica: {detalhe}"}
+        return {"effect": EFFECT_PARTIAL, "verified_by": "transaction:previous_content_hash",
+                "detail": f"estado não é o anterior nem o esperado: {detalhe}"}
+    if post.get("ok"):
+        return {"effect": EFFECT_APPLIED, "verified_by": "postcondition",
+                "detail": f"pós-condição verificada: {detalhe}"}
+    if txn.get("class") == TransactionClass.REVERSIBLE.value:
+        # REVERSIBLE só é atribuído quando o alvo NÃO existia antes: ausente
+        # antes e ausente agora é a única leitura possível.
+        return {"effect": EFFECT_NOT_APPLIED, "verified_by": "transaction:REVERSIBLE",
+                "detail": f"o alvo era novo e continua ausente: {detalhe}"}
+    return {"effect": EFFECT_UNKNOWN, "verified_by": "",
+            "detail": f"pós-condição não verifica e não há estado anterior registado: {detalhe}"}
+
+
 def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm) -> dict:
     """Rollback REAL, nunca automático: passa outra vez por PolicyEngine
     (a MESMA autoridade de qualquer tool call), nunca fabrica sucesso.
