@@ -84,6 +84,11 @@ def classify_outcome_trust(task) -> str:
     checks = validation.get("checks", [])
     content_checks = [c for c in checks if c.get("level") == "content"]
 
+    # W5: uma execução interrompida pela morte do worker não observou o
+    # desfecho. Não é falha nem sucesso da estratégia: nunca é aprendida.
+    if task.worker_lost():
+        return "UNVERIFIED"
+
     answer_claim = find_claim(task, subject=task.request)
     claim_status = answer_claim.get("status") if answer_claim else None
     if claim_status == "CONFLICTING":

@@ -385,3 +385,50 @@ Testes: `tests/test_m36_1_w1_w6.py` (12). Nota: correr M36/M29/M34/M28 juntos
 numa só invocação dá 15 falhas em `test_m36_2_content_proof.py` já na baseline
 2c138a7 (fuga de estado entre módulos por ordem); isolados e na suite completa
 passam. Não investigado.
+
+## W2-W5 da auditoria (FECHADO 2026-09-23, commit `fix: close requirement and worker outcome invariants`)
+
+**W2.** `Task.from_dict` faz `copy.deepcopy` do input; `refresh_requirement_coverage`
+substitui a lista por cópias de `normalize_requirement`, nunca muta os dicts recebidos.
+
+**W3.** `covered` deixa de ser escrito (`establish_goal`) e é descartado na
+rehidratação sem ser consultado. Cobertura = `requirement_covered()` só. Nenhum
+leitor de `r["covered"]` em `agent/` (grep).
+
+**W4.** Esquema fechado em `executive.requirement_schema_error`: autoridade
+`kind`/`target`/`text`; legados `criterion`/`covered` tolerados e
+recalculados/descartados; qualquer outra chave (`gap_class`, `verified`, ...)
+invalida. `target` tem de casar `_FICHEIRO_NOMEADO` (extensão de entregável),
+relativo, sem `..`. `text` obrigatório não vazio em `content`, opcional/vazio em
+`deliverable`. Inválido: preservado (sem `covered`) e sai em `completion_gaps`
+como UNPROVABLE `requisito inválido: <razão>`; não-dict e lista-substituída-por-
+escalar contam como UMA entrada inválida. Proveniência (vinda da ai-80):
+`_requisitos_declarados` repõe requisitos que o pedido deriva e faltam no
+checkpoint; `required_criteria` = `declared_criteria` ∪ critérios dos requisitos
+válidos. Tirar algo do checkpoint não deixa de o exigir.
+
+**W5.** `jobs._resolve_if_worker_lost`: TaskState continua FAILED (terminal,
+`TaskManager.resume` é no-op em terminal, logo nunca re-executa), mas grava
+`context.execution_outcome = {state: UNKNOWN, cause: worker_lost}` e
+`completion_state = UNCERTAIN`. Passo RUNNING fecha FAILED com
+`recovery.effect = UNKNOWN, inflight: True`, nunca NOT_APPLIED. `Task.worker_lost()`
+lê o marcador ou, em tasks antigas, o `error_record` `infrastructure` que começa
+por `worker_lost:`. `sync_completion_from_task` → UNCERTAIN;
+`classify_outcome_trust` → UNVERIFIED (nunca aprendido).
+
+**Compatibilidade retroactiva (evidência).** 16 checkpoints gerados com o código de
+f1b8f13 (8 pedidos × CODING/GENERAL), rehidratados em HEAD e na working tree, com
+resultados vazios / todos VERIFIED / todos FAILED: `completion_gaps` e
+`gate_completion` idênticos (diff vazio). Sonda em `/tmp/w25_probe.py` (não versionada).
+
+**Testes.** `tests/test_w2_w5_audit.py` (novo) + m35/m36/m36_2 focados: 154 passed.
+Jobs/recovery/outcome (job_lifecycle, hack_osint_jobs, m36_3a, m36_3b,
+outcome_learning): 200 passed. Suite completa sobre c97abd3 + patch:
+3098 passed, 20 skipped. `git diff --check` limpo. Ajustes em testes M36: leitura de
+`covered` → `requirement_covered(r)`; restauro de `_PROVA_POR_REQUISITO["content"]`
+em vez de `del`; `gap_class` injectado torna os 4 requisitos UNPROVABLE (era 2);
+critério retirado de `declared_criteria` continua exigido pelo requisito.
+
+**Residual (fora de âmbito).** `_resolve_if_worker_lost` não chama
+`simulation.reconcile_rollback` em rollbacks RUNNING (ficam `pending`, não é
+afirmação de sucesso). Pertence à linha de rollback, adiada.

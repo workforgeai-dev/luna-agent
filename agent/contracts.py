@@ -5,6 +5,7 @@ mas reescrito para a plataforma geral: sem OSINT, sem Tails, stdlib-only.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -182,6 +183,19 @@ class Task:
                                    "step": step, "ts": round(time.time(), 3)})
         self.errors.append(f"[{kind}] {message[:200]}")
 
+    def worker_lost(self) -> bool:
+        """W5: a execução foi interrompida pela morte do worker e o seu
+        desfecho é DESCONHECIDO. O marcador estruturado é
+        `context['execution_outcome']`; tasks anteriores só têm o registo de
+        erro `infrastructure` que começa por `worker_lost:`."""
+        ctx = self.context if isinstance(self.context, dict) else {}
+        eo = ctx.get("execution_outcome")
+        if isinstance(eo, dict) and eo.get("cause") == "worker_lost":
+            return True
+        return any(isinstance(r, dict) and r.get("kind") == "infrastructure"
+                   and str(r.get("message", "")).startswith("worker_lost:")
+                   for r in self.error_records)
+
     def fingerprint(self) -> str:
         payload = json.dumps({"request": self.request, "wd": self.working_directory,
                               "created": self.created_at}, sort_keys=True)
@@ -196,7 +210,10 @@ class Task:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Task":
-        d = dict(d)
+        # W2: cópia PROFUNDA. Com `dict(d)` o `context` da task era o mesmo
+        # objecto do dict do chamador, e a normalização de requisitos abaixo
+        # reescrevia o estado de quem só pediu para ler.
+        d = copy.deepcopy(d)
         d["autonomy"] = Autonomy(d.get("autonomy", "standard"))
         d["status"] = TaskState(d.get("status", "QUEUED"))
         steps = []

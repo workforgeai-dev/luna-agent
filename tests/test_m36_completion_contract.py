@@ -28,7 +28,8 @@ from pathlib import Path
 
 from agent.contracts import Task, TaskState
 from agent.executive import (_PROVA_POR_REQUISITO, establish_goal,
-                             requirement_criterion, sync_completion_from_task)
+                             requirement_covered, requirement_criterion,
+                             sync_completion_from_task)
 from agent.logging import EventLog
 from agent.routing import Route
 from agent.verification import (completion_gaps, gate_completion,
@@ -221,12 +222,13 @@ class TestCoberturaActual(unittest.TestCase):
         """6. O requisito não mudou; o que o sistema sabe provar mudou."""
         t = _task(PEDIDO_MISTO)
         self.assertEqual(2, len(_gaps(t, "UNPROVABLE")))
+        original = _PROVA_POR_REQUISITO["content"]
         _PROVA_POR_REQUISITO["content"] = "entregável {alvo} existe"
         try:
             self.assertEqual([], _gaps(t, "UNPROVABLE"))
             self.assertEqual([], uncovered_requirements(t))
         finally:
-            del _PROVA_POR_REQUISITO["content"]
+            _PROVA_POR_REQUISITO["content"] = original
         self.assertEqual(2, len(_gaps(t, "UNPROVABLE")),
                          "remover a via volta a pôr o requisito por cobrir")
 
@@ -237,23 +239,24 @@ class TestCoberturaActual(unittest.TestCase):
         t = _task(PEDIDO_MISTO)
         gravado = t.to_dict()
         self.assertEqual([False, False],
-                         [r["covered"] for r in t.context["executive"]
+                         [requirement_covered(r) for r in t.context["executive"]
                           ["declared_requirements"] if r["kind"] == "content"])
+        original = _PROVA_POR_REQUISITO["content"]
         _PROVA_POR_REQUISITO["content"] = "entregável {alvo} existe"
         try:
             revivida = Task.from_dict(gravado)
             conteudo = [r for r in revivida.context["executive"]
                         ["declared_requirements"] if r["kind"] == "content"]
-            self.assertEqual([True, True], [r["covered"] for r in conteudo])
+            self.assertEqual([True, True], [requirement_covered(r) for r in conteudo])
             self.assertEqual(["entregável RELATORIO.md existe",
                               "entregável INVENTARIO.md existe"],
                              [r["criterion"] for r in conteudo])
             self.assertEqual([], uncovered_requirements(revivida))
         finally:
-            del _PROVA_POR_REQUISITO["content"]
+            _PROVA_POR_REQUISITO["content"] = original
         outra = Task.from_dict(gravado)
         self.assertEqual([False, False],
-                         [r["covered"] for r in outra.context["executive"]
+                         [requirement_covered(r) for r in outra.context["executive"]
                           ["declared_requirements"] if r["kind"] == "content"])
 
     def test_cobertura_nunca_promove(self):
@@ -389,9 +392,13 @@ class TestGapClassNaoEDoAgente(unittest.TestCase):
             req["gap_class"] = "UNPROVEN"
             req["covered"] = True
             req["criterion"] = "entregável inventado existe"
-        self.assertEqual(2, len(_gaps(t, "UNPROVABLE")),
+        # W4: `gap_class` fora do esquema fechado torna CADA requisito
+        # inválido, também os entregáveis: UNPROVABLE com a razão, nunca coberto.
+        self.assertEqual(4, len(_gaps(t, "UNPROVABLE")),
                          "a cobertura vem do registo de vias de prova, "
                          "nunca do que está escrito no requisito")
+        self.assertTrue(all(g["reason"].startswith("requisito inválido")
+                            for g in _gaps(t, "UNPROVABLE")))
 
     def test_gap_class_so_tem_dois_valores(self):
         t = _resultados(_task(PEDIDO_MISTO), _r(CRIT_RELATORIO, "INSUFFICIENT"))
@@ -658,13 +665,14 @@ class TestIdentidadeDeCriterioNaoEUmPrefixo(_ComRuntime):
         """Regressão de identidade: o MESMO critério declarado duas vezes (uma
         task rehidratada de um estado com repetição) não inventa uma lacuna que
         a prova já fechou, e duas leituras seguidas dizem o mesmo."""
-        t, a, _ = self._dois_entregaveis(150)
+        t, a, b = self._dois_entregaveis(150)
+        # W4: `b` continua exigido pelo seu requisito mesmo fora da lista.
         t.context["executive"]["declared_criteria"] = [a, a]
-        self.assertEqual([a, a], [g["criterion"] for g in completion_gaps(t)],
+        self.assertEqual([a, a, b], [g["criterion"] for g in completion_gaps(t)],
                          "sem prova, cada declaração é uma lacuna")
         self.assertEqual(completion_gaps(t), completion_gaps(t))
         self.assertEqual("UNCERTAIN", gate_completion(t)["completion_state"])
-        _resultados(t, _r(a, "VERIFIED"))
+        _resultados(t, _r(a, "VERIFIED"), _r(b, "VERIFIED"))
         self.assertEqual([], completion_gaps(t), "uma prova fecha as duas")
         self.assertEqual("COMPLETE", gate_completion(t)["completion_state"])
         self.assertEqual(TaskState.COMPLETED, self._terminal(t))

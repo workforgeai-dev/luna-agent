@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Optional
 
 from .config import AgentConfig
-from .contracts import Task, TaskState
+from .contracts import StepStatus, Task, TaskState
 from .logging import EventLog
 from .taskmanager import TaskManager
 
@@ -202,8 +202,32 @@ class JobManager:
                           "existe (crash/kill -9/timeout); task marcada FAILED e "
                           "lock libertado. Efeitos parciais desconhecidos — não "
                           "retomar automaticamente; reveja e resubmeta se for seguro.")
+        # W5: FAILED fica por compatibilidade do TaskState público (terminal,
+        # não retomável automaticamente), mas o DESFECHO é desconhecido: a
+        # morte do worker não é evidência de que o objectivo falhou. O
+        # marcador estruturado é o que conclusão e aprendizagem lêem.
+        agora = time.time()
+        if isinstance(task.context, dict):
+            task.context["execution_outcome"] = {
+                "state": "UNKNOWN", "cause": "worker_lost", "pid": pid, "at": agora}
+            ex = task.context.get("executive")
+            if isinstance(ex, dict):
+                ex["completion_state"] = "UNCERTAIN"
+                ex["verification_reason"] = "worker perdido: desfecho da execução desconhecido"
+        # Um passo em voo não se reclassifica aqui (sem registo de tools nem
+        # workspace para as verificações de M18): fecha terminal com efeito
+        # UNKNOWN, nunca NOT_APPLIED, e nunca volta a correr.
+        for step in task.steps:
+            if step.status == StepStatus.RUNNING:
+                step.status = StepStatus.FAILED
+                step.ok = False
+                step.finished_at = step.finished_at or agora
+                step.recovery = {"effect": "UNKNOWN", "verified_by": "none",
+                                 "inflight": True, "detail": "worker perdido a meio do passo"}
+                step.error = ("[RECOVERY:UNKNOWN] worker perdido antes de registar "
+                              "resultado")[:2000]
         task.status = TaskState.FAILED
-        task.finished_at = task.updated_at = time.time()
+        task.finished_at = task.updated_at = agora
         self.tm.store.save(task)
         lock.unlink(missing_ok=True)
         EventLog(self.config.logs_dir, task.id).emit("job.worker_lost", pid=pid)
@@ -226,7 +250,7 @@ class JobManager:
             return None
         t = self._resolve_if_worker_lost(t)
         done = len([s for s in t.steps if s.status.value == "DONE"])
-        worker_lost = any("worker_lost:" in e for e in t.errors)
+        worker_lost = t.worker_lost()
         stale_s = None
         if t.status.value in ("RUNNING", "PLANNING") and not worker_lost:
             task_path = self.config.tasks_dir / f"{t.id}.json"

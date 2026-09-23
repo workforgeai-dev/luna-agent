@@ -640,6 +640,8 @@ def requirement_criterion(req: dict) -> str:
     cláusulas do tipo. Sem regra não há critério — e não há critério porque não
     há nada que o decida, que é a mesma condição de sempre um nível abaixo."""
     from .verification import direct_evidence
+    if requirement_schema_error(req):
+        return ""
     molde = _PROVA_POR_REQUISITO.get(req.get("kind", ""), "")
     if not molde:
         return ""
@@ -655,30 +657,87 @@ def requirement_criterion(req: dict) -> str:
 def requirement_covered(req: dict) -> bool:
     """M36.1: a cobertura ACTUAL de um requisito. Uma só definição, sem cache.
 
-    `covered` era calculado uma vez, em `establish_goal`, e ficava congelado no
-    estado persistido. Uma task escrita em disco antes de existir uma via de
-    prova ficava presa a essa fotografia para sempre: registar o produtor de
-    evidência em `_PROVA_POR_REQUISITO` não a desbloqueava, e removê-lo não a
-    voltava a bloquear. O campo persistido passa a ser uma cópia de leitura
-    desta função — quem decide é sempre o registo de vias de prova ACTUAL."""
+    W3: é a ÚNICA fonte de cobertura. O campo `covered` deixou de ser escrito
+    no estado: persistido, era uma segunda autoridade que ninguém devia ler e
+    que qualquer escritor do checkpoint podia pôr a True. Checkpoints antigos
+    que o tragam são normalizados na rehidratação (`normalize_requirement`),
+    que o descarta sem o consultar."""
     return bool(requirement_criterion(req))
 
 
-def refresh_requirement_coverage(context) -> None:
-    """Recalcula `criterion`/`covered` de todos os requisitos de um contexto.
+# W4: o esquema FECHADO de um requisito declarado. `kind`, `target` e `text`
+# são os únicos campos de autoridade; `criterion` e `covered` são derivados de
+# versões anteriores, tolerados à leitura e recalculados/descartados. Tudo o
+# resto (`gap_class`, `verified`, chaves inventadas) torna o requisito
+# INVÁLIDO: não é ignorado em silêncio nem confiado por omissão, fica
+# UNPROVABLE com a razão escrita.
+_CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
+_CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
+_TIPOS_DE_REQUISITO = ("deliverable", "content")
 
-    Chamada na criação (`establish_goal`) e na rehidratação
-    (`contracts.Task.from_dict`), para que nenhum consumidor tenha de saber se
-    o estado que está a ler veio de um objecto vivo ou de um checkpoint."""
+
+def requirement_schema_error(req) -> str:
+    """"" se o requisito respeita o esquema fechado; senão, a razão.
+
+    O alvo tem de ser um nome que `declared_deliverables` pudesse ter produzido
+    — relativo, sem `..`, com extensão de entregável — porque é a partir dele
+    que a validação vai ler um ficheiro do disco."""
+    if not isinstance(req, dict):
+        return f"requisito não é um objecto ({type(req).__name__})"
+    estranhos = set(req) - _CAMPOS_DE_REQUISITO - _CAMPOS_DERIVADOS_LEGADOS
+    if estranhos:
+        return f"campos desconhecidos: {', '.join(sorted(map(str, estranhos)))}"[:160]
+    kind = req.get("kind")
+    if kind not in _TIPOS_DE_REQUISITO:
+        return f"kind inválido: {kind!r}"[:160]
+    alvo = req.get("target")
+    if (not isinstance(alvo, str) or not _FICHEIRO_NOMEADO.fullmatch(alvo)
+            or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
+        return f"target inválido: {alvo!r}"[:160]
+    # `text` é descritivo num entregável (o alvo basta) e obrigatório num
+    # requisito de conteúdo, onde é dele que sai a regra.
+    texto = req.get("text")
+    if kind == "content" and not (isinstance(texto, str) and texto.strip()):
+        return "text ausente ou inválido"
+    if "text" in req and not isinstance(texto, str):
+        return "text inválido"
+    return ""
+
+
+def normalize_requirement(req):
+    """Cópia NOVA de um requisito na forma actual; nunca muta o argumento.
+
+    Válido: só os campos de autoridade, mais `criterion` recalculado (é
+    representação, nunca decisão — `completion_gaps` recalcula-o). `covered`
+    legado sai. Inválido: preservado tal como veio (sem o `covered` legado),
+    para que a lacuna mostre o que lá estava; a decisão sobre ele vem de
+    `requirement_schema_error`, que o torna UNPROVABLE."""
+    import copy
+    if requirement_schema_error(req):
+        if isinstance(req, dict):
+            return {k: copy.deepcopy(v) for k, v in req.items() if k != "covered"}
+        return copy.deepcopy(req)
+    novo = {k: req[k] for k in ("kind", "target", "text") if k in req}
+    novo["criterion"] = requirement_criterion(novo)
+    return novo
+
+
+def refresh_requirement_coverage(context) -> None:
+    """Normaliza os requisitos de um contexto contra o registo ACTUAL.
+
+    Chamada na rehidratação (`contracts.Task.from_dict`), para que nenhum
+    consumidor tenha de saber se o estado que está a ler veio de um objecto
+    vivo ou de um checkpoint. W2: a lista é SUBSTITUÍDA por cópias
+    normalizadas; os dicts de requisito recebidos não são tocados."""
     if not isinstance(context, dict):
         return
-    requisitos = (context.get("executive") or {}).get("declared_requirements")
+    ex = context.get("executive")
+    if not isinstance(ex, dict):
+        return
+    requisitos = ex.get("declared_requirements")
     if not isinstance(requisitos, list):
         return
-    for req in requisitos:
-        if isinstance(req, dict):
-            req["criterion"] = requirement_criterion(req)
-            req["covered"] = requirement_covered(req)
+    ex["declared_requirements"] = [normalize_requirement(r) for r in requisitos]
 
 
 def establish_goal(task, route) -> dict:
@@ -785,10 +844,8 @@ def establish_goal(task, route) -> dict:
         req["text"] = redact_secrets(req["text"])
         criterio = requirement_criterion(req)
         req["criterion"] = criterio
-        # M36.1: o campo é uma cópia de leitura de `requirement_covered()`, e
-        # é recalculado na rehidratação. Quem pergunta pela cobertura pergunta
-        # à função, nunca ao campo (ver `verification.uncovered_requirements`).
-        req["covered"] = requirement_covered(req)
+        # W3: sem campo `covered`. Quem pergunta pela cobertura pergunta a
+        # `requirement_covered()` (ver `verification.uncovered_requirements`).
         if criterio and criterio not in st["success_criteria"]:
             st["success_criteria"].append(criterio)
             declarados.append(criterio)
@@ -1235,7 +1292,12 @@ def sync_completion_from_task(task) -> None:
         if v:
             st["verification_reason"] = v["reason"]
     elif task.status == TaskState.FAILED:
-        st["completion_state"] = "FAILED"
+        # W5: worker perdido é desfecho DESCONHECIDO, não refutação do objectivo.
+        if task.worker_lost():
+            st["completion_state"] = "UNCERTAIN"
+            st["verification_reason"] = "worker perdido: desfecho da execução desconhecido"
+        else:
+            st["completion_state"] = "FAILED"
     elif task.status in (TaskState.WAITING_CONFIRMATION, TaskState.PAUSED):
         st["completion_state"] = "BLOCKED"
     elif task.status == TaskState.CANCELLED:

@@ -30,7 +30,7 @@ from pathlib import Path
 from agent.contracts import Task, TaskState
 from agent.executive import (_PROVA_POR_REQUISITO, declared_deliverables,
                              declared_requirements, establish_goal,
-                             requirement_criterion, state)
+                             requirement_covered, requirement_criterion, state)
 from agent.routing import Route
 from agent.verification import (direct_evidence, gate_completion,
                                 uncovered_requirements)
@@ -79,7 +79,7 @@ class TestRequisitoDeConteudoPorCobrir(unittest.TestCase):
     def test_por_cobrir_nao_entra_nos_criterios(self):
         st = _estabelece(PEDIDO_A)
         self.assertIn("entregável RELATORIO.md existe", st["declared_criteria"])
-        self.assertTrue(any(r["kind"] == "content" and not r["covered"]
+        self.assertTrue(any(r["kind"] == "content" and not requirement_covered(r)
                             for r in st["declared_requirements"]))
         for criterio in st["success_criteria"]:
             self.assertNotIn("uma linha por", criterio,
@@ -106,7 +106,7 @@ class TestEntregavelCoberto(unittest.TestCase):
 
     def test_entregavel_coberto_nao_bloqueia_por_cobertura(self):
         st = _estabelece("analisa o projeto e escreve RELATORIO.md com o resumo")
-        self.assertEqual([True], [r["covered"] for r in st["declared_requirements"]])
+        self.assertEqual([True], [requirement_covered(r) for r in st["declared_requirements"]])
         self.assertEqual(["RELATORIO.md"], st["declared_deliverables"])
 
     def test_coberto_significa_evidencia_que_decide_nao_frase_bem_formada(self):
@@ -134,7 +134,7 @@ class TestConteudoCobertoQuandoHouverProva(unittest.TestCase):
         try:
             st = _estabelece(PEDIDO_A)
             conteudo = [r for r in st["declared_requirements"] if r["kind"] == "content"]
-            self.assertTrue(conteudo and all(r["covered"] for r in conteudo))
+            self.assertTrue(conteudo and all(requirement_covered(r) for r in conteudo))
             self.assertEqual([], uncovered_requirements(
                 _task_com_estado(st)), "coberto → nada por cobrir")
         finally:

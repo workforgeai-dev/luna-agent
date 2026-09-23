@@ -33,7 +33,7 @@ from agent import verification as verif
 from agent.contracts import Task, TaskState
 from agent.executive import (content_rule, content_rule_result,
                              declared_requirements, establish_goal,
-                             state as exec_state)
+                             requirement_covered, state as exec_state)
 from agent.logging import EventLog
 from agent.routing import Route
 from agent.validation import content_checks, validate
@@ -341,7 +341,7 @@ class TestPersistenciaEEstadoTerminal(_ComWorkspace):
         reqs = exec_state(depois)["declared_requirements"]
         conteudo = [r for r in reqs if r["kind"] == "content"]
         self.assertEqual([CRIT_LINHAS], [r["criterion"] for r in conteudo])
-        self.assertTrue(all(r["covered"] for r in conteudo))
+        self.assertTrue(all(requirement_covered(r) for r in conteudo))
         self.assertEqual(antes["completion_state"],
                          verif.gate_completion(depois)["completion_state"])
         self.assertEqual([], verif.completion_gaps(depois))

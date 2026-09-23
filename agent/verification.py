@@ -1427,11 +1427,63 @@ def uncovered_requirements(task) -> list[dict]:
     essa fotografia — registar a via de prova em `_PROVA_POR_REQUISITO` não a
     desbloqueava. O import é deferido para manter executive e verification sem
     dependência de módulo (executive já importa daqui pela mesma via)."""
-    from .executive import requirement_covered
+    from .executive import requirement_covered, requirement_schema_error
+    out = []
+    for r in _requisitos_declarados(task):
+        erro = requirement_schema_error(r)
+        if erro:
+            # W4: um requisito fora do esquema nunca desaparece nem é confiado:
+            # fica por cobrir, com a razão. Um não-dict (antes filtrado em
+            # silêncio) é representado por uma entrada sintética.
+            base = r if isinstance(r, dict) else {"text": repr(r)[:160]}
+            out.append({**base, "invalid": erro})
+        elif not requirement_covered(r):
+            out.append(r)
+    return out
+
+
+def _requisitos_declarados(task) -> list:
+    """As entradas em bruto de `declared_requirements`. Um valor que não é
+    lista (string, dict) é UMA entrada inválida, não zero nem N caracteres.
+
+    W4 (proveniência): a lista guardada não é a autoridade sobre QUAIS
+    requisitos existem; o pedido é. Um requisito que `declared_requirements`
+    deriva do pedido e que falta na lista guardada é reposto aqui, e é exigido
+    como qualquer outro. Omiti-lo do checkpoint deixava de o exigir, que é
+    confiança por omissão. Só quando a chave existe: tasks anteriores a M35.2
+    não a têm e mantêm o comportamento de sempre."""
     ctx = getattr(task, "context", None) or {}
-    declarados = (ctx.get("executive") or {}).get("declared_requirements") or []
-    return [r for r in declarados
-            if isinstance(r, dict) and not requirement_covered(r)]
+    ex = ctx.get("executive") if isinstance(ctx, dict) else None
+    requisitos = ex.get("declared_requirements") if isinstance(ex, dict) else None
+    if requisitos is None:
+        return []
+    requisitos = list(requisitos) if isinstance(requisitos, list) else [requisitos]
+    from .executive import declared_requirements
+    guardados = {(r.get("kind"), r.get("target"), r.get("text"))
+                 for r in requisitos if isinstance(r, dict)}
+    for r in declared_requirements(getattr(task, "request", "") or ""):
+        r["text"] = redact_secrets(r["text"])
+        if (r["kind"], r["target"], r["text"]) not in guardados:
+            requisitos.append(r)
+    return requisitos
+
+
+def required_criteria(task) -> list[str]:
+    """W4: os critérios que o gate EXIGE: `declared_criteria` unido aos
+    critérios dos requisitos válidos. Retirar um critério de `declared_criteria`
+    no checkpoint não o deixa de exigir enquanto o requisito que o produz
+    existir (e o requisito existe enquanto o pedido o declarar)."""
+    from .executive import requirement_criterion
+    ctx = getattr(task, "context", None) or {}
+    ex = ctx.get("executive") if isinstance(ctx, dict) else None
+    declarados = ex.get("declared_criteria") if isinstance(ex, dict) else None
+    out = [c for c in (declarados if isinstance(declarados, list) else [])
+           if isinstance(c, str) and c]
+    for r in _requisitos_declarados(task):
+        c = requirement_criterion(r) if isinstance(r, dict) else ""
+        if c and c not in out:
+            out.append(c)
+    return out
 
 
 def completion_gaps(task) -> list[dict]:
@@ -1458,20 +1510,18 @@ def completion_gaps(task) -> list[dict]:
     positiva de que algo é falso, e chamar-lhes "por provar" trocava a
     informação mais forte que a verificação produziu por "não sei"."""
     from .executive import requirement_criterion
-    ctx = getattr(task, "context", None) or {}
-    ex = ctx.get("executive") or {}
-    gaps = [{"gap_class": "UNPROVABLE", "kind": r.get("kind", ""),
-             "target": r.get("target", ""), "criterion": "",
-             "reason": "sem via de prova conhecida",
+    gaps = [{"gap_class": "UNPROVABLE", "kind": str(r.get("kind", ""))[:40],
+             "target": str(r.get("target", ""))[:160], "criterion": "",
+             "reason": (f"requisito inválido: {r['invalid']}" if r.get("invalid")
+                        else "sem via de prova conhecida"),
              "text": str(r.get("text", ""))[:160]}
             for r in uncovered_requirements(task)]
-    requisitos = [r for r in (ex.get("declared_requirements") or [])
-                  if isinstance(r, dict)]
+    requisitos = [r for r in _requisitos_declarados(task) if isinstance(r, dict)]
     kind_por_criterio = {c: r.get("kind", "") for r in requisitos
                          if (c := requirement_criterion(r))}
     st = state_if_any(task)
     por_criterio = {r.get("criterion"): r for r in (st.get("results") or {}).values()}
-    for criterio in ex.get("declared_criteria") or []:
+    for criterio in required_criteria(task):
         estado = (por_criterio.get(criterio) or {}).get("status", "UNVERIFIED")
         if estado in ("VERIFIED", "FAILED", "CONFLICTING"):
             continue
@@ -1611,8 +1661,7 @@ def gate_completion(task) -> Optional[dict]:
         # silêncio seria o falso sucesso de novo.
         ag = None
     else:
-        ctx = getattr(task, "context", None) or {}
-        declarados = list((ctx.get("executive") or {}).get("declared_criteria") or [])
+        declarados = required_criteria(task)
         relevantes = [r for r in st["results"].values()
                       if r.get("criterion") in set(declarados)
                       or r.get("status") in ("FAILED", "CONFLICTING")]
