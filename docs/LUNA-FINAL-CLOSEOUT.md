@@ -172,9 +172,12 @@ Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
   `revalidate_before_resume()` e `_replan()` correm antes do reconcile e vêem
   passos ainda RUNNING. Sem efeito externo; paridade exacta entre equipa e
   single-agent.
-- **CE-4, durabilidade de processo, não de energia.** `persistence.save()` faz
-  `mkstemp` + `os.replace` sem `fsync`. O modelo de falha coberto é
-  SIGKILL/morte de processo, não falha de energia.
+- **CE-4, corrigido.** `persistence.save()` faz flush + `fsync` do tmp antes
+  de `os.replace` e `fsync` do directório depois: durável contra falha de
+  energia em POSIX com fsync de directório. Erros reais de fsync propagam; um
+  FS que recuse fsync de directório (EINVAL/ENOTSUP) degrada para
+  durabilidade de processo com aviso `DurabilityUnavailable` e
+  `TaskStore.dir_durable = False`. Testes: `tests/test_ce4_durable_save.py`.
 - **CE-5, falha de verificação de transacção em equipa sem evento.** Quando
   `mark_committed()` devolve `verification.ok=False` no caminho de equipa, o
   sinal fica no estado (e `revalidate_before_resume()` apanha-o), mas não é
@@ -266,7 +269,7 @@ explícita, não um bug report:
   portão de orçamento antes de qualquer mutação.
 - Via de prova de conteúdo limitada a `min_lines`, `min_sections`,
   `has_section`; as três classes UNPROVABLE da secção 8 continuam UNPROVABLE.
-- CE-1 a CE-5 e as limitações de M36.3c como fronteiras aceites. Resolver CE-4
-  (fsync) ou CE-1 (lock por ficheiro) é trabalho novo, não correcção deste
-  ciclo.
+- CE-1, CE-2, CE-3 e CE-5 e as limitações de M36.3c como fronteiras aceites;
+  CE-4 (fsync) fechado depois do ciclo. Resolver CE-1 (lock por ficheiro) é
+  trabalho novo, não correcção deste ciclo.
 - Qdrant e UM790 opcionais, com degradação controlada do RAG.

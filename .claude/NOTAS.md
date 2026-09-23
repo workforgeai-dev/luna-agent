@@ -208,8 +208,12 @@ fronteira:
 3. `revalidate_before_resume()` e `_replan()` observam passos ainda em RUNNING,
    porque correm antes do reconcile. Sem efeito externo, e é paridade exacta
    entre equipa e single-agent.
-4. `persistence.save()` faz `mkstemp` + `os.replace` sem `fsync`: o modelo de
-   falha coberto é SIGKILL/morte de processo, não falha de energia.
+4. ~~`persistence.save()` sem `fsync`~~ **Corrigido (CE-4).** Ordem agora:
+   write -> flush -> fsync(tmp) -> `os.replace` -> fsync(directório). Cobre
+   falha de energia em POSIX com fsync de directório. Falha real de fsync
+   propaga (nunca se reporta gravação durável falsa); só EINVAL/ENOTSUP no
+   fsync do directório degrada, com aviso `DurabilityUnavailable` único e
+   `TaskStore.dir_durable = False`. Testes: `tests/test_ce4_durable_save.py`.
 5. O caminho de equipa não emite `transaction.verification_failed` quando
    `mark_committed()` devolve `verification.ok=False`. O sinal fica no estado e
    `revalidate_before_resume()` apanha-o; falta só no event log.
