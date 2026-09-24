@@ -329,13 +329,14 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-HEAD funcional final de `main`: `9c00113`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
+HEAD funcional final de `main`: `ce4bf2d`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
 isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o fecho de engenharia em
 `b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`. `ec11cf8`
-registou esse estado em `main`; `9c00113` acrescentou a correcção de isolamento do teste
-da superfície `hack` encontrada no smoke real. Sem remote configurado.
+registou esse estado em `main`; `9c00113` corrigiu o isolamento do teste da superfície
+`hack`; `ce4bf2d` corrigiu a identidade de projecto antes do RAG GLOBAL. Sem remote configurado.
 
 ```
+ce4bf2d fix: anchor project-local context before global RAG
 9c00113 fix: isolate hack smoke validation environment
 b951e56 fix: validate supervisor checkpoint status and isolate its lock
 16c6bac fix: require durable checkpoint for supervisor completion
