@@ -691,6 +691,22 @@ M37.3 12, supervisor 9; CE-3/4/5 35. Smokes `ai`/`--cap security`/`bin/hack` rc=
 contra o checkout principal: o commit fica no branch do worktree e a integração em
 `main` é um `git merge --ff-only` manual.
 
+**2026-09-24 · Auditoria orientada ao objectivo final — isolamento de identidade RAG.**
+A primeira prova real com Qdrant recuperou `owasp-api/README.md` para o pedido
+«qual é o objetivo principal deste projeto?» porque `kb_hybrid` é GLOBAL e o chat
+não tinha contexto local de identidade. O modelo respondeu sobre OWASP em vez da
+LUNA. Corrigido em `agent/context.py`: consultas lexicalmente explícitas sobre
+«este/deste/neste projeto/repo/codebase» deixam de consultar RAG GLOBAL e recebem
+um bloco PROJECT local (caminho, id, árvore de topo e excerto de `README.md`),
+sempre redigido e fenced. Perguntas gerais continuam a usar RAG. Regressões cobertas
+em `tests/test_context_compiler.py`. A prova real voltou a responder correctamente
+sobre a AI Workstation/LUNA.
+
+A alteração também exigiu actualizar o stub de `next_action` de M35 para aceitar
+`knowledge=`, porque o novo contexto PROJECT passa legitimamente a ser enviado ao
+executor. Suite final após a correcção: `3213 passed, 234 subtests`; E2E CLI 32/32;
+bateria de orquestração 116/116.
+
 **Achado adicional pós-auditoria (9c00113).** O primeiro smoke real de `bin/hack`
 executou a suite interna com `AI_SURFACE=hack`; `test_hack_osint_jobs.py` tinha um teste
 que esperava a superfície default `ai` sem neutralizar essa variável de ambiente. O teste

@@ -356,7 +356,7 @@ class TestRuntimeRealComRequisitoPorCobrir(unittest.TestCase):
         cfg = cfg.ensure()
         seq = list(actions)
         rt.make_plan = lambda llm, request, context: ["passo"]
-        rt.next_action = lambda llm, request, plan_, registry, history: (
+        rt.next_action = lambda llm, request, plan_, registry, history, **kwargs: (
             seq.pop(0) if seq else {"done": True, "result": "fim"})
         return AgentRuntime(cfg, lambda *a, **k: True).run(
             Task(request=pedido, working_directory=tmp))

@@ -111,13 +111,10 @@ autoritativa do raciocínio por trás de cada decisão.
 
 ## 4. Evidência de verificação
 
-Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + integração documental `ec11cf8` + correcção de isolamento `9c00113`):
+Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + integração documental `ec11cf8` + correcção de isolamento `9c00113` + correcção de identidade RAG em working tree):
 
-- **Suite completa** (`pytest tests/ -q --ignore=tests/e2e`): **3191 passed,
-  20 skipped, 234 subtests passed**, 0 failed.
-- **Testes focados** (todos os conjuntos afectados e relacionados, 129 passed):
-  M36.3d 15, M36.4 12, M37.1 25, M37.2 21, M37.3 12, supervisor 9.
-  CE-3/CE-4/CE-5: 35 passed.
+- **Suite completa** (`pytest tests/ -q --ignore=tests/e2e`): **3213 passed, 234 subtests passed**, 0 failed.
+- **Testes focados**: `tests/test_context_compiler.py` **13 passed**; `tests/test_m35_requirements.py` **45 passed**; M36.3d 15, M36.4 12, M37.1 25, M37.2 21, M37.3 12, supervisor 9; CE-3/CE-4/CE-5: 35 passed.
 - **`git diff --check`**: limpo.
 - **Smoke reais** (todos com exit code 0):
   - `ai` geral, «2+2»: devolveu `4`.
@@ -125,12 +122,12 @@ Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + int
     `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
   - `bin/hack`: `[rota: SECURITY]`,
     `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
-- **`ai doctor`**: `OPERACIONAL COM AVISOS`.
-  - OK: LLM (16 modelos), MODELOS, EMBED (bge-m3), SPARSE, RERANK (não
-    necessários com RAG offline), ESTADO, TASKS, SECTOOLS (26), MCP, ARTIFACTS.
-  - **WARN: QDRANT** (`127.0.0.1:6333` indisponível, RAG degrada para vazio) e
-    **WARN: TÚNEL** (UM790 inalcançável, denso puro). Nenhum dos dois está
-    saudável neste fecho; ambos são opcionais (secção 5).
+- **`ai doctor`**: `OK` no estado operacional actual, com o túnel UM790 aberto.
+  - OK: LLM (16 modelos), MODELOS, EMBED (bge-m3), QDRANT (22 colecções),
+    SPARSE, RERANK, ESTADO, TASKS, SECTOOLS (26), MCP, TÚNEL e ARTIFACTS.
+  - O estado degradado anterior (QDRANT/TÚNEL WARN) foi recuperado nesta
+    auditoria com `um790 tunnel`; `um790 status` confirmou o host UP e Qdrant
+    no container activo. O túnel é mantido como processo operacional desta sessão.
 - **Supervisor em uso real**: esta própria auditoria correu como fase
   `FINAL-CLOSEOUT` sob `bin/luna-supervisor`, terminou com checkpoint DONE e
   `restart_count=0`. A prova de recovery com `SIGSTOP` de 2026-09-23 está em
@@ -139,6 +136,15 @@ Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + int
   `AI_SURFACE=hack` contaminava um teste que verificava o default da CLI (`surface=ai`).
   O teste foi tornado hermético em `9c00113`, sem alterar `bin/hack` nem o routing de
   produção; o smoke foi repetido e terminou com exit code 0.
+- **Achado funcional orientado ao objectivo final**: com Qdrant activo, o pedido
+  «qual é o objetivo principal deste projeto?» recuperava conteúdo GLOBAL do
+  `owasp-api` e a resposta identificava erradamente esse projecto. A causa era a
+  ausência de contexto local no chat e a impossibilidade de `kb_hybrid` GLOBAL
+  distinguir semanticamente projectos. `agent/context.py` passou a detectar pedidos
+  explicitamente project-local, bloquear RAG GLOBAL nesse caso e fornecer um bloco
+  PROJECT local com identidade, árvore de topo e excerto do README, fenced/redigido.
+  A prova real passou a identificar correctamente a AI Workstation/LUNA. Regressões
+  em `tests/test_context_compiler.py` e suite final verde: **3213 passed, 234 subtests**.
 
 Não foram corridos benchmarks neste fecho.
 

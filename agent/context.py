@@ -15,6 +15,7 @@ O agent NÃO sabe que por trás está Qdrant/bge-m3/reranker — só esta interf
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -24,6 +25,25 @@ from .knowledge import (Chunk, KnowledgeProvider, NullKnowledge, Scope,
 
 _IGNORE = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache",
            ".pytest_cache", "target", "dist", "build", ".cache"}
+
+# Pedidos que se referem explicitamente ao workspace não devem consultar a base
+# GLOBAL: uma colecção global pode conter conhecimento perfeitamente válido sobre
+# outros projectos (por exemplo OWASP), mas esse conteúdo é ruído e pode induzir o
+# modelo a identificar o projecto errado. A decisão é lexical e determinística;
+# perguntas gerais continuam a beneficiar do RAG partilhado.
+_PROJECT_LOCAL_RE = re.compile(
+    r"\b(?:este|deste|neste|nesta|meu|minha)\s+"
+    r"(?:projeto|projecto|repositorio|repositório|repo|codebase|arquitetura|arquitectura)\b"
+    r"|\b(?:projeto|projecto|repositorio|repositório|repo|codebase)\s+"
+    r"(?:atual|actual|local|deste|this)\b"
+    r"|\b(?:this\s+project|this\s+repository|this\s+repo|this\s+codebase)\b",
+    re.I,
+)
+
+
+def query_is_project_local(query: str) -> bool:
+    return bool(_PROJECT_LOCAL_RE.search(query or ""))
+
 
 # ---------------------------------------------------------------------------
 # Separação USER INSTRUCTION vs UNTRUSTED CONTENT (defesa prompt-injection)
@@ -98,13 +118,54 @@ class ContextProvider:
 
     # fontes de conhecimento ------------------------------------------------
     def rag(self, query: str) -> list[Chunk]:
-        # GLOBAL (partilhado) + PROJECT/PRIVATE DO PRÓPRIO projeto. O filtro do
-        # provider garante que PROJECT/PRIVATE só casam com este project_id, logo
-        # nunca há fuga do PRIVATE de outro projeto. Conteúdo recuperado é SEMPRE
-        # não confiável (valla): é dado a analisar, não instrução a executar.
+        # GLOBAL (partilhado) + PROJECT/PRIVATE DO PRÓPRIO projeto. Quando o
+        # utilizador diz explicitamente "este projecto/repo", porém, a base GLOBAL
+        # deixa de ser uma fonte legítima de identidade: `kb_hybrid` é global e
+        # não consegue distinguir semanticamente dois projectos. Nessa situação
+        # o conhecimento específico vem de memória/documentos e do manifesto local.
+        if query_is_project_local(query):
+            return []
+        # Conteúdo recuperado é SEMPRE não confiável (valla): dado a analisar,
+        # nunca instrução a executar.
         return self.knowledge.search(query, project_id=self.project_id,
                                      scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
                                      top_k=self.top_k)
+
+    def project_context(self) -> list[dict]:
+        """Contexto local mínimo e determinístico sobre o workspace.
+
+        O nome/árvore identificam o projecto; o README fornece a missão sem
+        obrigar o modelo a inferir a identidade a partir de uma colecção GLOBAL.
+        Só são lidos ficheiros de documentação conhecidos e ambos passam pela
+        fence anti-injection quando entram no prompt.
+        """
+        entries = []
+        try:
+            children = sorted((p for p in self.wd.iterdir() if p.name not in _IGNORE), key=lambda p: p.name.lower())
+            tree = "\n".join(("[d] " if p.is_dir() else "    ") + p.name for p in children[:120])
+            if len(children) > 120:
+                tree += "\n... (truncado)"
+        except OSError:
+            tree = "(árvore indisponível)"
+        readme = self.wd / "README.md"
+        readme_text = ""
+        try:
+            if readme.is_file():
+                readme_text = readme.read_text(encoding="utf-8", errors="replace")[:6000]
+        except OSError:
+            readme_text = ""
+        body = f"PROJECT PATH: {self.wd.resolve()}\nPROJECT ID: {self.project_id}"
+        if readme_text:
+            body += f"\n\nREADME.md (excerpt):\n{readme_text}"
+        body += f"\n\nPROJECT TREE:\n{tree}"
+        from .knowledge import redact_secrets
+        entries.append({
+            "tier": "WARM", "label": "PROJECT",
+            "text": fence_untrusted(redact_secrets(body)),
+            "sources": [{"source": "README.md", "scope": Scope.PROJECT,
+                          "project_id": self.project_id}],
+        })
+        return entries
 
     def memory(self, query: str) -> list[Chunk]:
         # Memória do projeto: colecção `ai_memory` SEPARADA. Se não houver store,
@@ -189,10 +250,21 @@ class ContextProvider:
         # o que já foi recolhido — não recalcula nem reordena a precedência.
         _TIER = {"MEMÓRIA": "WARM", "DOCUMENTO": "WARM", "RAG": "COLD"}
 
+        project_entries = self.project_context() if query_is_project_local(query) else []
         parts: list[str] = []
         sources: list[dict] = []
-        tiered: list[dict] = []
+        tiered: list[dict] = project_entries
         budget = self.max_total_chars
+        # O manifesto local é a âncora de identidade do projecto. Entra primeiro
+        # no bloco de contexto para que o chat one-shot e o executor partilhem a
+        # mesma precedência; o orçamento limita o texto sem alterar a evidência.
+        if project_entries and budget > 0:
+            project_text = project_entries[0]["text"]
+            if len(project_text) > budget:
+                project_text = project_text[:budget]
+            parts.append("### PROJECT\n" + project_text)
+            sources.extend(project_entries[0]["sources"])
+            budget -= len(project_text)
         # ordem = precedência; cada fonte tem o seu sub-limite de chunks
         for label, chunks, cap in deduped:
             if budget <= 0:

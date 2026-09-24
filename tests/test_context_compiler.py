@@ -56,10 +56,36 @@ class TestGatherTiering(unittest.TestCase):
         self.assertIn("<<<CONTEUDO-NAO-FIAVEL-INICIO>>>", rag_entry["text"])
         self.assertIn("<<<CONTEUDO-NAO-FIAVEL-FIM>>>", rag_entry["text"])
 
-    def test_no_sources_means_empty_tiered_list(self):
-        provider = ContextProvider(Path("/tmp"), project_id="p1")   # sem knowledge/memory/documents
-        gathered = provider.gather("pesquisa qualquer")
-        self.assertEqual(gathered["tiered"], [])
+    def test_project_context_is_always_present(self):
+        provider = ContextProvider(Path.cwd(), project_id="p1")
+        gathered = provider.gather("qual é o objetivo principal deste projeto?")
+        project = next(e for e in gathered["tiered"] if e["label"] == "PROJECT")
+        self.assertEqual(project["tier"], "WARM")
+        self.assertIn("PROJECT ID: p1", project["text"])
+        self.assertIn("<<<CONTEUDO-NAO-FIAVEL-INICIO>>>", project["text"])
+
+    def test_project_local_query_does_not_consult_global_rag(self):
+        class CountingRag(_FakeRag):
+            def __init__(self, chunks):
+                super().__init__(chunks)
+                self.calls = 0
+
+            def search(self, *args, **kwargs):
+                self.calls += 1
+                return super().search(*args, **kwargs)
+
+        rag = CountingRag([_rag_chunk("OWASP API project")])
+        provider = ContextProvider(Path.cwd(), knowledge=rag, project_id="p1")
+        gathered = provider.gather("qual é o objetivo principal deste projeto?")
+        self.assertEqual(rag.calls, 0)
+        self.assertNotIn("OWASP API project", gathered["tiered"][0]["text"])
+
+    def test_general_query_still_uses_global_rag(self):
+        rag = _FakeRag([_rag_chunk("SHA-256 é uma função de hash")])
+        provider = ContextProvider(Path.cwd(), knowledge=rag, project_id="p1")
+        gathered = provider.gather("o que é SHA-256?")
+        labels = [e["label"] for e in gathered["tiered"]]
+        self.assertIn("RAG", labels)
 
 
 _EXEC = {"goal": "corrige o bug X", "goal_confidence": "KNOWN",
