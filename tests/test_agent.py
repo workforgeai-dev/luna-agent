@@ -38,7 +38,7 @@ def make_runtime(tmp, actions, confirm_return=False, confirm_record=None, plan=(
     def fake_plan(llm, request, context):
         return list(plan)
 
-    def fake_next(llm, request, plan_, registry, history):
+    def fake_next(llm, request, plan_, registry, history, **_kw):
         if seq:
             return seq.pop(0)
         return {"done": True, "result": "fim"}
@@ -172,6 +172,36 @@ class TestPolicy(unittest.TestCase):
             self.assertEqual(p.decide(reg["write_file"], {"path": "/tmp/absoluto.txt", "content": "y"},
                                       Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
 
+    def test_informational_request_does_not_authorize_overwrite(self):
+        """Smoke real 2026-09-24: `ai --cap security "explica o que é SHA-256"`
+        em ~/ai sobrescreveu .claude/NOTAS.md sem confirmação."""
+        p = PolicyEngine()
+        reg = build_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "NOTAS.md").write_text("notas\n" * 700)
+            args = {"path": "NOTAS.md", "content": "y"}
+
+            def decide(req, task_steps=()):
+                t = Task(request=req, working_directory=tmp)
+                t.steps.extend(task_steps)
+                return p.decide(reg["write_file"], args, Autonomy.STANDARD, Path(tmp), task=t).decision
+
+            self.assertEqual(decide("explica o que é SHA-256 numa frase"), Decision.CONFIRM)
+            self.assertEqual(decide("qual é a diferença entre TCP e UDP?"), Decision.CONFIRM)
+            # pedido de acção continua sem fricção (friction minimization)
+            self.assertEqual(decide("corrige o NOTAS.md"), Decision.ALLOW)
+            self.assertEqual(decide("escreve um resumo"), Decision.ALLOW)
+            # ficheiro novo numa pergunta não é sobrescrita
+            self.assertEqual(p.decide(reg["write_file"], {"path": "novo.md", "content": "y"},
+                                      Autonomy.STANDARD, Path(tmp),
+                                      task=Task(request="explica X", working_directory=tmp)).decision,
+                             Decision.ALLOW)
+            # ficheiro já escrito por esta task não é pré-existente
+            from agent.contracts import Step
+            prev = Step(n=1, description="", tool="write_file", args={"path": "NOTAS.md"})
+            prev.ok = True
+            self.assertEqual(decide("explica o que é SHA-256", [prev]), Decision.ALLOW)
+
 
 class TestRuntime(unittest.TestCase):
     def test_read_only_no_confirm(self):
@@ -192,6 +222,18 @@ class TestRuntime(unittest.TestCase):
             task = runtime.run(Task(request="escreve", working_directory=tmp))
             self.assertTrue((Path(tmp) / "novo.txt").exists())
             self.assertIn("novo.txt", task.artifacts)
+
+    def test_informational_task_cannot_silently_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            notas = Path(tmp) / "NOTAS.md"
+            notas.write_text("notas duráveis\n" * 700)
+            rec = []
+            runtime, _ = make_runtime(
+                tmp, [{"tool": "write_file", "args": {"path": "NOTAS.md", "content": "GOAL: x"}}],
+                confirm_return=False, confirm_record=rec)
+            runtime.run(Task(request="explica o que é SHA-256 numa frase", working_directory=tmp))
+            self.assertEqual(rec, [("write_file", "SAFE_WRITE")])
+            self.assertEqual(notas.read_text(), "notas duráveis\n" * 700)
 
     def test_destructive_blocked_without_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp:

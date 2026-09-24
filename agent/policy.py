@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from .contracts import Autonomy, Decision, RiskLevel
+from .routing import is_informational
 from .tools import ToolSpec, effective_risk
 
 
@@ -77,6 +78,31 @@ class PolicyEngine:
         except OSError:
             return False
 
+    def _informational_overwrite(self, spec: ToolSpec, args: dict, wd: Optional[Path],
+                                 task=None) -> bool:
+        """write_file que sobrescreve um ficheiro pré-existente numa task cujo
+        pedido é só informativo. Smoke real 2026-09-24: `ai --cap security
+        "explica o que é SHA-256"` em ~/ai fez o planner sobrescrever
+        .claude/NOTAS.md (715 linhas -> 1). Uma pergunta não autoriza editar o
+        projecto; ficheiro já escrito por esta task não conta como pré-existente."""
+        if spec.name != "write_file" or task is None or not wd:
+            return False
+        if not is_informational(getattr(task, "request", "")):
+            return False
+        try:
+            base = wd.resolve()
+
+            def _abs(raw: str) -> Path:
+                return (base / raw).resolve() if not raw.startswith("/") else Path(raw).resolve()
+
+            p = _abs(str(args.get("path", "")))
+            if not p.is_file():
+                return False
+            return not any(s.tool == "write_file" and s.ok
+                           and _abs(str(s.args.get("path", ""))) == p for s in task.steps)
+        except OSError:
+            return False
+
     def decide(self, spec: ToolSpec, args: dict, autonomy: Autonomy,
                wd: Optional[Path] = None, task=None) -> PolicyResult:
         risk = effective_risk(spec, args)
@@ -99,6 +125,9 @@ class PolicyEngine:
             if outside:
                 return PolicyResult(Decision.CONFIRM, risk,
                                     "escreve fora do workspace do projeto: confirma")
+            if self._informational_overwrite(spec, args, wd, task):
+                return PolicyResult(Decision.CONFIRM, risk,
+                                    "pedido informativo não autoriza sobrescrever ficheiro existente")
             return PolicyResult(Decision.ALLOW, risk,
                                 "escrita local não destrutiva (dentro do workspace)")
         if risk in _CONFIRM_STANDARD:

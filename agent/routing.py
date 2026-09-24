@@ -315,3 +315,11 @@ def wants_chat(text: str) -> bool:
         return True
     # sem sinais de domínio nem acção -> conversa geral -> chat
     return not _signals(t)
+
+
+def is_informational(text: str) -> bool:
+    """Pedido explicitamente informativo ('explica X', 'o que é Y', pergunta com
+    '?') sem verbo de acção, cowork, estado vivo nem ficheiro concreto. Pede uma
+    resposta; não autoriza alterar ficheiros do projecto (policy)."""
+    t = (text or "").strip()
+    return wants_chat(t) and (bool(_EXPLAIN.match(t)) or t.endswith("?"))
