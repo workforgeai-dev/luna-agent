@@ -31,6 +31,7 @@ from __future__ import annotations
 import difflib
 import re
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from .contracts import Decision, StepStatus
@@ -650,18 +651,71 @@ def _suggest_corrected_path(step, tctx) -> Optional[str]:
     return str(rel)
 
 
+# Ferramentas cuja SAÍDA é uma lista de caminhos do sistema de ficheiros — a
+# única evidência determinística de ONDE um ficheiro realmente está. `find_files`
+# emite um caminho absoluto (-type f) por linha; nenhuma outra tool do core emite
+# caminhos puros (`grep` intercala `caminho:linha:`, `list_dir` devolve basenames
+# de UM directório). Deliberadamente estreito: correcção por evidência forte, não
+# por adivinhação de formato.
+_PATH_EVIDENCE_TOOLS = ("find_files",)
+
+
+def _path_from_evidence(task, step, tctx) -> Optional[str]:
+    """B2 — corrige um caminho ERRADO (directório trocado, prefixo duplicado)
+    usando SÓ evidência já recolhida: a saída de um `find_files` bem-sucedido
+    ANTERIOR que descobriu o ficheiro. Não adivinha, não chama o modelo, não
+    reexecuta a tool, não relaxa o confinamento (o candidato passa por
+    tctx.resolve(), que rejeita fuga do workspace, e a acção volta a passar pelo
+    MESMO policy->simulate->execute->verify). Corrige apenas quando existe
+    EXACTAMENTE UM candidato EXISTENTE cujo basename coincide (brief B2, cenário
+    E: "corrigir apenas se houver evidência suficiente para determinar o caminho
+    correcto"; 0 ou >1 candidatos = ambiguidade -> não corrige, cenário I)."""
+    target = str((step.args or {}).get("path", ""))
+    if not target:
+        return None
+    want = Path(target).name
+    base = tctx.working_directory.resolve()
+    try:
+        failed_resolved = tctx.resolve(target)
+    except Exception:  # noqa: BLE001
+        failed_resolved = None
+    candidates: set[str] = set()
+    for s in task.steps:
+        if s is step or s.ok is not True or s.tool not in _PATH_EVIDENCE_TOOLS:
+            continue
+        for line in (s.output or "").splitlines():
+            cand = line.strip()
+            if not cand or Path(cand).name != want:
+                continue
+            try:
+                p = tctx.resolve(cand)   # rejeita candidatos fora do workspace
+            except Exception:  # noqa: BLE001
+                continue
+            if p.is_file() and p != failed_resolved:
+                candidates.add(str(p.relative_to(base)))
+    if len(candidates) != 1:
+        return None
+    return next(iter(candidates))
+
+
 def build_repair_action(task, step, strategy: str, *, spec, tctx) -> Optional[dict]:
     if strategy == "RETRY":
         return {"tool": step.tool, "args": dict(step.args or {}),
                "thought": f"[m19-repair:RETRY] repete passo {step.n} (falha classificada como transitória)"}
     if strategy == "CORRECT_ARGUMENTS":
-        corrected = _suggest_corrected_path(step, tctx)
+        # Evidência de descoberta (B2) primeiro — é forte (o ficheiro foi mesmo
+        # encontrado); só depois o typo aproximado no directório-pai.
+        corrected = _path_from_evidence(task, step, tctx)
+        origem = "caminho correcto na evidência de descoberta anterior"
+        if corrected is None:
+            corrected = _suggest_corrected_path(step, tctx)
+            origem = "correspondência aproximada no directório"
         if corrected is None:
             return None
         new_args = dict(step.args or {})
         new_args["path"] = corrected
         return {"tool": step.tool, "args": new_args,
-               "thought": f"[m19-repair:CORRECT_ARGUMENTS] '{step.args.get('path','')}' -> '{corrected}' (correspondência aproximada no directório)"}
+               "thought": f"[m19-repair:CORRECT_ARGUMENTS] '{step.args.get('path','')}' -> '{corrected}' ({origem})"}
     if strategy == "REVALIDATE":
         path = str((step.args or {}).get("path", ""))
         if not path:

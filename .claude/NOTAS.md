@@ -861,3 +861,32 @@ INCOMPLETE).
 
 SINALIZADO (não corrigido): o mesmo padrão de escalada existe em `team.py`
 (multi-agente); B1 só observado em single-agent. B2/B3 intocados.
+
+## 2026-09-24 — Patch B2 aplicado (reparação de argumento por evidência)
+
+Iteração dedicada. Auto-correção passa a reparar caminho de DIRECTÓRIO errado
+(não só typo de nome), usando evidência de descoberta já recolhida.
+
+INVARIANTE (reparação de argumentos): a correcção determinística de `path` em
+CORRECT_ARGUMENTS considera, por esta ordem, (1) evidência de um `find_files`
+anterior bem-sucedido, (2) typo aproximado no directório-pai (difflib, o caso
+antigo). A via de evidência (`_path_from_evidence` em failure_intelligence.py)
+corrige APENAS quando há EXACTAMENTE UM candidato existente cujo basename
+coincide com o alvo falhado; 0 ou >1 -> não corrige (nunca adivinha). Candidatos
+passam por tctx.resolve() (confinamento) + is_file(); a acção corrigida volta
+pelo MESMO policy->simulate->execute->verify. Orçamento por causa
+(`read_file:ARGUMENT:`, máx 2) + estagnação M17 continuam a limitar. Não é retry
+cego: os args mudam por evidência, a razão fica no thought, e verify_repair
+decide o desfecho (nunca "rc 0 = reparado").
+
+Só `find_files` conta como evidência (única tool cuja saída é lista de caminhos
+puros); grep/list_dir ficam de fora de propósito. Só o argumento `path`.
+
+Ficheiros: `agent/failure_intelligence.py` (`_path_from_evidence` +
+`_PATH_EVIDENCE_TOOLS` + wiring em `build_repair_action`),
+`tests/test_b2_argument_recovery.py` (11 casos, cenários A-I do brief).
+Verificação: suite 3268 passed (+11), bateria 116/116, recovery/planner 211
+passed. Gap isolado deterministicamente antes do patch (build_repair_action
+devolvia None -> ESCALATE). Harness real NÃO duplicou o path nesta corrida
+(dat-log-500 COMPLETED sem acionar o bug, LLM não-determinístico); prova
+determinística = a bateria unitária. B1/B3 e `team.py` intocados.

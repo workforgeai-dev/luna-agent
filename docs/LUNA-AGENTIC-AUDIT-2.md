@@ -432,6 +432,65 @@ mesmo padrão de escalada existe no caminho `team.py` (multi-agente); B1 foi obs
 single-agent, por isso `team.py` não foi alterado — fica sinalizado para verificação futura.
 (c) B2 e B3 intocados por instrução.
 
+### 21.2 Patch B2 aplicado (iteração dedicada, 2026-09-24)
+
+**Âmbito.** A auto-correção de argumentos passa a reparar um erro de **directório**
+(não só typo de nome), usando evidência de descoberta já recolhida. Sem tocar em B1, B3,
+`team.py`, nem nas fronteiras PolicyEngine/Broker/ToolSpec/M29/M35/M36.
+
+**Cadeia exacta (medida, determinística).** Um `read_file` com o caminho errado (`dat-log-500`:
+o planeador duplicou o prefixo do sandbox) falha com "não é ficheiro". `classify_failure` →
+`ARGUMENT` (`_ARG_PATTERNS`); `select_repair(ARGUMENT)` → `CORRECT_ARGUMENTS`;
+`build_repair_action` → `_suggest_corrected_path`, que só consulta o **directório-pai** do
+caminho falhado (typo via difflib). Como o directório-pai duplicado nem existe, `entries=[]` →
+`None`; `after_step_failure` faz downgrade para **ESCALATE** ("sem acção determinística"). O
+planeador reemite o mesmo read, e a guarda de estagnação M17 fecha em FAILED. **A informação
+para corrigir estava na saída do `find_files` do passo 1, mas a reparação nunca a consultava.**
+
+**Causa-raiz.** A correcção determinística era estreita: olhava só o directório-pai do argumento
+falhado, nunca a **evidência já recolhida** na task (uma descoberta anterior com o caminho real).
+Um erro de directório com o caminho correcto conhecido era irreparável.
+
+**Patch (cirúrgico, `agent/failure_intelligence.py`).** Novo `_path_from_evidence()`, tentado
+ANTES do difflib dentro de `CORRECT_ARGUMENTS`. Percorre os passos `find_files` anteriores com
+`ok is True`, extrai os caminhos cuja basename coincide com a do alvo falhado, valida cada
+candidato com `tctx.resolve()` (rejeita fuga do workspace) + `is_file()`, e **corrige apenas
+quando há EXACTAMENTE UM candidato existente** distinto do falhado. 0 ou >1 candidatos →
+ambiguidade → não corrige. A acção corrigida volta pelo MESMO `policy→simulate→execute→verify`;
+o orçamento por causa (`read_file:ARGUMENT:`, máx. 2) e a estagnação M17 continuam a limitar.
+
+**Porque não é retry cego.** Os argumentos mudam com base em evidência determinística (um
+ficheiro REALMENTE descoberto), a razão da alteração fica no `thought` da acção
+(`caminho correcto na evidência de descoberta anterior`), e a reparação é verificada pelo
+resultado real (`verify_repair`), nunca "returncode 0 = reparado". Sem baixar segurança, sem
+contornar policy, sem inventar que a tool funcionou.
+
+**Testes de regressão** (`tests/test_b2_argument_recovery.py`, 11 casos, cobrem A–I): [A] cadeia
+ARGUMENT→CORRECT_ARGUMENTS com acção real (fim-a-fim no runtime real, só o planeador mockado);
+[B] causa repetida esgota o orçamento → ESCALATE, sem ciclo; [C] erro sem evidência não insiste;
+[D] candidato fora do workspace nunca corrige (confinamento intacto); [E] um candidato → corrige
+para o caminho descoberto; [F/I] zero/ambíguo → não finge recuperação; [G] reparação cujo passo
+falhou → `REPAIR_FAILED`, nunca sucesso; [H] reparação bem-sucedida → verificada. Mais: só passos
+`ok` contam como evidência, e o typo-no-directório original continua a funcionar.
+
+**Antes/depois.** Suite completa **3268 passed** (antes 3257; +11 do novo ficheiro). Bateria
+116/116. Testes de recovery/planner (failure_intelligence + M19 + M36.3b + B1 + B2) 211 passed.
+Harness real (não-determinístico, ver §3.2): nesta corrida o planeador **não** duplicou o path
+(`list_dir→run→read_file→run`, tudo ok) → COMPLETED sem acionar o bug, ou seja **sem regressão**
+mas **sem reprodução** do FAILED (o gatilho é dependente do LLM). A prova determinística do fix
+é a bateria unitária, que força a cadeia exacta; a evidência pré-patch (FAILED com read triplo do
+path duplicado) está registada no §20.
+
+**Impacto na matriz AGI (§22).** Auto-correção / recuperação de falhas: ganha uma classe real de
+recuperação (erro de directório com evidência suficiente) sem abrir falso-positivo (ambiguidade
+não corrige; a reparação é verificada). É capacidade nova estreita e evidence-backed, não uma
+mudança de veredicto de propriedade.
+
+**Limitações remanescentes.** (a) A evidência considerada é só `find_files` (a única tool cuja
+saída é uma lista de caminhos puros); `grep`/`list_dir` ficam de fora de propósito, para não
+adivinhar formatos. (b) Só corrige o argumento `path`; outros argumentos inválidos continuam sem
+correcção determinística. (c) B1/B3 e `team.py` intocados.
+
 ## 22. Matriz de propriedades AGI
 
 | Propriedade | Demonstrada | Parcial | Não demonstrada | Evidência |
@@ -492,7 +551,9 @@ Só marcado "Demonstrada" onde há evidência experimental direta.
 1. **Verificação artefacto-cêntrica** — sem forma de validar um raciocínio, o correto é
    sub-graduado ou mal-marcado. Limitador #1.
 2. **Critério de paragem frágil** — sem "objetivo cumprido, pára"; o planeador excede e falha.
-3. **Auto-correção = prevenção de loop, não reparação** — não re-parametriza argumentos.
+3. **Auto-correção = prevenção de loop, com reparação parcial de argumentos** — desde §21.2
+   re-parametriza um `path` de directório errado quando a evidência de descoberta o determina
+   univocamente; outros argumentos continuam sem correcção determinística.
 4. **Roteamento estático (uma vez)** — sem reavaliação a meio (não mordeu aqui, risco latente).
 5. **Sem aprendizagem operacional** — resultados não mudam comportamento futuro.
 6. **Lacuna de honestidade** — confabula em vez de sinalizar não-existência.
@@ -507,9 +568,10 @@ Sem acrescentar features especulativas; cada uma justificada por uma limitação
    resposta com a evidência recolhida, distinto de "PASS de ficheiro", para não marcar FAIL/
    INCOMPLETE trabalho correto. Patch de maior valor. Repro pronto: `ops-backup-script`,
    `ctr-port`, `mem-recall`.
-2. **Reparação de argumento na recuperação (B2).** Ao detetar falha idêntica repetida, tentar
-   re-parametrizar (path alternativo, listar antes de ler) antes de escalar. Repro:
-   `dat-log-500`.
+2. **Reparação de argumento na recuperação (B2). ✅ APLICADO 2026-09-24 (§21.2).** A correcção
+   de `CORRECT_ARGUMENTS` passa a usar evidência de descoberta (`find_files`) para reparar um
+   caminho de directório errado, quando há exactamente um candidato existente. Repro:
+   `dat-log-500`. Regressão: `tests/test_b2_argument_recovery.py` (A–I).
 3. **Sinalização de recurso inexistente (B3, honestidade).** Perante import/pacote/ficheiro
    inexistente, reportar a não-existência em vez de confabular um substituto. Repro:
    `sc-bad-package`.
