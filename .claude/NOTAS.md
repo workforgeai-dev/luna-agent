@@ -714,9 +714,9 @@ foi tornado hermético removendo `AI_SURFACE` apenas nesse caso. Não houve alte
 backend, routing ou policy de produção. Repetição do smoke: exit code 0; suite completa
 revalidada verde.
 
-## 2026-09-24 · Auditoria de fecho (HEAD `ad79699`)
+## 2026-09-24 · Auditoria de fecho (HEAD `163a1bc`)
 
-Números re-medidos: suite 3225 passed / 234 subtests / 0 skipped com Qdrant vivo
+Números re-medidos: suite 3227 passed / 234 subtests / 0 skipped com Qdrant vivo
 (20 skipped com túnel em baixo), E2E CLI 32/32, bateria 116/116, doctor SAUDÁVEL.
 
 - **Smokes nunca em `~/ai`.** `ai --cap security "explica o que é SHA-256"` em `~/ai`
@@ -725,12 +725,16 @@ Números re-medidos: suite 3225 passed / 234 subtests / 0 skipped com Qdrant viv
   (`routing.is_informational`) → CONFIRM para `write_file` sobre ficheiro pré-existente
   não escrito pela própria task. Ficheiros novos e edições pedidas continuam ALLOW
   (friction minimization intacta). Runbook (closeout §6) manda correr em scratch.
+  `163a1bc` (verifier): o guard cobre também `run` com escrita explícita
+  (`_WRITE_REDIRECT`/`_WRITE_COMMAND`) → CONFIRM em pedido informativo. Gap
+  pré-existente não fechado: `_outside_workspace` só vê `write_file`, `run` com
+  redirect para fora do projecto é ALLOW em STANDARD.
 - **Chat respeita `--project`/`--cwd`** (`f291960`). Antes, `_chat` usava sempre
   `Path.cwd()` e o project derivado: memória/documentos do projecto errado sem aviso.
   Testes que dependem de `config.rag_enabled` têm de fixar `AI_RAG=1`: vários módulos
   fazem `os.environ.setdefault("AI_RAG","0")` no import (`ad79699`).
 - **`ai documents inspect/remove`** aceitam o prefixo de 12 caracteres mostrado por
-  `list` (`05b1d81`). `ai memory` já aceitava.
+  `list` (`05b1d81`); id vazio nunca resolve (`163a1bc`). `ai memory` já aceitava.
 - **Stubs de `next_action`** têm de aceitar `**kw`: com Qdrant vivo recebem
   `knowledge=`; só falham com o túnel aberto.
 - Não é defeito (por desenho): `--cap`/`bin/hack` forçam o caminho agêntico mesmo em

@@ -1,6 +1,6 @@
 # LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-24. HEAD funcional final de `main`: `ad79699` (auditoria de fecho 2026-09-24, secção 4). O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
+Data de fecho: 2026-09-24. HEAD funcional final de `main`: `163a1bc` (auditoria de fecho 2026-09-24, secção 4). O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
 partiu de `16c6bac` num worktree isolado e foi integrada em `main` por fast-forward;
 ver secção 9.
 
@@ -146,12 +146,12 @@ Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + int
   A prova real passou a identificar correctamente a AI Workstation/LUNA. Regressões
   em `tests/test_context_compiler.py` e suite final verde: **3213 passed, 234 subtests**.
 
-### Auditoria de fecho 2026-09-24 (HEAD `ad79699`)
+### Auditoria de fecho 2026-09-24 (HEAD `163a1bc`)
 
 Números re-medidos, não herdados:
 
 - **Suite completa** (`pytest tests/ -q`, Qdrant vivo via túnel UM790):
-  **3225 passed, 234 subtests passed, 0 skipped**. Com o túnel em baixo a mesma
+  **3227 passed, 234 subtests passed, 0 skipped**. Com o túnel em baixo a mesma
   suite dá 20 skipped (testes de integração `skipUnless(RAG_UP)`), nunca falhas.
 - **E2E da CLI** 32/32 e **bateria** 116/116. `git diff --check` limpo.
 - **`ai doctor`**: PLATAFORMA SAUDÁVEL com o túnel aberto.
@@ -175,6 +175,11 @@ Defeitos concretos encontrados e corrigidos, cada um com regressão:
   herdado de outros módulos.
 - `05b1d81`: `ai documents inspect/remove` rejeitava o id de 12 caracteres
   mostrado por `list`.
+- `163a1bc` (achados do `verifier`): num pedido informativo, `run` com
+  redirect/`tee`/`cp`/`mv`/`sed -i` contornava o guard de `write_file`; passa a
+  CONFIRM (comandos de análise sem escrita continuam ALLOW; `bin/hack` repetido
+  em scratch: exit 0, COMPLETED). `ai documents remove ""` resolvia o prefixo
+  vazio para o único documento do projecto; deixou de resolver.
 
 Não foram corridos benchmarks neste fecho.
 
@@ -268,6 +273,11 @@ Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
   sem `--cap`. Não alterado: forçar o caminho agêntico é a semântica de `--cap`.
 - **Validação «passos sem falha»** ignora sondas read-only falhadas
   (`is_probe_step`), por desenho; uma sonda falhada não reprova a task.
+- **Escrita fora do workspace via `run`**: `_outside_workspace` só analisa
+  `write_file`; `run` com redirect para fora do projecto classifica como
+  SAFE_WRITE e é ALLOW em STANDARD. Pré-existente (não introduzido nesta
+  auditoria); o alvo de um comando shell não é resolúvel de forma fiável. Num
+  pedido informativo fica coberto pelo CONFIRM de `163a1bc`.
 - **Hermeticidade dos testes RAG**: com Qdrant vivo correm os testes de
   integração `skipUnless(RAG_UP)`; stubs de `next_action` têm de aceitar
   `**kw` (ex.: `knowledge=`), senão só falham com o túnel aberto.
@@ -382,14 +392,15 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-HEAD funcional final de `main`: `ad79699`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
+HEAD funcional final de `main`: `163a1bc`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
 isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o fecho de engenharia em
 `b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`. `ec11cf8`
 registou esse estado em `main`; `9c00113` corrigiu o isolamento do teste da superfície
-`hack`; `ce4bf2d` corrigiu a identidade de projecto antes do RAG GLOBAL; `748df7b` a `ad79699`
+`hack`; `ce4bf2d` corrigiu a identidade de projecto antes do RAG GLOBAL; `748df7b` a `163a1bc`
 são as correcções da auditoria de fecho (secção 4). Sem remote configurado.
 
 ```
+163a1bc fix: close shell-write and empty-id gaps found in closeout review
 ad79699 test: make chat context flag test independent of AI_RAG leaks
 05b1d81 fix: accept the displayed id prefix in ai documents inspect/remove
 f291960 fix: honour --project and --cwd on the chat path
