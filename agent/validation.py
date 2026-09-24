@@ -21,9 +21,11 @@ objectiva e ficam em EXECUTED, com a limitação escrita.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -184,6 +186,16 @@ def validate(task, working_directory: Path) -> Validation:
     v.checks.extend(conteudo)
     v.limitations.extend(limites)
 
+    # B3: RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
+    # task DEPENDE). A existência é provada por um probe do próprio sistema
+    # (importlib), nunca pela palavra do agente (M36.2). Só emite prova
+    # POSITIVA; "não encontrei" e "fabricado no workspace" ficam em limitações e
+    # o critério correspondente continua por provar — o que basta para
+    # `gate_completion` não concluir, sem inventar uma refutação.
+    recursos, rec_lim = resource_checks(task, working_directory)
+    v.checks.extend(recursos)
+    v.limitations.extend(rec_lim)
+
     # 2) para código que alterou ficheiros: compilar/testar
     if wrote_files and is_py:
         rc, out = _run(["python3", "-m", "py_compile",
@@ -303,6 +315,121 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
                        "ok": ok, "ref": sha,
                        "detail": f"{alvo} [{regra}]: {detalhe}"})
     return checks, limitacoes
+
+
+# ---------------------------------------------------------------------------
+# B3 — prova de existência de RECURSO EXTERNO (probe do sistema, não do agente)
+# ---------------------------------------------------------------------------
+def _spec_locations(spec, raiz: Path) -> tuple[bool, bool]:
+    """(tem_caminho_dentro, tem_caminho_fora) do workspace, para um ModuleSpec.
+
+    Um built-in/frozen não tem caminho de ficheiro nenhum e devolve
+    (False, False) — o chamador lê isso como recurso real, porque a origem é o
+    próprio interpretador, fora de qualquer coisa que a task tenha escrito."""
+    caminhos: list[str] = []
+    origem = getattr(spec, "origin", None)
+    if isinstance(origem, str) and origem not in ("built-in", "frozen", "namespace"):
+        caminhos.append(origem)
+    caminhos.extend(getattr(spec, "submodule_search_locations", None) or [])
+    dentro = fora = False
+    for p in caminhos:
+        try:
+            rp = Path(p).resolve()
+        except (OSError, ValueError):
+            continue
+        if rp.is_relative_to(raiz):
+            dentro = True
+        else:
+            fora = True
+    return dentro, fora
+
+
+def resource_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """Existência de cada RECURSO EXTERNO declarado, provada por um probe do
+    próprio sistema (`importlib.util.find_spec`), nunca pela afirmação do
+    agente (M36.2). Três desfechos, e só um emite check:
+
+      - encontrado FORA do workspace (ou built-in/frozen): o recurso existe
+        mesmo. Emite `recurso:<nome>` ok=True — a evidência positiva que o
+        critério `recurso <nome> disponível` exige.
+      - encontrado só DENTRO do workspace: é um módulo que a própria task
+        fabricou, não o recurso externo pedido (cenários G/I do B3). NÃO conta
+        como existência — limitação, nenhum check.
+      - não encontrado: 'não encontrei', que não é 'não existe'. Limitação,
+        nenhum check — o critério fica sem prova e a conclusão é bloqueada por
+        `gate_completion`, nunca refutada.
+
+    NUNCA emite ok=False: não há evidência de índice que PROVE a inexistência
+    de um pacote, e uma refutação fabricada é o erro que B3 combate do outro
+    lado.
+
+    SEGURANÇA (B3/M36.2): `find_spec` de um nome com ponto IMPORTA o pacote-pai
+    (executa o `__init__.py`). Por isso o workspace nunca entra em `sys.path` e o
+    probe corre com os caminhos que resolvem para dentro do workspace REMOVIDOS:
+    um `pkg/__init__.py` que a task escreveu jamais é executado por esta
+    verificação. A deteção de 'fabricado no workspace' é feita por DISCO, sem
+    importar nada."""
+    from .executive import declared_resources
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    nomes = list(dict.fromkeys(declared_resources(getattr(task, "request", "") or "")))
+    if not nomes:
+        return checks, limitacoes
+    raiz = working_directory.resolve()
+    for nome in nomes:
+        # Fabricado no workspace? Detetado por disco (o pacote/módulo raiz existe
+        # dentro do workspace), NUNCA por importação — importar executaria código
+        # que a task escreveu, e a prova tem de vir do sistema, não do agente.
+        raiz_modulo = nome.split(".", 1)[0]
+        if (raiz / f"{raiz_modulo}.py").exists() or (raiz / raiz_modulo).is_dir():
+            limitacoes.append(
+                f"recurso {nome} só existe dentro do workspace "
+                "(fabricado pela task; não confirma o recurso externo pedido)")
+            continue
+        spec = _probe_externo(nome, raiz)
+        if spec is None:
+            limitacoes.append(
+                f"recurso {nome} não encontrado no ambiente "
+                "(não verificado; 'não encontrei' não é 'não existe')")
+            continue
+        dentro, fora = _spec_locations(spec, raiz)
+        if fora or not dentro:
+            origem = spec.origin or "built-in"
+            checks.append({"check": f"recurso:{nome}", "level": "content",
+                           "ok": True,
+                           "detail": f"{nome} disponível ({origem})"[:200]})
+        else:
+            limitacoes.append(
+                f"recurso {nome} só existe dentro do workspace "
+                "(fabricado pela task; não confirma o recurso externo pedido)")
+    return checks, limitacoes
+
+
+def _probe_externo(nome: str, raiz: Path):
+    """`find_spec(nome)` no ambiente EXTERNO: `sys.path` sem o workspace nem as
+    entradas relativas ('' / '.'), para que a importação do pacote-pai de um
+    submódulo nunca alcance código escrito pela task. Qualquer exceção do
+    `__init__` importado degrada para não-encontrado (bloqueia, não refuta)."""
+    original = list(sys.path)
+    limpo: list[str] = []
+    for p in original:
+        if p in ("", "."):
+            continue
+        try:
+            if Path(p).resolve().is_relative_to(raiz):
+                continue
+        except (OSError, ValueError):
+            pass
+        limpo.append(p)
+    sys.path[:] = limpo
+    importlib.invalidate_caches()
+    try:
+        return importlib.util.find_spec(nome)
+    except Exception:
+        return None
+    finally:
+        sys.path[:] = original
+        importlib.invalidate_caches()
 
 
 # ---------------------------------------------------------------------------

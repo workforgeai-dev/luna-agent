@@ -178,6 +178,72 @@ def declared_deliverables(texto: str) -> list[str]:
     return out
 
 
+# B3 — RECURSO EXTERNO de que o pedido diz DEPENDER (biblioteca/pacote/módulo).
+#
+# É distinto de um entregável (que a task CRIA) e de um método de execução
+# ("usa pytest para validar" — sem substantivo de recurso antes do nome, não
+# entra). A existência de um recurso externo é prova POSITIVA que só o sistema
+# pode dar (`validation.resource_checks` via importlib); a afirmação do agente
+# de que "o recurso existe" nunca vale aqui (M36.2). Sem esse requisito, um
+# pedido a nomear uma biblioteca inexistente não declarava obrigação nenhuma e
+# `gate_completion` não tinha nada a opor — o defeito B3.
+_RECURSO_NOME = re.compile(r"^[A-Za-z_][\w.\-]{0,63}$")
+_SUBSTANTIVO_DE_RECURSO = (
+    r"bibliotecas?|pacotes?|m[óo]dulos?|depend[êe]ncias?|"
+    r"librar(?:y|ies)|packages?|modules?|dependenc(?:y|ies)")
+# O nome termina SEMPRE em alfanumérico/underscore: o `.` ou `-` final é
+# pontuação da frase ("usa a biblioteca X."), não parte do identificador, e
+# arrastá-lo daria um alvo que `find_spec` nunca encontraria.
+_ALVO_RECURSO = r"([A-Za-z_](?:[\w.\-]{0,62}[A-Za-z0-9_])?)"
+_RECURSO_PEDIDO = re.compile(
+    rf"\b(?:{_SUBSTANTIVO_DE_RECURSO})\s+"
+    rf"(?:chamad[oa]s?\s+|denominad[oa]s?\s+)?{_ALVO_RECURSO}", re.I)
+# `from X import Y`: o recurso é X (o módulo), NUNCA Y (o símbolo importado).
+# A 1ª alternativa consome ATÉ ao `import` para o finditer não reencontrar esse
+# `import` e capturar Y como recurso-fantasma que bloquearia a task para sempre.
+_RECURSO_IMPORT = re.compile(
+    rf"\bfrom\s+{_ALVO_RECURSO}\s+import\b|\bimport\s+{_ALVO_RECURSO}")
+# Palavras-função que seguem o substantivo em PT/EN e NÃO são nomes de recurso
+# ("módulo do pacote", "pacote no formato", "biblioteca de X"). Sem esta lista
+# a preposição a seguir ao substantivo virava um alvo — o falso positivo mais
+# provável, e o que partiria pedidos legítimos.
+_RECURSO_STOPWORDS = frozenset({
+    "de", "do", "da", "dos", "das", "no", "na", "nos", "nas", "o", "a", "os",
+    "as", "um", "uma", "uns", "umas", "e", "ou", "que", "com", "sem", "para",
+    "por", "ao", "aos", "à", "às", "principal", "padrao", "padrão", "standard",
+    "interna", "externa", "local", "python", "this", "that", "the", "of", "in",
+    "to", "and", "or", "with", "external", "builtin", "chamado", "chamada",
+    "chamados", "chamadas", "denominado", "denominada", "seguinte", "certo",
+    "certa", "novo", "nova", "mesmo", "mesma", "import", "from"})
+_JANELA_DE_NEGACAO_RECURSO = 40
+
+
+def declared_resources(texto: str) -> list[str]:
+    """Recursos externos que o PEDIDO diz DEPENDER, por ordem e sem repetir.
+
+    Conservador por desenho: um falso negativo devolve o comportamento anterior
+    (nenhum requisito de recurso), um falso positivo bloquearia uma task
+    legítima. Por isso exige o substantivo de recurso IMEDIATAMENTE antes do
+    nome, filtra palavras-função, e descarta PROIBIÇÕES ("não uses a biblioteca
+    X" não é dependência). Um método de execução ("usa pytest") não tem
+    substantivo de recurso antes do nome e não sai daqui requisito nenhum."""
+    texto = texto or ""
+    out: list[str] = []
+    for rx in (_RECURSO_PEDIDO, _RECURSO_IMPORT):
+        for m in rx.finditer(texto):
+            nome = next((g for g in m.groups() if g), None)
+            if not nome:
+                continue
+            if nome.lower() in _RECURSO_STOPWORDS or not _RECURSO_NOME.fullmatch(nome):
+                continue
+            antes = texto[max(0, m.start() - _JANELA_DE_NEGACAO_RECURSO):m.start()]
+            if _NEGACAO.search(antes):
+                continue
+            if nome not in out:
+                out.append(nome)
+    return out
+
+
 # M35.2 — REQUISITOS DE CONTEÚDO sobre um entregável declarado.
 #
 # "escreve RELATORIO.md" e "escreve RELATORIO.md com uma linha por problema"
@@ -327,11 +393,22 @@ def declared_requirements(texto: str) -> list[dict]:
     do que se consegue defender linha a linha."""
     texto = texto or ""
     out: list[dict] = []
-    for nome in declared_deliverables(texto):
+    entregaveis = declared_deliverables(texto)
+    for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
         clausula = _clausula_de_conteudo(texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
+    # B3: um recurso CRIADO pela própria task é um entregável (cenário F), tratado
+    # pela máquina de deliverables; só é `resource` o que a task DEPENDE de já
+    # existir. Excluir pelo nome e pelo radical evita duplicar a mesma coisa nas
+    # duas taxonomias ("cria plotter.py e usa-o" não declara também o recurso).
+    excluidos = set(entregaveis) | {Path(d).stem for d in entregaveis}
+    for nome in declared_resources(texto):
+        if nome in excluidos:
+            continue
+        out.append({"kind": "resource", "target": nome,
+                    "text": f"recurso {nome} usado pela tarefa"})
     return out
 
 
@@ -863,7 +940,13 @@ def content_obligations(texto: str) -> list[dict]:
 # exactamente como antes. É isso que impede a entrada aqui de valer como
 # promessa de que o sistema sabe decidir "uma linha por problema".
 _PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
-                        "content": "conteúdo de {alvo} satisfaz [{regra}]"}
+                        "content": "conteúdo de {alvo} satisfaz [{regra}]",
+                        # B3: a prova é o probe de existência de
+                        # `validation.resource_checks`, ligado por
+                        # `verification._classify_criterion` a
+                        # `check:recurso:<alvo>`. Prova EXISTÊNCIA (STRUCTURAL),
+                        # nunca uso correcto — exactamente como o entregável.
+                        "resource": "recurso {alvo} disponível"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -913,15 +996,17 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
-_TIPOS_DE_REQUISITO = ("deliverable", "content")
+_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource")
 
 
 def requirement_schema_error(req) -> str:
     """"" se o requisito respeita o esquema fechado; senão, a razão.
 
-    O alvo tem de ser um nome que `declared_deliverables` pudesse ter produzido
-    — relativo, sem `..`, com extensão de entregável — porque é a partir dele
-    que a validação vai ler um ficheiro do disco."""
+    Num `deliverable`/`content` o alvo tem de ser um nome que
+    `declared_deliverables` pudesse ter produzido — relativo, sem `..`, com
+    extensão de entregável — porque é a partir dele que a validação vai ler um
+    ficheiro do disco. Num `resource` (B3) o alvo é um identificador importável,
+    validado como tal: é argumento de `find_spec`, não caminho de ficheiro."""
     if not isinstance(req, dict):
         return f"requisito não é um objecto ({type(req).__name__})"
     estranhos = set(req) - _CAMPOS_DE_REQUISITO - _CAMPOS_DERIVADOS_LEGADOS
@@ -931,7 +1016,13 @@ def requirement_schema_error(req) -> str:
     if kind not in _TIPOS_DE_REQUISITO:
         return f"kind inválido: {kind!r}"[:160]
     alvo = req.get("target")
-    if (not isinstance(alvo, str) or not _FICHEIRO_NOMEADO.fullmatch(alvo)
+    if kind == "resource":
+        # B3: o alvo é um NOME DE PACOTE/MÓDULO (identificador importável), não
+        # um ficheiro. Não faz `stat()` a disco; é o argumento de
+        # `importlib.util.find_spec`, por isso a régua é a do identificador.
+        if not isinstance(alvo, str) or not _RECURSO_NOME.fullmatch(alvo):
+            return f"target inválido: {alvo!r}"[:160]
+    elif (not isinstance(alvo, str) or not _FICHEIRO_NOMEADO.fullmatch(alvo)
             or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
         return f"target inválido: {alvo!r}"[:160]
     # `text` é descritivo num entregável (o alvo basta) e obrigatório num

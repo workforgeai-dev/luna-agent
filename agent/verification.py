@@ -547,6 +547,11 @@ _ENTREGAVEL_DECLARADO = re.compile(r"entreg[áa]vel\s+(\S+)\s+existe", re.I)
 # não a uma família.
 _CONTEUDO_DECLARADO = re.compile(
     r"conte[úu]do de (\S+) satisfaz \[([^\]\s]+)\]", re.I)
+# B3: forma canónica de um critério de RECURSO externo, produzida por
+# `executive.requirement_criterion` a partir do molde `resource`. Nomeia o
+# recurso e liga-o a UMA evidência (`check:recurso:<nome>` de
+# `validation.resource_checks`, o probe de importlib), nunca a uma família.
+_RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
 
 _CRITERION_HINTS = (
     (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b", re.I),
@@ -592,6 +597,15 @@ def _classify_criterion(criterion: str) -> tuple:
     if m:
         return ((f"check:conteudo:{m.group(1)}#{m.group(2)}",),
                 (f"check:entregavel:{m.group(1)}",))
+    # B3: a existência de um recurso externo é provada SÓ pelo probe do sistema
+    # daquele nome. Sem pré-requisito: um pacote não depende de um ficheiro do
+    # workspace. Directo, e por isso um probe negativo poderia refutá-lo — mas
+    # `resource_checks` nunca emite `ok=False` (não há índice que prove
+    # inexistência), logo o pior desfecho é ausência de evidência: INSUFFICIENT,
+    # que bloqueia sem inventar um FAILED.
+    m = _RECURSO_DECLARADO.search(criterion)
+    if m:
+        return ((f"check:recurso:{m.group(1)}",), ())
     directos, prereq = [], []
     for padrao, d, p in _CRITERION_HINTS:
         if padrao.search(criterion):
@@ -650,7 +664,13 @@ _PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
                    # escalão determinístico foi um erro de classificação
                    # meu, e tornava HIGH estruturalmente inatingível: um
                    # ficheiro tem uma origem só, por mais leitores que tenha.
-                   "check:entregavel:": "STRUCTURAL"}
+                   "check:entregavel:": "STRUCTURAL",
+                   # B3: existência de um recurso externo é STRUCTURAL pela
+                   # mesma razão que a de um entregável — o probe é
+                   # determinístico (está importável ou não), mas o que prova é
+                   # existência, nunca uso correcto. STRUCTURAL isenta-o da
+                   # exigência de independência: um probe tem uma origem só.
+                   "check:recurso:": "STRUCTURAL"}
 
 
 def attainable_level(criterion: str) -> str:
@@ -691,7 +711,10 @@ def attainable_level(criterion: str) -> str:
 # mesma que `_origin_root` usa, por isso duas regras do mesmo ficheiro
 # continuam a contar como UMA raiz de origem — que é a verdade: quem as
 # observou foi a mesma leitura do mesmo ficheiro.
-_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:")
+#
+# B3 acrescenta `check:recurso:` pela primeira razão: nomeia um recurso INTEIRO
+# e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
+_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:")
 
 
 def _matches(evidence: dict, prefixos: list) -> bool:

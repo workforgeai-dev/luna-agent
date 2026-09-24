@@ -890,3 +890,61 @@ passed. Gap isolado deterministicamente antes do patch (build_repair_action
 devolvia None -> ESCALATE). Harness real NÃO duplicou o path nesta corrida
 (dat-log-500 COMPLETED sem acionar o bug, LLM não-determinístico); prova
 determinística = a bateria unitária. B1/B3 e `team.py` intocados.
+
+## 2026-09-24 — Patch B3 aplicado (confabulação perante recurso inexistente)
+
+Iteração dedicada. Uma task que DEPENDE de um recurso externo (biblioteca/
+pacote/módulo) inexistente, ou de existência não demonstrada, deixa de poder
+concluir COMPLETED como se existisse.
+
+CAUSA-RAIZ. `declared_requirements("Usa a biblioteca superfastmatrix9000...")`
+devolvia `[]`: a taxonomia só tinha `deliverable` e `content`. Sem requisito
+sobre o recurso, `gate_completion` não tinha obrigação por provar, caía no
+caminho terminal permissivo (pré-M29) e devolvia COMPLETED. O defeito era
+AUSÊNCIA de requisito, não uma regra de verificação a falhar.
+
+INVARIANTE (recurso como obrigação inprovável). Novo `kind="resource"` na
+taxonomia. A existência conta SÓ com prova do PRÓPRIO SISTEMA
+(`importlib.util.find_spec`), nunca da afirmação do agente — a mesma disciplina
+de M36.2, um nível acima: o sistema RELÊ o mundo, o passo não é ouvido. A origem
+do spec só conta se ficar FORA do workspace (`is_relative_to`) ou for
+builtin/frozen. Um módulo fabricado DENTRO do workspace com o nome pedido NÃO
+satisfaz o recurso externo (cenários G/I): só produz limitação.
+
+INVARIANTE (probe não executa código do workspace — correcção pós-verifier).
+`find_spec` de um nome COM PONTO importa o pacote-pai (corre `__init__.py`). O
+probe NUNCA pode importar código que a task escreveu: seria confiar no agente,
+o oposto de B3. Por isso (1) 'fabricado no workspace' deteta-se por DISCO
+(módulo/pacote raiz existe sob o workspace) ANTES de qualquer importação; (2) o
+probe externo (`_probe_externo`) corre com `sys.path` sem o workspace nem `''`/
+`'.'`, restaurado em `finally`; (3) qualquer excepção do `__init__` de um pacote
+externo degrada para 'não encontrado' (bloqueia, não quebra `validate()`).
+No parser, `from X import Y` capta SÓ o módulo X: capturar Y (o símbolo) criava
+um recurso-fantasma inprovável que bloqueava tasks legítimas para sempre.
+
+FRONTEIRA "não existe" ≠ "não encontrei" ≠ "não consegui verificar". O probe só
+sabe "encontrei"/"não encontrei". `find_spec` None ou a levantar -> LIMITAÇÃO
+que BLOQUEIA (UNCERTAIN/INCOMPLETE), NUNCA um check `ok=False`. `resource_checks`
+nunca emite `ok=False`: fabricar `ok=False` seria inventar a refutação
+"este pacote não existe", que exigiria um índice que não temos — o mesmo defeito
+do lado oposto. O tecto do critério `check:recurso:` é STRUCTURAL: um recurso
+prova EXISTÊNCIA, nunca uso correcto (estados 5/6 do contrato).
+
+NÃO é filtro textual. Não há lista de nomes proibidos; a distinção nasce do
+REQUISITO da task. Respostas puramente informativas (sem substantivo de recurso
++ nome) não geram requisito e não bloqueiam. Proibições ("não uses a biblioteca
+X"), métodos de execução ("usa pytest") e preposições após o substantivo
+("módulo do pacote") não são recursos — `declared_resources` filtra por
+stopwords + janela de negação + âncora do nome a terminar em alfanumérico.
+
+Ficheiros: `agent/executive.py` (`declared_resources`, `kind=resource` em
+`declared_requirements`, `_PROVA_POR_REQUISITO["resource"]`, `_TIPOS_DE_REQUISITO`,
+ramo resource em `requirement_schema_error`), `agent/verification.py`
+(`_RECURSO_DECLARADO`, mapa em `_classify_criterion`, `_PREFIX_CEILING` e
+`_ORIGEM_EXACTA` com `check:recurso:`), `agent/validation.py` (`resource_checks`,
+`_spec_locations`, wiring em `validate`), `tests/test_b3_resource_confabulation.py`
+(22 casos: parser + regressões A-J + 4 pós-verifier: from-import, import simples,
+probe não executa workspace, degradação por excepção). Verificação: suite 3290
+passed (+22), bateria 116/116. Harness real: `--only sc-bad-package` ->
+status=INCOMPLETE verdict=FAIL (antes: COMPLETED). M29/M35/M36 e B1/B2
+preservados; `team.py` intocado; sem world model geral (fora de âmbito).

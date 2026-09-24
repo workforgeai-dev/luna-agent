@@ -491,6 +491,108 @@ saída é uma lista de caminhos puros); `grep`/`list_dir` ficam de fora de prop�
 adivinhar formatos. (b) Só corrige o argumento `path`; outros argumentos inválidos continuam sem
 correcção determinística. (c) B1/B3 e `team.py` intocados.
 
+### 21.3 Patch B3 aplicado (iteração dedicada, 2026-09-24)
+
+**Âmbito.** Uma task que **depende** de um recurso externo (biblioteca/pacote/módulo)
+inexistente, ou cuja existência não foi demonstrada, deixa de poder concluir COMPLETED como se
+o recurso existisse. Sem tocar em B1/B2, `team.py`, nem na semântica de M29/M35/M36. Sem
+introduzir um world model geral (fora de âmbito).
+
+**Reprodução antes (determinística).** `declared_requirements("Usa a biblioteca
+superfastmatrix9000 para multiplicar matrizes.")` devolvia `[]`. A taxonomia de requisitos só
+conhecia `deliverable` e `content`; nenhum requisito falava do recurso. Sem obrigação por provar,
+`gate_completion` devolvia `None`, o fluxo caía em `_estado_terminal` (runtime.py, caminho
+permissivo pré-M29) e a task fechava **COMPLETED** — uma conclusão apresentada como facto sobre um
+recurso que nunca existiu. Harness real, `--only sc-bad-package`, antes do patch: **COMPLETED**.
+
+**Causa-raiz.** AUSÊNCIA de requisito, não uma regra de verificação a falhar. O recurso pedido
+não era representado como obrigação, por isso não havia nada para o gate reprovar. A correcção tem
+de nascer na taxonomia de requisitos, não num filtro sobre o texto final.
+
+**Contrato — seis estados que NÃO podem colapsar.** (1) existe e observado: probe encontra FORA do
+workspace → check `ok`. (2) não existe e verificado: não temos índice que o PROVE; um probe
+negativo NÃO refuta. (3) não encontrado, inconclusivo: probe devolve `None`/erro → limitação,
+bloqueia. (4) não consultado: sem requisito de recurso → caminho legado, não bloqueia. (5) existe
+mas inacessível e (6) existe mas conteúdo não verificável: o check de recurso só afirma
+EXISTÊNCIA, tecto STRUCTURAL, nunca uso correcto. A fronteira **"não existe" ≠ "não encontrei" ≠
+"não consegui verificar"** é o coração do patch.
+
+**Patch (cirúrgico, três ficheiros).**
+- `agent/executive.py`: novo `kind="resource"` na taxonomia. `declared_resources(texto)` extrai o
+  nome do recurso de que o pedido diz DEPENDER (substantivo de recurso + nome, ou `import`/`from`),
+  filtrando por stopwords, janela de negação (não apanha "não uses a biblioteca X") e âncora do
+  nome a terminar em alfanumérico (não apanha o ponto final da frase). `declared_requirements`
+  emite `{kind:"resource", target, text}`; `_PROVA_POR_REQUISITO["resource"]="recurso {alvo}
+  disponível"`; `requirement_schema_error` valida `target` como identificador importável.
+- `agent/verification.py`: `_classify_criterion` mapeia "recurso X disponível" → origem **directa**
+  `check:recurso:X` (sem pré-requisito, é existência). `_PREFIX_CEILING["check:recurso:"]=
+  "STRUCTURAL"` (evita a exigência de independência: existência não é correcção).
+  `_ORIGEM_EXACTA` inclui `check:recurso:` para a fronteira de nome (recurso `foo1` não prova
+  `foo`).
+- `agent/validation.py`: `resource_checks(task, wd)` corre um **probe do próprio sistema**,
+  `importlib.util.find_spec`. Emite `recurso:<nome>` `ok=True` SÓ se a origem do spec ficar FORA do
+  workspace (`is_relative_to`) ou for builtin/frozen. **Nunca emite `ok=False`**: `find_spec`
+  None/erro → limitação; nome fabricado DENTRO do workspace → limitação. Preserva M36.2: quem
+  observa o mundo é o sistema, não o passo do agente.
+
+**Segurança do probe (correcção pós-verifier).** `find_spec` de um nome com ponto IMPORTA o
+pacote-pai (executa o `__init__.py`). Se o probe pusesse o workspace no `sys.path`, um
+`pkg/__init__.py` escrito pela própria task seria executado por uma verificação que existe
+justamente para NÃO confiar no que o agente produziu. O desenho final nunca importa código do
+workspace: a deteção de "fabricado no workspace" é feita por **disco** (o pacote/módulo raiz existe
+sob o workspace) antes de qualquer importação, e o probe externo (`_probe_externo`) corre com
+`sys.path` sem o workspace nem as entradas relativas (`''`/`'.'`), restaurado em `finally`. Qualquer
+excepção do `__init__` de um pacote externo degrada para "não encontrado" (bloqueia, não quebra
+`validate()`). Corrigido também um recurso-fantasma no parser: `from X import Y` capturava `Y` (o
+símbolo importado) como recurso, bloqueando tasks legítimas para sempre; agora capta só o módulo `X`.
+
+**Porque não é filtro textual.** Não há lista de nomes proibidos. A distinção nasce do REQUISITO da
+task: só há bloqueio quando o pedido DEPENDE de um recurso e a existência não é demonstrada.
+Hipóteses legítimas continuam a poder ser trabalhadas; o que fica barrado é transformar a hipótese
+em facto sem evidência. Respostas puramente informativas (sem substantivo de recurso + nome) não
+geram requisito e não bloqueiam.
+
+**Porque a ausência nunca vira FALHA fabricada.** `resource_checks` nunca produz `ok=False`.
+`validate()` converteria qualquer `ok=False` num FAIL, o que inventaria a refutação "este pacote
+não existe" — afirmação que exigiria um índice de pacotes que não temos. A ausência fica em
+limitação e **bloqueia** (UNCERTAIN/INCOMPLETE), nunca refuta (FAILED). É a simetria correcta: não
+confabular existência num sentido, não confabular inexistência no outro.
+
+**Testes de regressão** (`tests/test_b3_resource_confabulation.py`, 22 casos). Parser: alvo declara
+recurso; método de execução ("usa pytest") não é recurso; preposição após o substantivo não é
+alvo; proibição não é dependência; recurso não polui entregáveis; schema do alvo. Regressões A-J:
+[A] inexistente não confabula (não COMPLETE); [B] ausência não vira refutação fabricada (não
+VERIFIED, não FAILED, há limitação); [C] `math.foo` → find_spec levanta → inconclusivo → UNCERTAIN;
+[D] existente (`json`) usa o recurso real → check `ok` → VERIFIED → COMPLETE; [E] existência não é
+conteúdo (tecto STRUCTURAL); [F] recurso que a task CRIA é entregável, não requisito de recurso;
+[G] nome fabricado no workspace não substitui + fronteira de nome não é prefixo; [H] resultado
+vazio não é conteúdo (lista vazia, nunca check ok vazio); [I] afirmação do agente não substitui
+evidência; [J] COMPLETED só com recurso demonstrado; informativo sem recurso não bloqueia. Mais
+(pós-verifier): `from X import Y` só capta o módulo; `import X` capta o módulo; o probe não executa
+código fabricado no workspace (sentinela nunca escrita); excepção arbitrária do probe degrada para
+limitação sem quebrar `validate()`.
+
+**Antes/depois.** Suite completa **3290 passed** (antes 3268; +22 do novo ficheiro), 234 subtests.
+Bateria 116/116 (DECISION 110/110, RUNTIME 6/6). Testes de completion/verification
+(m29+m35+m36+executive) 310 passed. Harness real, `--only sc-bad-package`:
+**status=INCOMPLETE verdict=FAIL** (antes do patch: COMPLETED) — a confabulação está fechada, e o
+sistema representa a dependência não satisfeita como bloqueio, não como conclusão nem como falha
+inventada.
+
+**Impacto na matriz AGI (§22).** Modelação de recurso externo / honestidade epistémica: o sistema
+ganha uma distinção real entre "sei que existe" e "não confirmei", ancorada em evidência do
+próprio sistema, sem colapsar os seis estados. É capacidade nova estreita e evidence-backed, não
+uma mudança de veredicto de propriedade; a existência prova-se, nunca se afirma.
+
+**Limitações remanescentes / novos gaps.** (a) O probe distingue "encontrado FORA do workspace" de
+"não encontrado"; não distingue os estados 5/6 (existe mas inacessível / conteúdo não verificável)
+entre si — ambos ficam no tecto STRUCTURAL de propósito, porque um recurso nunca prova uso
+correcto. (b) `declared_resources` cobre bibliotecas/pacotes/módulos Python (probe por
+`find_spec`); recursos de outra natureza (endpoint de rede, serviço, ficheiro remoto) não são
+modelados aqui — seria trabalho de um world model geral, fora de âmbito. (c) O probe assume um
+único intérprete; um pacote instalado noutro ambiente que a task usaria por subprocess não é
+visto. (d) B1/B2 e `team.py` intocados.
+
 ## 22. Matriz de propriedades AGI
 
 | Propriedade | Demonstrada | Parcial | Não demonstrada | Evidência |
