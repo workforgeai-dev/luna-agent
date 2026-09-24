@@ -108,6 +108,8 @@ _EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|g
 # "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
 # risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
 # interpreta o corpo). NB: py_compile/mypy/ruff ficam READ_ONLY (auditam, não executam).
+# pytest está no lookahead (não é PRIVILEGED) mas foi removido de _READONLY: corre
+# código arbitrário do projecto (conftest.py/plugins) -> SAFE_WRITE, não READ_ONLY.
 _INTERPRETER = re.compile(
     r'(?:^|[;&|]\s*|`\s*)'
     r'(?:python3?(?!\s+-m\s+(py_compile|pytest))|pypy3?|node|deno|bun|perl|ruby|php|bash|sh|zsh|fish|dash|ksh)\b'
@@ -119,7 +121,7 @@ _INTERPRETER = re.compile(
     r'|`[^`]+`'                                   # command substitution `...`
     r'|<\(',                                      # process substitution <(...)
     re.I)
-_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+(py_compile|pytest)|pytest|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
+_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
 # side-effect de escrita via shell — redirect (>, >>, 2>, 2>>, &>; exclui >&N e
 # /dev/null, que não persistem nada) ou `tee`. Procura no comando INTEIRO, não
 # ancorado ao início — por isso continua a apanhar o caso depois de `cat`/`echo`/
@@ -227,21 +229,39 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return (False, "",
                 "comando parece escrever um segredo para um ficheiro (redirect/tee); "
                 "recusado — usa write_file, que aplica o mesmo bloqueio")
-    # Guard de fiabilidade: `cd` para fora do workspace falha sempre; falhar cedo com
-    # uma mensagem corretiva evita que o executor desperdice passos a repeti-lo.
+    # Guard de confinamento (achado da auditoria agêntica 2026-09-24): read_file
+    # recusa `../fora` mas `run("cat ../secret")` corria sem barreira. Fecha os
+    # escapes RELATIVOS (`../`), tanto em `cd` como em argumentos de caminho, para
+    # simetria com read_file. Leituras por caminho ABSOLUTO continuam permitidas de
+    # propósito (OPS: /etc, /proc, `systemctl status`); a fronteira contra
+    # exfiltração fica no gate EXTERNAL e na redacção do histórico do planner.
+    # Heurística textual (não intercepta `bash -c`/`env`); falha fechada.
+    base = ctx.working_directory.resolve()
     for seg in cmd.split("&&"):  # segmentos de cadeia simples; sh corrigirá o resto
         m = re.search(r"\bcd\s+(\S+)", seg)
         if m:
-            target = Path(m.group(1).strip('"\''))
-            inside = False
-            if target.is_absolute():
-                try:
-                    inside = ctx.resolve(str(target)) == ctx.resolve(".")
-                except ToolError:
-                    inside = False
-            if target.is_absolute() and not inside:
+            raw = m.group(1).strip('"\'')
+            try:
+                ctx.resolve(raw)  # levanta ToolError se sair do workspace (abs ou rel)
+            except ToolError:
                 return False, "", (f"cd {m.group(1)}: fora do projeto — o trabalho decorre "
                                     f"sempre em {ctx.working_directory}; usa caminhos relativos")
+    for tok in re.split(r"[\s;&|<>]+", cmd):
+        t = tok.strip('"\'')
+        if t.startswith("-") and "=" in t:      # --file=../x -> valida o valor
+            t = t.split("=", 1)[1]
+        elif t.startswith("-"):                  # flag simples, não é caminho
+            continue
+        if ".." not in t or "/" not in t or os.path.isabs(t):
+            continue
+        try:
+            p = (base / t).resolve()
+        except OSError:
+            continue
+        if base != p and base not in p.parents:
+            return False, "", (f"{tok}: caminho relativo fora do workspace; o run está "
+                                f"confinado a {ctx.working_directory}; ler fora do projecto "
+                                f"não é permitido (usa um caminho dentro do workspace)")
     try:
         r = subprocess.run(cmd, shell=True, cwd=str(ctx.working_directory),
                            capture_output=True, text=True, timeout=ctx.timeout)

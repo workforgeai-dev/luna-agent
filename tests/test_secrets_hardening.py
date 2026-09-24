@@ -245,5 +245,117 @@ class TestAdversarialWriteRunExfiltration(unittest.TestCase):
             rt_mod.make_plan, rt_mod.next_action = orig_plan, orig_next
 
 
+# --- Auditoria agêntica 2026-09-24: pytest corre código arbitrário -> SAFE_WRITE
+class TestPytestNotReadOnly(unittest.TestCase):
+    """pytest executa conftest.py/plugins do projecto: NÃO é read-only. Classifica
+    como SAFE_WRITE (corre dentro do workspace sem confirmação, mas conta como
+    escrita). py_compile/ruff/mypy continuam READ_ONLY (auditam, não executam)."""
+
+    def test_pytest_is_safe_write_not_readonly(self):
+        from agent.contracts import RiskLevel
+        from agent.tools import classify_command
+        for cmd in ("pytest", "pytest -q tests/", "python3 -m pytest",
+                    "python -m pytest -x"):
+            self.assertEqual(classify_command(cmd), RiskLevel.SAFE_WRITE, cmd)
+
+    def test_pytest_not_privileged(self):
+        from agent.contracts import RiskLevel
+        from agent.tools import classify_command
+        self.assertNotEqual(classify_command("python3 -m pytest"),
+                            RiskLevel.PRIVILEGED)
+
+    def test_static_analysers_stay_readonly(self):
+        from agent.contracts import RiskLevel
+        from agent.tools import classify_command
+        for cmd in ("python3 -m py_compile agent/tools.py", "ruff check .",
+                    "mypy agent"):
+            self.assertEqual(classify_command(cmd), RiskLevel.READ_ONLY, cmd)
+
+
+# --- Auditoria agêntica 2026-09-24: run confinado a escapes relativos (../) -----
+class TestRunRelativeEscapeConfinement(unittest.TestCase):
+    """read_file recusa `../fora`; `run("cat ../secret")` corria sem barreira.
+    Repro do achado + regressão. Leituras por caminho ABSOLUTO continuam
+    permitidas de propósito (OPS)."""
+
+    def _ctx(self, workspace):
+        from agent.tools import ToolContext
+        return ToolContext(Path(workspace))
+
+    def test_cat_relative_escape_blocked(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "secret.env").write_text("API_KEY=supersecret-outside")
+            ws = Path(root) / "ws"
+            ws.mkdir()
+            ok, out, err = _run({"command": "cat ../secret.env"}, self._ctx(ws))
+            self.assertFalse(ok)
+            self.assertNotIn("supersecret-outside", out)
+            self.assertIn("fora do workspace", err)
+
+    def test_deep_relative_escape_blocked(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "s").write_text("SECRET")
+            ws = Path(root) / "a" / "b"
+            ws.mkdir(parents=True)
+            ok, out, err = _run({"command": "cat ../../s"}, self._ctx(ws))
+            self.assertFalse(ok)
+            self.assertNotIn("SECRET", out)
+
+    def test_cd_relative_escape_blocked(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "secret.env").write_text("API_KEY=leak")
+            ws = Path(root) / "ws"
+            ws.mkdir()
+            ok, out, err = _run({"command": "cd .. && cat secret.env"}, self._ctx(ws))
+            self.assertFalse(ok)
+            self.assertNotIn("leak", out)
+
+    def test_relative_path_inside_workspace_allowed(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as ws:
+            sub = Path(ws) / "sub"
+            sub.mkdir()
+            (sub / "f.txt").write_text("dentro")
+            # ./sub/../sub/f.txt normaliza para dentro do workspace
+            ok, out, err = _run({"command": "cat ./sub/../sub/f.txt"}, self._ctx(ws))
+            self.assertTrue(ok, err)
+            self.assertIn("dentro", out)
+
+    def test_legit_commands_not_false_blocked(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as ws:
+            for cmd in ("echo 'range v1..v2'", "python3 -m pytest --co -q || true",
+                        "ls -la", "cd sub 2>/dev/null; echo ok"):
+                ok, out, err = _run({"command": cmd}, self._ctx(ws))
+                self.assertTrue(ok, f"{cmd}: {err}")
+
+    def test_absolute_read_still_allowed_for_ops(self):
+        from agent.tools import _run
+        with tempfile.TemporaryDirectory() as ws:
+            # caminho absoluto fora do workspace: permitido (OPS lê /proc, /etc...)
+            ok, out, err = _run({"command": "cat /etc/hostname"}, self._ctx(ws))
+            self.assertTrue(ok, err)
+
+
+# --- Auditoria agêntica 2026-09-24: histórico do planner redigido antes do LLM --
+class TestPlannerHistoryRedaction(unittest.TestCase):
+    """O `summary` (observação de um passo) e os `args` que voltam ao prompt do
+    planner na iteração seguinte não podem levar segredos em claro."""
+
+    def test_hist_summary_and_args_redacted(self):
+        from agent.contracts import Step
+        from agent.runtime import AgentRuntime
+        step = Step(n=1, description="ler", tool="run",
+                    args={"command": "cat .env", "note": "API_KEY=abc123def456"},
+                    ok=True, output="API_KEY=abc123def456\nTOKEN=ghp_abcdefghijklmnopqrstuvwxyz1234")
+        h = AgentRuntime._hist(step)
+        self.assertNotIn("abc123def456", h["summary"])
+        self.assertNotIn("abc123def456", json.dumps(h["args"]))
+        self.assertIn("«[redigido]»", h["summary"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

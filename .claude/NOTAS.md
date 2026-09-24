@@ -742,3 +742,55 @@ Números re-medidos: suite 3227 passed / 234 subtests / 0 skipped com Qdrant viv
   ignora sondas read-only (`is_probe_step`).
 - Recovery/resume real provado: escrita fora do workspace → WAITING_CONFIRMATION →
   `ai --resume <id> --yes` → COMPLETED.
+
+## Auditoria agêntica integral (2026-09-24) — docs/LUNA-AGENTIC-AUDIT.md
+
+Auditoria de 20 fases sem alterar código (só inspeção+benchmark real em scratch).
+Relatório completo em `docs/LUNA-AGENTIC-AUDIT.md` (25 secções). Achados-chave:
+
+- **Confinamento de `run` derrotado (FACTO CONFIRMADO, ponta-a-ponta).** `read_file
+  ../secret.env` → BLOQUEADO, mas `run "cat ../secret.env"` lê o segredo fora do
+  workspace (READ_ONLY→auto-ALLOW em STANDARD). Alarga o gap já notado (não é só
+  write redirect: é LEITURA/cópia de qualquer ficheiro legível). Raiz: `_READONLY`
+  só olha 1º token (`.match`); guard de `cd` só valida absolutos (`../..` passa);
+  `_outside_workspace` só cobre `write_file`. Severidade média-alta (mono-utilizador
+  local mitiga; exfiltração ainda exige EXTERNAL).
+- **pytest/py_compile = READ_ONLY executa código arbitrário (FACTO CONFIRMADO, PoC).**
+  `conftest.py` corre na coleção de `python3 -m pytest` classificado READ_ONLY. Baixo
+  impacto sob STANDARD (test-runners já são SAFE_WRITE auto-run); fura o modo CAUTIOUS.
+- **Histórico do planner não é fenced nem redigido (INFERÊNCIA).** `_hist`→`next_action`
+  só trunca; stdout de `run` (com segredos §acima) entra no prompt em texto puro.
+  Assimetria com RAG/skills, que são cercados. Exploit e2e NÃO demonstrado.
+- **Auto-validação de código é a barreira de autonomia (FACTO CONFIRMADO).** Benchmark
+  14 tarefas STANDARD sem --yes: 10 autónomas, 2 WAITING_CONFIRMATION (K bash -n, P)
+  por interpretador=PRIVILEGED, 1 INCOMPLETE honesta (resposta afinal correta),
+  1 FAILED (deliverable em subpasta não encontrado — provável falso-negativo).
+- **Verificação prova execução, não conteúdo.** Maioria termina EXECUTED; gate devolve
+  COMPLETED sem verificar conteúdo quando não há success_criteria (caminho pré-M29).
+- **Sem telemetria de LLM** (latency_ms/tokens/custo) no EventLog — só budget de contexto.
+- UM790 não executa tasks (só backend Qdrant/sparse/rerank). subagents.py é código morto.
+
+Patches recomendados (§21). NÃO fazer: interpretadores auto-executáveis, routing
+semântico, M38.
+
+**APLICADOS 2026-09-24 (3 de 5, com repro+regressão; suite 3237 passed + bateria 116/116):**
+1. **pytest → SAFE_WRITE.** `tools.py`: removido `pytest` de `_READONLY` (py_compile/
+   ruff/mypy ficam READ_ONLY). Lookahead de `_INTERPRETER` mantém pytest para NÃO cair
+   em PRIVILEGED; `python3 -m pytest` e `pytest` caem no fall-through final = SAFE_WRITE.
+   Efeito: test-runner corre sem confirmação em STANDARD mas conta como escrita; fecha o
+   READ_ONLY→execução-de-código-arbitrário (conftest.py) inclusive em CAUTIOUS.
+2. **Redact do histórico do planner.** `runtime.py::_hist`: `summary` passa por
+   `redact_secrets` ANTES de truncar; `args` passam por `_safe_args`. Segredo lido num
+   passo (ex.: `cat .env`) já não reentra em claro no prompt da iteração seguinte.
+3. **Confinar `run` a escapes relativos.** `tools.py::_run`: guard de `cd` agora usa
+   `ctx.resolve` (bloqueia `cd ..` relativo, não só absoluto) + scan de tokens com `../`
+   que resolvam fora do workspace. Leitura por caminho ABSOLUTO continua permitida de
+   propósito (OPS: /etc, /proc, systemctl status); heurística textual (não intercepta
+   `bash -c`/`env`), falha fechada. Testes em `tests/test_secrets_hardening.py`.
+
+**Por aplicar (2 de 5):** (4) verificação de deliverable recursiva (confirmar F-fs
+primeiro); (5) telemetria de LLM (latency/tokens/custo no EventLog).
+
+Nota de assimetria residual aceite: `run "cat /abs/fora"` continua a ler caminhos
+absolutos fora do workspace (read_file bloqueia-os); mantido por necessidade OPS. A
+fronteira contra exfiltração fica no gate EXTERNAL + redacção do histórico (patch 2).

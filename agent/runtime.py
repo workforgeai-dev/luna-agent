@@ -2141,7 +2141,11 @@ class AgentRuntime:
 
     @staticmethod
     def _hist(step: Step) -> dict:
-        obs = (step.output or step.error or "")
+        # A observação (output/erro de um passo) volta ao prompt do planner na
+        # iteração seguinte. Pode conter segredos lidos de ficheiros (ex.: `cat
+        # .env`) -> redige ANTES de truncar, para o segredo não reentrar em claro
+        # no contexto do LLM. Os args seguem a mesma redacção do estado persistido.
+        obs = redact_secrets(step.output or step.error or "")
         if step.ok:
             # sucesso: cabeça+E+cauda (listagens na cabeça, veredictos tipo pytest na cauda)
             if len(obs) > 900:
@@ -2149,8 +2153,8 @@ class AgentRuntime:
         else:
             # falha: o diagnóstico está tipicamente no fim (tracebacks, resumos de testes)
             obs = obs[-900:]
-        return {"n": step.n, "tool": step.tool, "args": step.args, "ok": bool(step.ok),
-                "summary": obs}
+        return {"n": step.n, "tool": step.tool, "args": AgentRuntime._safe_args(step.args),
+                "ok": bool(step.ok), "summary": obs}
 
     @staticmethod
     def _safe_args(args: dict) -> dict:
