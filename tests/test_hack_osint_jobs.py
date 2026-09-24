@@ -100,6 +100,7 @@ class TestJobSubmitCli(unittest.TestCase):
 
         with mock.patch.dict(os.environ, self.env, clear=False), \
              mock.patch("agent.jobs.JobManager.submit", fake_submit):
+            os.environ.pop("AI_SURFACE", None)
             rc = main(["submit", "pedido", "sem", "cap"])
         self.assertEqual(rc, 0)
         self.assertEqual(captured["surface"], "ai")
