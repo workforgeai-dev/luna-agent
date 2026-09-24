@@ -713,3 +713,28 @@ que esperava a superfície default `ai` sem neutralizar essa variável de ambien
 foi tornado hermético removendo `AI_SURFACE` apenas nesse caso. Não houve alteração do
 backend, routing ou policy de produção. Repetição do smoke: exit code 0; suite completa
 revalidada verde.
+
+## 2026-09-24 · Auditoria de fecho (HEAD `ad79699`)
+
+Números re-medidos: suite 3225 passed / 234 subtests / 0 skipped com Qdrant vivo
+(20 skipped com túnel em baixo), E2E CLI 32/32, bateria 116/116, doctor SAUDÁVEL.
+
+- **Smokes nunca em `~/ai`.** `ai --cap security "explica o que é SHA-256"` em `~/ai`
+  sobrescreveu `.claude/NOTAS.md` (715→1 linha; restaurado de HEAD). Invariante novo
+  (`299f747`, `policy._informational_overwrite`): pedido informativo
+  (`routing.is_informational`) → CONFIRM para `write_file` sobre ficheiro pré-existente
+  não escrito pela própria task. Ficheiros novos e edições pedidas continuam ALLOW
+  (friction minimization intacta). Runbook (closeout §6) manda correr em scratch.
+- **Chat respeita `--project`/`--cwd`** (`f291960`). Antes, `_chat` usava sempre
+  `Path.cwd()` e o project derivado: memória/documentos do projecto errado sem aviso.
+  Testes que dependem de `config.rag_enabled` têm de fixar `AI_RAG=1`: vários módulos
+  fazem `os.environ.setdefault("AI_RAG","0")` no import (`ad79699`).
+- **`ai documents inspect/remove`** aceitam o prefixo de 12 caracteres mostrado por
+  `list` (`05b1d81`). `ai memory` já aceitava.
+- **Stubs de `next_action`** têm de aceitar `**kw`: com Qdrant vivo recebem
+  `knowledge=`; só falham com o túnel aberto.
+- Não é defeito (por desenho): `--cap`/`bin/hack` forçam o caminho agêntico mesmo em
+  perguntas puras, podendo dar meta-resposta sem a explicação; «passos sem falha»
+  ignora sondas read-only (`is_probe_step`).
+- Recovery/resume real provado: escrita fora do workspace → WAITING_CONFIRMATION →
+  `ai --resume <id> --yes` → COMPLETED.

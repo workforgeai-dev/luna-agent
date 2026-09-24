@@ -1,6 +1,6 @@
 # LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-24. HEAD funcional final de `main`: `9c00113`. O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
+Data de fecho: 2026-09-24. HEAD funcional final de `main`: `ad79699` (auditoria de fecho 2026-09-24, secção 4). O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
 partiu de `16c6bac` num worktree isolado e foi integrada em `main` por fast-forward;
 ver secção 9.
 
@@ -146,6 +146,36 @@ Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + int
   A prova real passou a identificar correctamente a AI Workstation/LUNA. Regressões
   em `tests/test_context_compiler.py` e suite final verde: **3213 passed, 234 subtests**.
 
+### Auditoria de fecho 2026-09-24 (HEAD `ad79699`)
+
+Números re-medidos, não herdados:
+
+- **Suite completa** (`pytest tests/ -q`, Qdrant vivo via túnel UM790):
+  **3225 passed, 234 subtests passed, 0 skipped**. Com o túnel em baixo a mesma
+  suite dá 20 skipped (testes de integração `skipUnless(RAG_UP)`), nunca falhas.
+- **E2E da CLI** 32/32 e **bateria** 116/116. `git diff --check` limpo.
+- **`ai doctor`**: PLATAFORMA SAUDÁVEL com o túnel aberto.
+- **Smokes reais** num scratch vazio: `ai`, `ai --cap security`, `bin/hack`.
+- **Recovery/resume real**: escrita fora do workspace → `WAITING_CONFIRMATION`
+  sem TTY → `ai --resume <id> --yes` → `COMPLETED`, ficheiro com o conteúdo pedido.
+- **RAG scoped real**: documento e memória ingeridos em `--project
+  luna-closeout-smoke`, recuperados por `ai --project luna-closeout-smoke
+  "…?"` a partir de outro directório; dados de smoke removidos no fim.
+
+Defeitos concretos encontrados e corrigidos, cada um com regressão:
+
+- `748df7b`: `project_tree` descia em worktrees aninhados; resposta LLM apoiada
+  em RAG era gravada como `USER_STATED`.
+- `299f747`: um pedido informativo com `--cap security` em `~/ai` sobrescreveu
+  `.claude/NOTAS.md` (restaurado de HEAD). Pedido informativo passa a pedir
+  CONFIRM antes de sobrescrever ficheiro pré-existente; criar ficheiros novos ou
+  reescrever os da própria task continua ALLOW.
+- `f291960`: o chat ignorava `--project`/`--cwd` (memória/documentos do
+  projecto errado, sem aviso). `ad79699` tornou o teste imune a `AI_RAG=0`
+  herdado de outros módulos.
+- `05b1d81`: `ai documents inspect/remove` rejeitava o id de 12 caracteres
+  mostrado por `list`.
+
 Não foram corridos benchmarks neste fecho.
 
 ## 5. Pré-requisitos operacionais
@@ -164,8 +194,12 @@ relaxada por essa superfície.
 
 ## 6. Comandos seguros
 
-Correr a partir de `~/ai`. Nenhum destes comandos altera código nem corre
-benchmarks.
+A suite corre a partir de `~/ai`. Os smoke checks correm **num directório
+scratch vazio, nunca em `~/ai`**: o caminho agêntico (`--cap`, `bin/hack`)
+trata o cwd como workspace autorizado e o planner pode propor escrever nele.
+Smoke real de 2026-09-24 em `~/ai` sobrescreveu `.claude/NOTAS.md` (715 linhas
+para 1); desde `299f747` um pedido informativo já não sobrescreve ficheiros
+existentes sem confirmação, mas o scratch continua a ser a regra.
 
 ```fish
 cd ~/ai
@@ -176,6 +210,9 @@ ai doctor
 
 # Suite completa, sem e2e
 pytest tests/ -q --ignore=tests/e2e
+
+# Smoke checks: sempre num scratch vazio
+cd (mktemp -d)
 
 # Smoke: rota geral
 ai "quanto é 2+2?"
@@ -188,6 +225,10 @@ bin/hack "explica a diferença entre TCP e UDP"
 ```
 
 Os três smoke checks devem terminar com exit code 0 (`echo $status` em fish).
+Se o planner propuser sobrescrever um ficheiro existente, a task termina em
+`WAITING_CONFIRMATION` (sem TTY e sem `--yes`): é o comportamento correcto;
+`ai --list` mostra-a e pode ser cancelada ou retomada com `ai --resume <id>`.
+Pedidos de chat respeitam `--project` e `--cwd` desde `f291960`.
 Um WARN de QDRANT/UM790 no `ai doctor` é esperado quando esses serviços não
 estão levantados e não bloqueia os smoke checks.
 
@@ -218,6 +259,18 @@ estão levantados e não bloqueia os smoke checks.
 ## 8. Limitações conhecidas
 
 Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
+
+### Auditoria de fecho 2026-09-24
+
+- **Pedido puramente explicativo com `--cap`/`bin/hack`**: a capability força o
+  caminho agêntico (cy4k), não o chat. A resposta pode vir como meta-resposta
+  sobre os passos executados, sem a explicação pedida. Para perguntas usar `ai`
+  sem `--cap`. Não alterado: forçar o caminho agêntico é a semântica de `--cap`.
+- **Validação «passos sem falha»** ignora sondas read-only falhadas
+  (`is_probe_step`), por desenho; uma sonda falhada não reprova a task.
+- **Hermeticidade dos testes RAG**: com Qdrant vivo correm os testes de
+  integração `skipUnless(RAG_UP)`; stubs de `next_action` têm de aceitar
+  `**kw` (ex.: `knowledge=`), senão só falham com o túnel aberto.
 
 ### M36.3a: recuperação (CE-1 a CE-5)
 
@@ -329,13 +382,20 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-HEAD funcional final de `main`: `ce4bf2d`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
+HEAD funcional final de `main`: `ad79699`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
 isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o fecho de engenharia em
 `b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`. `ec11cf8`
 registou esse estado em `main`; `9c00113` corrigiu o isolamento do teste da superfície
-`hack`; `ce4bf2d` corrigiu a identidade de projecto antes do RAG GLOBAL. Sem remote configurado.
+`hack`; `ce4bf2d` corrigiu a identidade de projecto antes do RAG GLOBAL; `748df7b` a `ad79699`
+são as correcções da auditoria de fecho (secção 4). Sem remote configurado.
 
 ```
+ad79699 test: make chat context flag test independent of AI_RAG leaks
+05b1d81 fix: accept the displayed id prefix in ai documents inspect/remove
+f291960 fix: honour --project and --cwd on the chat path
+299f747 fix: require confirmation before informational tasks overwrite files
+748df7b fix: skip nested worktrees in project tree and keep LLM claims inferred
+7315d54 docs: record project-local RAG isolation
 ce4bf2d fix: anchor project-local context before global RAG
 9c00113 fix: isolate hack smoke validation environment
 b951e56 fix: validate supervisor checkpoint status and isolate its lock
