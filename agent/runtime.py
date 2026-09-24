@@ -945,10 +945,20 @@ class AgentRuntime:
                 # tudo, só o relevante; sem chamada LLM extra).
                 if isinstance(task.context, dict):
                     from .epistemic import register_answer_claim
+                    from .executive import state as exec_state
+                    # D1/D2: se o Executive declarou um critério de RESPOSTA
+                    # (pergunta factual sem entregável nem estado de mundo),
+                    # a resposta final tem de ganhar o seu claim mesmo fora
+                    # das capabilities factuais — senão o critério fica sem
+                    # prova e a tarefa não pode fechar. `force` liga só o
+                    # apoio de fontes recuperadas (nunca passos de tool).
+                    decl = exec_state(task).get("declared_criteria") or []
+                    force = any(str(c).startswith("resposta fundamentada em evid")
+                                for c in decl)
                     register_answer_claim(
                         task, intent=self._exec_route.intent,
                         capabilities=self._exec_route.capabilities,
-                        subject=task.request, value=task.result)
+                        subject=task.request, value=task.result, force=force)
                 break
 
             tool_name = action.get("tool", "")

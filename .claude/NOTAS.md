@@ -948,3 +948,95 @@ probe não executa workspace, degradação por excepção). Verificação: suite
 passed (+22), bateria 116/116. Harness real: `--only sc-bad-package` ->
 status=INCOMPLETE verdict=FAIL (antes: COMPLETED). M29/M35/M36 e B1/B2
 preservados; `team.py` intocado; sem world model geral (fora de âmbito).
+
+## 2026-09-24 — Auditoria: verificação NÃO-ARTEFACTO (sem patch)
+
+Relatório: `docs/LUNA-NON-ARTIFACT-VERIFICATION-AUDIT.md`. Auditoria/reprodução,
+zero alteração de código de produção.
+
+ACHADO CENTRAL: o verificador NÃO é o problema. `verify_goal`/`verify_criterion`
+classifica 12/12 casos adversariais correctamente quando lhe chega evidência com a
+origem certa (VERIFIED/FAILED/CONFLICTING/INSUFFICIENT). O ponto cego 3-vs-4
+(correcto-sem-prova vs incorrecto-sem-prova → ambos INSUFFICIENT) é honesto, não bug.
+Caso "afirma ok sem observação" → INSUFFICIENT confirma M36.2 aplicado.
+
+INVARIANTE (raiz): a observação que suporta uma resposta não-artefacto perde-se antes
+da verificação. `gather_evidence` só lê validation-checks/artefactos/claims/world;
+NUNCA memory_store/RAG nem observações de tool avulsas. Memória/RAG entram como
+CONTEXTO fenced (tier WARM), não como evidência — só viram evidência via
+`register_answer_claim`, que só dispara para `_FACTUAL_CAPABILITIES`
+(RESEARCH/OSINT/SECURITY/DATA/DOCS/STUDY, epistemic.py:442,466).
+
+DOIS DEFEITOS, MESMA RAIZ (não são o mesmo problema):
+- D1 ctr-port (SOBRE-estrito): pedido com "porta" → `establish_goal` gera critério
+  DECLARADO `world:` (executive.py:1149-1159) que exige observação WORLD_STATE ao
+  vivo. Task lê ficheiros → leitura nunca vira evidência `world:` → critério
+  declarado sem prova → gate bloqueia → INCOMPLETE. `direct_evidence("…porta…")==
+  ['world:']`. Até pergunta de porta SEM contradição ficaria INCOMPLETE. Nota:
+  ctr-port específico é tb task de contradição (3 portas); aí INCOMPLETE é honesto.
+- D2 mem-recall (SUB-estrito): pergunta sem entregável → `declared_requirements==[]`,
+  sem world:, sem polaridade → `declared_criteria==[]` → `gate_completion` devolve
+  None → COMPLETED pré-M29. Passou por AUSÊNCIA de critério; memória correcta nunca
+  foi verificada. Resposta alucinada teria passado igual. (`memory.n=4` confirma que
+  a persistência mem-teach→mem-recall funciona.)
+
+M36.2 NÃO bloqueia a solução, só a errada. A prova que falta não é o texto do agente
+("a porta é 5000") — essa continua proibida — é a OBSERVAÇÃO independente que a
+produziu: o read_file que devolveu "port:8080" (DETERMINISTIC), o chunk de memória
+com provenance (MEMORY). Registá-las é fiel a M36.2.
+
+MÍNIMO PRIMITIVO (não implementado): sem novo tipo de evidência. Falta o par (1)
+critério de "resposta verificável" para perguntas sem entregável, classificado a
+origem EXISTENTE `claim:`, gerado como o ramo `world:` mas sem exigir observação ao
+vivo; (2) wiring: chamar `register_answer_claim` para rotas fora de
+`_FACTUAL_CAPABILITIES` quando o deliverable é resposta, anexando retrieved_sources.
+Tecto `EVIDENCE_SUPPORTED`. Classe E (resposta puramente semântica sem fonte) fica
+INCOMPLETE honesto — limite real, não defeito.
+
+RECOMENDAÇÃO: PATCH JUSTIFICADO, estreito, D1 (classificação) e D2 (wiring) separados,
+com 7 regressões-guarda (§19 do relatório). NÃO implementar nesta fase. NÃO mudar
+M29/M35/M36, núcleo verify_goal, fronteira context-vs-evidence, team.py, B1/B2/B3.
+Reproduções: state/tasks/{33fb5e2c3640(ctr-port),dc49edfc0dad(mem-recall)}.json.
+
+## D1/D2 IMPLEMENTADOS E FECHADOS (2026-09-24)
+
+D1 e D2 fechados com um patch estreito, separado de B1/B2/B3. Contra a
+recomendação "não implementar nesta fase" acima: implementou-se agora, com as
+regressões-guarda.
+
+Ficheiros: `agent/executive.py` (critério de resposta), `agent/verification.py`
+(classificação + binding + gather), `agent/epistemic.py` (`register_answer_claim`
+com `force` + `answer_claim_id`), `agent/runtime.py` (cálculo de `force` no bloco
+`done`), `tests/test_d1d2_answer_verification.py` (19 testes).
+
+- **D2:** pergunta verificável sem entregável → critério declarado
+  `resposta fundamentada em evidência: <pedido>` (origem `claim:`). Gate já
+  bloqueia critério declarado sem prova (M36.1/B2), logo não conclui sem
+  verificação.
+- **D1:** `register_answer_claim(force=True)` liga só fontes de proveniência
+  DETERMINADA (memória CONFIRMED/USER_STATED, `_DETERMINED_MEMORY`). RAG/doc/
+  memória inferida e passos de tool ficam de fora (M36.2, regra do brief).
+
+INVARIANTE NÃO ÓBVIO (o defeito que o E2E apanhou e os unitários não):
+o critério de resposta NÃO pode classificar para a origem `claim:` genérica —
+`map_criterion` casa por prefixo e apanharia TODOS os claims da task (mundo,
+failure_intelligence, validação), dando VERIFIED por claim de infra `ok=True`
+(alucinação passava) ou CONFLITO por claim de passo `UNKNOWN` `ok=False`
+(resposta correcta bloqueava). O claim da resposta leva origem PRÓPRIA
+`claim:answer:<id>` (gravada em `task.context["answer_claim_id"]`, lida por
+`gather_evidence`) e o critério liga-se só a `claim:answer:`. Mesmo molde de
+`check:entregavel:<nome>` (M35). Continua a casar `claim:` amplo (RESEARCH)
+porque `claim:answer:<id>` começa por `claim:`.
+
+E2E (harness, qwen local): mem-recall-v2 COMPLETED (resposta correcta, critério
+VERIFIED por `claim:answer:cl8`); mem-recall-halluc INCOMPLETE
+(`answer_claim_id=None`, critério INSUFFICIENT). ctr-port e sc-bad-package
+inalterados. Suite completa 3309 passed, zero regressões.
+
+LIMITAÇÕES (documentadas em §22.4 do relatório): (a) verifica GROUNDING em fonte
+determinada, não FIDELIDADE de conteúdo — resposta ancorada mas textualmente
+errada conclui na mesma; (b) no caminho `force` uma resposta observável só por
+tool (`git branch`→main) não conta como apoio, bloqueia (conservador, brief (e)).
+
+GAPS: RAG real não-memória (fora de âmbito por decisão do brief); custo de gerar
+critério de resposta em larga escala. M29/M35/M36.2, team.py e B1/B2/B3 intactos.

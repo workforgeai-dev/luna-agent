@@ -552,6 +552,16 @@ _CONTEUDO_DECLARADO = re.compile(
 # recurso e liga-o a UMA evidência (`check:recurso:<nome>` de
 # `validation.resource_checks`, o probe de importlib), nunca a uma família.
 _RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
+# D2: forma canónica de um critério de RESPOSTA verificável, produzida por
+# `executive.establish_goal` para uma PERGUNTA factual sem entregável nem estado
+# de mundo pedido. A prova é o claim da resposta final
+# (`epistemic.register_answer_claim`), lido por `gather_evidence` como evidência
+# de origem `claim:answer:<id>`. Não é um tipo de evidência novo nem um mundo
+# novo: é o mesmo `claim:` de sempre, com uma sub-família que nomeia SÓ o claim
+# da resposta — "a resposta tem apoio real numa fonte determinável, ou não
+# tem". Sem apoio, o claim não chega a existir e o critério fica sem resultado
+# (bloqueia honestamente), nunca VERIFIED por proximidade de outro claim.
+_RESPOSTA_DECLARADA = re.compile(r"resposta fundamentada em evid[êe]ncia:", re.I)
 
 _CRITERION_HINTS = (
     (re.compile(r"\btest(es|ados|e)?\b|\bpytest\b", re.I),
@@ -606,6 +616,15 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _RECURSO_DECLARADO.search(criterion)
     if m:
         return ((f"check:recurso:{m.group(1)}",), ())
+    # D2: a prova de uma resposta é O claim da resposta final, e nada mais. A
+    # sub-família `claim:answer:` (dada por `gather_evidence` só a esse claim)
+    # é o que impede o critério de casar QUALQUER claim de origem `claim:` —
+    # mundo, failure_intelligence, validação. Sem esta especificidade o critério
+    # saía VERIFIED por claims sem relação (falso sucesso) ou CONFLICTING por
+    # claims de passo UNKNOWN (falso conflito). É o mesmo molde de
+    # `check:entregavel:<nome>` (M35), uma família acima. Sem pré-requisito.
+    if _RESPOSTA_DECLARADA.search(criterion):
+        return (("claim:answer:",), ())
     directos, prereq = [], []
     for padrao, d, p in _CRITERION_HINTS:
         if padrao.search(criterion):
@@ -1991,8 +2010,16 @@ def gather_evidence(task, *, world=None, artifact_store=None,
             if art is not None:
                 out.append(evidence_from_artifact(art, now=agora))
     if isinstance(getattr(task, "context", None), dict):
+        # D1/D2: o claim da resposta final leva uma origem PRÓPRIA
+        # (`claim:answer:<id>`), para que o critério de resposta se ligue só a
+        # ele e não a todo e qualquer claim de origem `claim:` (mundo,
+        # failure_intelligence, validação). Mesmo assim continua a casar os
+        # critérios que pedem a família `claim:` ampla (RESEARCH: fonte/citação),
+        # porque `claim:answer:<id>` também começa por `claim:`.
+        answer_id = task.context.get("answer_claim_id")
         for cid in list(epistemic.state(task)["claims"]):
-            ev = evidence_from_claim(task, cid, now=agora)
+            origem = f"claim:answer:{cid}" if cid == answer_id else ""
+            ev = evidence_from_claim(task, cid, origin=origem, now=agora)
             if ev is not None:
                 out.append(ev)
     if world is not None:

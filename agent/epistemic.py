@@ -63,6 +63,13 @@ _MEMORY_CONFIDENCE_TO_QUALITY = {
     "INFERRED": "SECONDARY", "MODEL_INFERRED": "UNVERIFIED",
 }
 
+# D1/D2: confianças de memória cuja proveniência é SUFICIENTEMENTE DETERMINADA
+# para apoiar a resposta no caminho generalizado (`register_answer_claim` com
+# `force`). São exactamente as que `_MEMORY_CONFIDENCE_TO_QUALITY` leva a uma
+# `source_quality` que `status_from_evidence_list` conta como `quality_ok`
+# (RELIABLE_SECONDARY/PRIMARY_SOURCE) — a mesma taxonomia, não uma segunda.
+_DETERMINED_MEMORY = {"CONFIRMED", "USER_STATED"}
+
 
 @dataclass
 class Evidence:
@@ -443,6 +450,7 @@ _FACTUAL_CAPABILITIES = {"RESEARCH", "OSINT", "SECURITY", "DATA", "DOCS", "STUDY
 
 
 def register_answer_claim(task, *, intent: str, capabilities, subject: str, value: str,
+                          force: bool = False,
                           max_sources: int = 20, max_tool_evidence: int = 5) -> Optional[dict]:
     """Fase 3/4/7: liga RAG/research (Fase 3) e output do modelo (Fase 4) a
     UMA claim por task — nunca uma por chunk/frase (Fase 15 do brief: evitar
@@ -463,10 +471,39 @@ def register_answer_claim(task, *, intent: str, capabilities, subject: str, valu
     value anterior não pode continuar a "apoiar" um value diferente — a claim
     revista reconstrói a sua evidência a partir do estado ACTUAL da task,
     exactamente como uma claim nova."""
-    if not value or not ((intent in _FACTUAL_CAPABILITIES) or (set(capabilities) & _FACTUAL_CAPABILITIES)):
+    factual = (intent in _FACTUAL_CAPABILITIES) or bool(set(capabilities or ()) & _FACTUAL_CAPABILITIES)
+    if not value or not (factual or force):
         return None
+    # D1/D2: `force` é o caminho generalizado — uma PERGUNTA factual fora das
+    # capabilities factuais (ex.: rota CODING), disparado quando o Executive
+    # declarou um critério de resposta. Aqui o ÚNICO apoio admissível é uma
+    # fonte RECUPERADA, cuja relevância o mecanismo de recuperação já
+    # determinou (`context.gather()` -> retrieved_sources). Um passo de tool
+    # bem-sucedido NÃO é apoio: "corri um comando" não é "a resposta está
+    # certa" (M36.2), e ligar `recent_ok_steps` no caminho generalizado seria
+    # confabulação. Sem fonte determinável, não se cria claim nenhum — o
+    # critério de resposta fica SEM RESULTADO e `gate_completion` bloqueia
+    # honestamente, em vez de um claim só-MODEL_INFERENCE dar FAILED por
+    # refutação que não houve.
+    sources = list(task.context.get("retrieved_sources") or [])
+    if force and not factual:
+        # brief (regra memória/RAG): no caminho generalizado uma fonte
+        # recuperada só apoia a resposta quando a proveniência está
+        # SUFICIENTEMENTE DETERMINADA — memória CONFIRMED/USER_STATED. RAG,
+        # documento e memória inferida ficam de fora: a sua relação com o claim
+        # não é garantida pelo mecanismo actual, e não se generaliza a todo o
+        # RAG antes de tempo. Sem fonte qualificada não se cria claim nenhum: o
+        # critério de resposta fica POR PROVAR e `gate_completion` bloqueia como
+        # UNCERTAIN — nunca uma refutação fabricada (FAILED) sobre uma resposta
+        # que apenas não está bem apoiada (consistência com B3: "não encontrei"
+        # bloqueia, não desmente).
+        sources = [s for s in sources if isinstance(s, dict)
+                   and s.get("confidence") in _DETERMINED_MEMORY]
+        if not sources:
+            return None
     existing = find_claim(task, subject=subject)
     if existing and existing["value"] == value:
+        task.context["answer_claim_id"] = existing["id"]
         return existing
     if existing:
         existing["value"] = value
@@ -477,13 +514,28 @@ def register_answer_claim(task, *, intent: str, capabilities, subject: str, valu
         claim = existing
     else:
         claim = claim_from_llm(task, subject=subject, value=value, basis="INFERRED")
-    for src in (task.context.get("retrieved_sources") or [])[:max_sources]:
+    for src in sources[:max_sources]:
         ev = evidence_from_chunk(task, src)
         add_evidence_to_claim(task, claim["id"], ev["id"])
-    recent_ok_steps = [s for s in task.steps if getattr(s, "ok", None)][-max_tool_evidence:]
-    for step in recent_ok_steps:
-        ev = evidence_from_tool_result(task, step)
-        add_evidence_to_claim(task, claim["id"], ev["id"])
+    # Passos de tool bem-sucedidos só apoiam a resposta em capabilities
+    # FACTUAIS (RESEARCH/OSINT/…), onde "corri a ferramenta e obtive isto" É
+    # a evidência da resposta. No caminho `force` (pergunta factual em rota
+    # não-factual, ex.: CODING) NÃO se ligam: um `ls`/`grep` bem-sucedido não
+    # prova que a resposta em linguagem natural está certa (M36.2, confabulação).
+    if factual:
+        recent_ok_steps = [s for s in task.steps if getattr(s, "ok", None)][-max_tool_evidence:]
+        for step in recent_ok_steps:
+            ev = evidence_from_tool_result(task, step)
+            add_evidence_to_claim(task, claim["id"], ev["id"])
+    # D1/D2: identifica ESTE claim como o da resposta final. `gather_evidence`
+    # lê-o para dar à sua evidência a origem `claim:answer:<id>`, e o critério
+    # de resposta (`_classify_criterion`) liga-se SÓ a essa sub-família — nunca
+    # aos claims de mundo/failure_intelligence/validation que também têm origem
+    # `claim:`. Sem isto, o critério de resposta era "verificado" por qualquer
+    # claim da task (falso VERIFIED) ou entrava em conflito com claims de passo
+    # UNKNOWN sem relação (falso CONFLICTING). É a mesma correcção de M35 para
+    # `check:entregavel:<nome>`, uma família acima.
+    task.context["answer_claim_id"] = claim["id"]
     return state(task)["claims"][claim["id"]]
 
 

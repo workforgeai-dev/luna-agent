@@ -1071,6 +1071,25 @@ def refresh_requirement_coverage(context) -> None:
     ex["declared_requirements"] = [normalize_requirement(r) for r in requisitos]
 
 
+# D2: uma PERGUNTA factual ("como…?", "qual…?", "…?") pede uma resposta que se
+# pode verificar; um pedido de ACÇÃO ("corre os testes", "escreve X") não. A
+# distinção é interrogativa, não temática — palavra interrogativa inicial OU
+# ponto de interrogação final. Deliberadamente conservador: emparelha sempre com
+# `direct_evidence(request)` não-vazio (a pergunta mapeia para um tipo de prova
+# conhecido), para nunca transformar conversa ou opinião ("o que achas?") numa
+# task que exige prova formal.
+_QUESTION_WORD = re.compile(
+    r"^\s*(como|qual|quais|quando|onde|quem|porqu[eê]|o que|que|quanto|quanta|quantos|quantas)\b",
+    re.I)
+
+
+def _is_verifiable_question(request: str) -> bool:
+    r = (request or "").strip()
+    if not r:
+        return False
+    return r.endswith("?") or bool(_QUESTION_WORD.match(r))
+
+
 def establish_goal(task, route) -> dict:
     """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
     USER GOAL (interpretação, com confiança marcada). Determinístico — a
@@ -1183,6 +1202,24 @@ def establish_goal(task, route) -> dict:
     st["declared_requirements"] = requisitos
     st["declared_deliverables"] = [r["target"] for r in requisitos
                                    if r["kind"] == "deliverable"]
+    # D2: uma PERGUNTA factual sem entregável nem estado de mundo pedido não
+    # tinha critério nenhum — `gate_completion` devolvia `None` e a task saía
+    # COMPLETED por AUSÊNCIA de prova, mesmo com a resposta alucinada. Ganha aqui
+    # um critério de RESPOSTA (origem `claim:`, ver `_RESPOSTA_DECLARADA`),
+    # verificado contra o claim da resposta final. Não é estado do mundo (não
+    # força observação ao vivo, e por isso NÃO se aplica ao ramo `world:` acima —
+    # ctr-port mantém a sua semântica) nem entregável (não exige ficheiro). Só
+    # entra quando o pedido mapeia para um tipo de prova conhecido
+    # (`direct_evidence` não-vazio): uma pergunta sem fonte verificável (opinião,
+    # conversa) fica sem critério e segue o caminho conversacional de sempre.
+    dir_ev = direct_evidence(task.request)
+    if (not st["declared_deliverables"] and _is_verifiable_question(task.request)
+            and dir_ev and "world:" not in dir_ev and polaridade != "NEGATIVE"):
+        criterio_resposta = ("resposta fundamentada em evidência: "
+                             + redact_secrets(task.request.strip())[:160])
+        if criterio_resposta not in st["success_criteria"]:
+            st["success_criteria"].append(criterio_resposta)
+            declarados.append(criterio_resposta)
     # M35: quais destes critérios saíram do PEDIDO e quais foram atribuídos
     # pelo domínio. A distinção é o que permite ao gate de conclusão exigir os
     # primeiros sem inventar um motivo de fracasso com os segundos
