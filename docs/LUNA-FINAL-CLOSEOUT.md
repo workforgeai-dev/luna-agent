@@ -1,6 +1,6 @@
 # LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-24. HEAD final de `main`: `b951e56`. A auditoria final
+Data de fecho: 2026-09-24. HEAD funcional final de `main`: `9c00113`. O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
 partiu de `16c6bac` num worktree isolado e foi integrada em `main` por fast-forward;
 ver secção 9.
 
@@ -111,12 +111,11 @@ autoritativa do raciocínio por trás de cada decisão.
 
 ## 4. Evidência de verificação
 
-Resultados da auditoria final (2026-09-24, base `16c6bac` + correcções do
-supervisor integradas em `b951e56`):
+Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + integração documental `ec11cf8` + correcção de isolamento `9c00113`):
 
 - **Suite completa** (`pytest tests/ -q --ignore=tests/e2e`): **3191 passed,
   20 skipped, 234 subtests passed**, 0 failed.
-- **Testes focados** (cada ficheiro isolado e todos juntos, 94 passed):
+- **Testes focados** (todos os conjuntos afectados e relacionados, 129 passed):
   M36.3d 15, M36.4 12, M37.1 25, M37.2 21, M37.3 12, supervisor 9.
   CE-3/CE-4/CE-5: 35 passed.
 - **`git diff --check`**: limpo.
@@ -133,9 +132,13 @@ supervisor integradas em `b951e56`):
     **WARN: TÚNEL** (UM790 inalcançável, denso puro). Nenhum dos dois está
     saudável neste fecho; ambos são opcionais (secção 5).
 - **Supervisor em uso real**: esta própria auditoria correu como fase
-  `FINAL-CLOSEOUT` sob `bin/luna-supervisor` (estado `agent_status=busy`,
-  `restart_count=0`). A prova de recovery com `SIGSTOP` de 2026-09-23 está em
+  `FINAL-CLOSEOUT` sob `bin/luna-supervisor`, terminou com checkpoint DONE e
+  `restart_count=0`. A prova de recovery com `SIGSTOP` de 2026-09-23 está em
   `docs/LUNA-SUPERVISOR.md`.
+- **Achado adicional pós-auditoria**: o primeiro smoke real de `bin/hack` expôs que
+  `AI_SURFACE=hack` contaminava um teste que verificava o default da CLI (`surface=ai`).
+  O teste foi tornado hermético em `9c00113`, sem alterar `bin/hack` nem o routing de
+  produção; o smoke foi repetido e terminou com exit code 0.
 
 Não foram corridos benchmarks neste fecho.
 
@@ -320,15 +323,14 @@ continuam UNPROVABLE por desenho:
 
 ## 9. Estado Git no fecho
 
-HEAD final de `main`: `b951e56`. A auditoria final foi feita num worktree
-isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o commit
-`b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`,
-com `bin/luna-supervisor`, `tests/test_luna_supervisor.py`, este documento,
-`.claude/NOTAS.md` e `docs/LUNA-SUPERVISOR.md`. Esse commit foi integrado em
-`main` por fast-forward (`git merge --ff-only worktree-final-closeout`). Sem remote
-configurado.
+HEAD funcional final de `main`: `9c00113`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
+isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o fecho de engenharia em
+`b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`. `ec11cf8`
+registou esse estado em `main`; `9c00113` acrescentou a correcção de isolamento do teste
+da superfície `hack` encontrada no smoke real. Sem remote configurado.
 
 ```
+9c00113 fix: isolate hack smoke validation environment
 b951e56 fix: validate supervisor checkpoint status and isolate its lock
 16c6bac fix: require durable checkpoint for supervisor completion
 3f5721b fix: release effect lock before interactive confirmation

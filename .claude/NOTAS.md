@@ -690,3 +690,10 @@ M37.3 12, supervisor 9; CE-3/4/5 35. Smokes `ai`/`--cap security`/`bin/hack` rc=
 **Nota operacional.** Uma sessão Claude isolada em worktree não pode correr git
 contra o checkout principal: o commit fica no branch do worktree e a integração em
 `main` é um `git merge --ff-only` manual.
+
+**Achado adicional pós-auditoria (9c00113).** O primeiro smoke real de `bin/hack`
+executou a suite interna com `AI_SURFACE=hack`; `test_hack_osint_jobs.py` tinha um teste
+que esperava a superfície default `ai` sem neutralizar essa variável de ambiente. O teste
+foi tornado hermético removendo `AI_SURFACE` apenas nesse caso. Não houve alteração do
+backend, routing ou policy de produção. Repetição do smoke: exit code 0; suite completa
+revalidada verde.
