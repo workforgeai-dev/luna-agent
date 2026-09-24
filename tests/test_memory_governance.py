@@ -154,6 +154,31 @@ class TestPromotion(unittest.TestCase):
         item = promote(evaluate_candidate(c, store), store)
         self.assertIsNotNone(item)
 
+    def test_llm_answer_supported_by_rag_is_not_user_stated(self):
+        """Smoke real 2026-09-24: resposta não verificada do LLM + chunks RAG
+        irrelevantes ficava FACT/USER_STATED na memória e voltava como
+        RELIABLE_SECONDARY a apoiar respostas seguintes."""
+        from agent.epistemic import add_evidence_to_claim
+        t = make_task()
+        cid = weak_claim(t, value="resposta do modelo")
+        ev = register_evidence(t, type="RAG_RESULT", source="rag:a", source_quality="RELIABLE_SECONDARY")
+        claim = add_evidence_to_claim(t, cid, ev["id"])
+        self.assertEqual(claim["status"], "EVIDENCE_SUPPORTED")
+        c = candidate_from_claim(t, cid)
+        self.assertEqual(c.confidence, "INFERRED")
+        self.assertEqual(c.epistemic_status, "EVIDENCE_SUPPORTED")
+
+    def test_observed_claims_keep_confidence_mapping(self):
+        t = make_task()
+        self.assertEqual(candidate_from_claim(t, strong_claim(t)).confidence, "CONFIRMED")
+        ev = register_evidence(t, type="RAG_RESULT", source="rag:a", source_quality="RELIABLE_SECONDARY")
+        claim = register_claim(t, subject="outro", value="2.0", evidence_ids=[ev["id"]])
+        self.assertEqual(candidate_from_claim(t, claim["id"]).confidence, "USER_STATED")
+
+    def test_llm_inference_is_never_upgraded(self):
+        t = make_task()
+        self.assertEqual(candidate_from_claim(t, weak_claim(t)).confidence, "MODEL_INFERRED")
+
 
 class TestRejection(unittest.TestCase):
     """3. rejection"""

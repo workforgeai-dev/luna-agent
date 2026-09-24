@@ -35,6 +35,26 @@ def _memory_chunk(text="decisão do projecto X"):
     return Chunk(text=text, source="mem-1", scope="PROJECT", collection="ai_memory", chunk_id="m1")
 
 
+class TestProjectTree(unittest.TestCase):
+    def test_nested_git_worktree_is_not_listed(self):
+        """Smoke real 2026-09-24: .claude/worktrees/* (worktrees git com cópia
+        integral do repo) enchiam a árvore e o planner deixava de ver agent/."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "agent").mkdir()
+            (root / "agent" / "cli.py").write_text("x")
+            wt = root / ".claude" / "worktrees" / "wt"
+            (wt / "agent").mkdir(parents=True)
+            (wt / "agent" / "cli.py").write_text("x")
+            (wt / ".git").write_text("gitdir: /elsewhere\n")
+            (root / ".claude" / "NOTAS.md").write_text("n")
+            tree = ContextProvider(root).project_tree()
+        self.assertIn("agent/cli.py", tree)
+        self.assertIn(".claude/NOTAS.md", tree)
+        self.assertNotIn("worktrees/wt", tree)
+
+
 class TestGatherTiering(unittest.TestCase):
     def test_memory_and_documents_are_warm_rag_is_cold(self):
         provider = ContextProvider(

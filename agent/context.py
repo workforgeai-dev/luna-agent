@@ -104,10 +104,19 @@ class ContextProvider:
     def project_tree(self, max_entries: int = 200) -> str:
         base = self.wd.resolve()
         lines: list[str] = []
+        # Um repositório/worktree git aninhado é outro projecto: em ~/ai as
+        # cópias em .claude/worktrees/ esgotavam o limite e o planner deixava de
+        # ver agent/ e chegava a escrever na cópia. sorted() põe o pai primeiro.
+        nested: list[Path] = []
         for p in sorted(base.rglob("*")):
             if any(part in _IGNORE for part in p.relative_to(base).parts):
                 continue
             rel = p.relative_to(base)
+            if any(n in rel.parents for n in nested):
+                continue
+            if p.is_dir() and (p / ".git").exists():
+                nested.append(rel)
+                continue
             if len(rel.parts) > 4:
                 continue
             lines.append(("[d] " if p.is_dir() else "    ") + str(rel))

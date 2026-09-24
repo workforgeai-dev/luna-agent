@@ -273,7 +273,7 @@ def candidate_from_claim(task, claim_id: str, *, type: str = "FACT",
     """Fase 4/5/19: claim epistémica (M13) -> candidato. Nunca promove uma
     claim STALE como se fosse conhecimento actual (Fase 9/12) — quem chama
     ainda passa pelo gate epistémico de evaluate_candidate()."""
-    from .epistemic import explain
+    from .epistemic import explain, state as epi_state
     ex = explain(task, claim_id)
     if not ex or not ex.get("value", "").strip():
         return None
@@ -282,9 +282,18 @@ def candidate_from_claim(task, claim_id: str, *, type: str = "FACT",
         return None
     if ex["freshness"] == "STALE":
         return None
+    confidence = _EPISTEMIC_TO_MEMORY_CONFIDENCE.get(ex["status"], "MODEL_INFERRED")
+    # Uma resposta do LLM (basis INFERRED/ASSUMED) sobe a EVIDENCE_SUPPORTED só
+    # por co-ocorrência de chunks RAG/passos ok, sem prova de relevância. Gravá-la
+    # como USER_STATED inventava proveniência e, ao ser recuperada, voltava como
+    # RELIABLE_SECONDARY a apoiar a resposta seguinte (ciclo auto-reforçado).
+    # Sem check determinístico (FACT) fica INFERRED, que é o que ela é.
+    basis = epi_state(task)["claims"][claim_id].get("basis")
+    if basis in ("INFERRED", "ASSUMED") and confidence == "USER_STATED":
+        confidence = "INFERRED"
     return MemoryCandidate(
         content=ex["value"], project_id=project_id, subject=ex["subject"], type=type,
-        source=source, confidence=_EPISTEMIC_TO_MEMORY_CONFIDENCE.get(ex["status"], "MODEL_INFERRED"),
+        source=source, confidence=confidence,
         scope=Scope.PROJECT, tags=[], rationale=f"claim {claim_id} status={ex['status']}",
         epistemic_status=ex["status"])
 
