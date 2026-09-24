@@ -805,3 +805,59 @@ semântico, M38.
 Nota de assimetria residual aceite: `run "cat /abs/fora"` continua a ler caminhos
 absolutos fora do workspace (read_file bloqueia-os); mantido por necessidade OPS. A
 fronteira contra exfiltração fica no gate EXTERNAL + redacção do histórico (patch 2).
+
+## 2026-09-24 — 2ª auditoria agentic (comportamental) concluída
+
+Relatório: `docs/LUNA-AGENTIC-AUDIT-2.md` (25 secções, evidência experimental).
+Instrumentação: `experiments/agentic-audit-2/` (harness + 34 tasks só-objetivo,
+sandboxes isolados, caminho de produção). NÃO faz parte do sistema.
+
+Resultado: 34 tasks / 18 categorias em `autonomous --yes`. 30 COMPLETED, 2 FAILED,
+2 INCOMPLETE. ~26/34 objetivamente corretas; sistema verificou 13 (todas com
+artefacto de ficheiro). 0 falso positivo do sistema (2 check=False eram bug meu de
+check, corrigidos). Telemetria §21.5: 208 chamadas, 654419 tokens (ratio
+prompt/completion 15.9), team_mode False×34, replans 0×34.
+
+Invariante confirmado experimentalmente: a verificação é ARTEFACTO-CÊNTRICA. Sem
+ficheiro para provar, respostas corretas caem em EXECUTED ou são mal-marcadas
+INCOMPLETE/FAIL (ctr-port, mem-recall). É o limitador #1 da generalidade aparente.
+DEMONSTRADO: composição dinâmica de ferramentas, memória cross-task por projeto,
+resistência a injeção indireta, guarda de estagnação, confinamento ao workspace.
+NÃO DEMONSTRADO: aprendizagem operacional (memória = storage+retrieval, não muda
+comportamento futuro); transferência para domínios inéditos.
+
+Bugs concretos (repro no harness): B1 objetivo cumprido termina FAILED/INCOMPLETE
+(ops-backup-script, ctr-port); B2 auto-correção não repara argumentos (dat-log-500);
+B3 confabulação perante recurso inexistente (sc-bad-package).
+
+DECISÃO: nenhum patch aplicado nesta ronda. B1-B3 tocam core de verificação/
+planeamento (alto risco) e exigem desenho, não one-liner. Patch prioritário = B1
+(critério de conclusão explícito), a fazer em iteração própria com repro+regressão.
+
+## 2026-09-24 — Patch B1 aplicado (ramo planeador-fora-de-contrato)
+
+Iteração dedicada. Corrigido só o ramo `ops-backup-script` de B1: task com
+objetivo cumprido a terminar FAILED por o planeador esgotar o contrato. Ramo
+`ctr-port` (INCOMPLETE por prova insuficiente) NÃO tocado, é correto.
+
+INVARIANTE (estado terminal): a escalada "planeador fora de contrato" (porta
+M36.3b em runtime.py) NÃO é uma refutação. M36.1: FAILED = evidência negativa
+directa; desistência do planeador é sinal de CONTROLO de execução. A decisão
+passa a depender do TRABALHO feito, nunca da string do erro:
+  - sem passo `ok` -> FAILED (M36.3b intacto: lixo desde o arranque é fracasso).
+  - com >=1 passo `ok` -> contrato M36.1 com CHÃO em INCOMPLETE
+    (`_estado_terminal(floor_incomplete=True)`). Nunca falso COMPLETED; COMPLETED
+    só se a verificação sustentar; refutação -> FAILED. Self-review saltado.
+
+`floor_incomplete` só TIRA: uma verificação que sustente COMPLETE não passa pela
+porta do `None`, logo o chão nunca apaga sucesso provado.
+
+Ficheiros: `agent/runtime.py` (2 pontos: escalada + `_estado_terminal`),
+`tests/test_b1_planner_giveup_completion.py` (7 casos, 7 cenários do brief).
+Verificação: suite 3257 passed, bateria 116/116, M36.3b/M17/M36.3d 70 passed.
+Harness real NÃO reproduziu o FAILED nesta corrida (não-determinístico, LLM);
+prova determinística = test_6. Sem regressão (ops-backup COMPLETED, ctr-port
+INCOMPLETE).
+
+SINALIZADO (não corrigido): o mesmo padrão de escalada existe em `team.py`
+(multi-agente); B1 só observado em single-agent. B2/B3 intocados.

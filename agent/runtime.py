@@ -335,10 +335,17 @@ class AgentRuntime:
                     self._plan(task, log)
                 self._execute(task, log)
             # não valida nem conclui se ficou suspensa/à espera/cancelada
+            giveup = (task.context.pop("_planner_giveup", None)
+                      if isinstance(task.context, dict) else None)
             if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
                                    TaskState.CANCELLED, TaskState.FAILED):
                 self._validate(task, log)
-                self._self_review(task, log)      # QUALITY CONTROL: uma ronda de reparação
+                # B1: numa desistência do planeador não há ronda de reparação —
+                # o planeador acabou de falhar o contrato 3x seguidas, invocá-lo
+                # de novo em self-review só gastaria uma chamada LLM sem via de
+                # sucesso. O estado terminal fica com chão em INCOMPLETE (abaixo).
+                if not giveup:
+                    self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
                 # FALSO SUCESSO nunca: entregável provadamente quebrado (código escrito
                 # não compila / testes falham) → FAILED, não COMPLETED com FAIL
                 # documentado. Steps-sonda falhados em tasks de análise não contam
@@ -374,7 +381,8 @@ class AgentRuntime:
                     log.emit("task.failed", reason="validation FAIL",
                              deliverable_broken=True)
                 else:
-                    task.status = self._estado_terminal(task, log)
+                    task.status = self._estado_terminal(task, log,
+                                                        floor_incomplete=bool(giveup))
         except LLMError as e:
             task.status = TaskState.FAILED
             task.record_error("model", str(e))
@@ -895,10 +903,28 @@ class AgentRuntime:
                 if planner_violations >= fi.planner_violation_limit(self.config):
                     detail = (f"planeador fora de contrato {planner_violations}x seguidas: "
                               f"{violation['reason']}")[:300]
-                    task.status = TaskState.FAILED
                     task.record_error("planner", detail, step=n)
                     log.emit("execution.escalated", reason=detail, planner_violations=planner_violations)
-                    self.progress("failed")
+                    # B1: o planeador esgotar o contrato é um sinal de CONTROLO de
+                    # execução, não uma REFUTAÇÃO do objectivo (M36.1: FAILED =
+                    # evidência negativa directa). A distinção decide-se pelo
+                    # trabalho JÁ feito, nunca pela string do erro:
+                    #   sem nenhum passo `ok` -> nada foi realizado; lixo desde o
+                    #     arranque é fracasso genuíno (M36.3b: output vazio nunca é
+                    #     COMPLETED) -> FAILED, o caminho de sempre.
+                    #   com >=1 passo `ok` -> houve execução real; o estado terminal
+                    #     decide-se pelo CONTRATO de conclusão em run(), com chão em
+                    #     INCOMPLETE. Sem prova positiva nunca vira COMPLETED;
+                    #     COMPLETED só se a verificação o sustentar; refutação ->
+                    #     FAILED. Marca-se a interrupção para run() aplicar o chão e
+                    #     saltar a ronda de reparação (o planeador não consegue agir).
+                    if not any(s.ok is True for s in task.steps):
+                        task.status = TaskState.FAILED
+                        self.progress("failed")
+                        self.store.save(task)
+                        return
+                    if isinstance(task.context, dict):
+                        task.context["_planner_giveup"] = detail
                     self.store.save(task)
                     return
                 self.store.save(task)
@@ -1770,7 +1796,8 @@ class AgentRuntime:
                                "hierarchy_version": r.get("version", 0)}
                 if r.get("replanned") else None}
 
-    def _estado_terminal(self, task: Task, log: EventLog) -> TaskState:
+    def _estado_terminal(self, task: Task, log: EventLog,
+                         *, floor_incomplete: bool = False) -> TaskState:
         """O CONTRATO DE CONCLUSÃO (M36.1). Três proposições, e cada estado
         afirma exactamente uma:
 
@@ -1831,7 +1858,14 @@ class AgentRuntime:
         from .verification import gate_completion
         v = gate_completion(task)
         if v is None:
-            return TaskState.COMPLETED
+            # Sem verificação a opor, o caminho pré-M29 conclui. `floor_incomplete`
+            # (B1) é o único desvio, e só TIRA: quando o EXECUTOR se interrompeu
+            # por esgotamento de controlo (planeador fora de contrato depois de
+            # trabalho real), a ausência de prova não pode virar PROVA TOTAL. Sem
+            # prova positiva o estado honesto é INCOMPLETE, nunca COMPLETED. Uma
+            # verificação que SUSTENTE COMPLETE não passa por aqui (v não é None),
+            # logo o chão nunca apaga um sucesso genuinamente provado.
+            return TaskState.INCOMPLETE if floor_incomplete else TaskState.COMPLETED
         estado = v["completion_state"]
         if estado == "COMPLETE":
             return TaskState.COMPLETED
