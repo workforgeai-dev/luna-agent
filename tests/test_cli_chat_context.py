@@ -33,7 +33,7 @@ class TestChatHonoursProjectAndCwd(unittest.TestCase):
     def _run(self, argv):
         _FakeProvider.seen.clear()
         with tempfile.TemporaryDirectory() as state, \
-                mock.patch.dict(os.environ, {"AI_STATE": state}), \
+                mock.patch.dict(os.environ, {"AI_STATE": state, "AI_RAG": "1"}), \
                 mock.patch.object(context_mod, "ContextProvider", _FakeProvider), \
                 mock.patch.object(llm_mod, "LLM", _FakeLLM):
             self.assertEqual(cli.main(argv), 0)
