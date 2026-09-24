@@ -23,7 +23,7 @@ from typing import Optional
 
 from .contracts import Autonomy, Decision, RiskLevel
 from .routing import is_informational
-from .tools import ToolSpec, effective_risk
+from .tools import _WRITE_COMMAND, _WRITE_REDIRECT, ToolSpec, effective_risk
 
 
 @dataclass
@@ -84,11 +84,16 @@ class PolicyEngine:
         pedido é só informativo. Smoke real 2026-09-24: `ai --cap security
         "explica o que é SHA-256"` em ~/ai fez o planner sobrescrever
         .claude/NOTAS.md (715 linhas -> 1). Uma pergunta não autoriza editar o
-        projecto; ficheiro já escrito por esta task não conta como pré-existente."""
-        if spec.name != "write_file" or task is None or not wd:
+        projecto; ficheiro já escrito por esta task não conta como pré-existente.
+        `run` com escrita explícita (redirect/tee/cp/mv/sed -i...) confirma sempre:
+        o alvo não é resolúvel de forma fiável a partir do comando."""
+        if spec.name not in ("write_file", "run") or task is None or not wd:
             return False
         if not is_informational(getattr(task, "request", "")):
             return False
+        if spec.name == "run":
+            cmd = str(args.get("command", "")).replace("'", "").replace('"', "")
+            return bool(_WRITE_REDIRECT.search(cmd) or _WRITE_COMMAND.search(cmd))
         try:
             base = wd.resolve()
 

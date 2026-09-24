@@ -33,6 +33,14 @@ class TestDocumentIdPrefix(unittest.TestCase):
     def test_full_id_still_works(self):
         self.assertEqual(self._remove(FULL), (0, [FULL]))
 
+    def test_empty_id_never_resolves(self):
+        """Verifier 2026-09-24: `remove "$ID"` com $ID vazio casava todos os ids."""
+        st = _FakeStore()
+        st.list = lambda pid: [{"document_id": FULL}]
+        with mock.patch.object(documents_cli, "_store", return_value=st):
+            rc = documents_cli.main(["--project", "px", "remove", ""])
+        self.assertEqual((rc, st.removed), (1, [""]))
+
     def test_unknown_prefix_not_found(self):
         self.assertEqual(self._remove("zzzz"), (1, ["zzzz"]))
 

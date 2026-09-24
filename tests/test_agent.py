@@ -202,6 +202,26 @@ class TestPolicy(unittest.TestCase):
             prev.ok = True
             self.assertEqual(decide("explica o que é SHA-256", [prev]), Decision.ALLOW)
 
+    def test_informational_request_shell_write_needs_confirmation(self):
+        """Verifier 2026-09-24: `run` com redirect contornava o guard de write_file."""
+        p = PolicyEngine()
+        reg = build_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "NOTAS.md").write_text("notas\n")
+
+            def decide(req, cmd):
+                t = Task(request=req, working_directory=tmp)
+                return p.decide(reg["run"], {"command": cmd}, Autonomy.STANDARD,
+                                Path(tmp), task=t).decision
+
+            self.assertEqual(decide("explica o que é SHA-256", "echo x > NOTAS.md"), Decision.CONFIRM)
+            self.assertEqual(decide("explica o que é SHA-256", "cp /etc/hostname NOTAS.md"),
+                             Decision.CONFIRM)
+            # análise sem escrita e pedidos de acção continuam sem fricção
+            self.assertEqual(decide("explica o que é SHA-256", "sha256sum NOTAS.md 2>/dev/null"),
+                             Decision.ALLOW)
+            self.assertEqual(decide("corrige o NOTAS.md", "echo x > NOTAS.md"), Decision.ALLOW)
+
 
 class TestRuntime(unittest.TestCase):
     def test_read_only_no_confirm(self):
