@@ -109,6 +109,12 @@ def _dispatch(argv) -> int:
             print(f"  {GRN(f'{c.score:.3f}')}  {BOLD(c.content_type):8} {c.text[:80]}")
             print(DIM(f"        {c.provenance()}"))
         return 0
+    if args.cmd in ("inspect", "remove"):
+        # `list` mostra só 12 caracteres do id: aceita um prefixo único
+        hits = [e["document_id"] for e in st.list(pid)
+                if e.get("document_id", "").startswith(args.document_id)]
+        if len(hits) == 1:
+            args.document_id = hits[0]
     if args.cmd == "inspect":
         e = st.inspect(args.document_id, pid)
         if not e:
