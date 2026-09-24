@@ -213,7 +213,8 @@ def _route_line(request: str, forced: str = "") -> None:
     print(DIM(f"[rota: {caps}]"))
 
 
-def _chat(request: str, config: AgentConfig) -> int:
+def _chat(request: str, config: AgentConfig, project: str = "",
+          working_directory: Path | None = None) -> int:
     """Chat one-shot NO BACKEND: uma chamada LLM directa, sem loop agentic, sem
     tools. Pode incluir contexto (RAG/memória) quando existe, mas responde
     directamente quando não é necessário agentic execution (não gasta tokens
@@ -232,7 +233,8 @@ def _chat(request: str, config: AgentConfig) -> int:
     if config.rag_enabled:
         try:
             provider = ContextProvider(
-                Path.cwd(), knowledge=build_knowledge(config),
+                working_directory or Path.cwd(), knowledge=build_knowledge(config),
+                project_id=project or "",
                 memory_store=build_memory_store(config),
                 document_store=build_document_store(config),
                 max_context_chars=config.rag_max_context_chars, top_k=config.rag_top_k,
@@ -355,7 +357,8 @@ def main(argv=None) -> int:
     # sem loop de tools nem gasto de ferramentas (friction minimization).
     if not args.agent and not args.resume and args.cap is None:
         if wants_chat(request):
-            return _chat(request, config)
+            return _chat(request, config, project=args.project,
+                         working_directory=Path(args.cwd).expanduser().resolve() if args.cwd else None)
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
     # route()/resolve_models()/decide() correm aqui ANTES de existir Task (só
