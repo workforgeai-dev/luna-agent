@@ -469,9 +469,10 @@ auditoria; a baseline mantém-se válida.
 
 ## 21. Patches recomendados (a aplicar só após validação por repro)
 
-Por ordem de valor/risco. Os três primeiros foram APLICADOS em 2026-09-24 (repro +
-teste de regressão em `tests/test_secrets_hardening.py`; suite completa 3237 passed,
-bateria de orquestração 116/116). Os dois últimos continuam por aplicar.
+Por ordem de valor/risco. **Os cinco foram APLICADOS em 2026-09-24** (cada um com
+repro + teste de regressão + suite completa + bateria de orquestração 116/116).
+Regressões em `tests/test_secrets_hardening.py` (1-3), `tests/test_m35_completion.py`
+(4), `tests/test_llm_telemetry.py` e `tests/test_agent.py` (5).
 
 1. **[APLICADO] Confinar `run` a caminhos relativos que fujam do workspace (§11.1).**
    `_run` passou a usar `ctx.resolve` no guard de `cd` (bloqueia `cd ..` relativo, não
@@ -495,8 +496,17 @@ bateria de orquestração 116/116). Os dois últimos continuam por aplicar.
    declara uma PASTA no nome, a localização é requisito e NÃO se recorre (caminho
    exacto obrigatório). Mapeia para VERIFIED/FAILED via a máquina M29/M36 existente
    (ficheiro vazio continua FAILED; ausente continua FAILED).
-5. **Telemetria de LLM (§18).** Registar `latency_ms` e nº de chamadas por task no
-   EventLog. Aditivo, sem risco funcional.
+5. **[APLICADO] Telemetria de LLM (§18).** Repro: nenhum evento de LLM chegava ao
+   EventLog (`complete()` devolvia `str` sem medir tempo nem ler `usage`). `LLM`
+   passou a acumular por task um registo com `latency_ms`, `ok` e as contagens de
+   tokens do campo `usage` do provider (`prompt/completion/total`), agregados num
+   único evento `llm.telemetry` (calls, errors, latência, tokens, por modelo)
+   emitido pelo runtime no fim de cada task. `reset_telemetry()` corre no início
+   do `run()` (a instância do LLM é partilhada entre tasks). Fronteira de dados
+   preservada: SÓ metadados de custo, NUNCA prompts, respostas, mensagens ou
+   segredos (mesma disciplina de `skill.outcome`/`planning.outcome`). Tokens só
+   contam quando o provider os devolve; ausência = 0, nunca inventado. Aditivo,
+   sem risco funcional.
 
 **Explicitamente NÃO recomendado:** tornar interpretadores auto-executáveis
 (quebraria o modelo de confirmação); introduzir routing semântico/LLM (mudança

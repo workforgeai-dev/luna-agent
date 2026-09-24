@@ -773,7 +773,7 @@ Relatório completo em `docs/LUNA-AGENTIC-AUDIT.md` (25 secções). Achados-chav
 Patches recomendados (§21). NÃO fazer: interpretadores auto-executáveis, routing
 semântico, M38.
 
-**APLICADOS 2026-09-24 (3 de 5, com repro+regressão; suite 3237 passed + bateria 116/116):**
+**APLICADOS 2026-09-24 (5 de 5, cada um com repro+regressão; suite completa + bateria 116/116):**
 1. **pytest → SAFE_WRITE.** `tools.py`: removido `pytest` de `_READONLY` (py_compile/
    ruff/mypy ficam READ_ONLY). Lookahead de `_INTERPRETER` mantém pytest para NÃO cair
    em PRIVILEGED; `python3 -m pytest` e `pytest` caem no fall-through final = SAFE_WRITE.
@@ -794,7 +794,13 @@ semântico, M38.
    nome com PASTA declarada exige o caminho exacto (localização é requisito, não recorre).
    Vazio/ausente continuam FAILED. Mapeia para VERIFIED via M29/M36 (teste ponta-a-ponta).
 
-**Por aplicar (1 de 5):** (5) telemetria de LLM (latency/tokens/custo no EventLog).
+5. **Telemetria de LLM.** Repro: nenhum evento de LLM chegava ao EventLog. `llm.py`:
+   `LLM` acumula por task (`latency_ms`, `ok`, tokens de `payload["usage"]`);
+   `runtime.py` faz `reset_telemetry()` no início do `run()` (instância partilhada) e
+   emite `llm.telemetry` (calls/errors/latência/tokens/by_model) no fim. SÓ metadados
+   de custo, NUNCA prompts/respostas/segredos; tokens só quando o provider os devolve.
+   Testes em `tests/test_llm_telemetry.py` + `tests/test_agent.py` (evento por run,
+   sem vazamento de conteúdo).
 
 Nota de assimetria residual aceite: `run "cat /abs/fora"` continua a ler caminhos
 absolutos fora do workspace (read_file bloqueia-os); mantido por necessidade OPS. A

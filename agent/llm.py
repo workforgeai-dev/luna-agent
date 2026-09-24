@@ -15,6 +15,7 @@ import re as _re
 
 import json
 import os
+import time
 import urllib.request
 import urllib.error
 from typing import Optional
@@ -30,6 +31,47 @@ class LLM:
     def __init__(self, config: AgentConfig):
         self.config = config
         self._overrides: dict[str, str] = {}
+        # Telemetria por task (achado da auditoria §21.5). A instância do LLM é
+        # partilhada entre `run()`s; o runtime chama reset_telemetry() no início
+        # de cada task e emite telemetry_summary() no fim. SÓ metadados: modelo,
+        # task-type, latência e contagens de tokens do campo `usage` do provider.
+        # NUNCA prompts, respostas, mensagens ou segredos — a fronteira de dados
+        # do EventLog mantém-se (mesma disciplina de skill.outcome/planning.outcome).
+        self._telemetry: list[dict] = []
+
+    def reset_telemetry(self) -> None:
+        self._telemetry = []
+
+    def _record(self, task: str, model: str, t0: float, *, ok: bool,
+                usage: Optional[dict]) -> None:
+        rec: dict = {"task": task, "model": model,
+                     "latency_ms": int((time.monotonic() - t0) * 1000), "ok": ok}
+        if isinstance(usage, dict):
+            for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                v = usage.get(k)
+                if isinstance(v, int):
+                    rec[k] = v
+        self._telemetry.append(rec)
+
+    def telemetry_summary(self) -> dict:
+        """Agrega os registos da task corrente para um único evento. Tokens só
+        entram no total quando o provider os devolve (Ollama/OpenAI-compat);
+        ausência = 0, nunca inventado."""
+        recs = self._telemetry
+        def _sum(k: str) -> int:
+            return sum(r.get(k, 0) for r in recs)
+        by_model: dict[str, int] = {}
+        for r in recs:
+            by_model[r["model"]] = by_model.get(r["model"], 0) + 1
+        return {
+            "calls": len(recs),
+            "errors": sum(1 for r in recs if not r["ok"]),
+            "latency_ms": _sum("latency_ms"),
+            "prompt_tokens": _sum("prompt_tokens"),
+            "completion_tokens": _sum("completion_tokens"),
+            "total_tokens": _sum("total_tokens"),
+            "by_model": by_model,
+        }
 
     def set_model_overrides(self, overrides: dict[str, str]) -> None:
         """Modelo por task-type que vence o AgentConfig (fio catalog -> broker ->
@@ -74,13 +116,18 @@ class LLM:
         req = urllib.request.Request(
             self.config.llm_endpoint, data=data,
             headers={"Content-Type": "application/json"}, method="POST")
+        t0 = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
                 payload = json.loads(resp.read().decode())
         except urllib.error.URLError as e:
+            self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}") from e
         except (json.JSONDecodeError, ValueError) as e:
+            self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(f"resposta LLM inválida: {e}") from e
+        self._record(task, model, t0, ok=True,
+                     usage=payload.get("usage") if isinstance(payload, dict) else None)
         try:
             msg = payload["choices"][0]["message"] or {}
         except (KeyError, IndexError, TypeError) as e:

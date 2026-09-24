@@ -122,6 +122,7 @@ class AgentRuntime:
     # -- API pública --------------------------------------------------------
     def run(self, task: Task, *, surface: str = "ai", revalidate: bool = False) -> Task:
         log = EventLog(self.config.logs_dir, task.id)
+        self.llm.reset_telemetry()   # §21.5: telemetria por task (instância partilhada)
         wd = Path(task.working_directory).resolve()
         manager = None
         try:
@@ -518,6 +519,11 @@ class AgentRuntime:
                 # evidência controlada, nunca autoridade.
                 _etapa("atribuição de experiência",
                        lambda: self._experiment(task, outcome["record"], log))
+            # §21.5: um único evento por task com o custo de LLM (latência/tokens/
+            # chamadas). Só metadados — a agregação vive na instância do LLM e não
+            # guarda prompts nem respostas. Emitido no fim, cobre planning +
+            # execução + qualquer chamada de post-processing.
+            log.emit("llm.telemetry", **self.llm.telemetry_summary())
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused",

@@ -309,6 +309,44 @@ class TestRuntime(unittest.TestCase):
             self.assertEqual(task.status, TaskState.FAILED)
             self.assertTrue(any("offline" in e for e in task.errors))
 
+    def test_llm_telemetry_event_emitted_per_run(self):
+        """§21.5: cada run emite um `llm.telemetry` com metadados de custo
+        (latência/tokens/chamadas), acumulados a partir de complete() real
+        (urlopen mockado), sem prompts/respostas no log."""
+        import json as _json
+        import urllib.request as _u
+        from agent.logging import EventLog
+        payload = {"choices": [{"message": {"content": "fim"}}],
+                   "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}
+
+        class _R:
+            def read(self): return _json.dumps(payload).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            def fake_next(llm, request, plan_, registry, history, **_kw):
+                llm.complete([{"role": "user", "content": "SEGREDO-xyz"}], task="planning")
+                return {"done": True, "result": "fim"}
+            rt.make_plan = lambda llm, request, context: ["passo"]
+            rt.next_action = fake_next
+            cfg = AgentConfig(state_root=Path(tmp) / "state")
+            cfg.mcp_enabled = False
+            cfg.rag_enabled = False
+            runtime = AgentRuntime(cfg.ensure(), lambda s, d: False)
+            orig = _u.urlopen
+            _u.urlopen = lambda req, timeout=None: _R()
+            try:
+                task = runtime.run(Task(request="x", working_directory=tmp))
+            finally:
+                _u.urlopen = orig
+            log = EventLog(runtime.config.logs_dir, task.id)
+            tele = [e for e in log.read() if e["event"] == "llm.telemetry"]
+            self.assertEqual(len(tele), 1)
+            self.assertGreaterEqual(tele[0]["calls"], 1)
+            self.assertGreaterEqual(tele[0]["total_tokens"], 5)
+            self.assertNotIn("SEGREDO", log.path.read_text())
+
     def test_path_escape_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime, _ = make_runtime(tmp, [{"tool": "read_file", "args": {"path": "../../etc/passwd"}}])
