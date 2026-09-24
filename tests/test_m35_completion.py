@@ -226,6 +226,67 @@ class TestPolaridadeEValidacao(unittest.TestCase):
             check = next(c for c in v.checks if c["check"] == "entregavel:RELATORIO.md")
             self.assertFalse(check["ok"])
 
+    def test_entregavel_por_basename_encontrado_em_subpasta(self):
+        """Auditoria (cenário F): um entregável nomeado só pela base criado numa
+        subpasta era dado por ausente (falso FAILED). A verificação recorre pelo
+        basename dentro do workspace e prova a existência onde ele estiver."""
+        from agent.validation import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "saida").mkdir()
+            (Path(tmp) / "saida" / "notas.md").write_text("conteudo", encoding="utf-8")
+            t = _task("cria o ficheiro notas.md com o resumo", wd=tmp)
+            v = validate(t, Path(tmp))
+            check = next(c for c in v.checks if c["check"] == "entregavel:notas.md")
+            self.assertTrue(check["ok"])
+            self.assertIn("saida/notas.md", check["detail"])
+
+    def test_entregavel_por_basename_ausente_continua_a_falhar(self):
+        from agent.validation import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "outro.txt").write_text("x", encoding="utf-8")
+            t = _task("cria o ficheiro notas.md", wd=tmp)
+            v = validate(t, Path(tmp))
+            check = next(c for c in v.checks if c["check"] == "entregavel:notas.md")
+            self.assertFalse(check["ok"])
+
+    def test_entregavel_com_pasta_declarada_exige_o_caminho_exacto(self):
+        """Quando o pedido declara uma PASTA no nome, a localização é requisito:
+        criar o basename noutro sítio NÃO satisfaz (não se recorre)."""
+        from agent.validation import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "outra").mkdir()
+            (Path(tmp) / "outra" / "notas.md").write_text("x", encoding="utf-8")
+            t = _task("cria o ficheiro saida/notas.md", wd=tmp)
+            v = validate(t, Path(tmp))
+            check = next(c for c in v.checks if c["check"] == "entregavel:saida/notas.md")
+            self.assertFalse(check["ok"])
+
+    def test_entregavel_recursivo_vazio_nao_conta(self):
+        from agent.validation import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "saida").mkdir()
+            (Path(tmp) / "saida" / "notas.md").write_text("", encoding="utf-8")
+            t = _task("cria o ficheiro notas.md", wd=tmp)
+            v = validate(t, Path(tmp))
+            check = next(c for c in v.checks if c["check"] == "entregavel:notas.md")
+            self.assertFalse(check["ok"])
+
+    def test_entregavel_recursivo_mapeia_para_VERIFIED(self):
+        """Ponta-a-ponta M29: o check recursivo vira evidência e o critério
+        de existência sai VERIFIED, não INSUFFICIENT nem FAILED."""
+        from agent import verification as verif
+        from agent.validation import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "saida").mkdir()
+            (Path(tmp) / "saida" / "notas.md").write_text("relatorio", encoding="utf-8")
+            t = _task("cria o ficheiro notas.md com o resumo", wd=tmp)
+            v = validate(t, Path(tmp))
+            t.validation = {"checks": v.checks}
+            ev = verif.gather_evidence(t)
+            r = verif.verify_goal(t, ["o entregável notas.md existe"], ev, depth="MODERATE")
+            self.assertEqual("VERIFIED", r["status"])
+            self.assertEqual(r["verified"], r["total"])
+
     def test_resultado_negativo_esperado_continua_a_ser_declarado(self):
         """M34.1 intacto: um pedido cujo produto É reportar uma falha continua
         a produzir um critério de polaridade negativa, e esse critério é

@@ -148,11 +148,34 @@ def validate(task, working_directory: Path) -> Validation:
         except OSError:
             dentro = False
         existe = dentro and p.is_file() and p.stat().st_size > 0
+        achado = p if existe else None
+        # Recursão de entregável (achado da auditoria, cenário F): um entregável
+        # nomeado só pela BASE ("notas.md") pode ter sido criado numa subpasta
+        # ("saida/notas.md"). A verificação plana dava-o por ausente -> falso
+        # FAILED. Procura o mesmo basename em profundidade, sempre confinado ao
+        # workspace. Se o pedido declarou uma PASTA no nome, a localização É um
+        # requisito e NÃO se recorre: o caminho exacto tem de existir.
+        if not existe and "/" not in nome and "\\" not in nome:
+            for cand in sorted(working_directory.rglob(nome)):
+                try:
+                    if (cand.resolve().is_relative_to(raiz) and cand.is_file()
+                            and cand.stat().st_size > 0):
+                        achado, existe = cand, True
+                        break
+                except OSError:
+                    continue
+        if existe and achado is not None:
+            rel = achado.relative_to(raiz)
+            detail = f"{achado.stat().st_size} bytes"
+            if str(rel) != nome:
+                detail += f" (em {rel})"
+        elif not dentro:
+            detail = f"{nome} fora do workspace"
+        else:
+            detail = f"{nome} ausente ou vazio no workspace"
         v.checks.append({
             "check": f"entregavel:{nome}", "level": "content", "ok": existe,
-            "detail": (f"{p.stat().st_size} bytes" if existe
-                       else f"{nome} fora do workspace" if not dentro
-                       else f"{nome} ausente ou vazio no workspace")})
+            "detail": detail})
 
     # M36.2: CONTEÚDO dos entregáveis, quando o pedido declara uma regra
     # decidível sem LLM. O bloco acima prova existência; este prova a única

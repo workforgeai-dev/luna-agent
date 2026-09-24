@@ -788,8 +788,13 @@ semântico, M38.
    propósito (OPS: /etc, /proc, systemctl status); heurística textual (não intercepta
    `bash -c`/`env`), falha fechada. Testes em `tests/test_secrets_hardening.py`.
 
-**Por aplicar (2 de 5):** (4) verificação de deliverable recursiva (confirmar F-fs
-primeiro); (5) telemetria de LLM (latency/tokens/custo no EventLog).
+4. **Verificação de deliverable recursiva.** `validation.py`: entregável nomeado só
+   pela base criado numa subpasta ("notas.md" -> "saida/notas.md") saía FALHADO
+   (repro confirmado). Passa a procurar o basename com `rglob` confinado ao workspace;
+   nome com PASTA declarada exige o caminho exacto (localização é requisito, não recorre).
+   Vazio/ausente continuam FAILED. Mapeia para VERIFIED via M29/M36 (teste ponta-a-ponta).
+
+**Por aplicar (1 de 5):** (5) telemetria de LLM (latency/tokens/custo no EventLog).
 
 Nota de assimetria residual aceite: `run "cat /abs/fora"` continua a ler caminhos
 absolutos fora do workspace (read_file bloqueia-os); mantido por necessidade OPS. A

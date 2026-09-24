@@ -488,8 +488,13 @@ bateria de orquestração 116/116). Os dois últimos continuam por aplicar.
 3. **[APLICADO] Fence/redact do histórico do planner (§11.3).** `redact_secrets` aplicado
    ao `summary` de `_hist` antes da truncagem; `args` passam por `_safe_args`. Um segredo
    lido num passo não reentra em claro no prompt da iteração seguinte.
-4. **Verificação de deliverable recursiva (§8, F-fs).** Confirmar primeiro se é
-   falso-negativo real; se sim, fazer o check procurar em subpastas.
+4. **[APLICADO] Verificação de deliverable recursiva (§8, F-fs).** Falso-negativo
+   confirmado por repro: um entregável nomeado só pela base ("notas.md") criado numa
+   subpasta ("saida/notas.md") saía FAILED. `validation.py` passou a procurar o mesmo
+   basename em profundidade (`rglob`), sempre confinado ao workspace. Quando o pedido
+   declara uma PASTA no nome, a localização é requisito e NÃO se recorre (caminho
+   exacto obrigatório). Mapeia para VERIFIED/FAILED via a máquina M29/M36 existente
+   (ficheiro vazio continua FAILED; ausente continua FAILED).
 5. **Telemetria de LLM (§18).** Registar `latency_ms` e nº de chamadas por task no
    EventLog. Aditivo, sem risco funcional.
 
