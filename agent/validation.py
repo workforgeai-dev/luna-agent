@@ -24,6 +24,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -75,21 +76,63 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
         return -1, str(e)
 
 
-def _arg_tokens(args) -> set[str]:
-    text = " ".join(str(v) for v in (args or {}).values())
-    return set(re.findall(r"[A-Za-z0-9_./-]{3,}", text.lower()))
+# C4b: RECUPERAÇÃO DETERMINÍSTICA. Um passo falhado só conta como corrigido por
+# um sucesso posterior da MESMA tool sobre o MESMO alvo operacional. Partilhar
+# palavras não chega: `python3 -c "import zipfile..."` e `python3 -c "import os;
+# print(1)"` partilham {python3, import} e não têm nada a ver um com o outro. Na
+# dúvida não há recuperação: a falha continua a bloquear a conclusão
+# (INCOMPLETE via `gate_completion`), nunca é inventada uma equivalência.
+_TOOLS_POR_CAMINHO = frozenset({"write_file", "delete", "read_file", "list_dir", "doc_read"})
+_INTERPRETADORES = frozenset({"python", "python3", "bash", "sh", "node", "perl", "ruby"})
+_GENERICOS = _INTERPRETADORES | {"-c", "import"}
+_LITERAL = re.compile(r"'([^']*)'|\"([^\"]*)\"")
+_OPERADOR_SHELL = re.compile(r"[;&|<>()]+")
 
 
-def _same_intent(a_args, b_args) -> bool:
-    """Duas chamadas à mesma tool só contam como "a mesma tentativa, retried"
-    se os argumentos partilharem tokens suficientes — caso contrário um
-    sucesso não relacionado (mesma tool, alvo diferente) mascararia uma
-    falha genuína (missão M9, achado do verifier)."""
-    ta, tb = _arg_tokens(a_args), _arg_tokens(b_args)
-    if not ta or not tb:
+def _assinatura_run(comando: str):
+    """(programa, alvos) de um comando `run`, ou None quando não é determinável
+    (erro de parsing, comando composto). Alvos são os argumentos não-flag e, no
+    código de um `-c`, os literais com forma de caminho (`'pacote.zip'`); nunca
+    o interpretador, `-c`, `import` nem nomes de módulos."""
+    lex = shlex.shlex(comando, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        palavras = list(lex)
+    except ValueError:
+        return None
+    if not palavras or any(_OPERADOR_SHELL.fullmatch(p) for p in palavras):
+        return None
+    programa, resto, alvos = palavras[0], palavras[1:], set()
+    if programa in _INTERPRETADORES and "-c" in resto:
+        i = resto.index("-c")
+        codigo = resto[i + 1] if i + 1 < len(resto) else ""
+        resto = resto[:i] + resto[i + 2:]
+        alvos |= {a or b for a, b in _LITERAL.findall(codigo)
+                  if re.search(r"[./]", a or b)}
+    alvos |= {p for p in resto if not p.startswith("-") and p not in _GENERICOS}
+    return programa, alvos
+
+
+def _recupera(falha, sucesso) -> bool:
+    """`sucesso` corrige `falha`? Mesma tool e mesmo alvo operacional
+    normalizado: o mesmo caminho nas tools de ficheiro (o conteúdo é da prova
+    de conteúdo, não da recuperação); em `run`, o mesmo comando ou o mesmo
+    programa com os alvos da falha todos presentes no sucesso; nas restantes,
+    os mesmos argumentos."""
+    if falha.tool != sucesso.tool:
         return False
-    shared = ta & tb
-    return len(shared) >= 2 and len(shared) / min(len(ta), len(tb)) >= 0.5
+    a, b = falha.args or {}, sucesso.args or {}
+    if falha.tool == "run":
+        ca = " ".join(str(a.get("command", "")).split())
+        cb = " ".join(str(b.get("command", "")).split())
+        if ca and ca == cb:
+            return True
+        sa, sb = _assinatura_run(ca), _assinatura_run(cb)
+        return bool(sa and sb and sa[0] == sb[0] and sa[1] and sa[1] <= sb[1])
+    if falha.tool in _TOOLS_POR_CAMINHO:
+        pa, pb = a.get("path"), b.get("path")
+        return bool(pa and pb) and os.path.normpath(str(pa)) == os.path.normpath(str(pb))
+    return bool(a) and a == b
 
 
 def validate(task, working_directory: Path) -> Validation:
@@ -116,7 +159,7 @@ def validate(task, working_directory: Path) -> Validation:
     # FAIL isolado; qualquer verificação de conteúdo continua a aplicar-se à
     # mesma (achado real, missão M9 §investigação data workload).
     recovered = [s for s in failed
-                if any(s2.tool == s.tool and s2.ok and s2.n > s.n and _same_intent(s.args, s2.args)
+                if any(s2.tool == s.tool and s2.ok and s2.n > s.n and _recupera(s, s2)
                        for s2 in task.steps)]
     unrecovered = [s for s in failed if s not in recovered]
     detail = (f"{len(unrecovered)} passo(s) falhados sem correcção" if unrecovered

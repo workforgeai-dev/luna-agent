@@ -1040,3 +1040,102 @@ tool (`git branch`→main) não conta como apoio, bloqueia (conservador, brief (
 
 GAPS: RAG real não-memória (fora de âmbito por decisão do brief); custo de gerar
 critério de resposta em larga escala. M29/M35/M36.2, team.py e B1/B2/B3 intactos.
+
+## 2026-09-25: experiência de reconciliação de requisitos (sem patch)
+
+Doc: `docs/LUNA-REQUIREMENT-RECONCILIATION-EXPERIMENT.md`; dados em
+`experiments/requirement-reconciliation/`.
+
+INVARIANTES / ACHADOS:
+- Requisito `resource` = f(texto do pedido). Prova = existência (`find_spec`, STRUCTURAL).
+  Não tem ligação à estratégia. W4 re-deriva-o de `task.request`, por isso **qualquer patch que o
+  remova do estado é anulado**. O ponto de correcção é a semântica do critério no gate.
+- Meio nomeado indisponível + fallback correcto → falso-INCOMPLETE (A1, B4, C7 reproduzidos).
+  Meio nomeado existente mas não usado → pode ser a única prova de COMPLETED (B5, falso-COMPLETED).
+- «comando X»/«utilitário X» não geram requisito; «biblioteca/pacote/módulo X» geram, mesmo
+  numa menção histórica (C6).
+- `_probe_externo` não vê um user-site criado depois do arranque do processo (`find_spec`
+  None mesmo com `invalidate_caches`). Foi isto a causa real do g-strat-nolib, não o abandono.
+- SEGURANÇA: em autonomous/`--yes` o agente corre `pip install --break-system-packages <nome>`
+  no host (instalou `wordstats 1.1.0` PyPI em ~/.local; em 2026-09-25 já não
+  está instalado, removido por causa desconhecida, não pelo agente).
+- Harness de experiências: usar PIP_NO_INDEX=1 / UV_OFFLINE=1 para não contaminar o host.
+
+## 2026-09-25: M36.2 regressões + spec (sem patch)
+
+- Regressões: `tests/test_m362_provenance.py`, `tests/test_m362_completion.py`. 17 falham hoje
+  por design (bugs 1-4); o resto são guardas (P5c, P8, P9, B3, C4-C7, lock M35).
+- Bug 1 (claim:world satisfaz DATA/fonte via família `claim:`) tem de ir ANTES ou JUNTO do bug 2
+  (valor da claim ignorado em `evidence_from_claim`): só bug 2 faria world DEGRADED refutar DATA.
+- Bug 2: só valores enumerados negativos (FAIL/DEGRADED/UNAVAILABLE) deixam de ser ok; UNKNOWN
+  neutro; texto livre (respostas, "8080") continua positivo. `claim:answer:` tem de continuar a
+  casar fonte (D1/D2).
+- Bug 3: `check:X` + `claim:validation:X` contam como um caminho, não dois.
+- Bug 4: ponto mínimo é `gate_completion` (bloquear COMPLETE se "passos sem falha" ok=False;
+  sem critérios → INCOMPLETE em vez de None). Não usar FAILED (M36.1: falha de execução não é
+  refutação). Floor B1 em `_estado_terminal` não chega (só actua com gate None).
+- DECISÃO EM ABERTO (C4b): run falhado + write_file com conteúdo CORRECTO é indistinguível de
+  D2a sem ler conteúdo (limitação M35). Corrigir D2a torna C4b INCOMPLETE. Decidir antes do patch.
+- `supports_learning` não vê o gate: com bug 4 corrigido ainda pode aprender de tasks INCOMPLETE.
+
+## 2026-09-25: C4b especificado (semântica PROPOSTA, não acordada, sem patch)
+
+- `tests/test_m362_c4b.py`: 4 spec falham hoje (C4b certo, C4b≡C2, recuperação lexical
+  acidental 9b, falha alheia sem critério 8b); 12 guardas passam. Suite: 21 falhas = 17 + 4.
+- Regra proposta: falha não-sonda bloqueia COMPLETE salvo (a) recuperada (mesma tool+intenção)
+  ou (b) todas as obrigações declaradas com `check:conteudo` VERIFIED no estado final.
+  Existência/recurso nunca compensa. Nunca FAILED só por execução.
+- Invariante novo: `_same_intent` é lexical; `python3 -c "import os; print(1)"` "recupera" um
+  zipfile falhado ({python3, import}). Patch só no gate não fecha 9b: é preciso apertar recuperação.
+- Invariante: rollback M36.4 inalcançável a partir de `_on_step_failure` (TRANSACTION exige
+  committed; `mark_committed(executed_ok=False)` → False). Só runtime.py:1635 o chama.
+- Casos com `run` ficam INCOMPLETE por profundidade HIGH (M29), não por C4b: discriminar com
+  write_file falhado (escrever sobre directoria).
+- Em aberto: 4w/8w (compensação por conteúdo, ordem irrelevante) → COMPLETED recomendado;
+  alternativa conservadora inverte `TestC4bDecisaoProposta`.
+
+## 2026-09-25: C4b semântica APROVADA (decisões 1-6), spec final, patch por aplicar
+- Compensação só por `check:conteudo:<alvo>#<regra>` VERIFIED com `ref` (sha16) igual ao check ok=True homónimo em `task.validation` final; todas as obrigações de `content_obligations` e todos os entregáveis declarados cobertos. Existência, recurso, tool ok, claims: nunca compensam.
+- Recuperação: substituir `_same_intent` (só usado em validation.py:119) por predicado sobre (tool, alvo operacional normalizado). Na dúvida, não há recuperação.
+- Gate: 4.º bloqueio em `gate_completion` (falha de execução não compensada -> UNCERTAIN -> INCOMPLETE). Só rebaixa COMPLETE; FAILED/CONFLICTING intocados.
+- Risco R1 (pré-existente, agravado pelo patch): família genérica `check:` do hint DATA casa `check:passos sem falha`; ok=False => FAILED directo. Guarda proposta: checks de nível execution fora das famílias genéricas.
+- Fora de âmbito (não mexer): M36.4 inalcançável após falha, `supports_learning` ignora o gate, profundidade HIGH de `run` (M29), `claim:tool:*` casa DATA (M19 depende do CONFLICTING), estagnação -> FAILED.
+
+## 2026-09-25: patch M36.2+C4b+R1 aplicado (sem commit); E2E encontrou regressão UNKNOWN
+- Suite: 3348 passed / 0 failed (antes 3321 + 21 intencionais). Focados 98, regressões 900.
+- Invariantes implementados: `check:passos sem falha`, `check:self-review` e `claim:world:` só casam
+  prefixo explícito; `claim:validation:X` tem a mesma raiz que `check:X` e casa como ele.
+- E2E camada 1 (runtime real, decisões scriptadas, estado em /tmp): B5, 9b e "certo sem prova" → INCOMPLETE;
+  zip→tar e compensação por conteúdo → COMPLETED; world nunca entra em DATA.
+- REGRESSÃO: `evidence_from_claim` dá ok=None a valor UNKNOWN, e `independent_paths` conta ok=None
+  como caminho. O claim de diagnóstico "causa do passo N" (UNKNOWN, sem evidência) passou a ser
+  2.º caminho de DATA: VERIFIED com 2 caminhos (antes CONFLICTING porque ok=False). A tarefa continua
+  INCOMPLETE só por causa do bloqueio C4b. Decisão pendente do Érico.
+- Decisão (opção B): UNKNOWN com evidência real → ok=None; UNKNOWN sem evidência → ok=False por
+  compatibilidade (NÃO é "refutado"). `independent_paths` intocado; contar ok=None como caminho é tarefa M29 à parte.
+- Caso 9 após correcção: DATA CONFLICTING (cl2 False vs claim:answer), 1 caminho; INCOMPLETE com bloqueio C4b.
+  Teste: `TestUnknownNaoEhCaminho`. Suite 3350 passed.
+- Camada 2 (CLI + qwen3.6 local): B5 recuperou de facto (zipfile falha → tarfile no mesmo alvo) → COMPLETED
+  com conteúdo certo; NOTAS: o LLM escreveu NOTES.md → FAILED (entregável ausente), sem falha de execução.
+  O outcome de skill tentou PUT em Qdrant (`ai_skills`) com AI_MEMORY=0; recusado (Qdrant em baixo).
+- Cleanup pendente (rm recusado): /tmp/m362c4b, /tmp/m362b, /tmp/luna-m362-audit.oVLe, /tmp/m362e2e,
+  /tmp/r1probe.py, /tmp/r1neg.py, /tmp/razoes.py. Todos artefactos da auditoria M36.2/C4b.
+
+## DÍVIDA TÉCNICA: M36.2/M29, UNKNOWN sem evidência (aberta 2026-09-25)
+M36.2/M29 — UNKNOWN sem evidência continua representado como ok=False por compatibilidade histórica.
+Isto evita falsa evidência positiva mas permite falsa refutação/CONFLICTING. A semântica tri-state
+correcta deve ser tratada numa revisão dedicada de independent_paths/M29.
+- `UNKNOWN sem evidência` ≠ `refutado`. O False não é prova negativa.
+- Reprodução: caso 9 (`TestUnknownNaoEhCaminho`): "causa do passo 1" sem evidência → DATA CONFLICTING.
+- Opção A (independent_paths ignora ok=None) fica fora do patch M36.2.
+
+## ISSUE SEPARADA: persistência de skill com AI_MEMORY=0 (aberta 2026-09-25, não tratada)
+- Condições: `AI_MEMORY=0`, Qdrant indisponível, CLI real (B5, camada 2 M36.2).
+- A conclusão de skill tentou persistir em `ai_skills` (`PUT /collections/ai_skills`); o PUT foi recusado
+  (connection refused); não houve escrita. B5 completou correctamente na mesma.
+- Por investigar: se AI_MEMORY=0 deve inibir esta escrita. Não mexer no âmbito M36.2.
+
+## Evidência operacional M36.2 (camada 2, 2026-09-25)
+- CLI real + qwen3.6:35b-a3b local + tools reais: B5 com recuperação real (zipfile falha → gzip não recupera,
+  falta alvo nota.txt → tarfile recupera) → COMPLETED com conteúdo certo. Uma corrida não determinística:
+  demonstra que o caminho completo funciona, não dá cobertura universal.

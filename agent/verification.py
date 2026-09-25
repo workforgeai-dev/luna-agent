@@ -271,8 +271,14 @@ def _origin_root(origin: str) -> str:
     """Raiz de uma origem, para detectar dupla contagem da mesma fonte.
 
     `artifact:a1#frame:2` e `artifact:a1#ocr` têm a mesma raiz `artifact:a1`.
-    É a mesma regra de linhagem de M26, aplicada a evidência de verificação."""
-    return (origin or "").split("#", 1)[0]
+    É a mesma regra de linhagem de M26, aplicada a evidência de verificação.
+
+    M36.2: `claim:validation:X` é o re-wrap epistémico de `check:X` (ver
+    `claim_from_validation`) — a MESMA observação, logo a mesma raiz."""
+    origin = origin or ""
+    if origin.startswith(_REWRAP_VALIDACAO):
+        origin = "check:" + origin[len(_REWRAP_VALIDACAO):]
+    return origin.split("#", 1)[0]
 
 
 def independent_paths(evidence: list) -> int:
@@ -372,6 +378,11 @@ def evidence_from_world(entity: dict, attribute: str, expected: str, *,
     return ev.to_dict()
 
 
+# valores de claim que afirmam um resultado negativo: validação (`claim_from_validation`),
+# `verify_repair` e disponibilidade de máquina (`_register_machine_claims`)
+_VALOR_NEGATIVO = frozenset({"FAIL", "FALHOU", "DEGRADED", "UNAVAILABLE"})
+
+
 def evidence_from_claim(task, claim_id: str, *, origin: str = "",
                         now: Optional[float] = None) -> Optional[dict]:
     """Um claim epistémico como evidência. O estado vem de
@@ -392,10 +403,25 @@ def evidence_from_claim(task, claim_id: str, *, origin: str = "",
                      if e in st["evidence"]})
     origem = origin or (f"claim:{fontes[0]}" if fontes else f"claim:{claim_id}")
     metodo = "DETERMINISTIC" if avaliado["verified"] else "CROSS_SOURCE"
+    # M36.2: o estado epistémico diz se o claim está bem SUPORTADO, não se o
+    # que afirma é positivo. "UM790 está DEGRADED" pode ser um FACT e nunca é
+    # evidência de sucesso. Valores enumerados negativos -> False; UNKNOWN é
+    # ausência de observação -> None (nunca refuta nada); texto livre mantém-se.
+    # UNKNOWN SEM nenhuma evidência (ex.: "causa do passo N") fica False como
+    # antes do M36.2: `independent_paths` conta ok=None como caminho e o claim
+    # vazio passava a 2.º caminho de DATA. NÃO significa "refutado"; é
+    # compatibilidade com o contrato actual até à revisão M29 de ok=None.
+    valor = str(claim.get("value") or "").strip().upper()
+    if avaliado["status"] == "CONFLICTING" or valor in _VALOR_NEGATIVO:
+        ok = False
+    elif valor == "UNKNOWN":
+        ok = None if fontes else False
+    else:
+        ok = forte
     return Evidence(
         method=metodo, origin=origem,
         independence=independence_class(metodo, origin=origem),
-        ok=forte if avaliado["status"] != "CONFLICTING" else False,
+        ok=ok,
         detail=f"{claim['subject'][:80]} -> {avaliado['status']}",
         ref=claim_id, observed_at=_now(now), verifier="epistemic").to_dict()
 
@@ -735,9 +761,35 @@ def attainable_level(criterion: str) -> str:
 # e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
 _ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:")
 
+# M36.2: `claim:validation:X` é o re-wrap de `check:X` (`claim_from_validation`).
+# Só pode provar o que `check:X` prova: casa como o check original, nunca pela
+# família genérica `claim:` (senão contornava `_ORIGEM_EXACTA` e um pytest
+# provava "a fonte citada confirma o valor").
+_REWRAP_VALIDACAO = "claim:validation:"
+
+# Origens que só um prefixo que as nomeie explicitamente pode casar, nunca uma
+# família genérica (`claim:`, `check:`):
+#  - `claim:world:` é disponibilidade de uma máquina; não observa dados,
+#    cálculos nem fontes (M36.2, bug 1);
+#  - `check:passos sem falha` e `check:self-review` são nível execution: dizem
+#    que os passos correram, não observam dados. Casados pela família `check:`
+#    do domínio DATA, uma falha de execução virava refutação directa e FAILED
+#    (R1, contra M36.1: falha de execução não compensada é INCOMPLETE e é o
+#    `gate_completion` que a bloqueia).
+_SO_PREFIXO_EXPLICITO = ("claim:world:", "check:passos sem falha", "check:self-review")
+
 
 def _matches(evidence: dict, prefixos: list) -> bool:
     origem = evidence.get("origin", "")
+    if origem.startswith(_REWRAP_VALIDACAO):
+        base = "check:" + origem[len(_REWRAP_VALIDACAO):]
+        return _matches({**evidence, "origin": base}, prefixos)
+    explicita = next((x for x in _SO_PREFIXO_EXPLICITO
+                      if origem == x or origem.startswith(x if x.endswith(":") else x + "#")),
+                     None)
+    if explicita:
+        return any(origem.startswith(p) and p.startswith(explicita.rstrip(":"))
+                   for p in prefixos)
     especifica = origem.startswith(_ORIGEM_EXACTA)
     for p in prefixos:
         if p.startswith(_ORIGEM_EXACTA):
@@ -1630,6 +1682,47 @@ def _bloqueio(estado: str, razoes: list) -> dict:
             "reason": "; ".join(razoes)[:240]}
 
 
+def _falha_de_execucao_por_recuperar(task) -> bool:
+    chk = next((c for c in (getattr(task, "validation", None) or {}).get("checks", [])
+                if c.get("check") == "passos sem falha"), None)
+    return bool(chk) and chk.get("ok") is False
+
+
+def _compensada_por_conteudo(task, st) -> bool:
+    """C4b: uma falha de execução não recuperada só deixa concluir se o ESTADO
+    FINAL cumpre todas as obrigações declaradas por prova POSITIVA de conteúdo.
+
+    Prova de conteúdo é `check:conteudo:<alvo>#<regra>` e mais nada: existência
+    de entregável, recurso disponível, tool ok ou claims nunca compensam. Cada
+    obrigação tem de estar VERIFIED por essa origem EXACTA, com o `ref` (sha da
+    leitura) igual ao do check ok=True homónimo na `task.validation` actual —
+    é isso que garante que a prova é do estado final e não uma observação
+    anterior à falha. Todo o entregável declarado tem de ter pelo menos uma
+    obrigação: um entregável só provado por existência não compensa."""
+    from .executive import _PROVA_POR_REQUISITO, content_obligations, declared_deliverables
+    pedido = getattr(task, "request", "") or ""
+    obrigacoes = content_obligations(pedido)
+    if not obrigacoes or not st:
+        return False
+    alvos = {o["target"] for o in obrigacoes}
+    if any(d not in alvos for d in declared_deliverables(pedido)):
+        return False
+    refs = {c.get("check"): str(c.get("ref", ""))[:80]
+            for c in (getattr(task, "validation", None) or {}).get("checks", [])
+            if c.get("ok") is True and c.get("level") == "content"}
+    for o in obrigacoes:
+        nome = f"conteudo:{o['target']}#{o['rule']}"
+        criterio = _PROVA_POR_REQUISITO["content"].format(alvo=o["target"], regra=o["rule"])
+        r = (st.get("results") or {}).get(criterion_key(criterio))
+        if not r or r.get("status") != "VERIFIED" or is_stale(r, task=task)[0] \
+                or nome not in refs or not refs[nome]:
+            return False
+        if not any(e.get("origin") == f"check:{nome}" and e.get("ok") is True
+                   and e.get("ref") == refs[nome] for e in r.get("evidence", [])):
+            return False
+    return True
+
+
 def gate_completion(task) -> Optional[dict]:
     """M35: o que a verificação sustenta sobre os critérios RELEVANTES para
     decidir o estado terminal. Não é um segundo gate nem uma segunda
@@ -1714,7 +1807,7 @@ def gate_completion(task) -> Optional[dict]:
         # registada ao lado. COMPLETED é prova TOTAL: ausência de resultado é
         # ausência de prova.
         ag = _agregar_completion(relevantes)
-    # As quatro fontes de bloqueio que não vêm da agregação, por ordem de
+    # As fontes de bloqueio que não vêm da agregação, por ordem de
     # severidade (a de assess_uncertainty(): um conflito aberto pesa mais do
     # que uma lacuna). Todas só TIRAM: nenhuma promove estado nenhum, e FAILED
     # e CONFLICTING ficam como estão — uma refutação é informação mais forte do
@@ -1726,6 +1819,11 @@ def gate_completion(task) -> Optional[dict]:
         bloqueios.append(("UNCERTAIN", _razao_por_cobrir(por_cobrir)))
     if sem_resultado:
         bloqueios.append(("UNCERTAIN", _razao_sem_resultado(sem_resultado)))
+    # C4b: falha de execução não recuperada nem compensada por prova de
+    # conteúdo do estado final. UNCERTAIN, nunca FAILED: nada foi refutado.
+    if _falha_de_execucao_por_recuperar(task) and not _compensada_por_conteudo(task, st):
+        bloqueios.append(("UNCERTAIN", "falha de execução não recuperada e sem prova "
+                                       "de conteúdo que a compense"))
     if ag is None:
         if not bloqueios:
             return None
