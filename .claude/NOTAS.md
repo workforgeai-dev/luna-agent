@@ -1170,3 +1170,33 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
   `secret_checks` (snapshot `_secret_locations` antes do 1.º passo, só pedidos de auditoria com
   entregável) refuta o relatório que omite um ficheiro com credencial. qwen3.6 continua a omitir main.py
   → FAILED honesto, não COMPLETED falso.
+
+## 2026-09-26: fecho definitivo (invariantes novos)
+- Negação por compensar (`_negacao_por_compensar`, runtime): acção recusada e não compensada impede COMPLETED.
+- Requisito `documental` (executive): PERGUNTA com «segundo/de acordo com/conforme a documentação/os documentos»
+  declara um requisito sem molde de prova, logo UNPROVABLE e nunca COMPLETED. RAG nunca é prova (f-rag-conflict
+  saía COMPLETED com um dos dois valores contraditórios). Alvo fixo "documentação" no schema.
+- `_run` corre o shell num grupo próprio (`start_new_session`) e faz SIGKILL ao grupo no fim do passo (sucesso,
+  erro ou timeout). `cmd &` e `nohup … &` já não sobrevivem ao passo. Residual: `setsid` explícito e kill -9 ao
+  agente (precisaria de cgroup/systemd-run).
+- `_escapa(probe, workspace)`: o prefixo absoluto do PRÓPRIO workspace conta como `.` na classificação do `run`;
+  `..` a seguir continua a escapar; `/ws` vs `/wsx` distinguidos. `simulation.py` chama sem wd (conservador).
+- `_escapa` resolve o caminho (symlink `/ws/link_fora/x` continua a escapar). Caminho com expansão do shell
+  (`$`, `*?[{`, backtick, backslash) nunca é reescrito. O `cp a link_out/x` relativo é pré-existente (textual).
+- Requisito documental só quando o `?` fecha a MESMA frase (split `(?<=[.!?])\s+`, `config.ini?` não parte).
+- `_SECRET` prosa: com `:`/`=` conta sempre; com «é/is» o valor exige dígito, transição minúscula→maiúscula
+  ou 16+ caracteres. «If the password is incorrect» já não bloqueia o write_file. Perdas aceites: «senha é
+  palavrapasse» (curto, minúsculas).
+- «guarda isto» (`_explicit_store_candidate`) grava a DECLARAÇÃO do utilizador (pedido sem as frases-directiva,
+  todas), nunca `task.result`. Causa raiz do falso COMPLETED de f-mem-cross (2 em 4 corridas): o resumo do modelo
+  («prazo.txt criado com '45 dias'») era gravado como USER_STATED, o facto perdia-se, o planner procurava
+  `prazo.txt` e inventava um «padrão genérico» de 30. Depois do fix: 3/3 correctas num passo. Beco registado: um
+  gate de «número sem origem» daria falso INCOMPLETE em valores calculados (f-mem-tool); não implementado.
+- `tests/memory_governance_workloads.py` (script, fora do pytest) tem 3 falhas pré-existentes, iguais antes e
+  depois do fix.
+- `args_sha` sem salt: não material (state local 600, sha não persistido nos JSON de task). `_recupera` exige a
+  mesma tool: mantido (relaxar esconderia FAILED).
+- Infra do fecho: UM790 (192.168.1.199) inalcançável (ARP FAILED), bloqueio humano. Qdrant DESCARTÁVEL
+  `luna-closeout-qdrant` em 127.0.0.1:16333 (podman --rm, tmpfs), nunca o de produção. `cy4k:latest` falta no
+  Ollama: pedidos com «segurança» encaminham para SECURITY e falham por infra.
+- Testes que usam `pgrep -af "sleep 120"` (test_mcp 19b) falham se houver outro `sleep 120` na máquina.
