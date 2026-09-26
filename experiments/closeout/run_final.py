@@ -80,11 +80,12 @@ def main():
     # o Qdrant descartável sobrevive entre corridas: sem sufixo, a corrida N+1
     # recuperava os documentos ingeridos pela corrida N no mesmo projecto
     ap.add_argument("--suffix", default="")
+    ap.add_argument("--tasks", default="tasks_final.json")
     a = ap.parse_args()
     code, state, out = Path(a.code), Path(a.state), Path(a.out)
     harness.STATE = state
     out.mkdir(parents=True, exist_ok=True)
-    specs = json.loads((HERE / "tasks_final.json").read_text())
+    specs = json.loads((HERE / a.tasks).read_text())
     if a.only:
         want = set(a.only.split(","))
         specs = [s for s in specs if s["id"] in want]
