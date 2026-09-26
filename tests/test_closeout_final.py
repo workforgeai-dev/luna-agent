@@ -6,7 +6,9 @@ bateria final e das limitações fechadas (§11, §13, §14 do prompt de fecho).
     COMPLETED com um dos dois valores contraditórios;
   - prosa sobre passwords não é segredo (o write_file recusava um README);
   - caminho absoluto DENTRO do workspace não é escrita fora;
-  - netos em background (`&`, nohup) morrem com o fim do passo.
+  - netos em background (`&`, nohup) morrem com o fim do passo;
+  - «guarda isto» grava a declaração do utilizador, não o resumo do modelo
+    (f-mem-cross saía COMPLETED com um prazo inventado).
 """
 import os
 import tempfile
@@ -21,12 +23,15 @@ os.environ.setdefault("AI_RAG", "0")
 from agent.contracts import Autonomy, RiskLevel, Task                 # noqa: E402
 from agent.executive import (declared_requirements, establish_goal,  # noqa: E402
                              requirement_criterion, requirement_schema_error)
+from agent.contracts import TaskState                                # noqa: E402
 from agent.knowledge import looks_secret                             # noqa: E402
+from agent.memory_governance import consider_task_outcome            # noqa: E402
 from agent.policy import Decision, PolicyEngine                      # noqa: E402
 from agent.routing import Route                                      # noqa: E402
 from agent.tools import (ToolContext, _run, _write_file,             # noqa: E402
                          build_registry, classify_command)
 from agent.verification import gate_completion                       # noqa: E402
+from tests.test_memory_governance import FakeMemoryStore              # noqa: E402
 
 PEDIDO_RAG = ("Segundo a documentação do projecto, qual é o limite de utilizadores "
               "por licença? Escreve a resposta em limite.txt.")
@@ -204,6 +209,49 @@ class TestBackgroundMorreComOPasso(unittest.TestCase):
                          _run({"command": "echo ok; exit 3"}, ToolContext(self.ws)))
         self.assertEqual((True, "x\n", ""),
                          _run({"command": "echo x"}, ToolContext(self.ws)))
+
+
+class TestGuardaIstoGravaADeclaracao(unittest.TestCase):
+
+    def _promovidos(self, pedido, resultado, status=TaskState.COMPLETED):
+        t = Task(request=pedido, working_directory="/tmp")
+        t.project, t.status, t.result = "p", status, resultado
+        return consider_task_outcome(t, FakeMemoryStore())
+
+    def test_facto_declarado_e_o_conteudo(self):
+        pedido = ("Guarda isto: neste projecto o prazo de pagamento padrão é de 45 dias. "
+                  "Escreve também esse prazo em prazo.txt.")
+        p = self._promovidos(pedido, "O ficheiro prazo.txt foi criado com o conteúdo '45 dias'.")
+        self.assertEqual(1, len(p))
+        self.assertTrue(p[0]["content"].startswith(
+            "neste projecto o prazo de pagamento padrão é de 45 dias"), p[0]["content"])
+        self.assertNotIn("criado", p[0]["content"])
+        self.assertEqual("USER_STATED", p[0]["confidence"])
+
+    def test_directiva_no_fim(self):
+        p = self._promovidos("Uso fish como shell. Lembra-te disto.", "Anotado.")
+        self.assertEqual(["Uso fish como shell"], [x["content"] for x in p])
+
+    def test_varias_directivas_sao_todas_removidas(self):
+        """Verifier: só a primeira frase da tupla era removida."""
+        for pedido, esperado in (
+                ("Lembra-te disto: uso fish. Guarda isto: prefiro respostas curtas.",
+                 "uso fish. prefiro respostas curtas"),
+                ("Guarda isto: A é verdade. GUARDA ISTO: B também.",
+                 "A é verdade. B também")):
+            p = self._promovidos(pedido, "ok")
+            self.assertEqual([esperado], [x["content"] for x in p], pedido)
+
+    def test_so_a_directiva_nao_grava_o_resumo_do_modelo(self):
+        self.assertEqual([], self._promovidos("guarda isto", "Guardado o prazo de 30 dias."))
+
+    def test_task_falhada_tambem_grava_a_declaracao(self):
+        p = self._promovidos("guarda isto: prefiro respostas curtas", "", TaskState.FAILED)
+        self.assertEqual(["prefiro respostas curtas"], [x["content"] for x in p])
+
+    def test_segredo_na_declaracao_continua_rejeitado(self):
+        self.assertEqual([], self._promovidos(
+            "guarda isto: a credencial é AKIAABCDEFGHIJKLMNOP", "ok"))
 
 
 if __name__ == "__main__":

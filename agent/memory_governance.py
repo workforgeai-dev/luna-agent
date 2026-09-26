@@ -26,6 +26,7 @@ manualmente via `ai memory add`)."""
 from __future__ import annotations
 
 import difflib
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -79,6 +80,8 @@ _PROJECT_ONLY_PHRASES = ("só para este projeto", "so para este projeto", "apena
 _TEMPORARY_PHRASES = ("isto é temporário", "isto e temporario", "só para esta tarefa",
                       "so para esta tarefa", "não precisa de ficar guardado", "nao precisa de ficar guardado")
 _EXPLICIT_STORE_PHRASES = ("guarda isto", "lembra-te disto", "memoriza isto", "grava isto na memória")
+_DIRECTIVA_EXPLICITA = re.compile(
+    "(?:" + "|".join(map(re.escape, _EXPLICIT_STORE_PHRASES)) + r")\s*[:;,.-]?\s*", re.I)
 
 
 def interpret_memory_directive(text: str) -> Optional[str]:
@@ -463,13 +466,18 @@ def _explicit_store_candidate(task) -> Optional[MemoryCandidate]:
     gate epistémico (Fase 4) é ultrapassado. Chamado tanto no ramo COMPLETED
     como no ramo FAILED de consider_task_outcome() (achado do `verifier`: a
     1ª versão só chamava isto em COMPLETED, perdendo silenciosamente um
-    'guarda isto' numa task que acaba por falhar)."""
+    'guarda isto' numa task que acaba por falhar).
+
+    O conteúdo é a DECLARAÇÃO do utilizador (o pedido sem a frase-directiva),
+    nunca o `task.result`: o resumo do modelo gravado como USER_STATED perdia
+    o facto («o prazo é 45 dias» virava «prazo.txt criado com '45 dias'») e
+    rotulava texto do modelo como dito pelo utilizador (closeout f-mem-cross)."""
     project_id = getattr(task, "project", "") or ""
-    result = (task.result or "").strip()
-    if not project_id or not result:
+    declaracao = _DIRECTIVA_EXPLICITA.sub("", task.request or "").strip(" \t\n:;,.-")
+    if not project_id or not declaracao:
         return None
     return MemoryCandidate(
-        content=result, project_id=project_id, subject=task.request,
+        content=declaracao, project_id=project_id, subject=task.request,
         type="FACT", source="system", confidence="USER_STATED",
         rationale="utilizador pediu explicitamente para guardar (Fase 23)")
 
