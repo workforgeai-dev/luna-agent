@@ -179,6 +179,20 @@ def start_claude(prompt: str, *, name: str, phase: str) -> str:
     return parse_session_id(p.stdout)
 
 
+def verify_done(verify_cmd: str | None) -> dict[str, Any]:
+    """O checkpoint DONE é escrito pelo próprio worker: sem comando de
+    verificação independente, DONE é só a afirmação dele e fica marcado assim."""
+    if not verify_cmd:
+        return {"verified": False, "reason": "sem --verify: DONE é a declaração do worker"}
+    try:
+        p = subprocess.run(verify_cmd, shell=True, cwd=REPO, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return {"verified": False, "cmd": verify_cmd, "reason": "timeout"}
+    return {"verified": p.returncode == 0, "cmd": verify_cmd, "exit": p.returncode,
+            "tail": clean_log(p.stdout)[-2000:]}
+
+
 def stop_claude(session_id: str) -> None:
     subprocess.run(["claude", "stop", session_id], cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
 
@@ -195,7 +209,8 @@ def assert_single_active_session(allowed: str | None = None) -> None:
         raise RuntimeError("another active Claude session is already using this repository: " + ", ".join(others))
 
 
-def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds: int, max_restarts: int) -> int:
+def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds: int, max_restarts: int,
+                   verify: str | None = None) -> int:
     lock = acquire_lock()
     try:
         state = load_state(phase) if (STATE_DIR / f"{phase}.json").exists() else None
@@ -240,12 +255,14 @@ def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds:
             done_cp = read_checkpoint(phase, "done")
             fail_cp = read_checkpoint(phase, "failed")
             if done_cp is not None:
-                state["status"] = "DONE"
+                stop_claude(sid)
+                verification = verify_done(verify)
+                state["status"] = "DONE" if verification["verified"] or not verify else "VERIFY_FAILED"
                 state["finished_at"] = ts
                 state["completion_checkpoint"] = done_cp
+                state["verification"] = verification
                 save_state(state)
-                stop_claude(sid)
-                return 0
+                return 0 if state["status"] == "DONE" else 2
             if fail_cp is not None:
                 state["status"] = "FAILED"
                 state["finished_at"] = ts
@@ -371,13 +388,14 @@ def main() -> int:
     run.add_argument("--idle-seconds", type=int, default=300)
     run.add_argument("--stall-seconds", type=int, default=600)
     run.add_argument("--max-restarts", type=int, default=2)
+    run.add_argument("--verify", help="comando shell (cwd=repo) que tem de sair 0 para o DONE do worker ser aceite")
     st = sub.add_parser("status")
     st.add_argument("phase", nargs="?")
     args = ap.parse_args()
     if args.cmd == "status":
         return cmd_status(args.phase)
     prompt = Path(args.prompt_file).read_text(encoding="utf-8")
-    return supervisor_run(args.phase, prompt, idle_seconds=args.idle_seconds, stall_seconds=args.stall_seconds, max_restarts=args.max_restarts)
+    return supervisor_run(args.phase, prompt, idle_seconds=args.idle_seconds, stall_seconds=args.stall_seconds, max_restarts=args.max_restarts, verify=args.verify)
 
 
 if __name__ == "__main__":

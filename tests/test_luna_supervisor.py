@@ -94,3 +94,41 @@ def test_lock_follows_state_dir(tmp_path, monkeypatch):
         assert Path(fh.name) == tmp_path / "supervisor.lock"
     finally:
         fh.close()
+
+
+def _done_imediato(tmp_path, monkeypatch, phase):
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(mod, "start_claude", lambda prompt, *, name, phase: "sid")
+    monkeypatch.setattr(mod, "agents", lambda: [])
+    monkeypatch.setattr(mod, "find_agent", lambda sid: {"id": "sid", "pid": None, "status": "busy"})
+    monkeypatch.setattr(mod, "read_checkpoint",
+                        lambda p, kind="done": {"phase": phase, "status": "DONE"} if kind == "done" else None)
+    monkeypatch.setattr(mod, "run_cmd", lambda argv, timeout=15.0: type("P", (), {"stdout": ""})())
+    monkeypatch.setattr(mod, "git_fingerprint", lambda: "git")
+    monkeypatch.setattr(mod, "stop_claude", lambda sid: None)
+
+
+def test_done_sem_verify_fica_marcado_como_declaracao_do_worker(tmp_path, monkeypatch):
+    _done_imediato(tmp_path, monkeypatch, "pv0")
+    assert mod.supervisor_run("pv0", "t", idle_seconds=1, stall_seconds=1, max_restarts=0) == 0
+    state = mod.load_state("pv0")
+    assert state["status"] == "DONE"
+    assert state["verification"]["verified"] is False
+
+
+def test_done_do_worker_com_verify_a_falhar_nao_e_done(tmp_path, monkeypatch):
+    _done_imediato(tmp_path, monkeypatch, "pv1")
+    assert mod.supervisor_run("pv1", "t", idle_seconds=1, stall_seconds=1, max_restarts=0,
+                              verify="exit 3") == 2
+    state = mod.load_state("pv1")
+    assert state["status"] == "VERIFY_FAILED"
+    assert state["verification"] == {"verified": False, "cmd": "exit 3", "exit": 3, "tail": ""}
+
+
+def test_done_do_worker_com_verify_a_passar_e_done(tmp_path, monkeypatch):
+    _done_imediato(tmp_path, monkeypatch, "pv2")
+    assert mod.supervisor_run("pv2", "t", idle_seconds=1, stall_seconds=1, max_restarts=0,
+                              verify="true") == 0
+    state = mod.load_state("pv2")
+    assert state["status"] == "DONE"
+    assert state["verification"]["verified"] is True
