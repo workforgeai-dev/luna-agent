@@ -229,6 +229,10 @@ def validate(task, working_directory: Path) -> Validation:
     v.checks.extend(conteudo)
     v.limitations.extend(limites)
 
+    dados, dados_lim = data_checks(task, working_directory)
+    v.checks.extend(dados)
+    v.limitations.extend(dados_lim)
+
     # B3: RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
     # (importlib), nunca pela palavra do agente (M36.2). Só emite prova
@@ -360,8 +364,57 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     return checks, limitacoes
 
 
+def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """M36.2 DATA: checks de VALOR para as obrigações decidíveis do pedido.
+
+    Mesmo contrato de `content_checks`: a especificação (fonte, operação,
+    coluna) vem do pedido, o valor esperado é calculado sobre os bytes da fonte
+    (`ref` = sha256 da leitura) e só a comparação usa a resposta final. Um check
+    por (fonte, operação, coluna), `dados:<fonte>#<op>:<coluna>`: regras sobre
+    a mesma fonte partilham a raiz. Sem veredicto -> limitação, nunca check."""
+    from .executive import data_obligations, data_rule_result, data_value, data_value_requested
+    ctx = getattr(task, "context", None)
+    forced = (ctx.get("forced_cap") or "") if isinstance(ctx, dict) else ""
+    pedido = getattr(task, "request", "") or ""
+    if not data_value_requested(pedido, forced=forced):
+        return [], []
+    obrigacoes = data_obligations(pedido)
+    if not obrigacoes:
+        return [], ["valor de dados pedido sem especificação decidível "
+                    "(fonte, operação, coluna): não verificado"]
+    raiz = working_directory.resolve()
+    lidos: dict[str, tuple[str, str, str]] = {}
+    for ob in obrigacoes:
+        if ob["source"] not in lidos:
+            lidos[ob["source"]] = _content_source(working_directory / ob["source"], raiz)
+    esperados = []
+    for ob in obrigacoes:
+        texto, _, motivo = lidos[ob["source"]]
+        esperados.append(None if motivo else data_value(ob["op"], ob["column"], texto)[0])
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    resposta = getattr(task, "result", "") or ""
+    for i, ob in enumerate(obrigacoes):
+        src, regra = ob["source"], f"{ob['op']}:{ob['column']}"
+        texto, sha, motivo = lidos[src]
+        if motivo:
+            limite = f"dados de {src} não verificados: {motivo}"
+            if limite not in limitacoes:
+                limitacoes.append(limite)
+            continue
+        outros = [e for j, e in enumerate(esperados) if j != i and e is not None]
+        ok, detalhe, _ = data_rule_result(ob["op"], ob["column"], texto, resposta,
+                                          ignorar=[pedido, *outros])
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {detalhe}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content",
+                       "ok": ok, "ref": sha, "detail": f"{src} [{regra}]: {detalhe}"})
+    return checks, limitacoes
+
+
 # ---------------------------------------------------------------------------
-# B3 — prova de existência de RECURSO EXTERNO (probe do sistema, não do agente)
+# B3— prova de existência de RECURSO EXTERNO (probe do sistema, não do agente)
 # ---------------------------------------------------------------------------
 def _spec_locations(spec, raiz: Path) -> tuple[bool, bool]:
     """(tem_caminho_dentro, tem_caminho_fora) do workspace, para um ModuleSpec.

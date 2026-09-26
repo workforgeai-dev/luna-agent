@@ -305,6 +305,35 @@ def shares_origin(a: dict, b: dict) -> bool:
         and bool(_origin_root(a.get("origin", "")))
 
 
+def _compara_com_resposta(e: dict) -> bool:
+    """M36.2 DATA: esta observação é, sozinha, o caminho independente que HIGH
+    exige? Só `check:dados:*` (produzido por `validation.data_checks`): recalcula
+    o valor pedido a partir da fonte, sem passar pela resposta, e compara-o
+    deterministicamente com a resposta final. Os dois caminhos (o do agente e o
+    do verificador) estão na mesma observação; contá-la como duas raízes seria
+    duplicar a fonte, por isso `independent_paths` continua a dar 1."""
+    return (_origin_root(e.get("origin", "")).startswith("check:dados:")
+            and e.get("method") == "DETERMINISTIC"
+            and _IND_RANK.get(e.get("independence", "NONE"), 0) >= _INDEPENDENT_FROM)
+
+
+def _cobre_obrigacoes_de_dados(task, positivos: list) -> bool:
+    """Todas as obrigações DATA do PEDIDO têm uma comparação positiva? Uma
+    obrigação por decidir (ex.: a segunda fonte) impede a raiz única de cumprir
+    HIGH; e um check sem obrigação no pedido não se auto-legitima."""
+    from .executive import data_obligations
+    pedidas = {f"check:dados:{o['source']}#{o['op']}:{o['column']}"
+               for o in data_obligations(getattr(task, "request", "") or "")}
+    vistas = set()
+    for e in positivos:
+        if _compara_com_resposta(e):
+            o = e.get("origin", "")
+            if o.startswith(_REWRAP_VALIDACAO):
+                o = "check:" + o[len(_REWRAP_VALIDACAO):]
+            vistas.add(o)
+    return bool(pedidas) and pedidas <= vistas
+
+
 # ---------------------------------------------------------------------------
 # Construção de evidência — a partir do que já existe
 # ---------------------------------------------------------------------------
@@ -602,8 +631,13 @@ _CRITERION_HINTS = (
      ("check:media", "check:decode"), ()),
     (re.compile(r"\bservi[çc]o|\bporta\b|\bactivo|\bativo|\bdispon[íi]vel|\ba correr", re.I),
      ("world:",), ()),
+    # M36.2 DATA: prova um valor de dados só uma observação DESSE valor. As
+    # famílias genéricas `check:`/`claim:` casavam a própria resposta
+    # (`claim:answer:`), passos que só correram (`claim:tool:`), diagnósticos
+    # e checks que não lêem o valor (pytest). A família é reservada: produz-na
+    # só `validation.data_checks`, e sem ela o critério fica por provar.
     (re.compile(r"\bdados\b|\bc[áa]lculo|\bvalida[çc][ãa]o|\btotal|\bcontagem", re.I),
-     ("check:", "claim:"), ()),
+     ("check:dados:",), ()),
 )
 
 
@@ -1138,11 +1172,14 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         atinge = _LEVEL_RANK[v.level] >= _LEVEL_RANK[minimo]
         precisa_ind = (depth in _DEPTH_NEEDS_INDEPENDENCE
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
-        if atinge and (not precisa_ind or v.independent):
+        comparada = precisa_ind and _cobre_obrigacoes_de_dados(task, positivos)
+        if atinge and (not precisa_ind or v.independent or comparada):
             v.status = "VERIFIED"
             v.reason = f"{len(positivos)} evidência(s), nível {v.level}"
             if _LEVEL_RANK[tecto] < _LEVEL_RANK[_DEPTH_MIN_LEVEL[depth]]:
                 v.reason += f" (tecto do critério: {tecto})"
+            if precisa_ind and not v.independent:
+                v.reason += "; 1 raiz: recálculo da fonte comparado com a resposta"
         else:
             v.status = "PARTIAL"
             falta = [] if atinge else [f"nível {minimo}"]
@@ -1577,6 +1614,17 @@ def required_criteria(task) -> list[str]:
         c = requirement_criterion(r) if isinstance(r, dict) else ""
         if c and c not in out:
             out.append(c)
+    # M36.2 DATA: o valor pedido é a obrigação. Sem prova dele, a task não
+    # conclui; "correu", "o ficheiro existe" ou a própria resposta não chegam.
+    # M36.2 DATA: um pedido DATA que pede um VALOR exige o critério DATA. Como
+    # os requisitos acima, deriva-se do pedido (e do domínio forçado), não do
+    # `success_criteria` persistido: apagá-lo não apaga a obrigação.
+    from .executive import _SUCCESS_CRITERIA_BY_DOMAIN, data_value_requested
+    forced = (ctx.get("forced_cap") or "") if isinstance(ctx, dict) else ""
+    if data_value_requested(getattr(task, "request", "") or "", forced=forced):
+        for c in _SUCCESS_CRITERIA_BY_DOMAIN["DATA"]:
+            if c not in out:
+                out.append(c)
     return out
 
 

@@ -111,8 +111,10 @@ class TestAlternativeToolReachableThroughRealLoop(_Base):
             # introduzida aqui: não se toca na semântica de M29 nesta missão.
             # O que este teste existe para provar — que ALTERNATIVE_TOOL é
             # alcançável pelo loop real — continua verificado abaixo.
-            self.assertEqual(task.status, TaskState.INCOMPLETE)
-            self.assertNotEqual(task.status, TaskState.COMPLETED)
+            # M36.2 DATA: `claim:tool:*` deixou de ser evidência de dados, logo
+            # o falso conflito desaparece. "lê os dados" não pede um valor, a
+            # falha foi reparada: COMPLETED.
+            self.assertEqual(task.status, TaskState.COMPLETED)
             self.assertEqual(len(task.steps), 2)
             self.assertEqual(task.steps[0].tool, "doc_read")
             self.assertEqual(task.steps[0].status, StepStatus.FAILED)

@@ -161,10 +161,12 @@ class TestBug2ValorDaClaim(unittest.TestCase):
     def test_p6b_refutacao_nao_e_diluida_em_conflito_pelo_proprio_rewrap(self):
         # sem o re-wrap o critério sai FAILED; o re-wrap (ok=True) da MESMA
         # observação falhada não pode transformá-lo em CONFLICTING.
+        # M36.2 DATA: com um check que observa dados (`dados:*`); pytest já
+        # não prova nem refuta o critério DATA.
         t = _task(world=False)
-        so_check = _vc(t, DATA, [_ev_check("pytest", False)])
+        so_check = _vc(t, DATA, [_ev_check("dados:soma", False)])
         self.assertEqual("FAILED", so_check["status"], _resumo(so_check))
-        r = _vc(t, DATA, _rewrap(t, _check("pytest", False)))
+        r = _vc(t, DATA, _rewrap(t, _check("dados:soma", False)))
         self.assertEqual("FAILED", r["status"], _resumo(r))
 
 

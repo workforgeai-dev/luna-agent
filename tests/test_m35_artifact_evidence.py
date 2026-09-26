@@ -178,9 +178,11 @@ class TestEvidenciaDeEntregavelNaoContaminaOutrosCriterios(unittest.TestCase):
         self.assertNotEqual("VERIFIED", r["status"])
 
     def test_origens_realmente_distintas_continuam_a_verificar_em_alta(self):
-        """Controlo do teste anterior: se este falhar, fechou-se demais."""
+        """Controlo do teste anterior: se este falhar, fechou-se demais.
+        M36.2 DATA: a segunda raiz é uma observação de dados (`check:dados:`);
+        `check:pytest` não observa dados e deixou de ser admissível aqui."""
         crit = "o relatório de validação de dados foi escrito"
-        ev = [_chk("pytest", detalhe="7 passed"),
+        ev = [_chk("dados:validacao", detalhe="7 linhas validadas"),
               Evidence(method="STRUCTURAL", origin="artifact:a7",
                        independence="SEPARATE", ok=True).to_dict()]
         r = verify_criterion(_task(), crit, ev, depth="HIGH")

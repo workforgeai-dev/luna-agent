@@ -207,9 +207,10 @@ class TestSemanticaExistentePreservada(_Base):
 class TestLimitacaoM35ConteudoNaoVerificado(_Base):
     """Parte 3. A LIMITAÇÃO M35 é deliberadamente fixada aqui: sem regra de
     conteúdo declarada, a existência do ficheiro é tudo o que o gate prova.
-    O teste `limitacao_*` documenta o estado actual (total errado conclui) e
-    deve ser invertido SÓ quando existir verificação de conteúdo numérico,
-    nunca como efeito colateral do patch de proveniência/completion."""
+    M36.2 DATA (S5) inverteu o teste `limitacao_*` por decisão explícita, não
+    como efeito colateral: um pedido que pede um valor calculado exige prova
+    desse valor, e sem ela a task fica INCOMPLETE. O entregável continua
+    VERIFIED por existência; o que deixou de chegar é só isso."""
 
     PEDIDO = "Soma a coluna preco de itens.csv e escreve apenas o total em total.txt."
     CSV = {"itens.csv": b"item,preco\ncaneta,12\nlivro,30\ncaderno,8\n"}
@@ -225,12 +226,12 @@ class TestLimitacaoM35ConteudoNaoVerificado(_Base):
                                    depth="MODERATE")
         self.assertNotEqual("VERIFIED", r["status"], r["reason"])
 
-    def test_limitacao_m35_total_errado_conclui_por_existencia(self):
+    def test_limitacao_m35_total_errado_nao_conclui_por_existencia(self):
         t = self.corre(self.PEDIDO, [_escreve("total.txt", "999\n")], self.CSV)
         res = {r["criterion"]: r["status"]
                for r in t.context["verification"]["results"].values()}
         self.assertEqual("VERIFIED", res.get("entregável total.txt existe"), self.resumo(t))
-        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+        self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
 
     def test_criterio_de_calculo_nao_fica_verified_com_total_errado(self):
         # FALHA hoje (bugs 1 e 3): o critério DATA fica VERIFIED com 6

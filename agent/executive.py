@@ -919,6 +919,249 @@ def content_obligations(texto: str) -> list[dict]:
     return out
 
 
+# M36.2 DATA — a obrigação de VALOR e a sua prova. Mesmo contrato de
+# `content_obligations`/`content_rule_result`: a obrigação vem do PEDIDO, a
+# evidência vem do disco, e o veredicto é tri-estado. O que o agente afirma ou
+# executou (a resposta, uma query, um `run`) nunca entra no cálculo.
+_PEDE_VALOR_DE_DADOS = re.compile(
+    r"\b(?:soma|somas|somar|somat[óo]rio|total|sum|m[ée]dia|mediana|average|mean|median|"
+    r"m[áa]xim[oa]|maior|max|maximum|highest|largest|m[íi]nim[oa]|menor|min|minimum|"
+    r"lowest|smallest|contagem|count|quant[oa]s|how\s+many|percentagem|percentage|"
+    r"c[áa]lcul\w*|calculat\w*)\b", re.I)
+_OPERACOES_DE_DADOS = {
+    "soma": r"somat[óo]rio|somar|soma|total|sum",
+    "media": r"m[ée]dia|average|mean",
+    "max": r"m[áa]ximo|maximum|maior|max|highest|largest",
+    "min": r"m[íi]nimo|minimum|menor|min|lowest|smallest",
+}
+# Forma estreita de propósito: operação, coluna (uma palavra) e fonte csv/tsv
+# seguidas, e a oração termina na fonte. Tudo o resto fica sem especificação,
+# que dá limitação, nunca um valor esperado calculado sobre a tabela errada.
+_OPERACAO_DE_DADOS = re.compile(
+    r"\b(?P<op>" + "|".join(f"(?P<{k}>{v})" for k, v in _OPERACOES_DE_DADOS.items()) + r")\s+"
+    r"(?:(?:d[aeo]s?|a|o|as|os|the|of)\s+)*"
+    r"(?:(?:coluna|campo|column|field)\s+)?"
+    r"(?P<col>[^\W\d_][\w\-]*)"
+    r"(?:\s+(?:coluna|column|field))?"
+    r"\s+(?:em|de|d[aeo]s?|n[aeo]s?|in|of|from)\s+"
+    r"(?:(?:o|a|the|ficheiro|file|tabela|table)\s+)*"
+    r"(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)", re.I)
+_FIM_DE_ORACAO = re.compile(r"\s*(?:$|[.;:,!?]|(?:e|and)\b)", re.I)
+# Filtros, agrupamentos e restrições em qualquer ponto do pedido: o valor pedido
+# deixa de ser a operação sobre a coluna inteira.
+_FILTRO_DE_DADOS = re.compile(
+    r"\b(?:onde|where|cuj[oa]s?|whose|quando|when|acima|abaixo|superior(?:es)?|"
+    r"inferior(?:es)?|entre|between|cada|each|per|por\s+(?:m[êe]s|ano|dia|cliente|"
+    r"categoria|grupo|tipo)|agrup\w*|group\w*|filtr\w*|exclu\w*|excepto|exceto|except|"
+    r"apenas|s[óo]|somente|only|categoria|category|distint\w*|unique|[úu]nic\w*|top)\b|[<>=]",
+    re.I)
+# "apenas/só/only" sobre a FORMA da resposta ("responde apenas com", "escreve só
+# o total") não filtra dados; retira-se antes de procurar filtros. Qualquer
+# outro "apenas" continua a anular a especificação.
+_FORMA_DA_RESPOSTA = re.compile(
+    r"\b(?:responde|responder|escreve|escrever|diz|dizer|devolve|devolver|mostra|"
+    r"mostrar|imprime|imprimir|indica|reply|answer|respond|write|print|return|output|"
+    r"show|give)\s+(?:(?:com|with|me)\s+)?(?:apenas|s[óo]|somente|only)\b|"
+    r"\b(?:apenas|s[óo]|somente|only)\s+(?:(?:com|with)\s+)?(?:o|a|the)\s+(?:total|valor|"
+    r"resultado|n[úu]mero|resposta|result|value|number|answer)\b|"
+    r"\b(?:um|uma|a\s+single)\s+(?:[úu]nic[oa]\s+|s[óo]\s+)?(?:n[úu]mero|valor|resultado|"
+    r"number|value)\b", re.I)
+# "apenas/só/somente/only" colado a "a coluna X" restringe à coluna INTEIRA:
+# é a própria especificação, não um filtro de linhas. Retira-se antes do
+# filtro e da extracção; noutra posição continua a anular.
+_ESCOPO_DE_COLUNA = re.compile(
+    r"\b(?:apenas|s[óo]|somente|only)\s+(?=(?:(?:a|o|the)\s+)?(?:coluna|campo|column|field)\s)",
+    re.I)
+# Segunda forma estreita, só para a soma: "o total de <fonte>, somando a coluna
+# <col>". O substantivo e o gerúndio têm de ser a MESMA operação.
+_TOTAL_POR_GERUNDIO = re.compile(
+    r"\b(?:total|soma|somat[óo]rio|sum)\s+(?:d[aeo]s?|of)\s+"
+    r"(?:(?:o|a|the|ficheiro|file|tabela|table)\s+)*"
+    r"(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)\s*,?\s+"
+    r"(?:somando|summing)\s+(?:(?:a|o|the)\s+)?(?:(?:coluna|campo|column|field)\s+)?"
+    r"(?P<col>[^\W\d_][\w\-]*)", re.I)
+
+
+def data_value_requested(texto: str, *, forced: str = "") -> bool:
+    """O pedido exige um VALOR de dados? Autoridade: o pedido (e o domínio
+    forçado, que é a mesma chave que o runtime usa para o encaminhar), nunca o
+    critério persistido no checkpoint."""
+    from .routing import route
+    return (route(texto, forced=forced).intent == "DATA"
+            and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
+
+
+def data_obligations(texto: str) -> list[dict]:
+    """As obrigações de valor DECIDÍVEIS do pedido: fonte + operação + coluna.
+
+    [] quando o pedido não as declara na forma estreita, quando tem filtros, ou
+    quando a fonte é um ficheiro que o próprio pedido manda criar (o que o
+    agente escreve não é observação independente)."""
+    texto = _ESCOPO_DE_COLUNA.sub("", texto)
+    if _FILTRO_DE_DADOS.search(_FORMA_DA_RESPOSTA.sub(" ", texto)):
+        return []
+    entregaveis = set(declared_deliverables(texto))
+    out, vistos = [], set()
+    for m in [*_OPERACAO_DE_DADOS.finditer(texto), *_TOTAL_POR_GERUNDIO.finditer(texto)]:
+        if not _FIM_DE_ORACAO.match(texto, m.end()):
+            continue
+        src = m.group("src")
+        if ".." in src.split("/") or src in entregaveis:
+            continue
+        op = ("soma" if m.re is _TOTAL_POR_GERUNDIO
+              else next(k for k in _OPERACOES_DE_DADOS if m.group(k)))
+        chave = (src, op, m.group("col"))
+        if chave not in vistos:
+            vistos.add(chave)
+            out.append({"source": src, "op": op, "column": m.group("col"),
+                        "text": m.group(0)})
+    return out
+
+
+# Números. Separadores: com `.` e `,` juntos, o último é o decimal e o outro
+# agrupa milhares de 3 em 3; com um só separador, uma ocorrência seguida de
+# exactamente 3 dígitos é ambígua (1.234 = mil duzentos ou um vírgula dois),
+# qualquer outra é decimal; várias ocorrências são milhares. Dígitos colados a
+# letras (vendas2024, q3) não são números. `%` não é comparável com nenhuma
+# operação suportada. Ambíguo -> None, nunca uma equivalência escolhida.
+_NUMERO_NO_TEXTO = re.compile(r"(?<![\w.,])[-−]?\d(?:[\d.,]*\d)?(?:\s?%)?(?!\w)")
+
+
+def _numero(token: str):
+    """Decimal, ou None quando a escrita é ambígua."""
+    from decimal import Decimal, InvalidOperation
+    s = token.replace("−", "-")
+    neg = s.startswith("-")
+    s = s.lstrip("-")
+    tem_p, tem_v = "." in s, "," in s
+    if tem_p and tem_v:
+        dec = "." if s.rfind(".") > s.rfind(",") else ","
+        inteira, _, frac = s.rpartition(dec)
+        grupos = inteira.split("," if dec == "." else ".")
+        if dec in inteira or not (1 <= len(grupos[0]) <= 3
+                                  and all(len(g) == 3 for g in grupos[1:])):
+            return None
+        s = "".join(grupos) + "." + frac
+    elif tem_p or tem_v:
+        partes = s.split("." if tem_p else ",")
+        if len(partes) == 2:
+            if len(partes[1]) == 3:
+                return None
+            s = partes[0] + "." + partes[1]
+        elif 1 <= len(partes[0]) <= 3 and all(len(g) == 3 for g in partes[1:]):
+            s = "".join(partes)
+        else:
+            return None
+    try:
+        return Decimal(("-" if neg else "") + s)
+    except InvalidOperation:
+        return None
+
+
+def _sem_acentos(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", s)
+                   if not unicodedata.combining(c)).strip().lower()
+
+
+def data_value(op: str, coluna: str, fonte: str):
+    """`(valor, detalhe)` da operação sobre a coluna, lida da fonte csv/tsv com o
+    mesmo parse de `modality.observations_from_data`. valor None: indecidível
+    (coluna ausente ou ambígua, célula vazia, não numérica ou ambígua)."""
+    import csv
+    import io
+    from decimal import Decimal
+    if op not in _OPERACOES_DE_DADOS:
+        raise ValueError(f"operação de dados desconhecida: {op!r}")
+    try:
+        dialecto = csv.Sniffer().sniff(fonte[:4096]) if fonte.strip() else csv.excel
+        linhas = list(csv.reader(io.StringIO(fonte, newline=""), dialecto))
+    except csv.Error as e:
+        return None, f"leitura tabular falhou: {e}"
+    if len(linhas) < 2:
+        return None, "sem registos"
+    cab = [_sem_acentos(h) for h in linhas[0]]
+    alvo = _sem_acentos(coluna)
+    idx = [i for i, h in enumerate(cab) if h == alvo]
+    if not idx:
+        # plural simples ("preços" -> preco); só com correspondência única
+        idx = [i for i, h in enumerate(cab) if h.rstrip("s") == alvo.rstrip("s")]
+    if len(idx) != 1:
+        return None, f"coluna {coluna!r} {'ambígua' if idx else 'ausente'} em {linhas[0]}"
+    valores = []
+    for n, linha in enumerate(linhas[1:], 2):
+        cel = linha[idx[0]].strip() if idx[0] < len(linha) else ""
+        m = _NUMERO_NO_TEXTO.fullmatch(cel)
+        v = _numero(cel) if m and not cel.endswith("%") else None
+        if v is None:
+            return None, f"linha {n}: valor {cel!r} vazio, não numérico ou ambíguo"
+        valores.append(v)
+    if op == "soma":
+        valor = sum(valores, Decimal(0))
+    elif op == "media":
+        valor = sum(valores, Decimal(0)) / len(valores)
+    else:
+        valor = max(valores) if op == "max" else min(valores)
+    return valor, f"{op}({coluna}) = {valor.normalize():f} em {len(valores)} registo(s)"
+
+
+def data_rule_result(op: str, coluna: str, fonte: str, resposta: str, *,
+                     ignorar=()) -> tuple:
+    """`(veredicto, detalhe, esperado)`. Veredicto tri-estado, como em
+    `content_rule_result`: True a resposta afirma o valor calculado e nenhum
+    outro; False afirma valores e nenhum é o calculado nem um arredondamento
+    dele; None não se decide (fonte indecidível, resposta sem número, número
+    ambíguo, percentagem, arredondamento duvidoso, ou valor certo ao lado de
+    outro candidato: "60 ou 75" nunca prova 60).
+
+    Arredondamento: um número com d casas decimais casa se for o valor
+    calculado arredondado a d casas (half-up ou half-even). A menos de uma
+    unidade da última casa sem ser arredondamento correcto (16.6 para 16.667)
+    é None: pode ser truncagem. `ignorar` são números que a resposta pode
+    repetir sem serem candidatos: os do próprio pedido e os valores das outras
+    obrigações da mesma task (texto ou Decimal)."""
+    from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
+    esperado, detalhe = data_value(op, coluna, fonte)
+    if esperado is None:
+        return None, detalhe, None
+    ignorados = set()
+    for i in ignorar:
+        if isinstance(i, Decimal):
+            ignorados.add(i)
+            continue
+        for t in _NUMERO_NO_TEXTO.findall(str(i)):
+            v = None if t.endswith("%") else _numero(t)
+            if v is not None:
+                ignorados.add(v)
+    candidatos = []
+    for t in _NUMERO_NO_TEXTO.findall(resposta or ""):
+        if t.endswith("%"):
+            return None, f"{detalhe}; resposta com percentagem {t!r}", esperado
+        v = _numero(t)
+        if v is None:
+            return None, f"{detalhe}; número ambíguo na resposta: {t!r}", esperado
+        if v == esperado or v not in ignorados:
+            candidatos.append((t, v))
+    if not candidatos:
+        return None, f"{detalhe}; resposta sem valor numérico", esperado
+    classes = []
+    for _, v in candidatos:
+        casas = max(0, -v.as_tuple().exponent)
+        q = Decimal(1).scaleb(-casas)
+        if v == esperado or v in (esperado.quantize(q, ROUND_HALF_UP),
+                                  esperado.quantize(q, ROUND_HALF_EVEN)):
+            classes.append("sim")
+        elif abs(v - esperado) < q:
+            classes.append("talvez")
+        else:
+            classes.append("nao")
+    lidos = ", ".join(t for t, _ in candidatos)
+    if "talvez" in classes or ("sim" in classes and "nao" in classes):
+        return None, f"{detalhe}; resposta indecidível: {lidos}", esperado
+    if "sim" in classes:
+        return True, f"{detalhe}; resposta: {lidos}", esperado
+    return False, f"{detalhe}; resposta: {lidos}", esperado
+
+
 # M35.2 — A VIA DE PROVA DE CADA TIPO DE REQUISITO. Uma entrada aqui é uma
 # afirmação de capacidade: "o sistema sabe decidir isto". `deliverable` tem
 # `check:entregavel:<nome>`, produzido ficheiro a ficheiro por
