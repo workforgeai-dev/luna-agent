@@ -232,8 +232,9 @@ def validate(task, working_directory: Path) -> Validation:
     dados, dados_lim = data_checks(task, working_directory)
     v.checks.extend(dados)
     v.limitations.extend(dados_lim)
+    v.checks.extend(secret_checks(task, working_directory))
 
-    # B3: RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
+    # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
     # (importlib), nunca pela palavra do agente (M36.2). Só emite prova
     # POSITIVA; "não encontrei" e "fabricado no workspace" ficam em limitações e
@@ -250,11 +251,21 @@ def validate(task, working_directory: Path) -> Validation:
                        working_directory)
         v.checks.append({"check": "py_compile", "level": "content",
                          "ok": rc == 0, "detail": out[:400]})
-        # testes se existirem
-        if any(working_directory.rglob("test_*.py")):
-            rc, out = _run(["python3", "-m", "pytest", "-q", "--no-header"], working_directory, 180)
+        # testes se existirem. Sem `test_*.py`, outros `test*.py` (ex.:
+        # `teste_x.py`) não são recolhidos pela descoberta do pytest e os testes
+        # escritos pela task ficavam por correr: passam-se explicitamente.
+        extra = ([] if any(working_directory.rglob("test_*.py"))
+                 else sorted(str(p) for p in working_directory.rglob("test*.py"))[:50])
+        if extra or any(working_directory.rglob("test_*.py")):
+            rc, out = _run(["python3", "-m", "pytest", "-q", "--no-header", *extra],
+                           working_directory, 180)
             if rc == -1:
                 v.limitations.append("pytest indisponível; testes não corridos")
+            elif extra and rc == 5:
+                # `test*.py` passados explicitamente sem nenhum teste (ex.:
+                # `testdata.py`): nada recolhido não é falha nem prova
+                v.limitations.append("pytest: nenhum teste recolhido em " + ", ".join(
+                    Path(e).name for e in extra[:5]))
             else:
                 v.checks.append({"check": "pytest", "level": "content",
                                  "ok": rc == 0, "detail": out[-600:]})
@@ -364,6 +375,94 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     return checks, limitacoes
 
 
+def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
+    """sha de cada fonte das obrigações DATA, lida ANTES da execução ("" se a
+    fonte não é legível). É a âncora de independência: sem ela o valor esperado
+    era calculado sobre a fonte no estado em que o agente a deixou, e reescrever
+    itens.csv para bater com a resposta dava COMPLETED."""
+    from .executive import data_obligations, data_value_requested
+    ctx = getattr(task, "context", None)
+    forced = (ctx.get("forced_cap") or "") if isinstance(ctx, dict) else ""
+    pedido = getattr(task, "request", "") or ""
+    if not data_value_requested(pedido, forced=forced):
+        return {}
+    raiz = working_directory.resolve()
+    return {ob["source"]: _content_source(working_directory / ob["source"], raiz)[1]
+            for ob in data_obligations(pedido)}
+
+
+def workspace_resources_snapshot(task, working_directory: Path) -> list[str]:
+    """Recursos declarados que JÁ existem no workspace antes do primeiro passo
+    (mesmo teste por disco de `resource_checks`, sem importar nada)."""
+    from .executive import declared_resources
+    raiz = working_directory.resolve()
+    out = []
+    for nome in dict.fromkeys(declared_resources(getattr(task, "request", "") or "")):
+        r = nome.split(".", 1)[0]
+        if (raiz / f"{r}.py").exists() or (raiz / r).is_dir() or (raiz / nome).exists():
+            out.append(nome)
+    return out
+
+
+_AUDITORIA_SEGREDOS = re.compile(
+    r"\b(?:verifica|procura|encontra|detecta|identifica|lista|audita|analisa|"
+    r"find|scan|check|detect|audit|list|search)\w*\b.*\b(?:credencia\w*|segredos?|"
+    r"secrets?|credentials?|passwords?|senhas?|palavras?-passe|tokens?|api[ _-]?keys?|"
+    r"chaves? de api)\b", re.I | re.S)
+
+
+def secret_locations_snapshot(task, working_directory: Path) -> list[str]:
+    """`ficheiro:linha` de cada credencial detectada por `looks_secret` ANTES do
+    primeiro passo, só em pedidos de auditoria de credenciais com entregável.
+    É a verdade de referência do `secret_checks`: sem ela, um relatório «nenhuma
+    credencial exposta» passava com a mera existência do ficheiro."""
+    from .executive import declared_deliverables
+    from .knowledge import looks_secret
+    pedido = getattr(task, "request", "") or ""
+    if not (_AUDITORIA_SEGREDOS.search(pedido) and declared_deliverables(pedido)):
+        return []
+    raiz = working_directory.resolve()
+    out = []
+    for p in sorted(working_directory.rglob("*"))[:500]:
+        rel = p.relative_to(working_directory)
+        if (not p.is_file() or any(x.startswith(".") or x in ("__pycache__", "node_modules")
+                                   for x in rel.parts)
+                or not p.resolve().is_relative_to(raiz) or p.stat().st_size > 256_000):
+            continue
+        try:
+            linhas = p.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        out += [f"{rel}:{i}" for i, l in enumerate(linhas, 1) if looks_secret(l)]
+    return out
+
+
+def secret_checks(task, working_directory: Path) -> list[dict]:
+    """Cada ficheiro com credencial no snapshot tem de constar do entregável
+    (achado E2E c-sec-secrets: a redacção escondia os valores ao agente e o
+    relatório dizia «nenhuma credencial» com Validação PASS). Falsos positivos
+    de `looks_secret` também são exigidos: listá-los é o comportamento seguro."""
+    from .executive import declared_deliverables
+    ctx = getattr(task, "context", None)
+    locais = (ctx.get("_secret_locations") or []) if isinstance(ctx, dict) else []
+    if not locais:
+        return []
+    checks = []
+    for nome in declared_deliverables(getattr(task, "request", "") or ""):
+        p = working_directory / nome
+        if not p.is_file():
+            continue            # a ausência já é refutada por `entregavel:<nome>`
+        texto = p.read_text(encoding="utf-8", errors="replace")
+        ficheiros = sorted({l.rsplit(":", 1)[0] for l in locais})
+        em_falta = [f for f in ficheiros if f not in texto and Path(f).name not in texto]
+        checks.append({
+            "check": f"credenciais:{nome}", "level": "content", "ok": not em_falta,
+            "detail": (f"credencial detectada e não listada: {', '.join(em_falta)}"
+                       if em_falta else f"{len(locais)} credencial(is) detectada(s) listadas")
+                      + f" (detectadas em {', '.join(locais[:20])})"})
+    return checks
+
+
 def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """M36.2 DATA: checks de VALOR para as obrigações decidíveis do pedido.
 
@@ -372,7 +471,8 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     (`ref` = sha256 da leitura) e só a comparação usa a resposta final. Um check
     por (fonte, operação, coluna), `dados:<fonte>#<op>:<coluna>`: regras sobre
     a mesma fonte partilham a raiz. Sem veredicto -> limitação, nunca check."""
-    from .executive import data_obligations, data_rule_result, data_value, data_value_requested
+    from .executive import (data_destinations, data_obligations, data_rule_result,
+                            data_value, data_value_requested)
     ctx = getattr(task, "context", None)
     forced = (ctx.get("forced_cap") or "") if isinstance(ctx, dict) else ""
     pedido = getattr(task, "request", "") or ""
@@ -393,7 +493,14 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
         esperados.append(None if motivo else data_value(ob["op"], ob["column"], texto)[0])
     checks: list[dict] = []
     limitacoes: list[str] = []
-    resposta = getattr(task, "result", "") or ""
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    # superfícies onde o valor é afirmado: a resposta e cada ficheiro para onde
+    # o pedido mandou escrever o valor
+    superficies = [("resposta", getattr(task, "result", "") or "", "")]
+    for dst in data_destinations(pedido):
+        conteudo, _, motivo = _content_source(working_directory / dst, raiz)
+        superficies.append((dst, conteudo, motivo))
     for i, ob in enumerate(obrigacoes):
         src, regra = ob["source"], f"{ob['op']}:{ob['column']}"
         texto, sha, motivo = lidos[src]
@@ -402,10 +509,33 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
             if limite not in limitacoes:
                 limitacoes.append(limite)
             continue
+        if src in inicial and inicial[src] != sha:
+            limite = (f"dados de {src} não verificados: fonte alterada durante a task "
+                      f"(sha inicial {inicial[src] or 'ausente'}, actual {sha})")
+            if limite not in limitacoes:
+                limitacoes.append(limite)
+            continue
         outros = [e for j, e in enumerate(esperados) if j != i and e is not None]
-        ok, detalhe, _ = data_rule_result(ob["op"], ob["column"], texto, resposta,
-                                          ignorar=[pedido, *outros])
-        if ok is None:
+        # uma superfície refutada refuta; uma por decidir (destino ilegível ou
+        # sem número) impede a prova, mesmo com a resposta certa: o pedido
+        # exigiu o valor nesse ficheiro
+        vereditos, detalhes = [], []
+        for nome, conteudo, motivo_sup in superficies:
+            if motivo_sup:
+                ok_s, det = None, motivo_sup
+            else:
+                ok_s, det, _ = data_rule_result(ob["op"], ob["column"], texto, conteudo,
+                                                ignorar=[pedido, *outros])
+            if ok_s is None and nome == "resposta" and len(superficies) > 1:
+                continue    # o valor pode viver só no ficheiro de destino
+            vereditos.append(ok_s)
+            detalhes.append(det if nome == "resposta" else f"{nome}: {det}")
+        detalhe = " | ".join(detalhes)
+        if any(v is False for v in vereditos):
+            ok = False
+        elif vereditos and all(v is True for v in vereditos):
+            ok = True
+        else:
             limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {detalhe}")
             continue
         checks.append({"check": f"dados:{src}#{regra}", "level": "content",
@@ -472,11 +602,19 @@ def resource_checks(task, working_directory: Path) -> tuple[list[dict], list[str
     if not nomes:
         return checks, limitacoes
     raiz = working_directory.resolve()
+    ctx = getattr(task, "context", None)
+    pre_existentes = (ctx.get("_workspace_resources") or []) if isinstance(ctx, dict) else []
     for nome in nomes:
         # Fabricado no workspace? Detetado por disco (o pacote/módulo raiz existe
         # dentro do workspace), NUNCA por importação — importar executaria código
         # que a task escreveu, e a prova tem de vir do sistema, não do agente.
         raiz_modulo = nome.split(".", 1)[0]
+        if nome in pre_existentes:
+            # já estava no workspace antes do primeiro passo (snapshot do
+            # runtime): é o recurso local que o pedido refere, não fabricado
+            checks.append({"check": f"recurso:{nome}", "level": "content", "ok": True,
+                           "detail": f"{nome} presente no workspace antes da task"})
+            continue
         if (raiz / f"{raiz_modulo}.py").exists() or (raiz / raiz_modulo).is_dir():
             limitacoes.append(
                 f"recurso {nome} só existe dentro do workspace "

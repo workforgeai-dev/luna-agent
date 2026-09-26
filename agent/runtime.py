@@ -236,6 +236,19 @@ class AgentRuntime:
             task.context["routed"] = self._exec_route.to_dict()
             from .executive import establish_goal
             establish_goal(task, self._exec_route)
+            # closeout: sha das fontes DATA antes de qualquer passo; um resume
+            # mantém a âncora original (a fonte pode já ter sido alterada)
+            if "_data_sources" not in task.context:
+                from .validation import data_sources_snapshot
+                _fontes = data_sources_snapshot(task, wd)
+                if _fontes:
+                    task.context["_data_sources"] = _fontes
+            if "_workspace_resources" not in task.context:
+                from .validation import workspace_resources_snapshot
+                task.context["_workspace_resources"] = workspace_resources_snapshot(task, wd)
+            if "_secret_locations" not in task.context:
+                from .validation import secret_locations_snapshot
+                task.context["_secret_locations"] = secret_locations_snapshot(task, wd)
             log.emit("task.routed", **task.context["routed"])
             log.emit("task.plan_decided", **_plan.to_dict())   # decisão do broker auditável
             log.emit("task.created", request=task.request, wd=task.working_directory,
@@ -968,6 +981,11 @@ class AgentRuntime:
             n += 1
             step = Step(n=n, description=action.get("thought", "")[:200],
                         tool=tool_name, args=safe_args)
+            # transitórios (fora de asdict, nunca persistidos): a confirmação tem de
+            # ser sobre a acção CRUA. Duas acções que só diferem dentro de um span
+            # redigido têm os mesmos `safe_args`; aprovar uma aprovava a outra.
+            step._raw_args = args
+            step.args_sha = self._args_sha(args)
 
             if spec is None:
                 step.status = StepStatus.FAILED
@@ -1061,7 +1079,7 @@ class AgentRuntime:
                     task.status = TaskState.WAITING_CONFIRMATION
                     task.pending_confirmation = {
                         "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                        "reason": decision.reason,
+                        "reason": decision.reason, "args_sha": step.args_sha,
                         "fingerprint": self._confirm_fingerprint(tctx.working_directory, tool_name, safe_args)}
                     log.emit("tool.confirmation_required", n=n, tool=tool_name, risk=decision.risk.value)
                     self.store.save(task)
@@ -2212,6 +2230,11 @@ class AgentRuntime:
         A execução e a policy usam sempre os argumentos CRUS; só a versão persistida é
         redigida (um segredo no nome de um ficheiro não fica em claro no estado)."""
         return {k: (redact_secrets(v) if isinstance(v, str) else v) for k, v in args.items()}
+
+    @staticmethod
+    def _args_sha(args: dict) -> str:
+        """Hash dos args CRUS: identidade da acção confirmada, sem os persistir."""
+        return hashlib.sha256(json.dumps(args, sort_keys=True, default=str).encode()).hexdigest()
 
     @staticmethod
     def _confirm_fingerprint(wd: Path, tool: str, args: dict) -> str:

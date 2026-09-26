@@ -243,7 +243,10 @@ class TestUnknownNaoEhCaminho(_BaseC4b):
         t = self.corre(
             "calcula o total da coluna valor em vendas.csv, valida os dados e escreve o total em total.txt",
             [{"thought": "r", "tool": "run", "args": {"command": "ls /nao/existe/nada"}},
-             _escreve("total.txt", "50\n")],
+             # sem número: desde o closeout o ficheiro de destino do valor
+             # também é comparado, e «50» daria ao critério DATA uma prova
+             # legítima, alheia ao que este caso mede (o claim UNKNOWN)
+             _escreve("total.txt", "ver resposta\n")],
             {"vendas.csv": b"item,valor\na,10\nb,15\nc,25\n"})
         st = epi_state(t)
         causa = [cid for cid, c in st["claims"].items() if c["subject"] == "causa do passo 1"]

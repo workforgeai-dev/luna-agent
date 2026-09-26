@@ -285,7 +285,27 @@ _ESTRUTURA_EXIGIDA = (
     re.compile(r"\b\d+\s+(?:linhas|entradas|sec[çc][õo]es|itens|colunas|"
                r"lines|entries|sections|rows)\b", re.I),
 )
-_REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA
+# Closeout: TEXTO LITERAL exigido. «saudacao.txt com o texto ola mundo» só
+# produzia o entregável, e um ficheiro com «adeus» dava COMPLETED. Duas formas,
+# ambas estreitas: citação entre aspas depois de «com o texto/conteúdo»,
+# «contendo» (e inglês); ou, sem aspas, só depois de «com o texto», até oito
+# palavras que não comecem por determinante/preposição («com o texto da
+# mensagem» é descrição, não literal) e parem na primeira conjunção ou
+# pontuação. Parar cedo prova MENOS («Olá, mundo» vira «Olá»), o que é sempre
+# melhor do que o anterior (só existência) e nunca refuta trabalho certo.
+_NAO_E_LITERAL = (r"(?:do|da|dos|das|de|sobre|que|seguinte|um|uma|o|a|os|as|"
+                  r"of|about|the|an|following)")
+_FIM_DE_LITERAL = r"(?:e|ou|and|or|com|with|que|para|then|depois)"
+_TEXTO_LITERAL = (
+    re.compile(r"\b(?:com\s+o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
+               r"with\s+(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
+               r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]", re.I),
+    re.compile(r"\b(?:com\s+o\s+texto|with\s+(?:the\s+)?text)\s*:?\s+"
+               rf"(?!{_NAO_E_LITERAL}\b)"
+               rf"(?P<lit>[^\W_][\w'-]*(?:[ \t]+(?!{_FIM_DE_LITERAL}\b)[^\W_][\w'-]*){{0,7}})"
+               rf"(?=[ \t]*(?:$|[.,;:!?\n)]|{_FIM_DE_LITERAL}\b))", re.I),
+)
+_REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA + _TEXTO_LITERAL
 # A cláusula que descreve o conteúdo vive entre o nome do ficheiro e o próximo
 # ficheiro nomeado ("RELATORIO.md com X, e INVENTARIO.md com Y" — sem isto, o
 # requisito do primeiro absorvia o do segundo).
@@ -484,6 +504,17 @@ _SECCAO_COORDENADA = (
     re.compile(r"\b(?:e|ou|and|or)\s+(?:a|uma|an?|the)\s+sec[çc][ãa]o\b", re.I),
     re.compile(r"\b(?:and|or)\s+an?\s+section\b", re.I),
 )
+# Closeout: a coordenação CONJUNTIVA («e a secção Erros») passa a ter regra, com
+# o mesmo corpo de `_REGRA_SECCAO`; a disjuntiva («ou a secção X») continua sem
+# regra e deixa o requisito UNPROVABLE, porque exigir as duas seria inventar.
+_REGRA_SECCAO_COORDENADA = re.compile(
+    r"\b(?:e\s+(?:a|uma)\s+sec[çc][ãa]o|and\s+(?:an?|the)\s+section)\s+"
+    r"(?!(?:por|per)\b)"
+    r"(?:chamada|intitulada|called|named|titled)?\s*"
+    r"(?:(?:de|do|da|of|the)\s+)?"
+    r"(?:[\"'«]([^\"'»\n]{1,60})[\"'»]"
+    rf"|((?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}"
+    rf"(?:[ \t]+(?!{_FIM_DE_NOME}\b)[^\W\d_][\w-]{{0,40}}){{0,3}}))", re.I)
 # Onde o pedido IMPÕE alguma coisa ao conteúdo. Não é a lista das regras: é a
 # lista das obrigações visíveis, provadas ou não. A diferença entre as duas é
 # exactamente o que `content_rule` recusa provar.
@@ -658,10 +689,16 @@ def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
         n = int(m.group(1))
         if n > 0:
             achados.append((m.start(), m.end(), f"min_lines:{n}"))
-    for m in _REGRA_SECCAO.finditer(texto):
-        nome = _slug(m.group(1) or m.group(2) or "")
-        if markdown and nome:
-            achados.append((m.start(), m.end(), f"has_section:{nome}"))
+    for rx in (_REGRA_SECCAO, _REGRA_SECCAO_COORDENADA):
+        for m in rx.finditer(texto):
+            nome = _slug(m.group(1) or m.group(2) or "")
+            if markdown and nome:
+                achados.append((m.start(), m.end(), f"has_section:{nome}"))
+    for padrao in _TEXTO_LITERAL:
+        for m in padrao.finditer(texto):
+            literal = _slug(m.group("lit"))
+            if literal:
+                achados.append((m.start(), m.end(), f"has_text:{literal}"))
     return achados
 
 
@@ -816,6 +853,15 @@ def content_rule_result(regra: str, texto: str, alvo: str = "") -> tuple[bool | 
             if _contem([p for p in _slug(titulo).split("_") if p], alvo):
                 return True, f"cabeçalho «{titulo.strip()[:40]}»"
         return False, f"nenhum cabeçalho contém «{' '.join(alvo)}»"
+    if nome == "has_text":
+        alvo = [p for p in arg.split("_") if p]
+        if not alvo:
+            raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+        # mesma régua de `has_section`, sobre o texto inteiro: palavras
+        # inteiras, contíguas, sem acentos nem maiúsculas nem pontuação
+        if _contem([p for p in _slug(texto).split("_") if p], alvo):
+            return True, f"contém «{' '.join(alvo)}»"
+        return False, f"não contém «{' '.join(alvo)}»"
     raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
 
 
@@ -1015,6 +1061,33 @@ def data_obligations(texto: str) -> list[dict]:
             vistos.add(chave)
             out.append({"source": src, "op": op, "column": m.group("col"),
                         "text": m.group(0)})
+    return out
+
+
+# Closeout: o FICHEIRO para onde o pedido manda escrever o valor. «Soma preco
+# de itens.csv e escreve o total em total.txt» com total.txt=999 e resposta 50
+# dava COMPLETED: só a resposta era comparada. Forma estreita: verbo de escrita,
+# objecto que nomeia o valor (ou nenhum, ou o clítico «-o»), preposição e
+# ficheiro textual. «escreve um relatório em rel.md» não é destino do valor.
+_DESTINO_DO_VALOR = re.compile(
+    r"\b(?:escrev\w*|grav\w*|guard\w*|coloc\w*|p[õo]e|p[ôo]r|regist\w*|"
+    r"writ\w*|sav\w*|put|stor\w*)(?:-(?:o|a|os|as|lo|la))?"
+    r"(?:\s+(?:(?:o|a|os|as|esse|essa|este|esta|the|that|this|it)\s+)?"
+    r"(?:total|soma|somat[óo]rio|m[ée]dia|resultado|valor|m[áa]ximo|m[íi]nimo|"
+    r"sum|average|mean|result|value|maximum|minimum)\b)?"
+    r"\s+(?:em|no|na|num|numa|para|to|into|in)\s+"
+    r"(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?`?"
+    r"(?P<dst>[\w\-][\w./\-]*\.(?:txt|csv|tsv|json|md))\b(?!\.\w)", re.I)
+
+
+def data_destinations(texto: str) -> list[str]:
+    """Ficheiros onde o pedido manda escrever o valor de dados pedido."""
+    fontes = {o["source"] for o in data_obligations(texto)}
+    out = []
+    for m in _DESTINO_DO_VALOR.finditer(texto or ""):
+        dst = m.group("dst")
+        if ".." not in dst.split("/") and dst not in fontes and dst not in out:
+            out.append(dst)
     return out
 
 
@@ -1456,8 +1529,17 @@ def establish_goal(task, route) -> dict:
     # (`direct_evidence` não-vazio): uma pergunta sem fonte verificável (opinião,
     # conversa) fica sem critério e segue o caminho conversacional de sempre.
     dir_ev = direct_evidence(task.request)
+    # closeout: uma pergunta de VALOR com obrigação DATA decidível já tem prova
+    # determinística (recálculo da fonte comparado com a resposta). Somar-lhe o
+    # critério de resposta exigia um segundo caminho independente para o mesmo
+    # número e deixava INCOMPLETE uma resposta certa e provada, conforme a
+    # palavra usada («total» casa o hint DATA, «soma» não).
+    _forcado = (task.context.get("forced_cap") or "") if isinstance(task.context, dict) else ""
+    valor_decidivel = (data_value_requested(task.request, forced=_forcado)
+                       and bool(data_obligations(task.request)))
     if (not st["declared_deliverables"] and _is_verifiable_question(task.request)
-            and dir_ev and "world:" not in dir_ev and polaridade != "NEGATIVE"):
+            and dir_ev and "world:" not in dir_ev and polaridade != "NEGATIVE"
+            and not valor_decidivel):
         criterio_resposta = ("resposta fundamentada em evidência: "
                              + redact_secrets(task.request.strip())[:160])
         if criterio_resposta not in st["success_criteria"]:

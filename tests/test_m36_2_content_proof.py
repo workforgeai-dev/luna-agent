@@ -541,9 +541,17 @@ class TestObrigacoesMultiplas(_ComWorkspace):
     def test_b1_segunda_seccao_por_coordenacao_nao_se_perde(self):
         """«a secção Riscos e a secção Mitigações» são duas secções. Capturar
         a primeira e ignorar a segunda dava VERIFIED a um documento a que falta
-        metade do que foi pedido."""
+        metade do que foi pedido. A coordenação conjuntiva exige as duas; a
+        disjuntiva («ou a secção») não tem régua e fica UNPROVABLE."""
+        pedido = "escreve RELATORIO.md com a secção Riscos e a secção Mitigações"
+        self.assertEqual("has_section:mitigacoes+has_section:riscos",
+                         self.regra_de(pedido))
+        self.escreve("RELATORIO.md", "# Riscos\n\nx\n")
+        t = self.task(pedido)
+        self.verifica(t)
+        self.assertNotEqual("COMPLETE", verif.gate_completion(t)["completion_state"])
         self.assertEqual("", self.regra_de("escreve RELATORIO.md com a secção "
-                                           "Riscos e a secção Mitigações"))
+                                           "Riscos ou a secção Mitigações"))
 
     # -- B3: duas obrigações em FRASES diferentes ---------------------------
     def test_b3_duas_frases_sobre_o_mesmo_alvo_contam_as_duas(self):
