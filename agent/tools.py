@@ -4,6 +4,7 @@ exige confirmação, timeout e schema. Confinadas ao working_directory do projet
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -70,6 +72,9 @@ class ToolContext:
     # modelo e para `step.output`. Só as tools que têm estrutura genuína
     # escrevem aqui, e só o runtime drena (ver AgentRuntime._wire_multimodal).
     structured: list = field(default_factory=list)
+    # prefixo da marca LUNA_RUN dos processos do `run` (o id da task): o resume
+    # mata o que um agente morto por SIGKILL deixou vivo (ver _mata_marcados)
+    run_mark: str = ""
 
     def resolve(self, path: str) -> Path:
         """Resolve um caminho DENTRO do working_directory. Rejeita fuga (../, symlink)."""
@@ -108,7 +113,7 @@ _DESTRUCTIVE = re.compile(
     r'|os\.remove|os\.unlink|\.unlink\(',               # apagar via python -c
     re.I)
 _PRIVILEGED = re.compile(r'\b(sudo|doas|su |pkexec|systemctl\s+(?:start|stop|restart|try-restart|reload|enable|disable|mask|unmask|kill|reset-failed|set-default|isolate)|service\s+\S+\s+(?:start|stop|restart)|pacman|yay|paru|apt|apt-get|dnf|podman|docker|mount|umount|chown|chmod|useradd|usermod|passwd|modprobe|iptables|nft|nftables|ufw|firewall-cmd|ip\s+link\s+set|ip\s+route\s+(?:add|del|change)|wg|parted|blkid|swapon|swapoff|sysctl|crontab|kill|killall|pkill)\b', re.I)
-_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|git\s+push|npm\s+publish|pip[\d.]*\s+(?:-\S+\s+)*install|pipx|npm\s+(?:i|install|add|ci)|yarn\s+add|pnpm\s+(?:add|install|i)|uv\s+(?:add|sync|tool\s+install|pip\s+install)|cargo\s+install|gem\s+install|go\s+(?:install|get)|cargo\s+publish|uv\s+publish|ollama\s+pull|helm\s+install)\b', re.I)
+_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|git\s+push|npm\s+publish|pip[\d.]*\s+(?:-\S+\s+)*install|pipx|npm\s+(?:i|install|add|ci)|yarn\s+add|pnpm\s+(?:add|install|i)|uv\s+(?:add|sync|tool\s+install|pip\s+install)|cargo\s+install|gem\s+install|go\s+(?:install|get)|cargo\s+publish|uv\s+publish|ollama\s+pull|helm\s+install|twine\s+upload|(?:docker|podman|buildah)\s+(?:image\s+)?push|gh\s+(?:release|repo|gist|pr|issue)\s+create|(?:aws\s+s3|gsutil|rclone)\s+(?:cp|sync|mv|rsync|copy|move)|az\s+storage)\b', re.I)
 # intérpretes/avaliação arbitrária: qualquer "python <ficheiro>"/"bash <ficheiro>"/
 # "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
 # risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
@@ -214,6 +219,17 @@ def _escapa(probe: str, workspace: Path | None) -> bool:
             if raiz != "/":
                 probe = re.sub("(" + re.escape(raiz) + r")(?=/|\s|$)[^\s;&|<>'\"()]*",
                                _dentro, probe)
+        # caminho relativo que sai por symlink (`cp a link_fora/x`): o texto
+        # parece local, o destino real não é
+        for tok in re.findall(r"[^\s;&|<>'\"()=]*/[^\s;&|<>'\"()=]*", probe):
+            if tok.startswith(("/", "~", "-")) or "://" in tok or any(c in tok for c in "*?[{$`\\"):
+                continue
+            try:
+                r = (base / tok).resolve()
+            except (OSError, RuntimeError):
+                continue
+            if r != base and base not in r.parents:
+                return True
     return bool(_ESCAPE.search(probe))
 
 
@@ -258,12 +274,56 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
 # ---------------------------------------------------------------------------
 # Implementações
 # ---------------------------------------------------------------------------
+def _dir_confinado(ctx: ToolContext, p: Path) -> int:
+    """fd do directório de `p`, verificado DEPOIS de aberto. `ctx.resolve()`
+    valida o caminho, mas reabri-lo pelo nome deixava uma janela: um componente
+    trocado por symlink entre a validação e o open saía do workspace. Tudo o
+    que vem a seguir opera relativo a este fd (o inode, não o nome)."""
+    fd = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY)
+    real = Path(os.readlink(f"/proc/self/fd/{fd}"))
+    base = ctx.working_directory.resolve()
+    if real != base and base not in real.parents:
+        os.close(fd)
+        raise ToolError(f"caminho fora do projeto: {p}")
+    return fd
+
+
+def _mkdir_confinado(ctx: ToolContext, p: Path) -> None:
+    """Cria os parents de `p` componente a componente a partir do fd do
+    workspace, sem seguir symlinks: `mkdir(parents=True)` pelo nome criava
+    directórios fora do workspace se um componente fosse trocado a meio."""
+    base = ctx.working_directory.resolve()
+    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for parte in p.parent.relative_to(base).parts:
+            try:
+                os.mkdir(parte, dir_fd=fd)
+            except FileExistsError:
+                pass
+            try:
+                novo = os.open(parte, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise ToolError(f"caminho fora do projeto: {p}") from e
+                raise
+            os.close(fd)
+            fd = novo
+    finally:
+        os.close(fd)
+
+
 def _read_file(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     p = ctx.resolve(args["path"])
     if not p.is_file():
         return False, "", f"não é ficheiro: {p}"
     try:
-        text = p.read_text(errors="replace")
+        dfd = _dir_confinado(ctx, p)
+        try:
+            fd = os.open(p.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+        with os.fdopen(fd, errors="replace") as f:
+            text = f.read()
     except OSError as e:
         return False, "", str(e)
     limit = int(args.get("max_bytes", 20000))
@@ -310,6 +370,38 @@ def _morre_com_o_pai() -> None:
     if sys.platform.startswith("linux"):
         import ctypes
         ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
+
+
+def _mata_marcados(prefixo: str) -> int:
+    """SIGKILL a todo o processo do utilizador cujo ambiente inicial tem
+    LUNA_RUN=<prefixo>…. O grupo de processos não apanha `setsid -f` nem
+    sobrevive a um `kill -9` ao agente (o PDEATHSIG só chega ao shell); o
+    ambiente herda-se por fork/exec em ambos os casos. Escapa quem fizer
+    `exec env -i` ou limpar LUNA_RUN. Repete enquanto houver marcados (fork
+    entre a leitura e o kill)."""
+    alvo = f"LUNA_RUN={prefixo}".encode()
+    total = 0
+    for _ in range(5):
+        mortos = 0
+        for d in os.listdir("/proc"):
+            if not d.isdigit() or int(d) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{d}/environ", "rb") as f:
+                    env = f.read()
+            except OSError:
+                continue
+            if any(v.startswith(alvo) for v in env.split(b"\0")):
+                try:
+                    os.kill(int(d), signal.SIGKILL)
+                    mortos += 1
+                except (ProcessLookupError, PermissionError):
+                    pass
+        total += mortos
+        if not mortos:
+            break
+        time.sleep(0.05)
+    return total
 
 
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
@@ -360,10 +452,13 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # background continuava a produzir efeito; `nohup cmd >/dev/null &`
     # sobrevivia ao passo DONE. Grupo próprio e SIGKILL ao grupo no fim do
     # passo, qualquer que seja a saída; o fim do passo é o fim do SHELL, não o
-    # EOF de um pipe que o neto herdou. `setsid` explícito continua a escapar.
+    # EOF de um pipe que o neto herdou. `setsid -f` sai do grupo: a marca
+    # LUNA_RUN no ambiente apanha-o no fim do passo e no resume.
+    marca = f"{ctx.run_mark or 'luna'}/{uuid.uuid4().hex}"
     p = subprocess.Popen(cmd, shell=True, cwd=str(ctx.working_directory),
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         preexec_fn=_morre_com_o_pai, start_new_session=True)
+                         preexec_fn=_morre_com_o_pai, start_new_session=True,
+                         env={**os.environ, "LUNA_RUN": marca})
     limite = time.monotonic() + ctx.timeout
     try:
         while True:
@@ -372,17 +467,21 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
                 break
             except subprocess.TimeoutExpired:
                 if p.poll() is not None:
+                    # o shell acabou: quem ainda segura o pipe é neto, mesmo
+                    # fora do grupo (`setsid`); sem isto o passo nunca acabava
                     try:
                         os.killpg(p.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                elif time.monotonic() >= limite:
+                    _mata_marcados(marca)
+                if time.monotonic() >= limite:
                     return False, "", f"timeout ({ctx.timeout}s)"
     finally:
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        _mata_marcados(marca)
         p.wait()
         p.stdout.close()
         p.stderr.close()
@@ -408,9 +507,33 @@ def _write_file(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
                 "conteúdo parece conter um segredo; escrita recusada "
                 "(usa um cofre, não um ficheiro do projeto)")
     p = ctx.resolve(args["path"])
-    p.parent.mkdir(parents=True, exist_ok=True)
+    _mkdir_confinado(ctx, p)
+    # temporário + replace no mesmo directório (fd verificado): o alvo nunca é
+    # aberto pelo nome, e um hard link para fora do workspace é substituído em
+    # vez de alterar o inode partilhado. Modo do ficheiro anterior preservado.
+    tmp = f".{p.name}.luna-{uuid.uuid4().hex[:8]}"
     try:
-        p.write_text(content)
+        dfd = _dir_confinado(ctx, p)
+        try:
+            try:
+                modo = os.stat(p.name, dir_fd=dfd, follow_symlinks=False).st_mode & 0o7777
+            except FileNotFoundError:
+                modo = None
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=dfd)
+            try:
+                with os.fdopen(fd, "w") as f:
+                    if modo is not None:
+                        os.fchmod(f.fileno(), modo)
+                    f.write(content)
+                os.replace(tmp, p.name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            except BaseException:
+                try:
+                    os.unlink(tmp, dir_fd=dfd)
+                except FileNotFoundError:
+                    pass
+                raise
+        finally:
+            os.close(dfd)
     except OSError as e:
         return False, "", str(e)
     return True, f"escrito {p} ({len(content)} bytes)", ""
@@ -419,13 +542,26 @@ def _write_file(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 def _delete(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     p = ctx.resolve(args["path"])
     import shutil
-    try:
-        if p.is_dir():
+    import stat
+    if p == ctx.working_directory.resolve():
+        # a raiz não tem parent confinado: comportamento anterior
+        try:
             shutil.rmtree(p)
-        elif p.exists():
-            p.unlink()
-        else:
-            return False, "", f"não existe: {p}"
+        except OSError as e:
+            return False, "", str(e)
+        return True, f"apagado {p}", ""
+    try:
+        dfd = _dir_confinado(ctx, p)
+        try:
+            modo = os.stat(p.name, dir_fd=dfd, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(modo):
+                shutil.rmtree(p.name, dir_fd=dfd)
+            else:
+                os.unlink(p.name, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except FileNotFoundError:
+        return False, "", f"não existe: {p}"
     except OSError as e:
         return False, "", str(e)
     return True, f"apagado {p}", ""

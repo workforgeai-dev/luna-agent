@@ -803,7 +803,8 @@ class AgentRuntime:
             from .executive import update_phase
             update_phase(task, "EXECUTING")
         from . import execution_controller as execctl
-        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
+                           run_mark=task.id)
         # M36.3a: fechar primeiro qualquer passo em voo deixado por um crash —
         # a reconstrução abaixo tem de ver um estado sem RUNNING.
         self._reconcile_inflight(task, tctx, log)
@@ -2199,6 +2200,13 @@ class AgentRuntime:
         falha consecutiva faria uma task morrer por estagnação por ter sido
         interrompida."""
         from . import simulation as sim
+        from .tools import _mata_marcados
+        if task.id and any(s.status == StepStatus.RUNNING for s in task.steps):
+            # o agente anterior morreu a meio do passo: o que o `run` lançou
+            # continua vivo e a produzir efeito; mata-o antes de classificar
+            mortos = _mata_marcados(f"{task.id}/")
+            if mortos:
+                log.emit("recovery.orphans_killed", count=mortos)
         for step in task.steps:
             if step.status != StepStatus.RUNNING:
                 continue

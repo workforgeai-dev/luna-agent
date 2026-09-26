@@ -375,7 +375,7 @@ class TeamCoordinator:
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
-            tctx = ToolContext(wd, self.rt.config.tool_timeout)
+            tctx = ToolContext(wd, self.rt.config.tool_timeout, run_mark=task.id)
             from . import simulation as sim
             # M37.3: policy e confirmação só sob `self._lock` (uma confirmação de
             # cada vez), NUNCA sob o lock do alvo: um humano a decidir não segura
