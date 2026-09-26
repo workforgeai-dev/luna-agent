@@ -1139,3 +1139,34 @@ correcta deve ser tratada numa revisão dedicada de independent_paths/M29.
 - CLI real + qwen3.6:35b-a3b local + tools reais: B5 com recuperação real (zipfile falha → gzip não recupera,
   falta alvo nota.txt → tarfile recupera) → COMPLETED com conteúdo certo. Uma corrida não determinística:
   demonstra que o caminho completo funciona, não dá cobertura universal.
+
+## 2026-09-26: closeout técnico integral (invariantes novos)
+Completion / dados:
+- Snapshot das fontes de dados (`_data_sources`) e dos recursos do workspace (`_workspace_resources`) é tirado
+  logo após `establish_goal` e NUNCA reescrito em resume. Fonte alterada pela task → limitação, nunca COMPLETED.
+- Destino do valor (`data_destinations`): «escreve o total em X.txt» → o valor é comparado também no ficheiro.
+- `has_text` para literais («com o texto ola mundo», entre aspas ou não; pára na conjunção).
+- Secção coordenada («a secção A e a secção B») → regra com as duas; disjunção («ou») → sem regra (UNPROVABLE).
+- Critério «resposta fundamentada» é subsumido quando há obrigação de dados decidível.
+- Pytest corre também sobre `test*.py`/`teste_*.py` explícitos; rc=5 (nada recolhido) é limitação, não falha.
+- Recurso pedido que já existia no workspace antes da task conta como presente; fabricado pela task, não.
+- Soma de várias fontes («janeiro.csv e fevereiro.csv (coluna valor)») NÃO é decidível: fica limitação.
+  Não "corrigir" a extracção da coluna: compararia uma fonte só contra o total combinado → FAILED falso.
+Segurança:
+- `classify_command` classifica por segmento (&&, ||, ;, |); READ_ONLY só se todos os segmentos o forem.
+  Escrita com alvo `~`, `$`, `/abs` (≠ /dev/null…) ou `..` → DESTRUCTIVE. `./x` e `$CMD` → PRIVILEGED.
+  Wrappers (env/timeout/xargs/nice/…) são desembrulhados; intérprete a meio do wrapper → PRIVILEGED.
+- Aprovação diferida compara `args_sha` dos args CRUS (transitório, não persistido); sem sha → não corre.
+- Sectools com `extra` não vazio → PRIVILEGED. `delete` de pasta só é "da task" se TODOS os ficheiros o forem.
+- `data_query`: DuckDB com `allowed_directories=[workspace]`, sem acesso externo nem autoload, config trancada.
+- Saídas de ferramentas entram no prompt do executor DENTRO da fence NAO-FIAVEL (E2E: injecção num .txt
+  levou o agente a apagar ficheiros em AUTONOMOUS). AUTONOMOUS continua a dar ALLOW a tudo por design.
+- `run` lança o shell com PR_SET_PDEATHSIG=SIGKILL: um kill -9 ao agente mata o comando (antes, o efeito
+  chegava ao disco depois do resume fechar o passo como FAILED). Descendentes com `&`/setsid escapam (residual).
+Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existente na regra de prosa
+(«a password reset is required» → redigido); não tocado.
+- `«[redigido]»` nas observações cega auditorias de credenciais (E2E c-sec-secrets: «nenhuma credencial
+  exposta» com Validação PASS). `_FENCE_RULE` declara que o marcador substitui um segredo REAL, e
+  `secret_checks` (snapshot `_secret_locations` antes do 1.º passo, só pedidos de auditoria com
+  entregável) refuta o relatório que omite um ficheiro com credencial. qwen3.6 continua a omitir main.py
+  → FAILED honesto, não COMPLETED falso.
