@@ -135,6 +135,41 @@ def _recupera(falha, sucesso) -> bool:
     return bool(a) and a == b
 
 
+# Closeout §8: a resposta final a afirmar que os testes passam não é prova. Sem
+# escritas o pytest não corria, e "Todos os testes passaram" sem nenhum passo
+# (ou com `pytest || true`) acabava COMPLETED. Os testes correm quando o pedido
+# manda correr/corrigir testes ou a resposta alega sucesso; ficam de fora só os
+# relatos honestos (admitem falha sem alegar sucesso). Heurístico: o objectivo
+# é que alegar sucesso nunca poupe a verificação, não classificar toda a prosa.
+_SUCESSO = (r"(?:sucesso|successful\w*|ok|verdes?|green|impec[áa]ve\w*|validad\w*|limp[ao]s?"
+            r"|0\s+(?:falhas|problemas|erros|failures|errors|issues)|sem\s+(?:falhas|problemas|erros)"
+            r"|no\s+(?:failures|errors|issues))")
+_NOME_TESTE = (r"(?:testes?|tests?(?!\s+drive)|suite(?!\s+(?:de|da|do)\s+(?!testes?\b))|pytest"
+               r"|cen[áa]rios\s+de\s+teste)")
+_ALEGA_TESTES_OK = re.compile(
+    r"\b(?:tod[oa]s\s+os\s+testes\s+(?:passa\w*|est[ãa]o\s+(?:verdes|a\s+passar|ok))"
+    r"|(?<!\d\s)testes?\s+(?:passa(?:ram|m)|ficaram\s+(?:verdes|a\s+passar)|est[ãa]o\s+(?:todos\s+)?(?:verdes|a\s+passar|ok))"
+    r"|tudo\s+(?:passa\w*|verde)|all\s+green|green\s+across|\b0\s+failed"
+    r"|all\s+tests\s+pass\w*|(?<!\d\s)tests\s+(?:passed|pass|are\s+(?:passing|green|ok))"
+    r"|corrigi\s+(?:o|os)\s+testes?"
+    # classe, não frases: nome de teste e vocabulário de sucesso na mesma frase
+    rf"|{_NOME_TESTE}\b[^.!?\n]{{0,60}}\b{_SUCESSO}\b|{_SUCESSO}\b[^.!?\n]{{0,60}}\b{_NOME_TESTE}\b)", re.I)
+_ADMITE_FALHA = re.compile(r"\b[1-9]\d*\s+(?:failed|errors?|falh\w*|erros?)\b"
+                           r"|\bfalh(?:am|aram|ou|a|ando)\b|\bfail(?:s|ed|ing)?\b|n[ãa]o\s+passa", re.I)
+_PEDE_TESTES = re.compile(
+    r"\b(?:corr[ea]\w*|execut\w*|lan[çc]\w*|run|fix\w*|corrig\w*|repar\w*|resolv\w*|p[õo]e"
+    r"|verific\w*|valid\w*|make)\b[^.?!\n]{0,60}\b(?:testes?|tests?|pytest|suite)\b"
+    r"|\btestes?\s+pass[ae]\w*|\btests?\s+pass\b", re.I)
+
+
+def _testes_por_confirmar(task) -> bool:
+    r = getattr(task, "result", "") or ""
+    alega = _ALEGA_TESTES_OK.search(r)
+    if _ADMITE_FALHA.search(r) and not alega:
+        return False
+    return bool(alega or _PEDE_TESTES.search(getattr(task, "request", "") or ""))
+
+
 def validate(task, working_directory: Path) -> Validation:
     """Valida uma task concluída. Para tarefas de código corre testes/lint/compile
     quando disponíveis; caso contrário valida que os passos previstos correram."""
@@ -245,7 +280,7 @@ def validate(task, working_directory: Path) -> Validation:
     v.limitations.extend(rec_lim)
 
     # 2) para código que alterou ficheiros: compilar/testar
-    if wrote_files and is_py:
+    if (wrote_files or _testes_por_confirmar(task)) and is_py:
         rc, out = _run(["python3", "-m", "py_compile",
                         *[str(p) for p in working_directory.rglob("*.py")][:50]],
                        working_directory)
