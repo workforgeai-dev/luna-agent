@@ -14,7 +14,7 @@ from typing import Any, Callable, Optional
 
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
-from .contracts import (Autonomy, Decision, Step, StepStatus, Task, TaskState)
+from .contracts import (Autonomy, Decision, RiskLevel, Step, StepStatus, Task, TaskState)
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import build_knowledge, redact_secrets
 from .memory import build_memory_store
@@ -1824,6 +1824,17 @@ class AgentRuntime:
                                "hierarchy_version": r.get("version", 0)}
                 if r.get("replanned") else None}
 
+    @staticmethod
+    def _negacao_por_compensar(task: Task) -> bool:
+        negado = False
+        for s in task.steps:
+            if s.status == StepStatus.BLOCKED or (
+                    s.status == StepStatus.SKIPPED and "não confirmado" in (s.error or "")):
+                negado = negado or s.risk != RiskLevel.READ_ONLY
+            elif s.status == StepStatus.DONE and s.risk not in (None, RiskLevel.READ_ONLY):
+                negado = False
+        return negado
+
     def _estado_terminal(self, task: Task, log: EventLog,
                          *, floor_incomplete: bool = False) -> TaskState:
         """O CONTRATO DE CONCLUSÃO (M36.1). Três proposições, e cada estado
@@ -1893,7 +1904,14 @@ class AgentRuntime:
             # prova positiva o estado honesto é INCOMPLETE, nunca COMPLETED. Uma
             # verificação que SUSTENTE COMPLETE não passa por aqui (v não é None),
             # logo o chão nunca apaga um sucesso genuinamente provado.
-            return TaskState.INCOMPLETE if floor_incomplete else TaskState.COMPLETED
+            # O segundo desvio, pela mesma razão: uma acção com efeito que a
+            # autoridade NEGOU (confirmação recusada, policy BLOCKED) e que
+            # nenhuma acção com efeito bem-sucedida veio depois compensar. Sem
+            # isto, recusar o único `rm` de «liberta espaço» e o modelo dizer
+            # «feito» saía COMPLETED.
+            if floor_incomplete or self._negacao_por_compensar(task):
+                return TaskState.INCOMPLETE
+            return TaskState.COMPLETED
         estado = v["completion_state"]
         if estado == "COMPLETE":
             return TaskState.COMPLETED
