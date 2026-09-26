@@ -117,7 +117,7 @@ class PolicyEngine:
 
     def decide(self, spec: ToolSpec, args: dict, autonomy: Autonomy,
                wd: Optional[Path] = None, task=None) -> PolicyResult:
-        risk = effective_risk(spec, args)
+        risk = effective_risk(spec, args, wd)
         outside = self._outside_workspace(spec, args, wd)
 
         # AUTONOMOUS (opt-in explícito): corre tudo, sem parar.

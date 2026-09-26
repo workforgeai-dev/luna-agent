@@ -188,6 +188,10 @@ def declared_deliverables(texto: str) -> list[str]:
 # pedido a nomear uma biblioteca inexistente não declarava obrigação nenhuma e
 # `gate_completion` não tinha nada a opor — o defeito B3.
 _RECURSO_NOME = re.compile(r"^[A-Za-z_][\w.\-]{0,63}$")
+# facto cuja fonte declarada é a documentação (RAG), ver `declared_requirements`
+_FACTO_DOCUMENTAL = re.compile(
+    r"\b(?:segundo|de acordo com|conforme)\s+(?:a|as|o|os)\s+"
+    r"(?:documenta[çc][ãa]o|documentos?)\b", re.I)
 _SUBSTANTIVO_DE_RECURSO = (
     r"bibliotecas?|pacotes?|m[óo]dulos?|depend[êe]ncias?|"
     r"librar(?:y|ies)|packages?|modules?|dependenc(?:y|ies)")
@@ -429,6 +433,19 @@ def declared_requirements(texto: str) -> list[dict]:
             continue
         out.append({"kind": "resource", "target": nome,
                     "text": f"recurso {nome} usado pela tarefa"})
+    # Closeout final (f-rag-conflict): uma PERGUNTA respondida «segundo a
+    # documentação» tem o RAG como única fonte, e RAG nunca é prova. Sem este
+    # requisito a obrigação não existia: com dois documentos a dizer 25 e 40,
+    # o modelo escolhia um e a task saía COMPLETED por «limite.txt existe».
+    # Sem molde de prova: fica UNPROVABLE, que é a resposta honesta.
+    # O `?` tem de fechar a MESMA frase da cláusula (verifier: «Segundo a
+    # documentação, cria X. Ficou bem?» não é uma pergunta à documentação).
+    for frase in re.split(r"(?<=[.!?])\s+", texto):
+        m = _FACTO_DOCUMENTAL.search(frase)
+        if m and frase.rstrip().endswith("?"):
+            out.append({"kind": "documental", "target": "documentação",
+                        "text": m.group(0)})
+            break
     return out
 
 
@@ -1312,7 +1329,7 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
-_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource")
+_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental")
 
 
 def requirement_schema_error(req) -> str:
@@ -1337,6 +1354,10 @@ def requirement_schema_error(req) -> str:
         # um ficheiro. Não faz `stat()` a disco; é o argumento de
         # `importlib.util.find_spec`, por isso a régua é a do identificador.
         if not isinstance(alvo, str) or not _RECURSO_NOME.fullmatch(alvo):
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "documental":
+        # não é lido de disco nem de lado nenhum: o alvo é fixo
+        if alvo != "documentação":
             return f"target inválido: {alvo!r}"[:160]
     elif (not isinstance(alvo, str) or not _FICHEIRO_NOMEADO.fullmatch(alvo)
             or ".." in Path(alvo).parts or Path(alvo).is_absolute()):

@@ -114,8 +114,15 @@ _SECRET = re.compile(
     #   "o token de acesso é abc123def456", "a password é SuperSecret99"
     # Valor: 8+ chars com letra E dígito (evita falso-positivo em frases normais
     # como "a password é obrigatória"), keyword e valor no mesmo período.
+    # Closeout final: o critério acima não estava aplicado, e «If the password
+    # is incorrect» fazia o write_file recusar um README. Com `:`/`=` o valor
+    # conta sempre; com conector verbal (é/e/is) exige dígito, maiúscula
+    # interna (CorrectHorseBattery) ou 16+ chars. Perda aceite: «senha é
+    # palavrapasse» (minúsculas, <16) deixa de ser apanhada.
     r'|(?:password|passwd|senha|secret|segredo|token|api\s*key|chave\s+de\s+acesso)'
-    r'[^.\n]{0,40}?\s(?:é|e|:|=|is|:)\s[\'"]?([A-Za-z0-9][A-Za-z0-9/_+-]{7,})'
+    r'[^.\n]{0,40}?\s(?:[:=]\s[\'"]?|(?:é|e|is)\s[\'"]?'
+    r'(?=[A-Za-z0-9/_+-]*(?:\d|(?-i:[a-z][A-Z]))|[A-Za-z0-9/_+-]{16,}))'
+    r'([A-Za-z0-9][A-Za-z0-9/_+-]{7,})'
     # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
     #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
     r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*[\'"]?\S{8,}'
