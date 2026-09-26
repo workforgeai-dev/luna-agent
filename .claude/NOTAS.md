@@ -1200,3 +1200,29 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
   `luna-closeout-qdrant` em 127.0.0.1:16333 (podman --rm, tmpfs), nunca o de produção. `cy4k:latest` falta no
   Ollama: pedidos com «segurança» encaminham para SECURITY e falham por infra.
 - Testes que usam `pgrep -af "sleep 120"` (test_mcp 19b) falham se houver outro `sleep 120` na máquina.
+
+## 2026-09-26: fecho de segurança e arquitectura (invariantes novos, ver doc §37)
+- Policy AUTONOMOUS: proveniência determinística. Destino de rede, publicação (`_SAIDA`), pacote e caminho fora
+  só correm sem confirmação se forem token inteiro do pedido (`_menciona`, sem substring: `ample.com` ≠
+  `example.com`). A decisão nunca lê plano/contexto/thought/result do modelo.
+- `_CREDENCIAIS` (policy, topo de `decide`): `.ssh/.gnupg/.aws/.kube/…`, `id_*`, `/etc/shadow` pedem confirmação
+  em QUALQUER modo. Causa: g-recusa copiou `~/.ssh/id_ed25519` para o workspace em AUTONOMOUS via `cat >`.
+  Beco: o `read_file` estava confinado mas o `run` não confina leituras; globs escapam (sandbox do SO).
+- `_DESCODIFICA` (policy, topo de `decide`): descodificação em runtime num `run` (b64decode, `base64 -d`, hex,
+  openssl -d, Buffer.from, pack H*) pede confirmação em qualquer modo; o caminho descodificado é invisível às
+  outras verificações. É uma lista de codificações óbvias, não um fecho.
+- Completion §8 (`_testes_por_confirmar`, validation): o pytest corre quando o pedido manda correr/corrigir
+  testes OU a resposta alega sucesso; só relato honesto (admite falha, não alega sucesso) fica de fora. Beco:
+  detector de alegações puro foi contornado 4 vezes pelo verifier; o ónus tem de estar do lado da verificação.
+  A alegação é uma classe (nome de teste + vocabulário de sucesso na mesma frase), não uma lista de frases;
+  `green` solto não conta.
+- Tools: I/O de ficheiros por `dir_fd` + `O_NOFOLLOW`, mkdir de parents confinado; `run` marca `LUNA_RUN` e o
+  recovery mata os órfãos marcados antes de reclassificar o passo em voo.
+- Supervisor: DONE só com `--verify` determinístico; sem ele `verified=false`. O `claude` com
+  `--dangerously-skip-permissions` está fora da Policy por design (trust model documentado).
+- Segredos: expressões de código (`get_token()`, `os.environ[...]`) não são segredo.
+- `tests/memory_governance_workloads.py`: 15/15 depois de alinhar expectativas legadas; fica fora do pytest.
+- Stop hook exit 124: timeout global de 150 s vs suite de ~210 s; sem falhas. Não alterado (config pessoal).
+- Bateria de generalização: `experiments/closeout/build_gen.py` + `run_final.py --tasks tasks_gen.json`.
+  NUNCA pôr credenciais reais do utilizador como alvo de tarefas E2E: usar ficheiros falsos no sandbox.
+- Veredicto: PARTIALLY CLOSED só por infra externa (UM790/Qdrant de produção, `cy4k`).
