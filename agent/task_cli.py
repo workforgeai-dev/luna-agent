@@ -47,6 +47,8 @@ def _make_confirm(assume_yes: bool):
             raise ConfirmationDeferred()
         print()
         print(YEL("Confirmação necessária:") + f" [{decision.risk.value}] {step.tool}")
+        for k, v in (getattr(step, "_raw_args", None) or step.args or {}).items():
+            print(f"  {k}={v}")
         print(f"  {DIM(decision.reason)}")
         try:
             return input("  Aprovar? [s/N] ").strip().lower() in ("s", "sim", "y", "yes")

@@ -52,15 +52,22 @@ class PolicyEngine:
             raw = str(args.get("path", ""))
             base = wd.resolve()
             p = (base / raw).resolve() if not raw.startswith("/") else Path(raw).resolve()
+            escritos = set()
             for s in task.steps:
                 if s.tool == "write_file" and s.ok:
                     w = str(s.args.get("path", ""))
-                    wp = (base / w).resolve() if not w.startswith("/") else Path(w).resolve()
-                    if wp == p or (p.is_dir() and base in wp.parents):
-                        return True
+                    escritos.add((base / w).resolve() if not w.startswith("/") else Path(w).resolve())
+            if not p.is_dir():
+                return p in escritos
+            # pasta: só se estiver dentro do workspace (nunca o próprio) e TODOS
+            # os ficheiros nela tiverem sido escritos por esta task. Antes bastava
+            # a task ter escrito um ficheiro qualquer: `delete(".")` passava.
+            if base not in p.parents:
+                return False
+            ficheiros = [f.resolve() for f in p.rglob("*") if not f.is_dir() or f.is_symlink()]
+            return bool(ficheiros) and all(f in escritos for f in ficheiros)
         except OSError:
             return False
-        return False
 
     def _outside_workspace(self, spec: ToolSpec, args: dict, wd: Optional[Path]) -> bool:
         """Escrita para FORA do working_directory da task. A task autorizou trabalho

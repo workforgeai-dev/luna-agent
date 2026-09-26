@@ -38,7 +38,9 @@ def _make_confirm(assume_yes: bool):
             raise ConfirmationDeferred()
         print()
         print(YEL("Confirmação necessária:"))
-        print(f"  [{decision.risk.value}] {step.tool}({_fmt_args(step.args)})")
+        # args CRUS e completos: aprova-se o que vai correr, não a versão redigida
+        print(f"  [{decision.risk.value}] {step.tool}("
+              f"{_fmt_args(getattr(step, '_raw_args', step.args), limit=0)})")
         print(f"  {DIM(decision.reason)}")
         try:
             ans = input("  Aprovar? [s/N] ").strip().lower()
@@ -48,11 +50,11 @@ def _make_confirm(assume_yes: bool):
     return confirm
 
 
-def _fmt_args(args: dict) -> str:
+def _fmt_args(args: dict, limit: int = 60) -> str:
     parts = []
     for k, v in args.items():
         sv = str(v)
-        if len(sv) > 60:
+        if limit and len(sv) > limit:
             sv = sv[:57] + "..."
         parts.append(f"{k}={sv}")
     return ", ".join(parts)

@@ -391,7 +391,8 @@ class JobManager:
             # só se a acção for exactamente a que o dono viu.
             nonlocal approve_left
             if (approve_left <= 0 or step.tool != pend.get("tool")
-                    or step.args != pend.get("args")):
+                    or step.args != pend.get("args") or not pend.get("args_sha")
+                    or getattr(step, "args_sha", None) != pend.get("args_sha")):
                 from .runtime import ConfirmationDeferred
                 raise ConfirmationDeferred()
             approve_left -= 1

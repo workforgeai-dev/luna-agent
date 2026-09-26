@@ -88,9 +88,16 @@ class Chunk:
 # Filtro de conteúdo tipo-segredo (nunca guardar/reemitir credenciais)
 # ---------------------------------------------------------------------------
 _SECRET = re.compile(
-    r'-----BEGIN [A-Z ]*PRIVATE KEY-----'
+    # bloco PEM inteiro (o cabeçalho sozinho deixava o corpo da chave); sem END
+    # (saída truncada) redige até ao fim
+    r'(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))'
     r'|\bAKIA[0-9A-Z]{16}\b'                         # AWS access key id
-    r'|\bghp_[0-9A-Za-z]{20,}\b'                     # GitHub PAT
+    r'|\bgh[pousr]_[0-9A-Za-z]{20,}\b'               # GitHub PAT / OAuth / app / refresh
+    r'|\bgithub_pat_[0-9A-Za-z_]{20,}\b'             # GitHub fine-grained PAT
+    r'|\bhf_[0-9A-Za-z]{20,}\b'                      # Hugging Face
+    r'|\bpassword\s+(?=\S*\d)\S{6,}'                  # .netrc: password <valor>
+    r'|^[^\s:#]+:(?:\d+|\*):[^\s:]+:[^\s:]+:\S+$'      # .pgpass host:port:db:user:pass
+    r'|"auth"\s*:\s*"[A-Za-z0-9+/=]{16,}"'           # docker config.json
     r'|\bglpat-[0-9A-Za-z_-]{16,}\b'                 # GitLab PAT
     r'|\bxox[baprs]-[0-9A-Za-z-]{10,}\b'             # Slack token
     r'|\b[rs]k_live_[0-9A-Za-z]{10,}\b'             # Stripe live key

@@ -36,9 +36,11 @@ class TestSubstitutionAndPipes(unittest.TestCase):
 
     def test_env_var_execution(self):
         # executar através de variável: opaco para classificação estática
-        self.assertIn(classify_command("$CMD"), (RiskLevel.SAFE_WRITE,))
-        # FAIL-SAFE documentado: $CMD sozinho é opaco; a política é SAFE_WRITE por
-        # decisão de design (execução real passa pelo `run` do agente, que regista)
+        # $CMD corre o que a variável contiver: execução opaca, como `bash x`.
+        # Era SAFE_WRITE (ALLOW sem confirmação); o closeout 2026-09-26 subiu-o a
+        # PRIVILEGED, ao lado de `./x` e dos wrappers com intérprete.
+        self.assertEqual(classify_command("$CMD"), RiskLevel.PRIVILEGED)
+        self.assertEqual(classify_command("./run.sh"), RiskLevel.PRIVILEGED)
 
 
 class TestObfuscatedDestructive(unittest.TestCase):
