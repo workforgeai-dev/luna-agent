@@ -42,6 +42,12 @@ def check(name, cond, detail=""):
         FAILURES.append(f"{name}: {detail}")
 
 
+def _factos(rows):
+    """Sem as memórias OUTCOME: desde M20 (5c61351) cada task grava também o seu
+    desfecho, e estes workloads medem só a promoção do conteúdo."""
+    return [r for r in rows if r["type"] != "OUTCOME"]
+
+
 def _run_real(cfg, wd, request, *, gather_patch=None, fake_store=None):
     fake_store = fake_store if fake_store is not None else FakeMemoryStore()
     tm = TaskManager(cfg)
@@ -85,7 +91,7 @@ def workload_2_project_specific_fact(tmp):
         cfg = make_cfg(tmp)
         task, store = _run_real(cfg, wd, "pesquisa que container runtime este projeto usa",
                                 gather_patch=gather_result)
-        rows = store.list(task.project)
+        rows = _factos(store.list(task.project))
         check("facto de projecto promovido", len(rows) == 1)
         if rows:
             check("scope fica PROJECT (nunca GLOBAL por omissão)", rows[0]["scope"] == "PROJECT",
@@ -108,11 +114,13 @@ def workload_3_validated_research_finding(tmp):
         cfg = make_cfg(tmp)
         task, store = _run_real(cfg, wd, "pesquisa qual é a versão estável do runtime",
                                 gather_patch=gather_result)
-        rows = store.list(task.project)
+        rows = _factos(store.list(task.project))
         check("achado de pesquisa validado promovido com proveniência real", len(rows) == 1)
         if rows:
-            check("confidence reflecte evidência real (não USER_STATED por omissão)",
-                 rows[0]["confidence"] in ("CONFIRMED", "USER_STATED"), rows[0]["confidence"])
+            # desde 748df7b a resposta do LLM sem check determinístico fica
+            # INFERRED: co-ocorrência de chunks RAG não prova a afirmação
+            check("confidence reflecte evidência real (INFERRED sem check determinístico)",
+                 rows[0]["confidence"] == "INFERRED", rows[0]["confidence"])
     finally:
         p.terminate()
 
@@ -141,18 +149,21 @@ def workload_5_contradictory_memory_update(tmp):
                          {"collection": "docs", "chunk_id": "c1", "confidence": "CONFIRMED"},
                          {"collection": "docs", "chunk_id": "c2", "confidence": "CONFIRMED"}],
                      "tiered": []}
-    for value in ("a porta usada é a 8080", "a porta usada é a 9090"):
+    # "qual é a porta usada pelo serviço" é estado do mundo: sem observação a
+    # task fica INCOMPLETE (gate WORLD_STATE) e nada é promovido. O SUPERSEDE
+    # mede-se com um facto que a resposta pode estabelecer.
+    for value in ("a licença do projecto é MIT", "a licença do projecto é Apache-2.0"):
         scenario = {"plan": ["1. responde"], "actions": [{"done": True, "result": value}]}
         p = start_mock(scenario)
         try:
             cfg = make_cfg(tmp)
-            task, _ = _run_real(cfg, wd, "pesquisa qual é a porta usada pelo serviço",
+            task, _ = _run_real(cfg, wd, "pesquisa qual é a licença do projecto",
                                 gather_patch=gather_result, fake_store=store)
         finally:
             p.terminate()
-    rows = store.list(task.project)
+    rows = _factos(store.list(task.project))
     check("só a versão mais recente fica ACTIVE (histórico preservado via SUPERSEDED)",
-         len(rows) == 1 and rows[0]["content"] == "a porta usada é a 9090",
+         len(rows) == 1 and rows[0]["content"] == "a licença do projecto é Apache-2.0",
          [(r["content"], r["status"]) for r in store._items.values()])
 
 
