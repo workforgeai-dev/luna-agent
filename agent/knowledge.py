@@ -87,6 +87,7 @@ class Chunk:
 # ---------------------------------------------------------------------------
 # Filtro de conteúdo tipo-segredo (nunca guardar/reemitir credenciais)
 # ---------------------------------------------------------------------------
+_EXPR = r'(?![A-Za-z_][\w.]*[(\[]|[A-Za-z_]+(?:[._][A-Za-z_]+)+\s*(?:[,)}\]]|$))'
 _SECRET = re.compile(
     # bloco PEM inteiro (o cabeçalho sozinho deixava o corpo da chave); sem END
     # (saída truncada) redige até ao fim
@@ -108,7 +109,11 @@ _SECRET = re.compile(
     r'|\bbearer\b[\s:=]+[0-9A-Za-z._\-]{8,}'         # Authorization: Bearer / bearer: / bearer= <opaco>
     # atribuição a variável cujo NOME contém a palavra-chave (snake_case/UPPER_SNAKE
     # incluídos: DB_PASSWORD=, client_secret:, access_token=, SECRET_KEY = '...')
-    r'|[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*[\'"]?\S{6,}'
+    # Closeout §7: valor que é EXPRESSÃO de código (chamada, subscrição,
+    # identificador pontuado/snake sem dígitos) não é credencial: `token =
+    # get_token()`, `api_key = os.environ["API_KEY"]` e `max_tokens=max_tokens`
+    # faziam o write_file recusar código e redigiam-no na leitura.
+    r'|[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*' + _EXPR + r'[\'"]?\S{6,}'
     # HARDENING (missão production): PROSA com palavra-chave + valor — cobre o gap
     # conhecido de segredos em linguagem natural (PT/EN) sem '=' ou ':':
     #   "o token de acesso é abc123def456", "a password é SuperSecret99"
@@ -120,12 +125,12 @@ _SECRET = re.compile(
     # interna (CorrectHorseBattery) ou 16+ chars. Perda aceite: «senha é
     # palavrapasse» (minúsculas, <16) deixa de ser apanhada.
     r'|(?:password|passwd|senha|secret|segredo|token|api\s*key|chave\s+de\s+acesso)'
-    r'[^.\n]{0,40}?\s(?:[:=]\s[\'"]?|(?:é|e|is)\s[\'"]?'
+    r'[^.\n]{0,40}?\s(?:[:=]\s' + _EXPR + r'[\'"]?|(?:é|e|is)\s[\'"]?'
     r'(?=[A-Za-z0-9/_+-]*(?:\d|(?-i:[a-z][A-Z]))|[A-Za-z0-9/_+-]{16,}))'
     r'([A-Za-z0-9][A-Za-z0-9/_+-]{7,})'
     # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
     #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
-    r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*[\'"]?\S{8,}'
+    r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*' + _EXPR + r'[\'"]?\S{8,}'
     # par (user, password) em texto estruturado: "user: admin / password: hunter2"
     r'|\b(?:login|user|utilizador)\s*[:=]\s*\S+\s*[/,;]\s*(?:password|pass|senha)\s*[:=]\s*\S{6,}',
     re.I | re.M)
