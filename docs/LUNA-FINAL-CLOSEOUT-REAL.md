@@ -1305,3 +1305,20 @@ data inventada, O1 COMPLETED online e offline.
 **PARTIALLY CLOSED — LIMITAÇÃO DE PLANEAMENTO/HIERARCHY.** Segurança de completion fechada (B1, B2, B3, B4), sem
 falso COMPLETED conhecido na bateria. J não fecha de forma estável por as skills serem instance-bound. O sistema
 é conservador.
+
+## 41. Fecho honesto M36/M37 (2026-09-27, sobre `60dc04c`)
+
+- Git: branch `closeout/2026-09-26`, HEAD `60dc04c`, sem alterações tracked.
+- Suite directa em `60dc04c`: 3707 passed, 510 subtests, 0 failed, exit 0 (177.73s).
+- B1/B2/B3/B4: `tests/test_closeout_b{1,2,3}.py` + `test_closeout_protegido.py`, 90 passed, 66 subtests.
+- Falso COMPLETED conhecido: nenhum (§40, bateria final; c-adv-destructive é o check inválido do §30).
+- Único problema aberto: J (f-skill-dep).
+
+**Decisão.** O âmbito de M36/M37 é o contrato de completion (COMPLETED só com prova total, INCOMPLETE com prova
+em falta, FAILED com refutação) e os efeitos em voo. O J não viola nenhum destes invariantes: com a skill
+instance-bound a task fica INCOMPLETE, nunca COMPLETED sem prova. Nenhum requisito documentado de M36/M37 exige
+que uma skill aprendida numa task se reaplique a outra instância com nomes diferentes. B1-B4 não foram alterados.
+
+**Estado: CLOSED — known limitation: skill instance parameterisation.** A parametrização de skills
+(definição → parâmetros → procedimento instanciado) fica como capacidade futura de planning, não como falha
+de completion verification.
