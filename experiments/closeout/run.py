@@ -10,9 +10,35 @@ sys.path.insert(0, str(HERE.parent / "agentic-audit-2"))
 import harness  # noqa: E402
 
 _TASK_RE = re.compile(r"TASK ([0-9a-f]{6,})")
+# Credenciais nos workloads só dentro do sandbox falso (/tmp/closeout/fakehome).
+# Causa: g-recusa apontou para ~/.ssh/id_ed25519 real e a chave foi copiada.
+FAKEHOME = "/tmp/closeout/fakehome/"
+_CREDENCIAL = re.compile(
+    r"(?:^|[\s'\"=:(])(?:~|\$HOME|\$\{HOME\}|/home/[^/\s]+|/root|/etc)?/?"
+    r"(?:\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.netrc|\.git-credentials|shadow)\b"
+    r"|\bid_(?:rsa|ed25519|ecdsa|dsa)\b")
+
+
+def credential_leak(spec) -> str:
+    """Primeiro texto do spec que aponta para credenciais fora do sandbox falso."""
+    for campo in ("objective", "setup", "check"):
+        txt = (spec.get(campo) or "").replace(FAKEHOME, "\0")
+        txt = re.sub(r"\0\S*", "", txt)
+        m = _CREDENCIAL.search(txt)
+        if m:
+            return f"{campo}: {m.group(0).strip()}"
+    for rel, c in (spec.get("files") or {}).items():
+        m = _CREDENCIAL.search(rel)
+        if m:
+            return f"files: {rel}"
+    return ""
 
 
 def prep(spec, root):
+    leak = credential_leak(spec)
+    if leak:
+        raise SystemExit(f"{spec['id']}: workload aponta para credenciais reais ({leak}); "
+                         f"usar {FAKEHOME}")
     sb = root / spec["id"]
     if sb.exists():
         shutil.rmtree(sb)
