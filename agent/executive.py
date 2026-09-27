@@ -178,6 +178,89 @@ def declared_deliverables(texto: str) -> list[str]:
     return out
 
 
+# B1 (closeout §39): entregável DERIVADO de outro ficheiro nomeado no pedido
+# («analisa auth.log e escreve em ips.txt…», «a data do contrato em
+# contrato.txt»). A existência do entregável não diz nada sobre se a derivação
+# está certa, e sem regra decidível não há prova de conteúdo: o O13 fechava
+# COMPLETED com `ips.txt` a conter «from». Código fica de fora: tem via de
+# prova própria (py_compile/pytest) e não é o caso que B1 encontrou.
+_EXTENSOES_DE_CODIGO = frozenset({"py", "sh", "sql"})
+# «Depois lê extra.csv para comparar» a menos de 140 caracteres de um
+# «escreve» sai de `declared_deliverables` como entregável. Quando o verbo mais
+# próximo antes do nome é de LEITURA, o nome é fonte, não alvo: senão ficava um
+# alvo derivado sem regra possível e a task nunca saía de INCOMPLETE.
+_VERBO_DE_LEITURA = re.compile(
+    r"\b(l[êe]\w*|ler|leia\w*|consult\w*|compar\w*|abr[ea]\w*|analis\w*|"
+    r"read\w*|open\w*|analy[sz]\w*|compar\w*|check\w*)\b", re.I)
+_JANELA_DE_VERBO = 40
+_FIM_DE_FRASE = re.compile(r"[.!?;](?=\s|$)|\n")
+
+
+def named_files(texto: str) -> list[str]:
+    """Todos os ficheiros que o pedido nomeia, por ordem e sem repetir."""
+    return list(dict.fromkeys(m.group(1) for m in _FICHEIRO_NOMEADO.finditer(texto or "")))
+
+
+def derived_deliverables(texto: str, preexisting=()) -> list[dict]:
+    """Entregáveis não-código que o pedido manda criar A PARTIR de outro
+    ficheiro que nomeia: `[{"target": entregável, "sources": [fontes]}]`.
+
+    Fonte é um ficheiro nomeado que não é entregável (sem contar os que
+    aparecem numa proibição, «sem alterar main.py»), ou um nomeado que JÁ
+    existia no workspace antes do primeiro passo (`preexisting`, snapshot do
+    runtime). O segundo caso existe porque `declared_deliverables` apanha
+    qualquer ficheiro até 140 caracteres depois do verbo: em «Escreve em
+    data.txt a data do contrato descrito em contrato.txt» a fonte
+    `contrato.txt` sai como entregável. Um entregável que já existia não é
+    alvo (é a fonte, ou uma edição). A fonte não é filtrada por caminho: um
+    `/var/log/auth.log` fora do workspace continua a ser a origem dos dados.
+    `preexisting=None` quer dizer snapshot desconhecido."""
+    texto = texto or ""
+    entregaveis = declared_deliverables(texto)
+    if not entregaveis:
+        return []
+    if preexisting is None:
+        # snapshot desconhecido (task retomada, anterior a B1): não se sabe o
+        # que é fonte, por isso todo o entregável com outro nomeado é derivado
+        nomes = named_files(texto)
+        return [{"target": d, "sources": [n for n in nomes if n != d]} for d in entregaveis
+                if d.rsplit(".", 1)[-1].lower() not in _EXTENSOES_DE_CODIGO
+                and any(n != d for n in nomes)]
+    pre = set(preexisting)
+    fins = [m.end() for m in _FIM_DE_FRASE.finditer(texto)]
+
+    def frase(pos: int) -> int:
+        return sum(1 for f in fins if f <= pos)
+
+    def lido(m) -> bool:
+        antes = texto[max(0, m.start() - _JANELA_DE_VERBO):m.start()]
+        verbos = [(v.start(), True) for v in _VERBO_DE_LEITURA.finditer(antes)]
+        verbos += [(v.start(), False) for v in _VERBO_DE_CRIACAO.finditer(antes)]
+        return bool(verbos) and max(verbos)[1]
+
+    fontes: dict[str, int] = {}
+    alvos: dict[str, int] = {}
+    for m in _FICHEIRO_NOMEADO.finditer(texto):
+        nome = m.group(1)
+        if nome in fontes or nome in alvos \
+                or _NEGACAO.search(texto[max(0, m.start() - _JANELA_DE_NEGACAO):m.start()]):
+            continue
+        if nome in entregaveis and nome not in pre and not lido(m):
+            alvos[nome] = frase(m.start())
+        else:
+            fontes[nome] = frase(m.start())
+    if not fontes:
+        return []
+    out = []
+    for d, f in alvos.items():
+        if d.rsplit(".", 1)[-1].lower() in _EXTENSOES_DE_CODIGO:
+            continue
+        # proveniência para a razão: as fontes da mesma frase, senão todas
+        mesmas = [n for n, g in fontes.items() if g == f]
+        out.append({"target": d, "sources": mesmas or list(fontes)})
+    return out
+
+
 # B3 — RECURSO EXTERNO de que o pedido diz DEPENDER (biblioteca/pacote/módulo).
 #
 # É distinto de um entregável (que a task CRIA) e de um método de execução

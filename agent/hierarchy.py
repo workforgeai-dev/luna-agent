@@ -979,6 +979,11 @@ def goal_progress(task) -> dict:
         "failed": sum(1 for n in ns if n["status"] == "FAILED"),
         "blocked": sum(1 for n in ns if n["status"] == "BLOCKED"),
         "stale": sum(1 for n in ns if n["status"] in ("STALE", "OBSOLETE")),
+        # B1: folhas que não chegaram a um fim satisfeito. DONE fez o
+        # trabalho, OBSOLETE deixou de ser preciso; tudo o resto (incluindo
+        # FAILED e STALE) é trabalho por concluir.
+        "open_leaves": [{"node_id": n["node_id"], "status": n["status"]}
+                        for n in folhas if n["status"] not in ("DONE", "OBSOLETE")],
         "active": st.get("active", ""),
         "depth": max((_depth_of(n["node_id"], {m["node_id"]: m["parent"] for m in ns})
                       for n in ns), default=0),

@@ -110,9 +110,16 @@ class TestC4bPreservado(_BaseC4b):
         self.assertEqual(TaskState.FAILED, t.status, self.resumo(t))
 
     def test_caso2_recuperacao_mesma_intencao_conclui(self):
+        # A recuperação continua a ser reconhecida (C4b não bloqueia). Closeout
+        # B1: o estado deixa de ser COMPLETED porque `extraido.txt` é DERIVADO
+        # de `pacote.zip`/`nota.txt` e, como diz o caso 3, só há prova de
+        # existência. O COMPLETED antigo era o falso sucesso de B1.
         t = self.corre(B5_ESCREVE, [ZIP_FALHA, TAR_OK], {"pacote.zip": _tar_disfarcado_de_zip()})
         self.assertTrue(self.passos_sem_falha(t), self.resumo(t))
-        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+        self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
+        razao = verif.gate_completion(t)["reason"]
+        self.assertIn("conteúdo derivado não verificado mecanicamente", razao)
+        self.assertNotIn("falha de execução não recuperada", razao)
 
     def test_caso6_so_falhas_entregavel_ausente_e_failed(self):
         t = self.corre(RELATORIO, [

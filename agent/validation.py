@@ -42,6 +42,27 @@ class Validation:
                 "limitations": self.limitations}
 
 
+# B1: checks `level == "content"` que só provam EXISTÊNCIA (ficheiro com ≥1
+# byte, recurso importável). Contam para o veredicto como sempre; o que muda
+# é o que se diz ao utilizador sobre o PASS.
+_PROVA_DE_EXISTENCIA = ("entregavel:", "recurso:")
+
+
+def proof_note(verdict: str, checks: list) -> str:
+    """A nota que acompanha o veredicto. «conteúdo verificado» só quando algum
+    check ok de nível `content` prova conteúdo; com prova só de existência,
+    «existência verificada; conteúdo não verificado»."""
+    if verdict == "PASS":
+        conteudo = any(c.get("ok") is True and c.get("level") == "content"
+                       and not str(c.get("check", "")).startswith(_PROVA_DE_EXISTENCIA)
+                       for c in checks or [])
+        return (" (conteúdo verificado)" if conteudo
+                else " (existência verificada; conteúdo não verificado)")
+    return {"EXECUTED": " (correu sem erros; conteúdo não verificado)",
+            "FAIL": " (verificação falhou: o resultado está errado)",
+            "PARTIAL": " (sem verificações aplicáveis)"}.get(verdict, "")
+
+
 PROBE_TOOLS = {"read_file", "grep", "list_dir", "find_files", "doc_read",
                "data_query", "sql_validate",
                # M34.1: inspecção de media é leitura, tal como read_file.
@@ -424,6 +445,22 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     raiz = working_directory.resolve()
     return {ob["source"]: _content_source(working_directory / ob["source"], raiz)[1]
             for ob in data_obligations(pedido)}
+
+
+def named_inputs_snapshot(task, working_directory: Path) -> list[str]:
+    """B1: ficheiros nomeados no pedido que JÁ existem no workspace antes do
+    primeiro passo. São os candidatos a fonte de um entregável derivado."""
+    from .executive import named_files
+    raiz = working_directory.resolve()
+    out = []
+    for nome in named_files(getattr(task, "request", "") or ""):
+        p = working_directory / nome
+        try:
+            if p.resolve().is_relative_to(raiz) and p.is_file():
+                out.append(nome)
+        except OSError:
+            continue
+    return out
 
 
 def workspace_resources_snapshot(task, working_directory: Path) -> list[str]:

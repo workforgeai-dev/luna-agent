@@ -283,6 +283,7 @@ class JobManager:
                 "artifacts": list(t.artifacts), "artifact_ids": list(t.artifact_ids),
                 "result": t.result, "errors": t.errors[:3],
                 "validation": (t.validation or {}).get("verdict", ""),
+                "validation_checks": (t.validation or {}).get("checks", []),
                 "pending": t.pending_confirmation,
                 "worker_lost": worker_lost, "stale_seconds": stale_s}
 
@@ -452,10 +453,8 @@ def _render(job: dict) -> str:
         lines.append(f"  À ESPERA DE APROVAÇÃO: {pc.get('tool')} {pc.get('args')} "
                      f"[{pc.get('risk')}] — aprovar: ai job approve {job['job_id']}")
     if job.get("validation"):
-        nota = {"PASS": " (conteúdo verificado)",
-                "EXECUTED": " (correu sem erros; conteúdo não verificado)",
-                "FAIL": " (verificação falhou: o resultado está errado)",
-                "PARTIAL": " (sem verificações aplicáveis)"}.get(job["validation"], "")
+        from .validation import proof_note
+        nota = proof_note(job["validation"], job.get("validation_checks") or [])
         lines.append(f"  validação: {job['validation']}{nota}")
     return "\n".join(lines)
 

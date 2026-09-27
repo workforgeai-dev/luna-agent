@@ -246,6 +246,15 @@ class AgentRuntime:
             if "_workspace_resources" not in task.context:
                 from .validation import workspace_resources_snapshot
                 task.context["_workspace_resources"] = workspace_resources_snapshot(task, wd)
+            if "_named_inputs" not in task.context:
+                from .validation import named_inputs_snapshot
+                # task retomada sem snapshot (anterior a B1): o que existe agora
+                # pode ter sido escrito por ela e não pode contar como
+                # pré-existente; None = desconhecido, e o gate trata todo o
+                # entregável com outro nomeado como derivado (INCOMPLETE, nunca
+                # COMPLETED por engano)
+                task.context["_named_inputs"] = (
+                    named_inputs_snapshot(task, wd) if not task.steps else None)
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)

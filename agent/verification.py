@@ -1771,6 +1771,45 @@ def _compensada_por_conteudo(task, st) -> bool:
     return True
 
 
+def _folhas_por_concluir(task) -> str:
+    """B1: COMPLETED exige todas as folhas da hierarquia em DONE ou OBSOLETE.
+    O O13 fechava com `t2`/`t3` PENDING. Lê `goal_progress`, não recontar."""
+    from .hierarchy import goal_progress
+    abertas = goal_progress(task).get("open_leaves") or []
+    if not abertas:
+        return ""
+    return ("folhas da hierarquia por concluir: "
+            + ", ".join(f"{a['node_id']}={a['status']}" for a in abertas[:6]))[:200]
+
+
+def _derivado_sem_prova(task) -> str:
+    """B1: entregável derivado de outro ficheiro só conta com prova de CONTEÚDO
+    (`conteudo:<alvo>#<regra>` ok). `entregavel:<alvo>` prova existência e
+    mais nada. A rota DATA fica como está: tem a sua própria obrigação de
+    valor e a sua limitação (`data_checks`)."""
+    from .executive import derived_deliverables
+    from .routing import route
+    pedido = getattr(task, "request", "") or ""
+    ctx = getattr(task, "context", None)
+    ctx = ctx if isinstance(ctx, dict) else {}
+    derivados = derived_deliverables(pedido, ctx.get("_named_inputs", ()))
+    if not derivados:
+        return ""
+    forced = ctx.get("forced_cap") or ""
+    if route(pedido, forced=forced).intent == "DATA":
+        return ""
+    checks = (getattr(task, "validation", None) or {}).get("checks", [])
+    sem_prova = []
+    for d in derivados:
+        prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")]
+        if not prova or not all(c.get("ok") is True for c in prova):
+            sem_prova.append(f"{d['target']} (de {', '.join(d['sources'][:3])})")
+    if not sem_prova:
+        return ""
+    return ("conteúdo derivado não verificado mecanicamente: "
+            + "; ".join(sem_prova[:4]))[:200]
+
+
 def gate_completion(task) -> Optional[dict]:
     """M35: o que a verificação sustenta sobre os critérios RELEVANTES para
     decidir o estado terminal. Não é um segundo gate nem uma segunda
@@ -1872,6 +1911,14 @@ def gate_completion(task) -> Optional[dict]:
     if _falha_de_execucao_por_recuperar(task) and not _compensada_por_conteudo(task, st):
         bloqueios.append(("UNCERTAIN", "falha de execução não recuperada e sem prova "
                                        "de conteúdo que a compense"))
+    # B1: folhas da hierarquia por concluir e entregável derivado provado só
+    # por existência. UNCERTAIN, nunca FAILED: nada foi refutado.
+    abertas = _folhas_por_concluir(task)
+    if abertas:
+        bloqueios.append(("UNCERTAIN", abertas))
+    derivado = _derivado_sem_prova(task)
+    if derivado:
+        bloqueios.append(("UNCERTAIN", derivado))
     if ag is None:
         if not bloqueios:
             return None

@@ -1264,3 +1264,9 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
   é decisão de semântica. Não confiar em «PASS (conteúdo verificado)»: pode ser só existência de ≥1 byte.
 - `/tmp/closeout/offline-ns.sh` perde-se no reboot; receita no §38/§39 (unshare -rnm + socat para o Ollama).
 - Probe do doctor com timeout de 2 s: RERANK WARN transitório sob carga não é avaria.
+- B1 CORRIGIDO (doc §39 «B1: correcção aplicada»): derivado sem `conteudo:` → INCOMPLETE; folhas abertas via
+  `goal_progress["open_leaves"]` → INCOMPLETE; `validation.proof_note` = rótulo único (cli + jobs). Snapshot
+  `_named_inputs` antes do 1.º passo; `None` em task retomada = conservador.
+- BLOCKER B2: `_hierarchy_track` atribui todos os passos à 1.ª folha (`active` só limpa no fecho), logo com B1(b)
+  toda a task com >1 folha fica INCOMPLETE mesmo feita. Corrigir = atribuir passos a folhas (desenho).
+- `run_final.py --only` aceita qualquer tasks.json (serve para c-data-exacta offline).

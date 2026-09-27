@@ -188,10 +188,8 @@ def _render_final(task: Task, *, verbose: bool = False, config=None):
     if task.validation:
         v = task.validation["verdict"]
         vc = {"PASS": GRN, "EXECUTED": YEL, "FAIL": RED, "PARTIAL": YEL}.get(v, DIM)
-        nota = {"PASS": " (conteúdo verificado)",
-                "EXECUTED": " (correu sem erros; conteúdo não verificado)",
-                "FAIL": " (verificação falhou: o resultado está errado)",
-                "PARTIAL": " (sem verificações aplicáveis)"}.get(v, "")
+        from .validation import proof_note
+        nota = proof_note(v, task.validation.get("checks", []))
         print(BOLD("\nValidação: ") + vc(v) + DIM(nota))
         for c in task.validation.get("checks", []):
             m = GRN("✓") if c["ok"] else RED("✗")
