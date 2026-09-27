@@ -262,6 +262,32 @@ def run_checks(config, fix: bool = False) -> list[Check]:
     return checks
 
 
+def capabilities(checks: list[Check], config, installed: list[str]) -> list[tuple[str, str, str]]:
+    """Resumo por capacidade (local-first): o que continua a funcionar sem
+    Internet/UM790 e o que degrada. Deriva só dos checks já feitos e da lista
+    de instalados; nenhuma sonda nova."""
+    from .catalog import resolve_models, _norm
+    st = {c.name: c.state for c in checks}
+    core = "OK" if st.get("LLM") == OK and st.get("ESTADO") == OK else "FAIL"
+    remote = "OK" if st.get("TUNEL") == OK else "OFFLINE"
+    kb = "OK" if st.get("QDRANT") == OK and st.get("EMBED") == OK else "DEGRADED"
+    have = {_norm(n) for n in installed}
+    _, sec = resolve_models(config, installed)
+    if _norm(config.model_security) in have:
+        sec_state, sec_detail = "OK", config.model_security
+    elif installed and _norm(sec) in have:
+        sec_state, sec_detail = "FALLBACK", f"{config.model_security} em falta → {sec}"
+    else:
+        sec_state, sec_detail = "UNAVAILABLE", f"{config.model_security} em falta, sem alternativa instalada"
+    return [
+        ("LOCAL CORE", core, "LLM local + estado (ficheiros, shell, dados, documentos)"),
+        ("UM790", remote, config.qdrant_url),
+        ("RAG", kb, "Qdrant via túnel" if kb == "OK" else "sem Qdrant: retrieval vazio, pedidos documentais não concluem"),
+        ("MEMORY", kb, "ai_memory no Qdrant" if kb == "OK" else "sem Qdrant: não grava nem recupera memória"),
+        ("SECURITY", sec_state, sec_detail),
+    ]
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     do_fix = "--fix" in argv
@@ -289,6 +315,10 @@ def main(argv=None) -> int:
             n_fail += 1
     if do_fix:
         print(DIM("\n--fix: reparações seguras aplicadas (acima, marcadas)."))
+    print(BOLD("\ncapacidades"))
+    for name, state, detail in capabilities(checks, config, installed_models(config)):
+        col = GRN if state == "OK" else (RED if state == "FAIL" else YEL)
+        print(f"  {name:14} {col(state):11} {DIM(detail)}")
     print()
     verdict = FAIL if n_fail else (WARN if any(c.state == WARN for c in checks) else OK)
     print({OK: GRN("PLATAFORMA SAUDÁVEL"), WARN: YEL("OPERACIONAL COM AVISOS"),
