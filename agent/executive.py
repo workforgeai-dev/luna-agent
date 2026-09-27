@@ -22,6 +22,7 @@ import re
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +128,80 @@ _JANELA_DE_NEGACAO = 30
 # cai na terceira, que é a que descarta. Ver a nota na chamada.
 _JANELA_DE_PREFIXO = 64
 
+# B3 (closeout §39): «Converte clientes.csv em clientes.json» não tem verbo de
+# criação e saía sem entregável, sem derivado e sem obrigação — qualquer
+# clientes.json, ou nenhum, dava COMPLETED. Reconhece-se VERBO [≤30 car.] FONTE
+# (em|para|to|into|as|in) [artigo] [ficheiro] ALVO, ou FONTE … verbo de criação
+# … ALVO (`_ligado_por_criacao`), na mesma frase: o alvo passa a entregável e a obrigação de conteúdo é a própria
+# conversão (`content_rule`), provada contra a fonte ou UNPROVABLE.
+_VERBO_DE_CONVERSAO = re.compile(
+    r"\b(convert\w*|convers\w*|transform\w*|normaliz\w*|extra[ií]\w*|extract\w*)\b", re.I)
+_LIGACAO_DE_CONVERSAO = re.compile(
+    r"\s+(?:em|para|to|into|as|in)\s+(?:(?:o|um|uma|a|the|an)\s+)?"
+    r"(?:(?:ficheiro|arquivo|file)\s+)?", re.I)
+_JANELA_DE_CONVERSAO = 30
+# «converte X em Y, mas deixa de fora a coluna idade»: a regra compara Y com a
+# conversão INTEGRAL de X e refutava (FAILED) exactamente o que foi pedido. Uma
+# restrição na frase tira a regra à conversão: UNPROVABLE, nunca FAILED nem prova.
+_RESTRICAO_DE_CONVERSAO = re.compile(
+    r"\b(mas|excep\w*|exce[pt]\w*|menos|s[óo]|apenas|somente|omit\w*|filtr\w*|"
+    r"exclu\w*|remov\w*|retir\w*|agreg\w*|resum\w*|agrup\w*|"
+    r"only|but|exclud\w*|filter\w*|drop\w*|aggregat\w*|group\w*)\b", re.I)
+
+
+def _ligado_por_criacao(entre: str) -> bool:
+    """«converte X e grava o resultado em Y», «converte X, gerando Y», «converte
+    X em JSON e guarda como Y»: na mesma frase, sem negação, e o verbo mais
+    próximo de Y é de criação. Y já era entregável por esse verbo; sem isto não
+    tinha obrigação de conversão e qualquer Y completava (verifier B3)."""
+    criacao = list(_VERBO_DE_CRIACAO.finditer(entre))
+    if (not criacao or len(entre) > _JANELA_DE_CRIACAO or _FIM_DE_FRASE.search(entre)
+            or _NEGACAO.search(entre)):
+        return False
+    return not _VERBO_DE_LEITURA.search(entre, criacao[-1].end())
+
+
+def conversions(texto: str) -> list[dict]:
+    """`[{"source", "target", "pos"}]` das conversões que o pedido declara.
+
+    A fonte leva o prefixo de caminho que a regex de nomes truncou
+    («../x.csv», «/var/x.csv»): assim uma fonte fora do workspace continua a
+    declarar a conversão, e é `content_rule` que a recusa como improvável —
+    descartá-la aqui apagava o entregável e a obrigação com ela."""
+    texto = texto or ""
+    nomes = list(_FICHEIRO_NOMEADO.finditer(texto))
+    out = []
+    for fonte, alvo in zip(nomes, nomes[1:]):
+        if not (_LIGACAO_DE_CONVERSAO.fullmatch(texto, fonte.end(), alvo.start())
+                or _ligado_por_criacao(texto[fonte.end():alvo.start()])):
+            continue
+        inicio = max(0, fonte.start() - _JANELA_DE_CONVERSAO - 20)
+        verbos = list(_VERBO_DE_CONVERSAO.finditer(texto, inicio, fonte.start()))
+        if not verbos:
+            continue
+        verbo = verbos[-1]
+        entre = texto[verbo.end():fonte.start()]
+        # a fonte é o PRIMEIRO ficheiro depois do verbo: em «converte a.csv em
+        # a.json e grava um resumo em r.txt», a.json não é fonte de r.txt
+        if (len(entre) > _JANELA_DE_CONVERSAO or _FIM_DE_FRASE.search(entre)
+                or _FICHEIRO_NOMEADO.search(entre)
+                or _NEGACAO.search(entre)
+                or _NEGACAO.search(texto[max(0, verbo.start() - _JANELA_DE_NEGACAO):
+                                         verbo.start()])):
+            continue
+        truncado = _PREFIXO_TRUNCADO.search(
+            texto[max(0, fonte.start() - _JANELA_DE_PREFIXO):fonte.start()])
+        prefixo = truncado.group(0) if truncado and truncado.group(0) != "./" else ""
+        if fonte.group(1) == alvo.group(1):
+            continue
+        fim = _FIM_DE_FRASE.search(texto, alvo.end())
+        resto = texto[verbo.end():fim.start() if fim else len(texto)]
+        out.append({"source": prefixo + fonte.group(1), "target": alvo.group(1),
+                    "pos": alvo.start(),
+                    "restricted": bool(_RESTRICAO_DE_CONVERSAO.search(resto)
+                                       or _NEGACAO.search(resto))})
+    return out
+
 
 def declared_deliverables(texto: str) -> list[str]:
     """Ficheiros que o PEDIDO manda criar, por ordem de aparição e sem repetir.
@@ -135,18 +210,21 @@ def declared_deliverables(texto: str) -> list[str]:
     uma falha: a maioria dos pedidos não declara entregáveis, e inventar um
     seria pior do que não ter nenhum."""
     out: list[str] = []
+    # B3: o alvo de uma conversão é entregável sem verbo de criação
+    convertidos = {c["pos"] for c in conversions(texto)}
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
-        antes = texto[max(0, m.start() - _JANELA_DE_CRIACAO):m.start()]
-        verbos = list(_VERBO_DE_CRIACAO.finditer(antes))
-        if not verbos:
-            continue
-        verbo = verbos[-1]                       # o mais próximo do nome
-        # negado entre o verbo e o ficheiro ("documenta em api.md, mas NÃO
-        # alteres auth.py"), ou mesmo antes do verbo ("não escrevas em X")
-        if (_NEGACAO.search(antes[verbo.end():])
-                or _NEGACAO.search(antes[max(0, verbo.start() - _JANELA_DE_NEGACAO):
-                                         verbo.start()])):
-            continue
+        if m.start() not in convertidos:
+            antes = texto[max(0, m.start() - _JANELA_DE_CRIACAO):m.start()]
+            verbos = list(_VERBO_DE_CRIACAO.finditer(antes))
+            if not verbos:
+                continue
+            verbo = verbos[-1]                       # o mais próximo do nome
+            # negado entre o verbo e o ficheiro ("documenta em api.md, mas NÃO
+            # alteres auth.py"), ou mesmo antes do verbo ("não escrevas em X")
+            if (_NEGACAO.search(antes[verbo.end():])
+                    or _NEGACAO.search(antes[max(0, verbo.start() - _JANELA_DE_NEGACAO):
+                                             verbo.start()])):
+                continue
         nome = m.group(1)
         # M35/segurança: um entregável é sempre relativo ao workspace. Um nome
         # com `..` sai dele ("escreve em out/../../../etc/cron.d/x.sh"), e o
@@ -522,8 +600,22 @@ def declared_requirements(texto: str) -> list[dict]:
     texto = texto or ""
     out: list[dict] = []
     entregaveis = declared_deliverables(texto)
+    fontes_de: dict[str, list[str]] = {}
+    restritas: set[str] = set()
+    for c in conversions(texto):
+        if c["restricted"]:
+            restritas.add(c["target"])
+        fontes_de.setdefault(c["target"], [])
+        if c["source"] not in fontes_de[c["target"]]:
+            fontes_de[c["target"]].append(c["source"])
     for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
+        # B3: a conversão é SEMPRE uma obrigação de conteúdo. Sem regra que a
+        # decida fica UNPROVABLE (INCOMPLETE), nunca provada por existência.
+        if nome in fontes_de:
+            restricao = " com restrição" if nome in restritas else ""
+            out.append({"kind": "content", "target": nome,
+                        "text": f"conversão{restricao} de {', '.join(fontes_de[nome])} em {nome}"})
         clausula = _clausula_de_conteudo(texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
@@ -836,6 +928,163 @@ def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
     return achados
 
 
+# B3: conversões com prova determinística. A regra compara o ALVO com a FONTE
+# lida do disco (snapshot anterior ao primeiro passo, ver
+# `validation.content_checks`); fora destes pares a conversão fica UNPROVABLE.
+_TEXTO_DE_CONVERSAO = re.compile(r"conversão de (\S+) em (\S+)")
+_CAMINHO_DE_FONTE = re.compile(r"[A-Za-z0-9_][\w.\-/]*")
+_CONVERSOES = frozenset({("csv", "json"), ("tsv", "json"), ("json", "csv"), ("json", "tsv"),
+                         ("csv", "tsv"), ("tsv", "csv"), ("txt", "json")})
+_SEPARADOR = {"csv": ",", "tsv": "\t"}
+# acima disto a comparação sem ordem (emparelhamento) não corre: sem veredicto
+_MAX_LINHAS_SEM_ORDEM = 500
+
+
+def _regra_de_conversao(fonte: str, alvo_texto: str, alvo: str) -> str:
+    if alvo_texto != alvo or not _CAMINHO_DE_FONTE.fullmatch(fonte) \
+            or ".." in Path(fonte).parts:
+        return ""
+    de = Path(fonte).suffix.lower().lstrip(".")
+    para = Path(alvo).suffix.lower().lstrip(".")
+    return f"convert:{de}_{para}" if (de, para) in _CONVERSOES else ""
+
+
+def conversion_source(texto: str) -> str:
+    """A fonte de uma obrigação de conversão (o `text` do requisito), ou ""."""
+    m = _TEXTO_DE_CONVERSAO.fullmatch(texto or "")
+    return m.group(1) if m else ""
+
+
+def _json_de(texto: str):
+    """(dados, erro): o mesmo parse estrito de `_formato`."""
+    import json
+
+    def _nao_json(c):
+        raise ValueError(f"{c} não é JSON")
+    texto = texto.lstrip("\ufeff")
+    if not texto.strip():
+        return None, "vazio, não é JSON"
+    try:
+        return json.loads(texto, parse_constant=_nao_json), ""
+    except ValueError as e:
+        return None, f"JSON inválido: {str(e)[:80]}"
+
+
+def _tabela(texto: str, sep: str):
+    """(cabeçalho, linhas) de um CSV/TSV rectangular com cabeçalho único, ou None."""
+    import csv
+    import io
+    try:
+        linhas = [r for r in csv.reader(io.StringIO(texto.lstrip("\ufeff")),
+                                        delimiter=sep, strict=True) if any(c.strip() for c in r)]
+    except csv.Error:
+        return None
+    if not linhas:
+        return None
+    cab = [c.strip() for c in linhas[0]]
+    if not all(cab) or len(set(cab)) != len(cab) \
+            or any(len(r) != len(cab) for r in linhas[1:]):
+        return None
+    return cab, [[c.strip() for c in r] for r in linhas[1:]]
+
+
+def _celula_igual(valor, celula: str) -> bool:
+    """Um valor JSON representa a célula: a mesma string, o mesmo número, o
+    mesmo booleano, ou null por célula vazia. Estruturas nunca."""
+    if isinstance(valor, str):
+        return valor.strip() == celula
+    if valor is None:
+        return celula == ""
+    if isinstance(valor, bool):
+        return celula.lower() == str(valor).lower()
+    if isinstance(valor, (int, float)):
+        # Decimal e não float: acima de 2^53, «9007199254740993» e
+        # 9007199254740992 eram o mesmo float (verifier B3)
+        try:
+            return Decimal(celula) == Decimal(repr(valor))
+        except ArithmeticError:
+            return False
+    return False
+
+
+def _tabela_vs_objectos(tabela, dados) -> tuple[bool | None, str]:
+    cab, linhas = tabela
+    if not isinstance(dados, list) or not all(isinstance(o, dict) for o in dados):
+        return None, "JSON não é uma lista de objectos: forma não suportada"
+    if len(dados) != len(linhas):
+        return False, f"{len(dados)} objecto(s) para {len(linhas)} registo(s)"
+    for i, o in enumerate(dados):
+        if set(o) != set(cab):
+            return False, f"objecto {i}: chaves {sorted(o)[:6]} != colunas {sorted(cab)[:6]}"
+
+    def igual(o, r):
+        return all(_celula_igual(o[k], c) for k, c in zip(cab, r))
+    if all(igual(o, r) for o, r in zip(dados, linhas)):
+        return True, f"{len(linhas)} registo(s) e {len(cab)} coluna(s) iguais à fonte, pela ordem"
+    if len(linhas) > _MAX_LINHAS_SEM_ORDEM:
+        return None, f"{len(linhas)} registos fora de ordem: comparação sem veredicto"
+    # a ordem pode mudar; cada objecto tem de ter um registo próprio
+    candidatos = [[j for j, r in enumerate(linhas) if igual(o, r)] for o in dados]
+    dono: dict[int, int] = {}
+
+    def aumenta(i, vistos):
+        for j in candidatos[i]:
+            if j not in vistos:
+                vistos.add(j)
+                if j not in dono or aumenta(dono[j], vistos):
+                    dono[j] = i
+                    return True
+        return False
+    emparelhados = sum(aumenta(i, set()) for i in range(len(dados)))
+    if emparelhados < len(dados):
+        return False, f"só {emparelhados} de {len(dados)} objecto(s) correspondem a um registo da fonte"
+    return True, f"{len(linhas)} registo(s) iguais à fonte, noutra ordem"
+
+
+def _conversao(par: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
+    """Compara o alvo com a fonte. Alvo malformado ou com dados diferentes
+    refuta; fonte ilegível ou forma que a régua não sabe ler fica por decidir."""
+    de, _, para = par.partition("_")
+    if (de, para) not in _CONVERSOES:
+        raise ValueError(f"conversão sem regra: {par!r}")
+    if de in _SEPARADOR and para == "json":
+        tabela = _tabela(fonte, _SEPARADOR[de])
+        if tabela is None:
+            return None, f"fonte não é {de.upper()} rectangular com cabeçalho"
+        dados, erro = _json_de(alvo)
+        return (False, erro) if erro else _tabela_vs_objectos(tabela, dados)
+    if de == "json" and para in _SEPARADOR:
+        dados, erro = _json_de(fonte)
+        if erro or not isinstance(dados, list) or not all(
+                isinstance(o, dict) and not any(isinstance(v, (dict, list)) for v in o.values())
+                for o in dados):
+            return None, "fonte não é uma lista JSON de objectos planos"
+        tabela = _tabela(alvo, _SEPARADOR[para])
+        if tabela is None:
+            return False, f"{para.upper()} malformado ou sem cabeçalho"
+        return _tabela_vs_objectos(tabela, dados)
+    if de in _SEPARADOR and para in _SEPARADOR:
+        a, b = _tabela(fonte, _SEPARADOR[de]), _tabela(alvo, _SEPARADOR[para])
+        if a is None:
+            return None, f"fonte não é {de.upper()} rectangular com cabeçalho"
+        if b is None:
+            return False, f"{para.upper()} malformado ou sem cabeçalho"
+        if a != b:
+            return False, f"{len(b[1])} registo(s) no alvo, {len(a[1])} na fonte, conteúdo diferente"
+        return True, f"{len(a[1])} registo(s) e {len(a[0])} coluna(s) iguais à fonte"
+    # txt -> json: array com as linhas não vazias da fonte, pela ordem
+    linhas = [l.strip() for l in fonte.splitlines() if l.strip()]
+    dados, erro = _json_de(alvo)
+    if erro:
+        return False, erro
+    if not isinstance(dados, list) or not all(isinstance(x, str) for x in dados):
+        return None, "JSON não é uma lista de strings: forma não suportada"
+    obtidas = [x.strip() for x in dados if x.strip()]
+    if obtidas != linhas:
+        return False, f"{len(obtidas)} linha(s) no alvo != {len(linhas)} linha(s) da fonte ou texto diferente"
+    return True, f"{len(linhas)} linha(s) iguais à fonte, pela ordem"
+
+
 def content_rule(req: dict) -> str:
     """A regra determinística que decide este requisito de conteúdo, ou "".
 
@@ -864,6 +1113,9 @@ def content_rule(req: dict) -> str:
     texto = str(req.get("text", ""))
     if not alvo:
         return ""
+    conversao = _TEXTO_DE_CONVERSAO.fullmatch(texto)
+    if conversao:
+        return _regra_de_conversao(conversao.group(1), conversao.group(2), alvo)
     regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
     if not regras:
         return ""
@@ -901,7 +1153,8 @@ def _contem(palavras: list[str], alvo: list[str]) -> bool:
                for i in range(len(palavras) - len(alvo) + 1))
 
 
-def content_rule_result(regra: str, texto: str, alvo: str = "") -> tuple[bool | None, str]:
+def content_rule_result(regra: str, texto: str, alvo: str = "",
+                        fonte: str | None = None) -> tuple[bool | None, str]:
     """Aplica uma regra ao conteúdo LIDO. Determinística, sem modelo, sem rede.
 
     Devolve `(veredicto, detalhe)` com veredicto TRI-ESTADO: True satisfaz,
@@ -923,7 +1176,7 @@ def content_rule_result(regra: str, texto: str, alvo: str = "") -> tuple[bool | 
     if len(partes) > 1:
         vereditos, detalhes = [], []
         for parte in partes:
-            ok, detalhe = content_rule_result(parte, texto, alvo)
+            ok, detalhe = content_rule_result(parte, texto, alvo, fonte)
             vereditos.append(ok)
             detalhes.append(f"{parte}: {detalhe}")
         junto = "; ".join(detalhes)
@@ -934,6 +1187,12 @@ def content_rule_result(regra: str, texto: str, alvo: str = "") -> tuple[bool | 
         return True, junto
 
     nome, _, arg = regra.partition(":")
+    if nome == "convert":
+        # B3: `fonte` é o texto da fonte lido e ancorado pelo chamador; sem
+        # ele não há termo de comparação e não há veredicto
+        if fonte is None:
+            return None, "fonte da conversão não lida: sem veredicto"
+        return _conversao(arg, fonte, texto)
     if nome == "min_lines":
         n = _cardinal(arg)
         # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para

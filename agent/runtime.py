@@ -255,6 +255,12 @@ class AgentRuntime:
                 # COMPLETED por engano)
                 task.context["_named_inputs"] = (
                     named_inputs_snapshot(task, wd) if not task.steps else None)
+            if "_conversion_sources" not in task.context:
+                from .validation import conversion_sources_snapshot
+                # B3: task retomada sem snapshot fica sem âncora ({}) e nenhuma
+                # conversão sua é provada — INCOMPLETE, nunca COMPLETED
+                task.context["_conversion_sources"] = (
+                    conversion_sources_snapshot(task, wd) if not task.steps else {})
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)

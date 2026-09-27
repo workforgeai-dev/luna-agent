@@ -334,6 +334,30 @@ def _cobre_obrigacoes_de_dados(task, positivos: list) -> bool:
     return bool(pedidas) and pedidas <= vistas
 
 
+def _compara_com_fonte(task, criterio: str, positivos: list) -> bool:
+    """B3: a prova de uma CONVERSÃO declarada recalcula o esperado a partir da
+    fonte (lida contra o snapshot anterior ao primeiro passo) e compara-o com
+    o alvo — o mesmo caminho independente de `check:dados:*`. Só vale para o
+    critério da conversão que o PEDIDO declara, e só com o check exacto."""
+    from .executive import content_obligations
+    m = _CONTEUDO_DECLARADO.fullmatch(criterio or "")
+    if not m or not m.group(2).startswith("convert:"):
+        return False
+    origem = f"check:conteudo:{m.group(1)}#{m.group(2)}"
+    pedidas = {f"check:conteudo:{o['target']}#{o['rule']}"
+               for o in content_obligations(getattr(task, "request", "") or "")}
+    if origem not in pedidas:
+        return False
+    for e in positivos:
+        o = e.get("origin", "")
+        if o.startswith(_REWRAP_VALIDACAO):
+            o = "check:" + o[len(_REWRAP_VALIDACAO):]
+        if (o == origem and e.get("method") == "DETERMINISTIC"
+                and _IND_RANK.get(e.get("independence", "NONE"), 0) >= _INDEPENDENT_FROM):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Construção de evidência — a partir do que já existe
 # ---------------------------------------------------------------------------
@@ -1172,7 +1196,8 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         atinge = _LEVEL_RANK[v.level] >= _LEVEL_RANK[minimo]
         precisa_ind = (depth in _DEPTH_NEEDS_INDEPENDENCE
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
-        comparada = precisa_ind and _cobre_obrigacoes_de_dados(task, positivos)
+        comparada = precisa_ind and (_cobre_obrigacoes_de_dados(task, positivos)
+                                     or _compara_com_fonte(task, criterio, positivos))
         if atinge and (not precisa_ind or v.independent or comparada):
             v.status = "VERIFIED"
             v.reason = f"{len(positivos)} evidência(s), nível {v.level}"

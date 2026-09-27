@@ -1280,3 +1280,10 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - BLOCKER B3 (anterior a B2): «Converte X em Y» não declara entregável e não há regra CSV→JSON → falso COMPLETED
   possível. `expectedFailure` em `test_closeout_b2`. Security runner é `experiments/closeout/run.py` (tasks.json),
   não `run_final.py`.
+- B3 CORRIGIDO (doc §39 «B3: correcção aplicada»). `executive.conversions` → alvo entregável + obrigação
+  `convert:<de>_<para>` provada contra a fonte do snapshot `_conversion_sources` (antes do 1.º passo). Invariantes:
+  fonte alterada/retomada/fora do workspace = UNPROVABLE; restrição na frase = sem regra (INCOMPLETE, não FAILED);
+  números por Decimal (float colapsa >2^53); `_compara_com_fonte` é o caminho independente da rota DATA.
+- `Node.role` só para folhas SKILL (prefixos de `extract_procedure`); sai de `open_leaves`, status intacto.
+  Folhas MODEL sem acção continuam a bloquear: f-skill-dep online INCOMPLETE 3/3 com conversão provada.
+  Próximo passo possível: planner herdar o procedimento da skill em vez de gerar folhas MODEL.

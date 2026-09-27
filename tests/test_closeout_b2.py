@@ -341,12 +341,9 @@ class CasosReais(_B2):
         self.assertTrue(all(v[0] == "DONE" for v in _folhas(t).values()), _folhas(t))
         self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
 
-    @unittest.expectedFailure
     def test_9b_csv_json_errado_nao_completa(self):
-        # Gap ANTERIOR a B2 (reproduzido em 4f3e96e sem hierarquia): «Converte
-        # X em Y» não declara entregável (`declared_deliverables` -> []) e não
-        # há regra de conteúdo CSV->JSON, logo um JSON sem a coluna `cidade`
-        # conclui. B2 antigo escondia-o: a folha nunca fechava. Ver §39 B3.
+        # Gap ANTERIOR a B2, corrigido em B3 (§39): «Converte X em Y» passa a
+        # declarar Y e a obrigação `convert:csv_json`, provada contra a fonte.
         t = self.corre_com(ARVORE_CSV, F_SKILL_DEP, [
             _item(_ler("clientes.csv"), 1), _item(_corre_cmd("head -1 clientes.csv"), 2),
             _item(_escreve("clientes.json", '[{"nome": "Ana"}]\n'), 3),

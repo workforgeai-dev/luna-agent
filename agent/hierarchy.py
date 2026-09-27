@@ -134,6 +134,9 @@ class Node:
     steps_done: int = 0
     result: str = ""
     reason: str = ""                # porque está no estado em que está
+    # B3: papel da folha, só para nós de SKILL e só pelo prefixo determinístico
+    # de `skill_governance.extract_procedure` ("" = acção). Nunca vem do modelo.
+    role: str = ""
     created_at: float = 0.0
     updated_at: float = 0.0
 
@@ -564,6 +567,7 @@ def build(task, proposal: list, *, source: str = "MODEL", project_id: str = "",
                   parent=bruto["parent"], depends_on=bruto["depends_on"],
                   success_criteria=bruto["success_criteria"], entity_ref=bruto["entity_ref"],
                   scope=bruto.get("scope") or {}, source=source,
+                  role=_papel_de_skill(bruto["objective"]) if source == "SKILL" else "",
                   created_at=agora, updated_at=agora).to_dict()
         st["nodes"][nid] = no
     st["order"] = ordem
@@ -962,6 +966,34 @@ def _own_criteria_met(task, no: dict) -> dict:
     return {"met": False, "reason": criterios[0][:80]}
 
 
+def _papel_de_skill(objectivo: str) -> str:
+    """Papel de um passo de procedimento de skill, pelo prefixo que
+    `extract_procedure` escreve: `validar: <check>` é verificação,
+    `raciocínio[: ...]` é raciocínio (passo sem tool), o resto é acção."""
+    if objectivo.startswith("validar: "):
+        return "verification"
+    if objectivo == "raciocínio" or objectivo.startswith("raciocínio: "):
+        return "reasoning"
+    return ""
+
+
+def _satisfeita_sem_accao(task, no: dict) -> bool:
+    """B3: folha que não é trabalho pendente do executor, SEM a marcar DONE.
+
+    Raciocínio não tem efeito para verificar. Verificação está satisfeita só
+    quando o check EXACTO que nomeia passou, nesta task, como prova de
+    conteúdo; senão continua aberta e bloqueia como antes."""
+    papel = no.get("role", "")
+    if papel == "reasoning":
+        return True
+    if papel == "verification":
+        nome = no["objective"][len("validar: "):].strip()
+        checks = (getattr(task, "validation", None) or {}).get("checks", [])
+        return any(c.get("check") == nome and c.get("ok") is True
+                   and c.get("level") == "content" for c in checks)
+    return False
+
+
 def goal_progress(task) -> dict:
     """Vista agregada para o Executive. NÃO duplica completion_state nem
     goal_confidence: devolve contagens, e o Executive continua dono da
@@ -983,7 +1015,8 @@ def goal_progress(task) -> dict:
         # trabalho, OBSOLETE deixou de ser preciso; tudo o resto (incluindo
         # FAILED e STALE) é trabalho por concluir.
         "open_leaves": [{"node_id": n["node_id"], "status": n["status"]}
-                        for n in folhas if n["status"] not in ("DONE", "OBSOLETE")],
+                        for n in folhas if n["status"] not in ("DONE", "OBSOLETE")
+                        and not _satisfeita_sem_accao(task, n)],
         # B2: passos sem folha estruturalmente identificável (nunca adivinhada)
         "unattributed": len(st.get("unattributed", [])),
         "active": st.get("active", ""),
