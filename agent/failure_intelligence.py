@@ -931,6 +931,9 @@ def after_step_failure(task, step, *, spec, tctx, config) -> dict:
     record_repair_attempt(task, step, failure_class, strategy,
                           counts=strategy not in _NON_REPAIRING_STRATEGIES)
     if action is not None:
+        # B2: a reparação pertence à folha do passo que repara (ligação
+        # estrutural pelo n do passo, nunca pela ordem em que chega).
+        action["_repair_of"] = step.n
         st = state(task)
         st["pending_repair_action"] = action
         st["pending_repair_verify_ck"] = ck

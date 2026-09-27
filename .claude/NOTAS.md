@@ -1270,3 +1270,13 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - BLOCKER B2: `_hierarchy_track` atribui todos os passos à 1.ª folha (`active` só limpa no fecho), logo com B1(b)
   toda a task com >1 folha fica INCOMPLETE mesmo feita. Corrigir = atribuir passos a folhas (desenho).
 - `run_final.py --only` aceita qualquer tasks.json (serve para c-data-exacta offline).
+- B2 CORRIGIDO (doc §39 «B2: correcção aplicada»). Identidade passo→folha: `plan_lines` grava `plan_map`;
+  `resolve_plan_item` só resolve se `task.plan == plan_map.lines` + int no intervalo + nó TASK; `Step.node_id`;
+  reparação herda via `_repair_of` (só failure intelligence o põe). `attribute_step` idempotente por `step.n`,
+  passo sem dono limpa `active`. `_close_hierarchy` só fecha folhas com passo próprio ok. Invariante: NUNCA
+  atribuir por `next_ready`/ordem; sem item válido → unattributed.
+- Limitação B2: folha sem acção própria (raciocínio, «validar:», passo que serve 2 folhas) fica PENDING →
+  INCOMPLETE. Item errado declarado pelo executor põe o passo na folha errada (o1 online r3): efeito INCOMPLETE.
+- BLOCKER B3 (anterior a B2): «Converte X em Y» não declara entregável e não há regra CSV→JSON → falso COMPLETED
+  possível. `expectedFailure` em `test_closeout_b2`. Security runner é `experiments/closeout/run.py` (tasks.json),
+  não `run_final.py`.

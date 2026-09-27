@@ -383,8 +383,9 @@ class TestHierarquia(unittest.TestCase):
                  if isinstance(n, ast.Call)}
         self.assertIn("mark_failed", nomes,
                       "o runtime deixou de ter caminho para marcar um nó FAILED")
-        self.assertIn("mark_running", nomes,
-                      "sem mark_running nenhum nó fica activo e o trabalho não "
+        # B2: o nó activo é produzido pela atribuição por identidade de folha
+        self.assertIn("attribute_step", nomes,
+                      "sem attribute_step nenhum nó fica activo e o trabalho não "
                       "é atribuído a nó nenhum")
 
 

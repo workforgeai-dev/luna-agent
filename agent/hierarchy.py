@@ -984,6 +984,8 @@ def goal_progress(task) -> dict:
         # FAILED e STALE) é trabalho por concluir.
         "open_leaves": [{"node_id": n["node_id"], "status": n["status"]}
                         for n in folhas if n["status"] not in ("DONE", "OBSOLETE")],
+        # B2: passos sem folha estruturalmente identificável (nunca adivinhada)
+        "unattributed": len(st.get("unattributed", [])),
         "active": st.get("active", ""),
         "depth": max((_depth_of(n["node_id"], {m["node_id"]: m["parent"] for m in ns})
                       for n in ns), default=0),
@@ -1235,7 +1237,7 @@ def plan_lines(task, *, world=None, limit: int = 12) -> list[str]:
     st = state_if_any(task)
     if not st:
         return []
-    out = []
+    out, ids = [], []
     for nid in st.get("order", []):
         no = st["nodes"][nid]
         if no["type"] != "TASK" or no["status"] in ("DONE", "OBSOLETE", "FAILED"):
@@ -1245,9 +1247,71 @@ def plan_lines(task, *, world=None, limit: int = 12) -> list[str]:
             continue
         marca = "" if r["readiness"] == "READY" else f" [{r['readiness']}]"
         out.append(f"{no['objective']}{marca}")
+        ids.append(nid)
         if len(out) >= limit:
             break
+    # B2: a identidade da folha perdia-se AQUI — o plano saía como texto e o
+    # item N que o executor declara não tinha volta para o nó. O mapa é
+    # gravado junto das linhas exactas a que corresponde.
+    st["plan_map"] = {"lines": list(out), "nodes": ids}
     return out
+
+
+def resolve_plan_item(task, plan: list, item) -> str:
+    """B2: node_id da folha do item `item` (1-based) do plano `plan` que o
+    executor viu, ou "" quando não há correspondência ESTRUTURAL: item que
+    não é inteiro, fora do intervalo, ou plano diferente do que o mapa
+    descreve (replaneamento sem hierarquia, mapa antigo). Nunca procura por
+    texto nem cai para a primeira folha disponível."""
+    st = state_if_any(task)
+    mapa = st.get("plan_map") if st else None
+    if not mapa or list(plan or []) != mapa.get("lines"):
+        return ""
+    if isinstance(item, bool) or not isinstance(item, int):
+        return ""
+    if not 1 <= item <= len(mapa["nodes"]):
+        return ""
+    nid = mapa["nodes"][item - 1]
+    no = st["nodes"].get(nid)
+    return nid if no is not None and no["type"] == "TASK" else ""
+
+
+def attribute_step(task, step) -> Optional[dict]:
+    """B2: o ÚNICO ponto que conta um passo numa folha.
+
+    Idempotente por `step.n`: um passo já contado (em qualquer nó, ou já
+    registado como não atribuível) não volta a contar — retry com o mesmo
+    Step, resume ou reconciliação não duplicam `steps_done`. Sem `node_id`
+    válido o passo fica em `unattributed`, à vista, e nenhuma folha avança.
+    Uma folha em estado terminal recebe a referência mas não muda de estado:
+    DONE nunca regressa a PENDING/RUNNING."""
+    st = state_if_any(task)
+    if not st:
+        return None
+    n = step.n
+    sem_dono = st.setdefault("unattributed", [])
+    if n in sem_dono or any(n in (no.get("step_refs") or []) for no in st["nodes"].values()):
+        return None
+    no = st["nodes"].get(getattr(step, "node_id", "") or "")
+    if no is None or no["type"] != "TASK":
+        sem_dono.append(n)
+        # o nó activo deixa de apontar para a folha do passo ANTERIOR: uma
+        # falha terminal deste passo não pode ser imputada a quem não o fez
+        st["active"] = ""
+        return None
+    no.setdefault("step_refs", []).append(n)
+    no["steps_done"] = len(no["step_refs"])
+    no["updated_at"] = time.time()
+    iniciado = no["status"] not in ("RUNNING", "DONE", "OBSOLETE", "FAILED")
+    if iniciado:
+        mark_running(task, no["node_id"])
+    elif no["status"] == "RUNNING":
+        st["active"] = no["node_id"]
+    else:
+        # folha já terminal: não há folha activa. Deixar `active` intacto
+        # imputava uma falha terminal deste passo à folha do passo anterior
+        st["active"] = ""
+    return {"node_id": no["node_id"], "started": iniciado}
 
 
 def context_blocks(task, *, node_id: str = "", world=None) -> list[dict]:

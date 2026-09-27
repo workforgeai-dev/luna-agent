@@ -133,6 +133,12 @@ class Step:
     # escrito que o efeito é indeterminado: o status é FAILED (terminal e
     # nunca sucesso) e não distingue "falhou" de "não se sabe".
     recovery: dict[str, Any] = field(default_factory=dict)
+    # B2: folha da hierarquia a que este passo pertence, resolvida pelo
+    # runtime a partir do item do plano que o executor declarou (`step`) e do
+    # mapa determinístico linha->nó gravado por hierarchy.plan_lines(). Vazio
+    # = não atribuível (sem hierarquia, sem item declarado, ou mapa que não
+    # corresponde ao plano visto) — nunca adivinhado.
+    node_id: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)

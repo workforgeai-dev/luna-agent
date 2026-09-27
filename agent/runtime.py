@@ -353,8 +353,16 @@ class AgentRuntime:
                 from .team import TeamCoordinator
                 TeamCoordinator(self, log).run(task, log)
             else:
+                from . import hierarchy as _hier
                 if not task.plan:
                     self._plan(task, log)
+                elif (st_h := _hier.state_if_any(task)) and "plan_map" not in st_h:
+                    # B2: task hierárquica persistida antes do mapa linha->nó.
+                    # O plano volta a ser derivado da hierarquia, com o mapa;
+                    # sem isto nenhum passo retomado era atribuível
+                    linhas = _hier.plan_lines(task, world=self._world_model())
+                    if linhas:
+                        task.plan = linhas
                 self._execute(task, log)
             # não valida nem conclui se ficou suspensa/à espera/cancelada
             giveup = (task.context.pop("_planner_giveup", None)
@@ -913,6 +921,9 @@ class AgentRuntime:
             # executor paralelo.
             from . import failure_intelligence as fi
             action = fi.consume_pending_repair_action(task) if isinstance(task.context, dict) else None
+            # B2: só uma reparação vinda da failure intelligence herda a folha
+            # do passo reparado; a mesma chave vinda do executor é ignorada
+            reparado = action.get("_repair_of") if action is not None else None
             if action is None:
                 knowledge = self._executor_context()
                 # task_type do broker: kwarg só quando difere do default — stubs de teste
@@ -1010,6 +1021,19 @@ class AgentRuntime:
             # redigido têm os mesmos `safe_args`; aprovar uma aprovava a outra.
             step._raw_args = args
             step.args_sha = self._args_sha(args)
+            # B2: identidade da folha. Vem do item do plano que o executor
+            # declarou, resolvido pelo mapa determinístico do plano que ELE
+            # viu; uma reparação herda a folha do passo que repara. Sem
+            # correspondência estrutural fica vazio (não atribuível).
+            if isinstance(task.context, dict) and task.context.get("hierarchy"):
+                from . import hierarchy as hier
+                if reparado is not None:
+                    step.node_id = next((s.node_id for s in task.steps if s.n == reparado), "")
+                else:
+                    step.node_id = hier.resolve_plan_item(task, task.plan, action.get("step"))
+                if not step.node_id:
+                    log.emit("hierarchy.step_unattributed", n=step.n,
+                             declared=repr(action.get("step"))[:40], repair_of=reparado)
 
             if spec is None:
                 step.status = StepStatus.FAILED
@@ -1529,34 +1553,21 @@ class AgentRuntime:
         return self.artifact_store_for(task) if self.artifact_store_for else None
 
     def _hierarchy_track(self, task: Task, step: Step, log: EventLog) -> None:
-        """M34.1: liga os passos executados aos nós da hierarquia.
+        """M34.1/B2: liga cada passo executado à SUA folha da hierarquia.
 
-        Sem isto, `hierarchy` era construída, mostrada no plano e depois
-        ignorada: nenhum nó ficava RUNNING, `steps_done` nunca subia, e por
-        isso `_close_hierarchy()` — que só olha para nós RUNNING ou com passos
-        — verificava um nó por task e deixava os outros PENDING para sempre.
-        Medido em M34: 9 a 18 nós por task, 1 verificado, 0 falhados.
-
-        O nó activo é o que `next_ready()` já escolhe, pelas MESMAS regras de
-        dependência de M28. Isto não decide ordem nenhuma: só regista a que
-        nó pertence o trabalho que está mesmo a acontecer."""
+        Até B2 a folha era a `active`/`next_ready()` — a primeira disponível —
+        e o passo era contado duas vezes (aqui e em
+        execution_controller._attribute_to_node, entretanto removido): todo o
+        trabalho de uma task multi-folha caía na primeira folha e as outras
+        ficavam PENDING para sempre. Agora a folha é `step.node_id`, resolvida
+        na criação do Step a partir do plano visto; `hier.attribute_step` é o
+        único ponto de contagem e é idempotente por `step.n`."""
         from . import hierarchy as hier
-        st = hier.state_if_any(task)
-        if not st:
-            return
-        activo = st.get("active", "")
-        if not activo:
-            prox = hier.next_ready(task, world=self._world_observed(task, log))
-            if prox is None:
-                return
-            activo = prox["node_id"]
-            hier.mark_running(task, activo)
-            log.emit("hierarchy.node_started", node=activo,
-                     objective=prox.get("objective", "")[:120])
-        no = hier.get(task, activo)
-        if no is not None:
-            no["steps_done"] = int(no.get("steps_done", 0)) + 1
-            no.setdefault("step_refs", []).append(step.n)
+        r = hier.attribute_step(task, step)
+        if r and r["started"]:
+            no = hier.get(task, r["node_id"])
+            log.emit("hierarchy.node_started", node=r["node_id"],
+                     objective=(no or {}).get("objective", "")[:120])
 
     def _hierarchy_fail_node(self, task: Task, *, reason: str, log: EventLog) -> None:
         """M34.1: o nó activo falhou de forma definitiva.
@@ -2076,6 +2087,7 @@ class AgentRuntime:
         from . import epistemic
         st = hier.state_if_any(task)
         claims = list(epistemic.state(task)["claims"]) if isinstance(task.context, dict) else []
+        ok_refs = {s.n for s in task.steps if s.ok is True}
         # um nó executado só fica VERIFICADO com evidência real (artefacto
         # registado ou claim em FACT/EVIDENCE_SUPPORTED). A ausência de
         # evidência deixa-o DONE-não-verificado, e isso BLOQUEIA quem dele
@@ -2084,7 +2096,10 @@ class AgentRuntime:
             no = st["nodes"][nid]
             if no["type"] != "TASK" or no["status"] in ("DONE", "FAILED", "OBSOLETE"):
                 continue
-            if no["status"] != "RUNNING" and no["steps_done"] == 0:
+            # B2: só fecha a folha que tem pelo menos um passo SEU bem
+            # sucedido. Folha sem passos, ou só com passos falhados, fica
+            # aberta — e o gate de conclusão vê-a em `open_leaves`.
+            if not ok_refs & set(no.get("step_refs") or []):
                 continue
             hier.verify_node(task, nid,
                              evidence=list(task.artifact_ids or []) + claims,

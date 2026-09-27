@@ -83,6 +83,10 @@ class Base(unittest.TestCase):
         if hierarquia is not None:
             t.context = {}
             H.build(t, hierarquia)   # o próprio run() estabelece o goal
+            # B2: como em produção (_decompose), o plano que o executor vê é o
+            # derivado da hierarquia — é ele que dá sentido ao `step` declarado
+            import agent.runtime as rt
+            rt.make_plan = lambda llm, request, context: H.plan_lines(t)
         runtime.run(t)
         return t, cfg, runtime
 
@@ -107,7 +111,7 @@ class TestCadeiaHierarquia(Base):
         e nenhum nó chegava a RUNNING."""
         t, _, _ = self._corre(
             "escreve dois modulos python", hierarquia=PLANO_DOIS_NOS,
-            accoes=[{"tool": "write_file", "args": {"path": "calculo.py",
+            accoes=[{"step": 1, "tool": "write_file", "args": {"path": "calculo.py",
                                                     "content": "def soma(a, b):\n    return a + b\n"}}])
         st = H.state_if_any(t)
         self.assertTrue(st, "a hierarquia tem de estar instalada")
@@ -120,7 +124,7 @@ class TestCadeiaHierarquia(Base):
         `mark_failed` -> `_dep_completion` bloqueia o nó dependente."""
         t, _, _ = self._corre(
             "escreve dois modulos python", hierarquia=PLANO_DOIS_NOS,
-            accoes=[{"tool": "read_file", "args": {"path": "inexistente.txt"}}] * 4)
+            accoes=[{"step": 1, "tool": "read_file", "args": {"path": "inexistente.txt"}}] * 4)
         st = H.state_if_any(t)
         falhados = [n for n in st["nodes"].values() if n["status"] == "FAILED"]
         self.assertTrue(falhados, "nenhum nó ficou FAILED apesar da falha terminal")
@@ -431,7 +435,9 @@ class TestEstadoDeHierarquia(Base):
         ser código sem chamador."""
         fonte = Path(__file__).resolve().parent.parent / "agent" / "runtime.py"
         texto = fonte.read_text(encoding="utf-8")
-        self.assertIn("hier.mark_running(", texto)
+        # B2: o produtor de nó activo é a atribuição por identidade de folha
+        # (hier.attribute_step -> mark_running), já não o next_ready() directo
+        self.assertIn("hier.attribute_step(", texto)
         self.assertIn("hier.mark_failed(", texto)
 
 

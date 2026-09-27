@@ -211,6 +211,8 @@ class HierarquiaNoRuntime(_Base):
     def corre_com_arvore(self, pedido, actions, ficheiros=None):
         def _decompose(runtime, task, log):
             hier.build(task, _arvore(), project_id=task.project)
+            # B2: como o _decompose real, o plano passa a ser o da hierarquia
+            task.plan = hier.plan_lines(task)
         rt_mod.AgentRuntime._decompose = _decompose
         try:
             return self.corre(pedido, actions, ficheiros)
@@ -219,7 +221,9 @@ class HierarquiaNoRuntime(_Base):
 
     def test_folhas_por_executar_nao_completa(self):
         # com prova de conteúdo e sem fonte: só a hierarquia bloqueia
-        t = self.corre_com_arvore(SEM_FONTE, [_escreve("saudacao.txt", "ola mundo\n"),
+        # B2: o passo declara o item 1 do plano (t1); t2/t3 ficam por fazer
+        t = self.corre_com_arvore(SEM_FONTE, [{**_escreve("saudacao.txt", "ola mundo\n"),
+                                               "step": 1},
                                               _feito("feito")])
         self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
         self.assertIn("folhas da hierarquia por concluir", _razao(t))

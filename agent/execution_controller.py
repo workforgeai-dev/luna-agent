@@ -70,34 +70,7 @@ def record_step_outcome(task, step) -> dict:
             st["consecutive_failures"] = 1
         st["last_failure_signature"] = sig
     st["last_updated"] = time.time()
-    _attribute_to_node(task, step)
     return st
-
-
-def _attribute_to_node(task, step) -> None:
-    """Missão M28: cada passo é contabilizado no nó de planeamento activo.
-
-    Sem isto a hierarquia sabe que existe mas não sabe o que já foi feito por
-    ela, e a localização de falha de M19 não teria a que se agarrar. O nó
-    activo é escolhido pela hierarquia (`next_ready`), nunca pelo modelo.
-    No-op em qualquer task sem hierarquia, que é a esmagadora maioria."""
-    if not isinstance(getattr(task, "context", None), dict):
-        return
-    from . import hierarchy as hier
-    st = hier.state_if_any(task)
-    if not st:
-        return
-    nid = st.get("active", "")
-    if not nid:
-        prox = hier.next_ready(task)
-        if prox is None:
-            return
-        nid = prox["node_id"]
-        hier.mark_running(task, nid)
-    no = st["nodes"].get(nid)
-    if no is not None:
-        no["steps_done"] = no.get("steps_done", 0) + 1
-        no["updated_at"] = time.time()
 
 
 def detect_stagnation(task, config) -> bool:
