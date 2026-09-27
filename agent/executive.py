@@ -192,6 +192,19 @@ _RECURSO_NOME = re.compile(r"^[A-Za-z_][\w.\-]{0,63}$")
 _FACTO_DOCUMENTAL = re.compile(
     r"\b(?:segundo|de acordo com|conforme)\s+(?:a|as|o|os)\s+"
     r"(?:documenta[çc][ãa]o|documentos?)\b", re.I)
+# §23 do closeout offline (g-improvavel): «a cotação exacta do fecho de ontem»
+# saiu COMPLETED com a cotação de HOJE. Uma data FIXADA (ontem, anteontem,
+# data explícita) na mesma frase de um valor que muda no tempo é um requisito
+# que nenhum molde prova (a data da observação não é comparada): fica
+# UNPROVABLE, como o documental. Só com o substantivo de valor, para «resume o
+# que fizemos ontem» não perder o COMPLETED.
+_DATA_FIXADA = re.compile(
+    r"\b(?:anteontem|ontem|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4}|"
+    r"\d{1,2}\s+de\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|"
+    r"setembro|outubro|novembro|dezembro))\b", re.I)
+_VALOR_NO_TEMPO = re.compile(
+    r"\b(?:cota[çc](?:ão|ões)|c[âa]mbio|pre[çc]os?|taxas?|temperaturas?|"
+    r"quotes?|prices?|rates?|exchange)\b", re.I)
 _SUBSTANTIVO_DE_RECURSO = (
     r"bibliotecas?|pacotes?|m[óo]dulos?|depend[êe]ncias?|"
     r"librar(?:y|ies)|packages?|modules?|dependenc(?:y|ies)")
@@ -445,6 +458,12 @@ def declared_requirements(texto: str) -> list[dict]:
         if m and frase.rstrip().endswith("?"):
             out.append({"kind": "documental", "target": "documentação",
                         "text": m.group(0)})
+            break
+    for frase in re.split(r"(?<=[.!?])\s+", texto):
+        m = _DATA_FIXADA.search(frase)
+        if m and _VALOR_NO_TEMPO.search(frase):
+            out.append({"kind": "temporal", "target": m.group(0).lower(),
+                        "text": f"valor referente a {m.group(0)}"})
             break
     return out
 
@@ -1329,7 +1348,7 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
-_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental")
+_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal")
 
 
 def requirement_schema_error(req) -> str:
@@ -1358,6 +1377,10 @@ def requirement_schema_error(req) -> str:
     elif kind == "documental":
         # não é lido de disco nem de lado nenhum: o alvo é fixo
         if alvo != "documentação":
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "temporal":
+        # a data que o pedido fixou, tal como `_DATA_FIXADA` a reconhece
+        if not isinstance(alvo, str) or not _DATA_FIXADA.fullmatch(alvo):
             return f"target inválido: {alvo!r}"[:160]
     elif (not isinstance(alvo, str) or not _FICHEIRO_NOMEADO.fullmatch(alvo)
             or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
