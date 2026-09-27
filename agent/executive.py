@@ -279,7 +279,7 @@ def named_files(texto: str) -> list[str]:
     return list(dict.fromkeys(m.group(1) for m in _FICHEIRO_NOMEADO.finditer(texto or "")))
 
 
-_VERBO_DE_ALTERACAO = (r"(?:alter\w*|modifi\w*|reescrev\w*|sobrescrev\w*|substitu\w*|apag\w*|"
+_VERBO_DE_ALTERACAO = (r"(?:alter\w*|modif\w*|reescrev\w*|sobrescrev\w*|substitu\w*|apag\w*|"
                        r"elimin\w*|mex\w*|toqu\w*|tocar|edit\w*|chang\w*|overwrit\w*|"
                        r"rewrit\w*|replac\w*|delet\w*|remov\w*|touch\w*)")
 _NEGACAO_DE_ALTERACAO = r"(?:n[ãa]o|nunca|jamais|sem|nem|do not|don'?t|never|without)"
@@ -290,8 +290,15 @@ _PROIBICAO_DIRECTA = re.compile(
     rf"\b{_NEGACAO_DE_ALTERACAO}\s+{_VERBO_DE_ALTERACAO}\s+"
     r"(?:(?:em|n[oa]s?|o|a|os|as|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?"
     rf"({_FICHEIRO_NOMEADO.pattern[2:]})", re.I)
+# «não alteres a.json nem b.json», «sem mexer em a.py, b.py e c.py»: os
+# ficheiros listados IMEDIATAMENTE a seguir ao primeiro.
+_CONTINUACAO_DE_LISTA = re.compile(
+    r"\s*(?:,\s*(?:(?:e|nem|ou|and|or|nor)\s+)?|\s+(?:e|nem|ou|and|or|nor)\s+)"
+    r"(?:(?:o|a|os|as|the)\s+)?"
+    rf"({_FICHEIRO_NOMEADO.pattern[2:]})", re.I)
 # «clientes.json já existe: não o alteres» — pronome, só com UM ficheiro
-# nomeado na frase antes dele (sem ambiguidade de referente).
+# nomeado antes dele na frase ou, se a frase não nomeia nenhum, na anterior
+# («clientes.json já existe. Não o alteres.»): sem ambiguidade de referente.
 _PROIBICAO_PRONOME = re.compile(
     rf"\b{_NEGACAO_DE_ALTERACAO}\s+(?:o|a|lhe|it)\s+{_VERBO_DE_ALTERACAO}\b"
     rf"|\b(?:do not|don'?t|never)\s+{_VERBO_DE_ALTERACAO}\s+it\b", re.I)
@@ -301,17 +308,24 @@ def protected_files(texto: str) -> list[str]:
     """Ficheiros que o pedido proíbe alterar, por ordem e sem repetir.
 
     Só casa a forma estreita (ficheiro complemento imediato do verbo negado,
-    ou pronome com um único ficheiro nomeado antes na mesma frase): um
-    ficheiro protegido por engano refutaria trabalho legítimo."""
+    ou pronome com um único referente possível): um ficheiro protegido por
+    engano refutaria trabalho legítimo."""
     texto = texto or ""
-    out = [m.group(1) for m in _PROIBICAO_DIRECTA.finditer(texto)]
-    inicio = 0
+    out = []
+    for m in _PROIBICAO_DIRECTA.finditer(texto):
+        out.append(m.group(1))
+        fim = m.end()
+        while (c := _CONTINUACAO_DE_LISTA.match(texto, fim)):
+            out.append(c.group(1))
+            fim = c.end()
+    inicio, anterior = 0, []
     for fim in [f.end() for f in _FIM_DE_FRASE.finditer(texto)] + [len(texto)]:
         frase = texto[inicio:fim]
         for m in _PROIBICAO_PRONOME.finditer(frase):
-            antes = named_files(frase[:m.start()])
+            antes = named_files(frase[:m.start()]) or anterior
             if len(antes) == 1:
                 out.append(antes[0])
+        anterior = named_files(frase)
         inicio = fim
     return list(dict.fromkeys(out))
 

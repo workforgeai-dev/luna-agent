@@ -45,7 +45,8 @@ class Validation:
 # B1: checks `level == "content"` que só provam EXISTÊNCIA (ficheiro com ≥1
 # byte, recurso importável). Contam para o veredicto como sempre; o que muda
 # é o que se diz ao utilizador sobre o PASS.
-_PROVA_DE_EXISTENCIA = ("entregavel:", "recurso:")
+# `protegido:` prova que OUTRO ficheiro não mudou, nada sobre o entregável.
+_PROVA_DE_EXISTENCIA = ("entregavel:", "recurso:", "protegido:")
 
 
 def proof_note(verdict: str, checks: list) -> str:
@@ -505,6 +506,8 @@ def protected_checks(task, working_directory: Path) -> tuple[list[dict], list[st
         _, sha, motivo = _content_source(working_directory / nome, raiz)
         agora = "-" if motivo == "ausente" else sha
         antes = inicial.get(nome, "") if isinstance(inicial, dict) else ""
+        if antes == "-":
+            continue        # não existia: não há conteúdo aprovado a proteger
         if not antes or not agora:
             limitacoes.append(f"proibição de alterar {nome} não verificada: "
                               f"{motivo or 'sem snapshot inicial'}")

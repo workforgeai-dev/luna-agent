@@ -19,7 +19,7 @@ os.environ.setdefault("AI_RAG", "0")
 import agent.runtime as rt_mod                                   # noqa: E402
 from agent.contracts import Task, TaskState                      # noqa: E402
 from agent.executive import protected_files                      # noqa: E402
-from agent.validation import protected_checks                    # noqa: E402
+from agent.validation import proof_note, protected_checks        # noqa: E402
 from test_m362_completion import _Base, _escreve                 # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
@@ -44,6 +44,13 @@ class Deteccao(unittest.TestCase):
     def test_formas_reconhecidas(self):
         for pedido, esperado in [
                 (PEDIDO, ["clientes.json"]),
+                ("clientes.json já existe. Não o alteres.", ["clientes.json"]),
+                ("Don't modify config.py.", ["config.py"]),
+                ("Do not modify config.py.", ["config.py"]),
+                ("Não alteres a.json nem b.json.", ["a.json", "b.json"]),
+                ("Sem mexer em a.py, b.py e c.py, corrige d.py.", ["a.py", "b.py", "c.py"]),
+                ("Não alteres api.py e escreve r.md.", ["api.py"]),
+                ("Escreve x.txt. Não o apagues.", ["x.txt"]),
                 ("Corrige o bug sem alterar api.py.", ["api.py"]),
                 ("Não mexas em config/db.ini, só lê.", ["config/db.ini"]),
                 ("Don't touch the file main.py; fix utils.py.", ["main.py"]),
@@ -57,7 +64,8 @@ class Deteccao(unittest.TestCase):
                        "Remove tmp.log",
                        "Não remove nada, escreve r.md",
                        "Cria relatorio.md sem alterar o formato de modelo.md.",
-                       "Escreve x.txt. Não o apagues."]:
+                       "Lê a.csv e b.csv. Não os alteres.",
+                       "Lê a.csv e b.csv. Não o alteres."]:
             with self.subTest(pedido=pedido):
                 self.assertEqual([], protected_files(pedido))
 
@@ -88,17 +96,32 @@ class Protegido(_Base):
         self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
         self.assertIn(("protegido:notas.txt", False), _checks(t))
 
-    def test_5_criar_protegido_ausente_e_alteracao(self):
-        t = self.corre("Escreve r.md sem criar nem alterar extra.md.",
-                       [_escreve("r.md", "ok\n"), _escreve("extra.md", "x\n")])
-        self.assertIn(("protegido:extra.md", False), _checks(t))
-        self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+    def test_5_ausente_no_inicio_nao_tem_nada_a_proteger(self):
+        # «Escreve x.txt. Não o apagues.»: o pronome refere o entregável
+        t = self.corre("Escreve x.txt. Não o apagues.", [_escreve("x.txt", "ok\n")])
+        self.assertFalse([c for c, _ in _checks(t) if c.startswith("protegido:")])
+        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+
+    def test_5b_lista_protege_todos(self):
+        t = self.corre("Escreve r.md. Não alteres a.json nem b.json.",
+                       [_escreve("r.md", "ok\n"), _escreve("b.json", "[]\n")],
+                       {"a.json": b"{}\n", "b.json": b"{}\n"})
+        self.assertIn(("protegido:a.json", True), _checks(t))
+        self.assertIn(("protegido:b.json", False), _checks(t))
+        self.assertEqual(TaskState.FAILED, t.status, self.resumo(t))
 
     def test_6_outro_ficheiro_alterado_nao_dispara(self):
         t = self.corre("Escreve r.md sem alterar api.py.", [_escreve("r.md", "ok\n")],
                        {"api.py": b"x = 1\n"})
         self.assertIn(("protegido:api.py", True), _checks(t))
         self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+
+    def test_6b_protegido_nao_e_prova_de_conteudo(self):
+        t = self.corre("Escreve r.md sem alterar notas.txt.", [_escreve("r.md", "ok\n")],
+                       {"notas.txt": b"x\n"})
+        self.assertIn(("protegido:notas.txt", True), _checks(t))
+        self.assertNotEqual(" (conteúdo verificado)",
+                            proof_note(t.validation["verdict"], t.validation["checks"]))
 
     def test_7_sem_proibicao_nao_ha_check(self):
         t = self.corre("Escreve r.md.", [_escreve("r.md", "ok\n")])
