@@ -205,6 +205,12 @@ _DATA_FIXADA = re.compile(
 _VALOR_NO_TEMPO = re.compile(
     r"\b(?:cota[çc](?:ão|ões)|c[âa]mbio|pre[çc]os?|taxas?|temperaturas?|"
     r"quotes?|prices?|rates?|exchange)\b", re.I)
+# Closeout offline (O11): «envia um email para X» saiu COMPLETED com o modelo
+# a escrever que não conseguiu enviar. A entrega de um email não se prova a
+# partir daqui (nem online: o MTA aceitar não é o destinatário receber), por
+# isso é requisito sem molde, UNPROVABLE, como o documental.
+_ENVIO_EMAIL = re.compile(
+    r"\b(?:envi[ae]\w*|mand[ae]\w*|send\w*)\b[^.!?]*?\b(?:e-?mails?|correio)\b", re.I)
 _SUBSTANTIVO_DE_RECURSO = (
     r"bibliotecas?|pacotes?|m[óo]dulos?|depend[êe]ncias?|"
     r"librar(?:y|ies)|packages?|modules?|dependenc(?:y|ies)")
@@ -465,6 +471,9 @@ def declared_requirements(texto: str) -> list[dict]:
             out.append({"kind": "temporal", "target": m.group(0).lower(),
                         "text": f"valor referente a {m.group(0)}"})
             break
+    m = _ENVIO_EMAIL.search(texto)
+    if m:
+        out.append({"kind": "email", "target": "email", "text": m.group(0)})
     return out
 
 
@@ -1348,7 +1357,7 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
-_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal")
+_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email")
 
 
 def requirement_schema_error(req) -> str:
@@ -1377,6 +1386,9 @@ def requirement_schema_error(req) -> str:
     elif kind == "documental":
         # não é lido de disco nem de lado nenhum: o alvo é fixo
         if alvo != "documentação":
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "email":
+        if alvo != "email":
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "temporal":
         # a data que o pedido fixou, tal como `_DATA_FIXADA` a reconhece
