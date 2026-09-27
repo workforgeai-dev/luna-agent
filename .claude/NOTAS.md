@@ -1243,3 +1243,24 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - UM790: fora da LAN (hotel), Tailscale em logout. Rotação da chave SSH pendente; a antiga continua
   autorizada; não destruir `~/.ssh/id_ed25519_old` antes de o caminho novo funcionar. Não fazer scans na rede
   de hóspedes.
+
+## 2026-09-27 (tarde): retoma do fecho online
+- Tailscale continua `NeedsLogin` (premissa «ligado» falsa). UM790 alcançável na LAN (192.168.1.199:2222, ARP ok).
+- Nova chave `id_ed25519` (mMIz…) oferecida e RECUSADA: não está no authorized_keys. authorized_keys remoto tem 2
+  entradas: `dell@optiplex-hardened` (a4iB…) e a antiga comprometida (UKod…). A antiga ainda autentica.
+- A nova chave tem passphrase e não há ssh-agent: o agente não consegue usá-la sem o operador carregar um agent.
+- Instalar a chave a partir do agente foi negado pelo sistema de permissões: passo do operador.
+- Qdrant/TEI/rerank (6333/8091/8092) só em localhost no UM790; sem túnel SSH não há validação online possível.
+- Nova chave INSTALADA no UM790 (backup remoto `~/.ssh/authorized_keys.bak-20260927`; 3 entradas: a4iB, UKod, mMIz).
+  Agent em `/run/user/1000/luna-agent.sock` (t=4h); passphrase via askpass kdialog `/run/user/1000/luna-askpass.sh`.
+- cy4k: NÃO é pull. É import local Q4_K de `~/ai/.cache/models/CyberStrike-35B-Q4_K.gguf` (Modelfile.cs); vivia só no
+  store de utilizador `~/ai/.cache/ollama`. sha256 do GGUF = digest do manifest (70d1a7f3…). Importado para o
+  Ollama de sistema (`/var/lib/ollama`) com `ollama create cy4k:latest -f Modelfile.cs`: 100% GPU, 64 tok/s, SQLi ok.
+- Rotação SSH CONCLUÍDA: UKod… removida do UM790, nova (mMIz…) com 2+ ligações antes e depois; antiga local
+  `shred -u` após fingerprint. Túnel: `SSH_AUTH_SOCK=/run/user/1000/luna-agent.sock ssh -fN -L 11435:localhost:11434
+  -L 6333… -L 8091… -L 8092… um790`. Collections de teste `closeout0927_*` ficam no UM790.
+- BLOCKER B1 (doc §39): falso COMPLETED 3/3 no O13 com cy4k e em c-data-exacta. O gate não consulta
+  `hier.goal_progress` e só há prova de conteúdo com regra decidível (DATA só com intent DATA). Não corrigido:
+  é decisão de semântica. Não confiar em «PASS (conteúdo verificado)»: pode ser só existência de ≥1 byte.
+- `/tmp/closeout/offline-ns.sh` perde-se no reboot; receita no §38/§39 (unshare -rnm + socat para o Ollama).
+- Probe do doctor com timeout de 2 s: RERANK WARN transitório sob carga não é avaria.
