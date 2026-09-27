@@ -291,11 +291,14 @@ _PROIBICAO_DIRECTA = re.compile(
     r"(?:(?:em|n[oa]s?|o|a|os|as|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?"
     rf"({_FICHEIRO_NOMEADO.pattern[2:]})", re.I)
 # «não alteres a.json nem b.json», «sem mexer em a.py, b.py e c.py»: os
-# ficheiros listados IMEDIATAMENTE a seguir ao primeiro.
+# ficheiros listados IMEDIATAMENTE a seguir ao primeiro, cada um a fechar a
+# oração ou seguido de outro separador. «Não alteres api.py e b.py deve ser
+# criado» não casa: b.py é sujeito de uma oração nova.
+_SEPARADOR_DE_LISTA = r"(?:,\s*(?:(?:e|nem|ou|and|or|nor)\s+)?|\s+(?:e|nem|ou|and|or|nor)\s+)"
 _CONTINUACAO_DE_LISTA = re.compile(
-    r"\s*(?:,\s*(?:(?:e|nem|ou|and|or|nor)\s+)?|\s+(?:e|nem|ou|and|or|nor)\s+)"
-    r"(?:(?:o|a|os|as|the)\s+)?"
-    rf"({_FICHEIRO_NOMEADO.pattern[2:]})", re.I)
+    rf"\s*{_SEPARADOR_DE_LISTA}(?:(?:o|a|os|as|the)\s+)?"
+    rf"({_FICHEIRO_NOMEADO.pattern[2:]})"
+    rf"(?=\s*(?:[.;:!?)\n]|$)|{_SEPARADOR_DE_LISTA})", re.I)
 # «clientes.json já existe: não o alteres» — pronome, só com UM ficheiro
 # nomeado antes dele na frase ou, se a frase não nomeia nenhum, na anterior
 # («clientes.json já existe. Não o alteres.»): sem ambiguidade de referente.

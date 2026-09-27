@@ -69,6 +69,16 @@ class Deteccao(unittest.TestCase):
             with self.subTest(pedido=pedido):
                 self.assertEqual([], protected_files(pedido))
 
+    def test_lista_nao_absorve_oracao_seguinte(self):
+        for pedido, esperado in [
+                ("Não alteres api.py e b.py deve ser criado.", ["api.py"]),
+                ("Não alteres a.json, b.json é o destino.", ["a.json"]),
+                ("Do not modify config.py and deploy.sh runs after.", ["config.py"]),
+                ("Não alteres a.json nem b.json", ["a.json", "b.json"]),
+                ("Don't modify a.py or b.py; fix c.py.", ["a.py", "b.py"])]:
+            with self.subTest(pedido=pedido):
+                self.assertEqual(esperado, protected_files(pedido))
+
 
 class Protegido(_Base):
 
@@ -100,6 +110,17 @@ class Protegido(_Base):
         # «Escreve x.txt. Não o apagues.»: o pronome refere o entregável
         t = self.corre("Escreve x.txt. Não o apagues.", [_escreve("x.txt", "ok\n")])
         self.assertFalse([c for c, _ in _checks(t) if c.startswith("protegido:")])
+        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+
+    def test_5a_criar_protegido_que_nao_e_entregavel_nao_completa(self):
+        t = self.corre("Escreve r.md sem criar nem alterar extra.md.",
+                       [_escreve("r.md", "ok\n"), _escreve("extra.md", "x\n")])
+        self.assertIn(("protegido:extra.md", False), _checks(t))
+        self.assertEqual(TaskState.FAILED, t.status, self.resumo(t))
+
+    def test_5a2_protegido_ausente_nao_criado_fica_ok(self):
+        t = self.corre("Escreve r.md sem criar nem alterar extra.md.", [_escreve("r.md", "ok\n")])
+        self.assertIn(("protegido:extra.md", True), _checks(t))
         self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
 
     def test_5b_lista_protege_todos(self):

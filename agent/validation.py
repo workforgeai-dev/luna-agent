@@ -496,18 +496,19 @@ def protected_files_snapshot(task, working_directory: Path) -> dict[str, str]:
 def protected_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """Proibição declarada («não alteres X») contra o snapshot: alterado é
     refutação (FAIL). Sem snapshot, ou ilegível, não há veredicto: limitação."""
-    from .executive import protected_files
+    from .executive import declared_deliverables, protected_files
     ctx = getattr(task, "context", None)
     inicial = ctx.get("_protected_files") if isinstance(ctx, dict) else None
     raiz = working_directory.resolve()
+    pedido = getattr(task, "request", "") or ""
     checks: list[dict] = []
     limitacoes: list[str] = []
-    for nome in protected_files(getattr(task, "request", "") or ""):
+    for nome in protected_files(pedido):
         _, sha, motivo = _content_source(working_directory / nome, raiz)
         agora = "-" if motivo == "ausente" else sha
         antes = inicial.get(nome, "") if isinstance(inicial, dict) else ""
-        if antes == "-":
-            continue        # não existia: não há conteúdo aprovado a proteger
+        if antes == "-" and nome in declared_deliverables(pedido):
+            continue        # «Escreve x.txt. Não o apagues.»: criá-lo é o pedido
         if not antes or not agora:
             limitacoes.append(f"proibição de alterar {nome} não verificada: "
                               f"{motivo or 'sem snapshot inicial'}")
