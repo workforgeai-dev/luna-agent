@@ -1287,3 +1287,18 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - `Node.role` só para folhas SKILL (prefixos de `extract_procedure`); sai de `open_leaves`, status intacto.
   Folhas MODEL sem acção continuam a bloquear: f-skill-dep online INCOMPLETE 3/3 com conversão provada.
   Próximo passo possível: planner herdar o procedimento da skill em vez de gerar folhas MODEL.
+  *[Desactualizado (2026-09-27, §40): o planner já herda (ADOPT/ADAPT → `from_skill`, provado em fsd-3).]*
+
+## Closeout final M36/M37 (2026-09-27, §40)
+
+- **B4: proibições declaradas são obrigação verificável.** `protected_files` + snapshot `_protected_files` +
+  `protegido:<f>`. Alterar, apagar ou criar um protegido é FAILED. Ausente no início sem check só se for o
+  entregável do pedido. `protegido:` não é prova de conteúdo.
+- Invariante: detecção léxica **estreita** (complemento imediato do verbo negado; lista só com itens que
+  fecham oração; pronome com referente único). Duas rondas do verifier mostraram que alargar reintroduz
+  FAILED indevidos; preferir falso negativo documentado.
+- **J fica LIMITAÇÃO:** skills são instance-bound (procedimento com nomes da task de origem). Fechar exige
+  schema de skill parametrizado, que é redesenho. Não resolver com substituição textual.
+- Harness offline: `offline-ns.sh` deixa `socat` órfãos em netns mortos e o `timeout` externo não os
+  mata. Limpar por PID filtrando `/proc/<pid>/cmdline`, nunca com `pkill -f` (casa com o próprio shell).
+- Veredicto: PARTIALLY CLOSED — LIMITAÇÃO DE PLANEAMENTO/HIERARCHY.
