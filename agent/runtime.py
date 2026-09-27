@@ -133,13 +133,13 @@ class AgentRuntime:
             # de derrubar o processo antes de sequer começar a executar.
             from .routing import route
             from .broker import decide
-            from .catalog import resolve_models, _SLOT_ENV_DEFAULT
+            from .catalog import installed_for_routing, resolve_models, _SLOT_ENV_DEFAULT
             # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
             # persistida em context['surface'] para sobreviver a resume
             surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
             task.context.setdefault("surface", surface)
             self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
-            general_m, security_m = resolve_models(self.config)   # catalog -> broker
+            general_m, security_m = resolve_models(self.config, installed_for_routing(self.config))   # catalog -> broker
             # fecha o circuito: general/security do catálogo passam a ser o modelo
             # REALMENTE usado pelo LLM (planning/security), não só o valor logado
             # em task.model/exec_plan. Sem isto, promover PRIMARY no catálogo não

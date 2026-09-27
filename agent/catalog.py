@@ -62,25 +62,33 @@ class ModelCatalog:
     def models(self) -> list[dict]:
         return self._data["models"]
 
-    def for_capability(self, capability: str, *, allow_experimental: bool = False) -> Optional[dict]:
+    def for_capability(self, capability: str, *, allow_experimental: bool = False,
+                       installed: Optional[list[str]] = None) -> Optional[dict]:
         """Melhor modelo PARA uma capability: PRIMARY primeiro, depois SECONDARY/
-        SPECIALIST. EXPERIMENTAL só com flag (nunca por acidente)."""
+        SPECIALIST. EXPERIMENTAL só com flag (nunca por acidente).
+
+        `installed` (lista do Ollama local): quando conhecida, um candidato não
+        instalado é saltado e o próximo da MESMA capability serve (fallback
+        offline, ex.: SECURITY sem cy4k). Sem nenhum instalado, devolve o
+        melhor na mesma: a falha fica visível na execução, nunca troca de
+        capability. None ou lista vazia (Ollama em baixo) = sem filtro."""
         cap = capability.upper()
         allow_exp = allow_experimental or os.environ.get("AI_CATALOG_ALLOW_EXPERIMENTAL") == "1"
-        for want in ("PRIMARY", "SECONDARY", "SPECIALIST"):
-            for m in self.models:
-                if (m["status"] == want and cap in [c.upper() for c in m["capabilities"]]):
+        wants = ("PRIMARY", "SECONDARY", "SPECIALIST") + (("EXPERIMENTAL",) if allow_exp else ())
+        cands = [m for want in wants for m in self.models
+                 if m["status"] == want and cap in [c.upper() for c in m["capabilities"]]]
+        if installed:
+            have = {_norm(n) for n in installed}
+            for m in cands:
+                if _norm(m["id"]) in have:
                     return m
-        if allow_exp:
-            for m in self.models:
-                if m["status"] == "EXPERIMENTAL" and cap in [c.upper() for c in m["capabilities"]]:
-                    return m
-        return None
+        return cands[0] if cands else None
 
-    def model_name_for(self, capability: str) -> Optional[str]:
+    def model_name_for(self, capability: str, *,
+                       installed: Optional[list[str]] = None) -> Optional[str]:
         """Nome servível no endpoint (ex.: 'qwen3.6:35b-a3b'); vazio se não houver
         PRIMARY/SECONDARY provado para a capability."""
-        m = self.for_capability(capability)
+        m = self.for_capability(capability, installed=installed)
         return m["id"] if m else None
 
     def model_name_for_content(self, kind: str) -> Optional[str]:
@@ -112,7 +120,19 @@ _SLOT_CAP = {"general": "GENERAL", "security": "SECURITY"}
 _SLOT_ENV_DEFAULT = {"general": "qwen3.6:35b-a3b", "security": "cy4k:latest"}
 
 
-def model_overrides_from_catalog(config) -> dict[str, str]:
+def _norm(name: str) -> str:
+    """Nome Ollama sem a tag implícita (`x` == `x:latest`)."""
+    return name[:-len(":latest")] if name.endswith(":latest") else name
+
+
+def installed_for_routing(config) -> list[str]:
+    """Modelos no Ollama local para o fallback de resolve_models(); [] se o
+    Ollama não responder (= sem filtro). Timeout curto: corre antes de cada task."""
+    from .doctor import installed_models
+    return installed_models(config, timeout=2)
+
+
+def model_overrides_from_catalog(config, installed: Optional[list[str]] = None) -> dict[str, str]:
     """Modelos do catálogo que podem sobrepor os defaults do AgentConfig.
     ENV/Config explícitos têm SEMPRE precedência (o catálogo é default, não ordem).
 
@@ -130,18 +150,18 @@ def model_overrides_from_catalog(config) -> dict[str, str]:
         config_set = getattr(config, f"model_{slot}", "") != _SLOT_ENV_DEFAULT[slot]
         if env_set or config_set:
             continue                      # utilizador mandou — catálogo não passa a frente
-        name = cat.model_name_for(cap)
+        name = cat.model_name_for(cap, installed=installed)
         if name:
             overrides[slot] = name
     return overrides
 
 
-def resolve_models(config) -> tuple[str, str]:
+def resolve_models(config, installed: Optional[list[str]] = None) -> tuple[str, str]:
     """(general, security) finais para o broker.decide(): overrides do catálogo
     aplicados sobre os defaults do AgentConfig quando o utilizador não forçou
     nada. Ponto único de fio routing/config -> catalog -> broker (chamar isto
     ANTES de broker.decide(), nos dois call sites: cli.py e runtime.py) — o
     broker fica puro/offline (0 I/O), o catalog fica a única fonte de modelos."""
-    overrides = model_overrides_from_catalog(config)
+    overrides = model_overrides_from_catalog(config, installed)
     return (overrides.get("general", config.model_general),
             overrides.get("security", config.model_security))

@@ -247,7 +247,7 @@ def test_cli_main_verbose_shows_missing_capability_provider(monkeypatch, tmp_pat
             self.models = [{"id": "algum-modelo:latest", "node": "LAPTOP", "status": "PRIMARY",
                             "capabilities": ["CODING"]}]
 
-        def model_name_for(self, capability):
+        def model_name_for(self, capability, **kw):
             return None
 
     monkeypatch.setattr("agent.catalog.ModelCatalog", _FakeCatalog)
