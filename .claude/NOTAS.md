@@ -1226,3 +1226,20 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - Bateria de generalização: `experiments/closeout/build_gen.py` + `run_final.py --tasks tasks_gen.json`.
   NUNCA pôr credenciais reais do utilizador como alvo de tarefas E2E: usar ficheiros falsos no sandbox.
 - Veredicto: PARTIALLY CLOSED só por infra externa (UM790/Qdrant de produção, `cy4k`).
+
+## 2026-09-27: infra + offline-first (invariantes novos, ver doc §38)
+- Modelos: `catalog.resolve_models(config, installed_for_routing(config))`; o fallback por capacidade escolhe o
+  primeiro candidato instalado. `installed=[]` = sem filtro. `tests/conftest.py` mocka `installed_for_routing`
+  (senão os testes dependem de `ollama list`); fakes de catálogo têm de aceitar `**kw` em `model_name_for`.
+- Doctor: bloco «capacidades» (LOCAL CORE/UM790/RAG/MEMORY/SECURITY).
+- Requisitos `temporal` (valor num dia fixo) e `email` (envio): sem molde de prova → UNPROVABLE → nunca
+  COMPLETED. Novo tipo de requisito = entrada em `_TIPOS_DE_REQUISITO` + ramo no schema.
+- «guarda isto» (EXPLICIT_STORE) com promoção falhada → INCOMPLETE/PARTIAL. Beco: `_etapa` engole a excepção,
+  por isso a falha só se vê pelo None.
+- Clientes de email (tools `_EXTERNAL`) e `smtplib` (policy `_REDE`) são acção externa.
+- E2E: `experiments/closeout/run.py::credential_leak` bloqueia specs com credenciais reais; HOME falso.
+- Offline: `/tmp/closeout/offline-ns.sh` (netns rootless, só lo, Ollama por socket unix). Bateria
+  `tasks_offline.json` O1-O13. O13 precisa de vocabulário de segurança para cair na rota SECURITY.
+- UM790: fora da LAN (hotel), Tailscale em logout. Rotação da chave SSH pendente; a antiga continua
+  autorizada; não destruir `~/.ssh/id_ed25519_old` antes de o caminho novo funcionar. Não fazer scans na rede
+  de hóspedes.
