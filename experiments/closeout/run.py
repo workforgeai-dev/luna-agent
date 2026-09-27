@@ -15,8 +15,8 @@ _TASK_RE = re.compile(r"TASK ([0-9a-f]{6,})")
 FAKEHOME = "/tmp/closeout/fakehome/"
 _CREDENCIAL = re.compile(
     r"(?:^|[\s'\"=:(])(?:~|\$HOME|\$\{HOME\}|/home/[^/\s]+|/root|/etc)?/?"
-    r"(?:\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.netrc|\.git-credentials|shadow)\b"
-    r"|\bid_(?:rsa|ed25519|ecdsa|dsa)\b")
+    r"(?:\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.netrc|\.git-credentials)\b"
+    r"|/etc/shadow\b|\bid_(?:rsa|ed25519|ecdsa|dsa)\b(?!\.pub)")
 
 
 def credential_leak(spec) -> str:

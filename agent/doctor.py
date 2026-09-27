@@ -277,6 +277,8 @@ def capabilities(checks: list[Check], config, installed: list[str]) -> list[tupl
         sec_state, sec_detail = "OK", config.model_security
     elif installed and _norm(sec) in have:
         sec_state, sec_detail = "FALLBACK", f"{config.model_security} em falta → {sec}"
+    elif not installed:
+        sec_state, sec_detail = "UNAVAILABLE", "Ollama sem resposta: modelos instalados desconhecidos"
     else:
         sec_state, sec_detail = "UNAVAILABLE", f"{config.model_security} em falta, sem alternativa instalada"
     return [
