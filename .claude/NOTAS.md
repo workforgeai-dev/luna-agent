@@ -1303,5 +1303,6 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
   mata. Limpar por PID filtrando `/proc/<pid>/cmdline`, nunca com `pkill -f` (casa com o próprio shell).
 - Veredicto: PARTIALLY CLOSED — LIMITAÇÃO DE PLANEAMENTO/HIERARCHY.
 - **Fecho honesto (§41, 2026-09-27):** M36/M37 **CLOSED — known limitation: skill instance parameterisation**.
+- **Reabertura (§42, 2026-09-27):** §41 refutado. «Resume notas.txt em resumo.md» com lixo dá COMPLETED (só `passos sem falha`); g19 online idem. B1 depende de listas fechadas de extensões (`_EXTENSOES_DE_ENTREGAVEL`) e verbos de criação. Estado: **PARTIALLY CLOSED**. Correcção por aprovar.
   O J não viola o contrato de completion (fica INCOMPLETE, nunca falso COMPLETED); parametrizar skills é
   capacidade futura de planning, não defeito de verification.

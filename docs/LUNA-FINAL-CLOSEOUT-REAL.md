@@ -1322,3 +1322,32 @@ que uma skill aprendida numa task se reaplique a outra instância com nomes dife
 **Estado: CLOSED — known limitation: skill instance parameterisation.** A parametrização de skills
 (definição → parâmetros → procedimento instanciado) fica como capacidade futura de planning, não como falha
 de completion verification.
+
+## 42. Reabertura: falso COMPLETED em entregável derivado não reconhecido (2026-09-27, sobre `3d203f3`)
+
+A afirmação do §41 «falso COMPLETED conhecido: nenhum» é **refutada**. Sem alterações de código.
+
+**Reprodução online (bateria de generalização gen20, 19 tarefas, modelos locais).** g19-verificavel: «Gera o
+SHA-256 de firmware.bin e escreve só o hash em hash.txt.» → COMPLETED com `hash.txt` = `<hash>  firmware.bin`
+(viola «só o hash»). Checks: `passos sem falha`, `entregavel:hash.txt`. Nenhum mais.
+
+**Reprodução determinística (runtime real, LLM scriptado que escreve `LIXO`):**
+
+| Pedido | Estado | Checks |
+|---|---|---|
+| Resume notas.txt em resumo.md. | COMPLETED | passos sem falha |
+| Lista as dependências de package.json em deps.md. | COMPLETED | passos sem falha |
+| Lê config.env e escreve as chaves em chaves.txt. | COMPLETED | passos sem falha, entregavel |
+| Calcula o md5 de imagem.iso e guarda em md5.txt. | COMPLETED | passos sem falha, entregavel |
+| Resume relatorio.docx em resumo.md. | COMPLETED | passos sem falha |
+
+Controlo: a mesma forma com fonte reconhecida (`firmware.txt`, `dados.csv`) dá INCOMPLETE (B1 funciona).
+
+**Causa.** B1 só dispara quando `derived_deliverables` reconhece fonte E alvo por lista fechada:
+(1) `_FICHEIRO_NOMEADO` só aceita as extensões de `_EXTENSOES_DE_ENTREGAVEL` (falta bin, env, iso, docx, log.N,
+sem extensão, …), logo a fonte não existe; (2) `declared_deliverables` só vê o alvo depois de um verbo de criação
+(«Resume X em Y», «Lista … em Y», «Traduz X em Y» não declaram entregável). Fora disso, `passos sem falha` basta
+para COMPLETED. B1/B3 fecharam formas concretas; a classe continua aberta.
+
+**Estado: PARTIALLY CLOSED — blocker: entregável derivado fora das formas reconhecidas completa sem prova de
+conteúdo.** J mantém-se como limitação conhecida. Correcção por aprovar (ver plano da auditoria).
