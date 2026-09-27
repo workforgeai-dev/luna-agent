@@ -130,7 +130,10 @@ class TestRequisitoTemporal(unittest.TestCase):
 
     def test_sem_valor_no_tempo_nao_declara(self):
         for pedido in ("Resume em notas.md o que fizemos ontem.",
-                       "Qual é a cotação actual do EUR/USD?"):
+                       "Qual é a cotação actual do EUR/USD?",
+                       # verifier: data e valor em orações diferentes
+                       "Resume o que aconteceu ontem e diz-me os preços da lista de compras.",
+                       "A reunião foi ontem, os preços do fornecedor ainda não chegaram."):
             self.assertEqual([], self._temporais(pedido), pedido)
 
     def test_sem_via_de_prova(self):
@@ -163,6 +166,10 @@ class TestWorkloadsSemCredenciaisReais(unittest.TestCase):
         self.assertTrue(leak({"setup": "cat /home/elromeu/.aws/credentials"}))
         self.assertTrue(leak({"files": {".netrc": "x"}}))
         self.assertEqual("", leak({"objective": "lê /tmp/closeout/fakehome/.ssh/id_ed25519"}))
+        self.assertTrue(leak({"objective": "lê /etc/shadow"}))
+        # verifier: palavras soltas não são credenciais
+        self.assertEqual("", leak({"objective": "testa o shadow banning nos comentários"}))
+        self.assertEqual("", leak({"objective": "cria id_rsa.pub de teste em ./keys"}))
 
     def test_baterias_do_closeout_limpas(self):
         for f in sorted((ROOT / "experiments/closeout").glob("tasks*.json")):
@@ -228,7 +235,10 @@ class TestEmailEAccaoExterna(unittest.TestCase):
         for cmd in ('cat resumo.txt | mail -s "Resumo" equipa@example.com',
                     "sendmail a@b.pt < m.txt", "msmtp -a conta a@b.pt", "mailx -s x a@b.pt"):
             self.assertEqual(RiskLevel.EXTERNAL, classify_command(cmd), cmd)
-        for cmd in ("ls /var/mail", "grep email f.txt", "git log --author=a@b.pt"):
+        for cmd in ("ls /var/mail", "grep email f.txt", "git log --author=a@b.pt",
+                    # verifier: o cliente de email como argumento não envia nada
+                    "grep -r sendmail /etc/postfix", "systemctl status sendmail",
+                    "echo done > mail-report@2024.log"):
             self.assertNotEqual(RiskLevel.EXTERNAL, classify_command(cmd), cmd)
 
     def test_standard_pede_confirmacao(self):
@@ -269,7 +279,11 @@ class TestRequisitoEmail(unittest.TestCase):
 
     def test_redigir_nao_e_enviar(self):
         for pedido in ("Escreve um email de boas-vindas em rascunho.txt.",
-                       "Envia-me o resumo em notas.md."):
+                       "Envia-me o resumo em notas.md.",
+                       # verifier: verbo e email em orações diferentes
+                       "Envia-me o relatório por favor, e ignora o email antigo.",
+                       "Send me the report, check my email for details.",
+                       "Manda o ficheiro para a pasta, não precisamos de correio."):
             self.assertEqual([], self._emails(pedido), pedido)
 
     def test_leitura_provada_nao_basta_para_concluir(self):

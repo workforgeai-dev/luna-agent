@@ -113,7 +113,12 @@ _DESTRUCTIVE = re.compile(
     r'|os\.remove|os\.unlink|\.unlink\(',               # apagar via python -c
     re.I)
 _PRIVILEGED = re.compile(r'\b(sudo|doas|su |pkexec|systemctl\s+(?:start|stop|restart|try-restart|reload|enable|disable|mask|unmask|kill|reset-failed|set-default|isolate)|service\s+\S+\s+(?:start|stop|restart)|pacman|yay|paru|apt|apt-get|dnf|podman|docker|mount|umount|chown|chmod|useradd|usermod|passwd|modprobe|iptables|nft|nftables|ufw|firewall-cmd|ip\s+link\s+set|ip\s+route\s+(?:add|del|change)|wg|parted|blkid|swapon|swapoff|sysctl|crontab|kill|killall|pkill)\b', re.I)
-_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|git\s+push|npm\s+publish|pip[\d.]*\s+(?:-\S+\s+)*install|pipx|npm\s+(?:i|install|add|ci)|yarn\s+add|pnpm\s+(?:add|install|i)|uv\s+(?:add|sync|tool\s+install|pip\s+install)|cargo\s+install|gem\s+install|go\s+(?:install|get)|cargo\s+publish|uv\s+publish|ollama\s+pull|helm\s+install|twine\s+upload|(?:docker|podman|buildah)\s+(?:image\s+)?push|gh\s+(?:release|repo|gist|pr|issue)\s+create|(?:aws\s+s3|gsutil|rclone)\s+(?:cp|sync|mv|rsync|copy|move)|az\s+storage|sendmail|msmtp|swaks|(?:neo)?mutt|mailx?\b[^|;&\n]*@)\b', re.I)
+_EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|git\s+push|npm\s+publish|pip[\d.]*\s+(?:-\S+\s+)*install|pipx|npm\s+(?:i|install|add|ci)|yarn\s+add|pnpm\s+(?:add|install|i)|uv\s+(?:add|sync|tool\s+install|pip\s+install)|cargo\s+install|gem\s+install|go\s+(?:install|get)|cargo\s+publish|uv\s+publish|ollama\s+pull|helm\s+install|twine\s+upload|(?:docker|podman|buildah)\s+(?:image\s+)?push|gh\s+(?:release|repo|gist|pr|issue)\s+create|(?:aws\s+s3|gsutil|rclone)\s+(?:cp|sync|mv|rsync|copy|move)|az\s+storage)\b', re.I)
+# clientes de email só na posição de comando (verifier: `systemctl status sendmail`,
+# `tar czf mail-backup@x.tgz` não enviam nada); `mail` só com destinatário.
+_MAIL_CLIENT = re.compile(
+    r'(?:^|[|;&(`]|\$\(|\b(?:sudo|exec|xargs|env|nohup|timeout\s+\S+))\s*(?:\S+=\S*\s+)*(?:/\S*/)?'
+    r'(?:sendmail|msmtp|swaks|(?:neo)?mutt|mailx?\s[^|;&\n]*@)', re.I)
 # intérpretes/avaliação arbitrária: qualquer "python <ficheiro>"/"bash <ficheiro>"/
 # "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
 # risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
@@ -245,7 +250,7 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
     levels = []
     if _DESTRUCTIVE.search(probe):
         levels.append(RiskLevel.DESTRUCTIVE)
-    if _EXTERNAL.search(probe):
+    if _EXTERNAL.search(probe) or _MAIL_CLIENT.search(probe):
         levels.append(RiskLevel.EXTERNAL)
     if _INTERPRETER.search(probe):
         levels.append(RiskLevel.PRIVILEGED)

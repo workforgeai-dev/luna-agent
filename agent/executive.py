@@ -209,8 +209,10 @@ _VALOR_NO_TEMPO = re.compile(
 # a escrever que não conseguiu enviar. A entrega de um email não se prova a
 # partir daqui (nem online: o MTA aceitar não é o destinatário receber), por
 # isso é requisito sem molde, UNPROVABLE, como o documental.
+# Verbo e email na mesma oração, até 5 palavras de distância (verifier:
+# «envia-me o relatório, e ignora o email antigo» não é um envio).
 _ENVIO_EMAIL = re.compile(
-    r"\b(?:envi[ae]\w*|mand[ae]\w*|send\w*)\b[^.!?]*?\b(?:e-?mails?|correio)\b", re.I)
+    r"\b(?:envi[ae]|mand[ae]|send)[\w-]*(?:\s+[^\s.!?,;]+){0,5}?\s+(?:e-?mails?|correio)\b", re.I)
 _SUBSTANTIVO_DE_RECURSO = (
     r"bibliotecas?|pacotes?|m[óo]dulos?|depend[êe]ncias?|"
     r"librar(?:y|ies)|packages?|modules?|dependenc(?:y|ies)")
@@ -466,8 +468,12 @@ def declared_requirements(texto: str) -> list[dict]:
                         "text": m.group(0)})
             break
     for frase in re.split(r"(?<=[.!?])\s+", texto):
-        m = _DATA_FIXADA.search(frase)
-        if m and _VALOR_NO_TEMPO.search(frase):
+        # data e valor na mesma oração (verifier: «aconteceu ontem e diz-me
+        # os preços» são duas orações)
+        oracoes = re.split(r"[,;:]|\s+(?:e|and)\s+", frase)
+        m = next((d for o in oracoes if _VALOR_NO_TEMPO.search(o)
+                  for d in [_DATA_FIXADA.search(o)] if d), None)
+        if m:
             out.append({"kind": "temporal", "target": m.group(0).lower(),
                         "text": f"valor referente a {m.group(0)}"})
             break
