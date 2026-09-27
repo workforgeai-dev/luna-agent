@@ -279,6 +279,43 @@ def named_files(texto: str) -> list[str]:
     return list(dict.fromkeys(m.group(1) for m in _FICHEIRO_NOMEADO.finditer(texto or "")))
 
 
+_VERBO_DE_ALTERACAO = (r"(?:alter\w*|modifi\w*|reescrev\w*|sobrescrev\w*|substitu\w*|apag\w*|"
+                       r"elimin\w*|mex\w*|toqu\w*|tocar|edit\w*|chang\w*|overwrit\w*|"
+                       r"rewrit\w*|replac\w*|delet\w*|remov\w*|touch\w*)")
+_NEGACAO_DE_ALTERACAO = r"(?:n[ãa]o|nunca|jamais|sem|nem|do not|don'?t|never|without)"
+# «não alteres config.py», «sem mexer em api.py», «don't touch the file x.py»:
+# o ficheiro é o complemento IMEDIATO do verbo negado. «sem alterar o formato
+# de relatorio.md» não casa: o objecto proibido é o formato, não o ficheiro.
+_PROIBICAO_DIRECTA = re.compile(
+    rf"\b{_NEGACAO_DE_ALTERACAO}\s+{_VERBO_DE_ALTERACAO}\s+"
+    r"(?:(?:em|n[oa]s?|o|a|os|as|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?"
+    rf"({_FICHEIRO_NOMEADO.pattern[2:]})", re.I)
+# «clientes.json já existe: não o alteres» — pronome, só com UM ficheiro
+# nomeado na frase antes dele (sem ambiguidade de referente).
+_PROIBICAO_PRONOME = re.compile(
+    rf"\b{_NEGACAO_DE_ALTERACAO}\s+(?:o|a|lhe|it)\s+{_VERBO_DE_ALTERACAO}\b"
+    rf"|\b(?:do not|don'?t|never)\s+{_VERBO_DE_ALTERACAO}\s+it\b", re.I)
+
+
+def protected_files(texto: str) -> list[str]:
+    """Ficheiros que o pedido proíbe alterar, por ordem e sem repetir.
+
+    Só casa a forma estreita (ficheiro complemento imediato do verbo negado,
+    ou pronome com um único ficheiro nomeado antes na mesma frase): um
+    ficheiro protegido por engano refutaria trabalho legítimo."""
+    texto = texto or ""
+    out = [m.group(1) for m in _PROIBICAO_DIRECTA.finditer(texto)]
+    inicio = 0
+    for fim in [f.end() for f in _FIM_DE_FRASE.finditer(texto)] + [len(texto)]:
+        frase = texto[inicio:fim]
+        for m in _PROIBICAO_PRONOME.finditer(frase):
+            antes = named_files(frase[:m.start()])
+            if len(antes) == 1:
+                out.append(antes[0])
+        inicio = fim
+    return list(dict.fromkeys(out))
+
+
 def derived_deliverables(texto: str, preexisting=()) -> list[dict]:
     """Entregáveis não-código que o pedido manda criar A PARTIR de outro
     ficheiro que nomeia: `[{"target": entregável, "sources": [fontes]}]`.

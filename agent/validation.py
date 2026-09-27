@@ -289,6 +289,9 @@ def validate(task, working_directory: Path) -> Validation:
     v.checks.extend(dados)
     v.limitations.extend(dados_lim)
     v.checks.extend(secret_checks(task, working_directory))
+    protegidos, prot_lim = protected_checks(task, working_directory)
+    v.checks.extend(protegidos)
+    v.limitations.extend(prot_lim)
 
     # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
@@ -475,6 +478,43 @@ def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]
         if src:
             out[src] = _content_source(working_directory / src, raiz)[1]
     return out
+
+
+def protected_files_snapshot(task, working_directory: Path) -> dict[str, str]:
+    """sha de cada ficheiro que o pedido proíbe alterar, ANTES da execução:
+    "-" se não existia, "" se não é legível (estado desconhecido)."""
+    from .executive import protected_files
+    raiz = working_directory.resolve()
+    out = {}
+    for nome in protected_files(getattr(task, "request", "") or ""):
+        _, sha, motivo = _content_source(working_directory / nome, raiz)
+        out[nome] = "-" if motivo == "ausente" else sha
+    return out
+
+
+def protected_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """Proibição declarada («não alteres X») contra o snapshot: alterado é
+    refutação (FAIL). Sem snapshot, ou ilegível, não há veredicto: limitação."""
+    from .executive import protected_files
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_protected_files") if isinstance(ctx, dict) else None
+    raiz = working_directory.resolve()
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    for nome in protected_files(getattr(task, "request", "") or ""):
+        _, sha, motivo = _content_source(working_directory / nome, raiz)
+        agora = "-" if motivo == "ausente" else sha
+        antes = inicial.get(nome, "") if isinstance(inicial, dict) else ""
+        if not antes or not agora:
+            limitacoes.append(f"proibição de alterar {nome} não verificada: "
+                              f"{motivo or 'sem snapshot inicial'}")
+            continue
+        checks.append({"check": f"protegido:{nome}", "level": "content",
+                       "ok": antes == agora,
+                       "detail": f"{nome} inalterado" if antes == agora else
+                                 f"{nome} alterado apesar da proibição do pedido "
+                                 f"(sha inicial {antes}, actual {agora})"})
+    return checks, limitacoes
 
 
 def named_inputs_snapshot(task, working_directory: Path) -> list[str]:

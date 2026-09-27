@@ -261,6 +261,11 @@ class AgentRuntime:
                 # conversão sua é provada — INCOMPLETE, nunca COMPLETED
                 task.context["_conversion_sources"] = (
                     conversion_sources_snapshot(task, wd) if not task.steps else {})
+            if "_protected_files" not in task.context:
+                from .validation import protected_files_snapshot
+                # sem snapshot (retomada) a proibição fica por verificar
+                task.context["_protected_files"] = (
+                    protected_files_snapshot(task, wd) if not task.steps else {})
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)
