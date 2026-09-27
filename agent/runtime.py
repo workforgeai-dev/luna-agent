@@ -213,6 +213,19 @@ class AgentRuntime:
                 task.mcp = [s.id for s in manager.registry.enabled()]
             else:
                 self.registry = self.local_registry
+            # Freeze A3: o LLM só vê as tools da rota (e das modalidades
+            # pedidas). Mesma rota -> mesmo conjunto num resume.
+            from .modality import required_modalities
+            from .tools import select_tools
+            caps = list(self._exec_route.capabilities or [self._exec_route.intent])
+            if surface in ("hack", "osint"):
+                caps += ["SECURITY", "OSINT"]
+            antes = len(self.registry)
+            self.registry, omitidas = select_tools(
+                self.registry, caps,
+                modalities=required_modalities(task.request, artifacts=list(task.artifacts or [])))
+            log.emit("tools.selected", capabilities=caps, before=antes,
+                     after=len(self.registry), omitted=omitidas)
             task.tools = list(self.registry)
             # CE-3: passos persistidos em RUNNING fecham-se AQUI, com o registo
             # combinado acima, antes de qualquer decisão de obsolescência ou
@@ -1877,6 +1890,27 @@ class AgentRuntime:
                                "hierarchy_version": r.get("version", 0)}
                 if r.get("replanned") else None}
 
+    # Tools que OBSERVAM uma modalidade não textual, agrupadas por modalidade.
+    _PERCEPCAO = {"image_describe": "IMAGE", "image_ocr": "IMAGE",
+                  "media_transcribe": "AUDIO"}
+
+    @classmethod
+    def _percepcao_por_compensar(cls, task: Task) -> bool:
+        """Freeze A2: a observação de uma modalidade falhou (ex.: nenhum modelo
+        de visão utilizável) e nenhuma observação bem-sucedida da MESMA
+        modalidade veio depois. O que o modelo disser sobre essa media é texto
+        sem observação por trás, e não pode sair COMPLETED."""
+        falhou: set = set()
+        for s in task.steps:
+            mod = cls._PERCEPCAO.get(s.tool or "")
+            if not mod:
+                continue
+            if s.status == StepStatus.DONE and s.ok is not False:
+                falhou.discard(mod)
+            elif s.status == StepStatus.FAILED:
+                falhou.add(mod)
+        return bool(falhou)
+
     @staticmethod
     def _negacao_por_compensar(task: Task) -> bool:
         negado = False
@@ -1962,11 +1996,18 @@ class AgentRuntime:
             # nenhuma acção com efeito bem-sucedida veio depois compensar. Sem
             # isto, recusar o único `rm` de «liberta espaço» e o modelo dizer
             # «feito» saía COMPLETED.
-            if floor_incomplete or self._negacao_por_compensar(task):
+            if (floor_incomplete or self._negacao_por_compensar(task)
+                    or self._percepcao_por_compensar(task)):
                 return TaskState.INCOMPLETE
             return TaskState.COMPLETED
         estado = v["completion_state"]
         if estado == "COMPLETE":
+            # o chão de percepção só TIRA: um entregável provado não prova o
+            # que foi escrito sobre uma imagem que ninguém conseguiu ver
+            if self._percepcao_por_compensar(task):
+                log.emit("task.incomplete", completion_state=estado,
+                         reason="observação de media falhada por compensar")
+                return TaskState.INCOMPLETE
             return TaskState.COMPLETED
         if estado == "FAILED":
             task.record_error("verification", f"objectivo refutado: {v['reason']}")

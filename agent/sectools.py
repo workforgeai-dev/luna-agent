@@ -353,6 +353,7 @@ def _spec(defn: SecToolDef) -> ToolSpec:
         timeout=defn.timeout,
         input_schema=defn.input_schema,
         idempotent=defn.read_only,   # análise local é idempotente; rede não se assume
+        capabilities=("SECURITY", "OSINT"),
     )
 
 

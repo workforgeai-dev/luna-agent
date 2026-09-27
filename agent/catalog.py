@@ -72,17 +72,30 @@ class ModelCatalog:
         offline, ex.: SECURITY sem cy4k). Sem nenhum instalado, devolve o
         melhor na mesma: a falha fica visível na execução, nunca troca de
         capability. None ou lista vazia (Ollama em baixo) = sem filtro."""
-        cap = capability.upper()
-        allow_exp = allow_experimental or os.environ.get("AI_CATALOG_ALLOW_EXPERIMENTAL") == "1"
-        wants = ("PRIMARY", "SECONDARY", "SPECIALIST") + (("EXPERIMENTAL",) if allow_exp else ())
-        cands = [m for want in wants for m in self.models
-                 if m["status"] == want and cap in [c.upper() for c in m["capabilities"]]]
+        cands = self._candidates(capability, allow_experimental)
         if installed:
             have = {_norm(n) for n in installed}
             for m in cands:
                 if _norm(m["id"]) in have:
                     return m
         return cands[0] if cands else None
+
+    def _candidates(self, capability: str, allow_experimental: bool = False) -> list[dict]:
+        cap = capability.upper()
+        allow_exp = allow_experimental or os.environ.get("AI_CATALOG_ALLOW_EXPERIMENTAL") == "1"
+        wants = ("PRIMARY", "SECONDARY", "SPECIALIST") + (("EXPERIMENTAL",) if allow_exp else ())
+        return [m for want in wants for m in self.models
+                if m["status"] == want and cap in [c.upper() for c in m["capabilities"]]]
+
+    def names_for(self, capability: str, *, installed: Optional[list[str]] = None) -> list[str]:
+        """Todos os servíveis da capability, pela ordem de for_capability()
+        (PRIMARY > SECONDARY > SPECIALIST): a cadeia de fallback dentro da
+        MESMA capability. Com `installed` conhecido, só os instalados."""
+        ids = [m["id"] for m in self._candidates(capability)]
+        if installed:
+            have = {_norm(n) for n in installed}
+            ids = [i for i in ids if _norm(i) in have]
+        return ids
 
     def model_name_for(self, capability: str, *,
                        installed: Optional[list[str]] = None) -> Optional[str]:

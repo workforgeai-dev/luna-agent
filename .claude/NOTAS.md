@@ -1308,3 +1308,33 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
   capacidade futura de planning, não defeito de verification.
 - **Fecho §42 → §43 (2026-09-27):** content proof estrutural em `validation.derived_artifacts`/`unproven_artifacts` (fonte+alvo pelo disco, sem extensões nem verbos). 3 rondas de verifier, última sem bypass. gen20: 0 falsos COMPLETED (7→5, todas as diferenças explicadas). Suite 3750 passed. M36/M37 **CLOSED**; J = KNOWN LIMITATION — PARAMETERIZED SKILLS.
   Invariante: prova pytest só conta se nenhum ficheiro de recolha/arranque do pytest/interpretador foi tocado pela task (`_RECOLHA_PYTEST`); script executado não pedido é instrumento. Achado aberto: `documents.py:235` deixa chunks fantasma sem manifesto local.
+
+## Freeze «Master AI ready» — gaps A1-A4 (2026-09-27, §44)
+
+Fecho do M36/M37 mantido (§43). Objectivo: LUNA generalista/agêntica pronta a congelar. Quatro patches
+cirúrgicos, sem M38, sem redesenho. Todos com testes de regressão dedicados.
+
+- **A1 — CLI não impõe `task`.** O fluxo é pedido → CLI (superfície fina) → routing universal → runtime.
+  Sem 2.º router. Chat herda a rota. `test_freeze_a1_cli_routing.py`.
+- **A2 — fallback de visão honesto.** Cadeia só dentro da capability VISION: `qwen3-vl:30b-a3b` →
+  `qwen3-vl:8b` → degradação honesta. Nunca cai num modelo textual, nunca mascara erro. `LLMError.kind`
+  classifica missing/server/rejected/timeout/unreachable/invalid. Chão de percepção em runtime
+  (`_percepcao_por_compensar`): modalidade não-textual observada e falhada não sai COMPLETED (só subtrai,
+  nunca promove). **Correcção pós-verifier:** timeout de LEITURA sai de `urlopen` como `TimeoutError` nu
+  (fora de `URLError`) — apanhado agora em `llm.py` e classificado `kind="timeout"`.
+  `test_freeze_a2_vision_fallback.py`.
+- **A3 — filtro determinístico do registry.** `ToolSpec.capabilities`; `select_tools(registry, caps,
+  modalities=...)` devolve subconjunto por metadata (fail-safe: tool sem capabilities é sempre incluída).
+  O registry global fica intacto (subconjunto, não remoção), a PolicyEngine decide por passo na mesma.
+  Mede before/after (`tools.selected`). `test_freeze_a3_tool_selection.py`.
+- **A4 — RAG sem ghosts.** `doc_id = uuid5(path)` (independente do manifesto), `version = hash[:12]`,
+  limpeza da versão anterior DEPOIS do upsert guardando os pontos novos (`keep`). Perda de manifesto não
+  deixa versão antiga viva; falha do Qdrant no delete propaga para FAILED, nunca READY com duas versões.
+  **Correcção pós-verifier (BLOQUEADOR):** `keep=[]` (documento que parseia a 0 chunks) era falsy como
+  «keep não fornecido» e engolia a falha do Qdrant → doc ficava READY com ghosts. Distinção agora por
+  sentinela `None` (fornecido, mesmo vazio → propaga). `test_freeze_a4_rag_ghosts.py` (real + ramo de falha
+  com writer falso). Fecha o achado aberto do §43 (`documents.py:235`).
+- **Não corrigido (NOTA do verifier, fail-safe, não regressão):** `register_media_tools` marca todas as
+  media tools com `("VISION","CONTENT")` sem distinguir áudio; sobre-expõe, não esconde. `cfg.model_vision`
+  entra na cadeia sem validação contra o catálogo (pré-existente).
+- **Verificação:** suite 3786 passed + 600 subtests; E2E CLI 32/32 (21 MOCK, 11 REAL); doctor SAUDÁVEL.

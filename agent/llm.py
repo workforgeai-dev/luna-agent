@@ -24,7 +24,15 @@ from .config import AgentConfig
 
 
 class LLMError(RuntimeError):
-    pass
+    """`kind` classifica a falha para quem decide fallback (ex.: visão):
+    missing (404: modelo inexistente), server (5xx: não carregou/crashou),
+    rejected (outro 4xx: pedido incompatível), timeout, unreachable (endpoint
+    em baixo), invalid (resposta sem conteúdo utilizável)."""
+
+    def __init__(self, msg: str, *, kind: str = "invalid", status: Optional[int] = None):
+        super().__init__(msg)
+        self.kind = kind
+        self.status = status
 
 
 class LLM:
@@ -120,9 +128,24 @@ class LLM:
         try:
             with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
                 payload = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            self._record(task, model, t0, ok=False, usage=None)
+            kind = "missing" if e.code == 404 else ("server" if e.code >= 500 else "rejected")
+            raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}",
+                           kind=kind, status=e.code) from e
         except urllib.error.URLError as e:
             self._record(task, model, t0, ok=False, usage=None)
-            raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}") from e
+            kind = "timeout" if isinstance(e.reason, TimeoutError) else "unreachable"
+            raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}",
+                           kind=kind) from e
+        except TimeoutError as e:
+            # Timeout de LEITURA (servidor aceitou a ligação mas demora a
+            # responder — ex.: modelo grande a carregar para VRAM) sai de
+            # urlopen como TimeoutError nu, fora de URLError. Sem este ramo
+            # escapava à classificação .kind que A2 anuncia.
+            self._record(task, model, t0, ok=False, usage=None)
+            raise LLMError(f"LLM sem resposta (timeout de leitura) em "
+                           f"{self.config.llm_endpoint}: {e}", kind="timeout") from e
         except (json.JSONDecodeError, ValueError) as e:
             self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(f"resposta LLM inválida: {e}") from e

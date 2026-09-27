@@ -46,6 +46,10 @@ class ToolSpec:
     preview: Optional[Callable[[dict, "ToolContext"], Any]] = None
     postcondition_verifier: Optional[Callable[[dict, "ToolContext"], dict]] = None
     idempotent: Optional[bool] = None   # None = desconhecido; nunca assumido True
+    # Freeze A3: capabilities de routing em que a tool é relevante. Vazio =
+    # universal (core, MCP sem metadata): o filtro nunca esconde o que não sabe
+    # classificar. Só decide o que o LLM VÊ; a policy continua por passo.
+    capabilities: tuple = ()
 
     def to_dict(self) -> dict:
         return {"name": self.name, "description": self.description,
@@ -742,6 +746,24 @@ def _emit_doc_structure(ctx: ToolContext, p: Path, blocks: list) -> None:
                      "text": "\n".join(v["text"])}
                     for _, v in sorted(por_pagina.items(),
                                        key=lambda kv: (kv[0] is None, kv[0] or 0))])
+
+
+# Freeze A3: modalidades não textuais que tornam as media tools relevantes
+# qualquer que seja a rota (ex.: «o que diz foto.png?» é GENERAL).
+_MEDIA_MODALITIES = {"IMAGE": "VISION", "AUDIO": "CONTENT", "VIDEO": "CONTENT"}
+
+
+def select_tools(registry: dict[str, ToolSpec], capabilities, *,
+                 modalities=()) -> tuple[dict[str, ToolSpec], list[str]]:
+    """Subconjunto do registry que o LLM recebe para esta task: as tools
+    universais mais as que declaram uma das `capabilities` da rota (ou das
+    modalidades pedidas). Determinístico, só por metadata. Devolve
+    (seleccionadas, omitidas); o registry de origem não é alterado."""
+    caps = {c.upper() for c in capabilities}
+    caps |= {_MEDIA_MODALITIES[m] for m in modalities if m in _MEDIA_MODALITIES}
+    sel = {n: s for n, s in registry.items()
+           if not s.capabilities or caps & {c.upper() for c in s.capabilities}}
+    return sel, [n for n in registry if n not in sel]
 
 
 def build_registry() -> dict[str, ToolSpec]:

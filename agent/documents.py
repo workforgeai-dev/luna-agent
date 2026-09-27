@@ -231,9 +231,13 @@ class DocumentStore:
                 "filename": path.name, "mime_type": mime, "hash": content_hash,
                 "version": version, "scope": scope, "modified_at": path.stat().st_mtime,
                 "created_at": (prev or {}).get("created_at", time.time())}
-        # se havia versão anterior, remove chunks antigos (sem ghosts) antes de reindexar
-        if prev:
-            self._delete_chunks(project_id, doc_id)
+        # A4: a versão activa é a que acaba de entrar. NÃO se apagam chunks
+        # antigos aqui (antes do parse): o doc_id deriva do path, não do
+        # manifesto, por isso a limpeza da versão anterior faz-se DEPOIS do
+        # upsert com sucesso, guardando só os pontos novos (`keep`). Assim a
+        # perda do manifesto — `prev` None mas chunks v1 ainda no Qdrant — não
+        # deixa ghosts: v2 entra e todos os pontos do mesmo doc_id que não
+        # sejam v2 desaparecem, com ou sem manifesto.
         self._set_state(project_id, doc_id, **base, state=PARSING, n_chunks=0)
         try:
             blocks, meta = self.parser.parse(path)
@@ -266,6 +270,12 @@ class DocumentStore:
                                            "created_at": base["created_at"], "modified_at": base["modified_at"]}})
             self.writer.ensure_collection(self.collection)
             self.writer.upsert(self.collection, points)
+            # A4: limpeza da versão anterior DEPOIS do upsert, guardando os
+            # pontos novos. Faz parte do mesmo try: se falhar, a task cai no
+            # caminho de falha (apaga TUDO do doc e marca FAILED) em vez de
+            # ficar READY com v1 e v2 juntas. Sem points (documento só de texto
+            # vazio) não há o que guardar e apagam-se todos os chunks do doc.
+            self._delete_chunks(project_id, doc_id, keep=[p["id"] for p in points])
         except (KnowledgeUnavailable, KeyError, OSError) as e:
             self._delete_chunks(project_id, doc_id)       # sem chunks parciais
             self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
@@ -273,13 +283,28 @@ class DocumentStore:
         self._set_state(project_id, doc_id, state=READY, n_chunks=len(points))
         return {"doc_id": doc_id, "state": READY, "chunks": len(points), "title": title}
 
-    def _delete_chunks(self, project_id: str, doc_id: str) -> None:
+    def _delete_chunks(self, project_id: str, doc_id: str,
+                       keep: Optional[list] = None) -> None:
+        """Apaga os chunks do doc. Com `keep`, apaga só os que NÃO estão nessa
+        lista de ids: é como se troca a versão activa sem janela de ghosts —
+        a nova já está no Qdrant, a antiga sai. `_delete_chunks` sem `keep`
+        (caminho de falha) apaga tudo do doc.
+
+        `keep` FORNECIDO (mesmo vazio: documento que parseou a 0 chunks) marca
+        o caminho pós-upsert e a falha de indisponibilidade PROPAGA: deixar a
+        v1 para trás por o Qdrant ter piscado é exactamente o ghost que A4
+        combate, por isso o chamador tem de a tratar como falha da ingestão.
+        `keep=None` (limpeza defensiva pós-falha) engole, como antes."""
+        flt = {"must": [
+            {"key": "document_id", "match": {"value": doc_id}},
+            {"key": "project_id", "match": {"value": project_id}}]}
+        if keep:
+            flt["must_not"] = [{"has_id": list(keep)}]
         try:
-            self.writer.delete_by_filter(self.collection, {"must": [
-                {"key": "document_id", "match": {"value": doc_id}},
-                {"key": "project_id", "match": {"value": project_id}}]})
+            self.writer.delete_by_filter(self.collection, flt)
         except KnowledgeUnavailable:
-            pass
+            if keep is not None:
+                raise
 
     # -- gestão ------------------------------------------------------------
     def list(self, project_id: str) -> list[dict]:

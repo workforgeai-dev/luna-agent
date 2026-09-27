@@ -1419,3 +1419,44 @@ J: **KNOWN LIMITATION — PARAMETERIZED SKILLS** (rótulo canónico; substitui a
 
 **Estado: CLOSED.** Zero falsos COMPLETED (gen20 online/offline, bateria determinística, 3 rondas de verifier), B1-B4
 verdes, prova independente de extensão e do LLM, suite 0 failed.
+
+---
+
+## Freeze «Master AI ready» — gaps A1-A4 (2026-09-27)
+
+Com o M36/M37 CLOSED, quatro lacunas de generalização foram fechadas com patches cirúrgicos (sem M38, sem
+redesenho, cada uma com testes de regressão). Fluxo alvo: pedido → CLI → routing universal → modelo → tools
+→ planning → execução → verificação → estado final.
+
+**A1 — routing universal na CLI.** A CLI deixou de impor `task="general"`; é superfície fina e delega o
+routing determinístico. Sem 2.º router; o chat herda a rota. (`test_freeze_a1_cli_routing.py`.)
+
+**A2 — fallback de visão honesto.** Cadeia restrita à capability VISION: `qwen3-vl:30b-a3b` primário →
+`qwen3-vl:8b` secundário → degradação honesta. Nunca cai num modelo textual; nunca mascara erro. `LLMError.kind`
+distingue missing/server/rejected/timeout/unreachable/invalid. Um chão de percepção no runtime impede falso
+COMPLETED quando uma modalidade não-textual foi observada e falhou (só subtrai, nunca promove). Correcção
+pós-verifier: o timeout de LEITURA sai de `urlopen` como `TimeoutError` nu (fora de `URLError`) e é agora
+classificado `kind="timeout"` na raiz (`llm.py`). (`test_freeze_a2_vision_fallback.py`.)
+
+**A3 — filtro determinístico do registry.** `ToolSpec.capabilities` + `select_tools()` entregam ao LLM só as
+tools universais (core/MCP sem metadata) e as que declaram uma capability da rota. Metadata, explicável,
+fail-safe (tool sem capabilities é sempre incluída). O registry global fica intacto (subconjunto, não remoção)
+e a PolicyEngine continua a decidir por passo. Mede before/after (`tools.selected`).
+(`test_freeze_a3_tool_selection.py`.)
+
+**A4 — RAG sem chunks fantasma.** `doc_id` deriva do path (uuid5, independente do manifesto), `version` do
+hash do conteúdo. A versão anterior é apagada DEPOIS do upsert bem-sucedido, guardando os pontos novos
+(`keep`): a perda do manifesto não deixa a v1 viva e a falha do Qdrant no delete propaga para FAILED em vez
+de deixar READY com duas versões. Correcção pós-verifier (BLOQUEADOR): um documento que parseia a 0 chunks
+(`keep=[]`) era tratado como «keep não fornecido» por truthiness e engolia a falha do Qdrant, deixando o doc
+READY com ghosts; a distinção passou a ser por sentinela `None`. Fecha o achado aberto do §43
+(`documents.py:235`). (`test_freeze_a4_rag_ghosts.py`, real contra Qdrant + ramo de falha com writer falso.)
+
+**Limitações conhecidas (NOTA, fail-safe, não blocker).** As media tools partilham `("VISION","CONTENT")` sem
+distinguir áudio (sobre-exposição, não escondem nada); `cfg.model_vision` entra na cadeia sem validação contra
+o catálogo (pré-existente). J permanece **KNOWN LIMITATION — PARAMETERIZED SKILLS**.
+
+**Verificação de freeze.** Suite completa 3786 passed + 600 subtests, 0 failed; bateria E2E CLI 32/32 (21 MOCK,
+11 REAL: routing, isolamento cross-project, pause/resume, artefactos, gate destrutivo sem TTY, injecção,
+falha de MCP, endpoint morto); `agent.doctor` PLATAFORMA SAUDÁVEL; verifier adversarial (2 achados reais
+corrigidos: BLOQUEADOR A4 e IMPORTANTE A2). **Veredicto: MASTER AI READY — FREEZE.**

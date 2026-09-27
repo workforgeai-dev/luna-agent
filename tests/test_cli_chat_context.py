@@ -25,6 +25,12 @@ class _FakeLLM:
     def __init__(self, config):
         pass
 
+    def set_model_overrides(self, overrides):
+        pass
+
+    def model_for(self, task):
+        return ""
+
     def complete(self, messages, **kw):
         return "ok"
 
