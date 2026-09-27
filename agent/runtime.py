@@ -461,9 +461,23 @@ class AgentRuntime:
             # DO NOT STORE BY DEFAULT: a maioria das tasks não gera promoção
             # nenhuma — só quando há claim epistémica forte/decisão de equipa
             # resolvida/lição validada (agent/memory_governance.py).
-            from .memory_governance import consider_task_outcome
-            _etapa("promoção para memória",
-                   lambda: consider_task_outcome(task, self.memory_store))
+            from .memory_governance import consider_task_outcome, interpret_memory_directive
+            promovido = _etapa("promoção para memória",
+                               lambda: consider_task_outcome(task, self.memory_store))
+            # Closeout offline: «guarda isto» é uma obrigação pedida pelo
+            # utilizador, não aprendizagem automática. Com a store em baixo a
+            # gravação não aconteceu, e COMPLETED diria o contrário (medido:
+            # Qdrant offline, fuso.txt escrito, memória não, COMPLETED).
+            if (promovido is None and task.status == TaskState.COMPLETED
+                    and interpret_memory_directive(task.request) == "EXPLICIT_STORE"):
+                motivo = "memória indisponível: o pedido explícito para guardar não foi gravado"
+                task.status = TaskState.INCOMPLETE
+                if isinstance(task.context, dict) and "executive" in task.context:
+                    from .executive import state as _exec_state
+                    _st = _exec_state(task)
+                    _st["completion_state"] = "PARTIAL"
+                    _st["verification_reason"] = motivo
+                log.emit("task.incomplete", completion_state="PARTIAL", reason=motivo)
             # M19: mesmo ponto único — reparações VALIDADAS (REPAIR_CONFIRMED/
             # REPAIR_SUPPORTED) podem gerar um candidato EPISODIC governado
             # pelo MESMO pipeline acima; nunca um segundo escritor de memória.
