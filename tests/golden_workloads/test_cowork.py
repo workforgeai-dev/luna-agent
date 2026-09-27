@@ -74,6 +74,12 @@ class TestGoldenCowork:
                 ("cria app.py com cálculo de receita e testes", "implementation"),
                 ("corre pytest, corrige falha e revalida", "debugging"),
             ]
+            # §42: estas referem ficheiros do workspace (existentes ou não) e o
+            # mock escreve só «Done»; sem prova do conteúdo derivado ficam
+            # INCOMPLETE, nunca COMPLETED
+            sem_prova = {"pesquisa vendas.csv e define métricas de dashboard",
+                         "extrai cláusulas do contrato.pdf e cruza com vendas.csv",
+                         "audita por vulnerabilidades XSS o app.py"}
             s1_ids = []
             for req, _kind in tasks_s1_defs:
                 # mockar 1 ficheiro + done
@@ -108,7 +114,8 @@ class TestGoldenCowork:
                     t = tm1.create(req, working_directory=str(work), project="dash-vendas",
                                    autonomy=Autonomy.STANDARD, context={"surface": "ai"})
                     done = tm1.run(t, confirm=lambda step, decision: True)
-                    assert done.status == TaskState.COMPLETED, f"S1 {req!r} failed: {done.status} {done.errors}"
+                    esperado = TaskState.INCOMPLETE if req in sem_prova else TaskState.COMPLETED
+                    assert done.status == esperado, f"S1 {req!r} failed: {done.status} {done.errors}"
                     assert done.context.get("exec_plan"), f"S1 {req!r} sem exec_plan"
                     s1_ids.append(done.id)
                 finally:
@@ -151,7 +158,8 @@ class TestGoldenCowork:
                     t = tm2.create(req, working_directory=str(work), project="dash-vendas",
                                    autonomy=Autonomy.STANDARD, context={"surface": "ai"})
                     done = tm2.run(t, confirm=lambda step, decision: True)
-                    assert done.status == TaskState.COMPLETED
+                    assert done.status == (TaskState.INCOMPLETE if req in sem_prova
+                                           else TaskState.COMPLETED), (req, done.status)
                     s2_ids.append(done.id)
                 finally:
                     _restore(orig)

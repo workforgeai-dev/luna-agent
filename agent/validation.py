@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shlex
@@ -285,6 +286,7 @@ def validate(task, working_directory: Path) -> Validation:
     conteudo, limites = content_checks(task, working_directory)
     v.checks.extend(conteudo)
     v.limitations.extend(limites)
+    v.checks.extend(copy_checks(task, working_directory))
 
     dados, dados_lim = data_checks(task, working_directory)
     v.checks.extend(dados)
@@ -548,6 +550,301 @@ def workspace_resources_snapshot(task, working_directory: Path) -> list[str]:
         if (raiz / f"{r}.py").exists() or (raiz / r).is_dir() or (raiz / nome).exists():
             out.append(nome)
     return out
+
+
+# ---------------------------------------------------------------------------
+# §42 — fonte -> artefacto pelo disco, não pela forma do pedido
+# ---------------------------------------------------------------------------
+# B1 reconhece fonte e alvo por listas fechadas (extensões, verbos de criação):
+# «Resume notas.txt em resumo.md» ou «md5 de imagem.iso» ficavam de fora e
+# `passos sem falha` bastava para COMPLETED. Aqui o papel vem do disco. FONTE:
+# ficheiro que o pedido refere literalmente e que existia antes do 1.º passo,
+# com qualquer extensão ou nenhuma. ALVO: ficheiro do workspace criado ou
+# alterado durante a task. Alvo com fonte e sem prova de conteúdo não completa
+# (`verification._derivado_sem_prova`).
+_MAX_WALK = 50_000
+_MAX_SOURCE_HASH = 64 * 1024 * 1024
+_DIRS_IGNORADOS = frozenset({"__pycache__", "node_modules"})
+_REFERENCIA = re.compile(
+    r"[«\"“'`]([^«»\"“”'`\n]{1,255})[»\"”'`]|([^\s«»\"“”'`()\[\]{}<>,;!?]+)")
+# cópia/movimento: a única operação cuja prova é «mesmos bytes que a fonte»
+_VERBO_DE_COPIA = re.compile(
+    r"\b(?:cop(?:ia\w*|ie\w*|y|ies|ied|ying)|duplica\w*|mov(?:e|es|ed|er|a|as)|mv|cp|"
+    r"renomei\w*|renomea\w*|renam\w*)\b", re.I)
+# forma de caminho para uma referência que NÃO existe no disco (fonte
+# inexistente): tem `/` ou termina em `.<sufixo>` começado por letra. Padrão,
+# não lista: `imagem.iso`, `a.xyz`, `dir/dados`; não `3.14` nem `v1.2`.
+_FORMA_DE_CAMINHO = re.compile(r"/|[\w-]\.[A-Za-z][A-Za-z0-9]{0,9}$")
+
+
+def referenced_paths(texto: str) -> list[str]:
+    """Cada token do pedido que PODE ser um caminho (entre aspas, ou sem
+    espaços). Não decide nada: só o disco diz qual deles é um ficheiro."""
+    out = []
+    for m in _REFERENCIA.finditer(texto or ""):
+        tok = (m.group(1) or m.group(2) or "").strip().rstrip(".:")
+        if tok and tok not in out:
+            out.append(tok)
+    return out
+
+
+def _caminho(tok: str, wd: Path) -> Path:
+    p = Path(tok).expanduser()
+    return p if p.is_absolute() else wd / p
+
+
+def _rel(tok: str, wd: Path) -> str:
+    """Nome normalizado para comparar referências com caminhos do workspace."""
+    p = os.path.normpath(_caminho(tok, wd))
+    try:
+        return os.path.relpath(p, wd) if Path(p).is_relative_to(wd) else p
+    except ValueError:
+        return p
+
+
+def _estado(p: Path):
+    """(ctime, tamanho) sem seguir symlinks. O ctime muda a cada escrita e a
+    task não o consegue repor (ao contrário do mtime: `cp -p`, `touch -d`)."""
+    try:
+        st = p.lstat()
+    except OSError:
+        return None
+    return [st.st_ctime_ns, st.st_size]
+
+
+def _percorre(wd: Path, excluir: str = "") -> tuple[dict, bool]:
+    """Estado de cada ficheiro do workspace. Fora: pastas ocultas, caches e
+    `excluir` (o state_root do LUNA, que escreve logs durante a task)."""
+    out: dict = {}
+    wd = wd.resolve()
+    for pasta, dirs, fichs in os.walk(wd):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _DIRS_IGNORADOS
+                         and os.path.join(pasta, d) != excluir)
+        for f in sorted(fichs):
+            p = os.path.join(pasta, f)
+            e = _estado(Path(p))
+            if e is not None:
+                out[os.path.relpath(p, wd)] = e
+                if len(out) >= _MAX_WALK:
+                    return out, True
+    return out, False
+
+
+def _sha_ficheiro(p: Path) -> str:
+    try:
+        if p.is_symlink() or not p.is_file() or p.stat().st_size > _MAX_SOURCE_HASH:
+            return ""
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for bloco in iter(lambda: f.read(1 << 20), b""):
+                h.update(bloco)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+def workspace_snapshot(task, working_directory: Path, pasta: Path) -> dict:
+    """§42: antes do 1.º passo. `sources` = referências que já são ficheiros
+    (sha dos que estão no workspace, "" fora dele ou acima do limite);
+    `named` = referências dentro de pastas que o percurso não vê (ocultas,
+    `_DIRS_IGNORADOS`);
+    `files` = sidecar com o estado de cada ficheiro do workspace (fica fora do
+    contexto da task, que é regravado a cada passo)."""
+    from .executive import protected_files
+    wd = working_directory
+    pedido = getattr(task, "request", "") or ""
+    proibidos = {_rel(n, wd) for n in protected_files(pedido)}
+    fontes, nomeados, ausentes = {}, {}, []
+    for tok in referenced_paths(pedido):
+        p, rel = _caminho(tok, wd), _rel(tok, wd)
+        if not os.path.isabs(rel) and any(
+                (c.startswith(".") and c not in (".", "..")) or c in _DIRS_IGNORADOS
+                for c in Path(rel).parts):
+            nomeados[tok] = _estado(p)
+        try:
+            ficheiro = p.is_file()
+        except OSError:
+            ficheiro = False
+        if rel in proibidos:
+            continue
+        if ficheiro:
+            fontes[tok] = "" if os.path.isabs(rel) else _sha_ficheiro(p)
+        elif not os.path.lexists(p) and _FORMA_DE_CAMINHO.search(tok):
+            ausentes.append(tok)
+    excluir = str(pasta.parent.resolve())
+    if not fontes and not ausentes:
+        # sem fonte não há artefacto derivado: nada a percorrer nem a gravar
+        return {"sources": {}, "missing": [], "named": {}, "exclude": excluir,
+                "truncated": False}
+    ficheiros, truncado = _percorre(wd, excluir)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"{task.id}.json"
+    destino.write_text(json.dumps(ficheiros))
+    return {"sources": fontes, "missing": ausentes, "named": nomeados,
+            "files": str(destino), "exclude": excluir, "truncated": truncado}
+
+
+def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
+    """§42: `[{"target", "sources", "own_tests", "tested"}]` para cada ficheiro criado ou
+    alterado durante a task quando o pedido refere uma fonte. Uma fonte
+    alterada é alvo derivado dela própria (edição sem prova). O segundo valor é
+    a razão por que NÃO se sabe o que foi produzido ('' quando se sabe): sem
+    snapshot, ou workspace acima do limite, qualquer escrita pode ser um
+    artefacto derivado e a ausência de prova não pode virar COMPLETED."""
+    from .executive import protected_files
+    wd = working_directory
+    ctx = getattr(task, "context", None)
+    ctx = ctx if isinstance(ctx, dict) else {}
+    pedido = getattr(task, "request", "") or ""
+    snap = ctx.get("_workspace_snapshot")
+    if not isinstance(snap, dict):
+        proibidos = {_rel(n, wd) for n in protected_files(pedido)}
+        fontes = [t for t in referenced_paths(pedido)
+                  if _rel(t, wd) not in proibidos and (
+                      _caminho(t, wd).is_file() or _FORMA_DE_CAMINHO.search(t))]
+        if fontes and any(s.ok for s in getattr(task, "steps", []) or []):
+            return [], (f"sem snapshot inicial do workspace: artefactos derivados de "
+                        f"{', '.join(fontes[:3])} não verificáveis")
+        return [], ""
+    # fonte inexistente no início e ainda inexistente: o que foi escrito
+    # «a partir dela» não tem de onde vir (conteúdo inventado)
+    fontes = list(snap.get("sources") or {}) + [
+        t for t in snap.get("missing") or [] if not os.path.lexists(_caminho(t, wd))]
+    if not fontes:
+        return [], ""
+    lista = ", ".join(fontes[:3])
+    try:
+        antes = json.loads(Path(snap["files"]).read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], f"snapshot do workspace ilegível: artefactos derivados de {lista} não verificáveis"
+    agora, truncado = _percorre(wd, snap.get("exclude") or "")
+    if snap.get("truncated") or truncado:
+        return [], (f"workspace acima de {_MAX_WALK} ficheiros: artefactos derivados de "
+                    f"{lista} não verificáveis")
+    alterados = [r for r, e in agora.items() if antes.get(r) != e]
+    for tok, e in (snap.get("named") or {}).items():
+        p = _caminho(tok, wd)
+        if p.is_file() and _estado(p) != e:
+            alterados.append(_rel(tok, wd))
+    rel_fontes = {t: _rel(t, wd) for t in fontes}
+    # o que a task muda na recolha do pytest não prova nada sobre o que produziu
+    proprios = any(_RECOLHA_PYTEST.search(Path(r).name) for r in alterados)
+    referidos = {_rel(t, wd) for t in referenced_paths(pedido)}
+    comandos = " ".join(str((s.args or {}).get("command", "")) for s in
+                        getattr(task, "steps", []) or [] if s.ok and s.tool == "run")
+    testes = [(wd / r) for r in antes if r not in alterados and _TESTE_PY.search(Path(r).name)]
+    out = []
+    for alvo in dict.fromkeys(alterados):
+        # script auxiliar: não pedido e executado pela task num passo ok; o que
+        # ele escreve é que é artefacto (e precisa de prova), não o instrumento
+        if alvo not in referidos and re.search(
+                rf"(?:(?:^|[\s;&|(])(?:python3?|bash|sh|node|perl|ruby)\s+|(?:^|[\s;&|(])\./)"
+                rf"(?:\./)?{re.escape(alvo)}(?![\w.-])", comandos):
+            continue
+        outras = [t for t, r in rel_fontes.items() if r != alvo]
+        propria = [t for t, r in rel_fontes.items() if r == alvo]
+        out.append({"target": alvo, "sources": outras or propria, "own_tests": proprios,
+                    "tested": alvo.endswith(".py") and _importado_por(alvo, testes)})
+    return out, ""
+
+
+_TESTE_PY = re.compile(r"^(test.*|.*_test)\.py$")
+_RECOLHA_PYTEST = re.compile(
+    r"^(test.*\.py|.*_test\.py|conftest\.py|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini"
+    r"|sitecustomize\.py|usercustomize\.py|.*\.pth)$")  # arranque do interpretador: monkeypatch antes do teste
+
+
+def _importado_por(alvo: str, testes: list[Path]) -> bool:
+    """Algum teste pré-existente importa o módulo do alvo."""
+    modulo = re.escape(alvo[:-3].replace("/", "."))
+    uso = re.compile(rf"^\s*(?:from\s+{modulo}\s+import|import\s+{modulo}\b)", re.M)
+    for t in testes:
+        try:
+            if uso.search(t.read_text(errors="replace")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def unproven_artifacts(task, checks: list[dict]) -> list[str]:
+    """§42, para o gate: cada artefacto derivado sem prova («alvo (de fontes)»)
+    e a limitação de `derived_artifacts`. Provado = todos os
+    `conteudo:<alvo>#…` ok (pelo menos um), ou todos os `dados:` ok com o alvo
+    como destino do valor pedido (`data_destinations`, nome exacto), ou, para
+    código Python, `pytest` ok com um teste pré-existente que importa o alvo e
+    sem a task ter mexido na recolha (testes, conftest, config do pytest)."""
+    from .executive import data_destinations
+    wd = Path(getattr(task, "working_directory", "") or ".")
+    artefactos, limitacao = derived_artifacts(task, wd)
+    out = [limitacao] if limitacao else []
+    conteudo: dict[str, list] = {}
+    for c in checks:
+        nome = str(c.get("check", ""))
+        if nome.startswith("conteudo:") and "#" in nome:
+            conteudo.setdefault(_rel(nome[len("conteudo:"):].split("#", 1)[0], wd), []).append(c)
+    dados = [c for c in checks if str(c.get("check", "")).startswith("dados:")]
+    testes = [c for c in checks if c.get("check") == "pytest"]
+    destinos = {_rel(t, wd) for t in data_destinations(getattr(task, "request", "") or "")}
+    for a in artefactos:
+        alvo = a["target"]
+        prova = conteudo.get(alvo, [])
+        if prova and all(c.get("ok") is True for c in prova):
+            continue
+        if alvo in destinos and dados and all(c.get("ok") is True for c in dados):
+            continue
+        if a.get("tested") and not a.get("own_tests") and testes \
+                and all(c.get("ok") is True for c in testes):
+            continue
+        out.append(f"{alvo} (de {', '.join(a['sources'][:3])})")
+    return out
+
+
+def _copia_pedida_para(pedido: str, alvo: str, fonte: str, wd: Path) -> bool:
+    """A cópia é o que o pedido manda fazer COM ESTE alvo. Alvo nomeado: verbo
+    de cópia antes dele, na mesma frase, sem verbo de criação pelo meio («Copia
+    a.txt para b/ e escreve em r.md um resumo» não faz de r.md uma cópia). Alvo
+    não nomeado: só uma cópia com o nome da fonte (`logs/a.log` de `a.log`)."""
+    from .executive import _FIM_DE_FRASE, _VERBO_DE_CRIACAO
+    if not _VERBO_DE_COPIA.search(pedido):
+        return False
+    for m in _REFERENCIA.finditer(pedido):
+        tok = (m.group(1) or m.group(2) or "").strip().rstrip(".:")
+        if tok and _rel(tok, wd) == alvo:
+            inicio = max([f.end() for f in _FIM_DE_FRASE.finditer(pedido, 0, m.start())] or [0])
+            antes = pedido[inicio:m.start()]
+            copias = list(_VERBO_DE_COPIA.finditer(antes))
+            return bool(copias) and not _VERBO_DE_CRIACAO.search(antes[copias[-1].end():])
+    return Path(alvo).name == Path(_rel(fonte, wd)).name
+
+
+def copy_checks(task, working_directory: Path) -> list[dict]:
+    """Cópia/movimento pedidos: o alvo com os MESMOS bytes que a fonte tinha
+    antes do 1.º passo é prova de conteúdo. Bytes diferentes não refutam
+    (cópia parcial, filtrada…): sem check, o alvo fica por provar."""
+    ctx = getattr(task, "context", None)
+    snap = ctx.get("_workspace_snapshot") if isinstance(ctx, dict) else None
+    fontes = {t: s for t, s in ((snap or {}).get("sources") or {}).items() if s}
+    pedido = getattr(task, "request", "") or ""
+    if not fontes or not _VERBO_DE_COPIA.search(pedido):
+        return []
+    artefactos, _ = derived_artifacts(task, working_directory)
+    checks = []
+    for a in artefactos:
+        alvo = a["target"]
+        p = working_directory / alvo
+        try:
+            dentro = p.resolve().is_relative_to(working_directory.resolve())
+        except OSError:
+            dentro = False
+        sha = _sha_ficheiro(p) if dentro else ""
+        for f in a["sources"]:
+            if sha and fontes.get(f) == sha and _copia_pedida_para(pedido, alvo, f, working_directory):
+                checks.append({"check": f"conteudo:{alvo}#copia:{f}", "level": "content",
+                               "ok": True, "ref": sha[:16],
+                               "detail": f"{alvo} tem os bytes que {f} tinha antes do 1.º passo"})
+                break
+    return checks
 
 
 _AUDITORIA_SEGREDOS = re.compile(

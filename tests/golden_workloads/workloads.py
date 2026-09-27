@@ -10,7 +10,7 @@ from __future__ import annotations
 
 GEN = "qwen3.6:35b-a3b"
 SEC = "cy4k:latest"
-VL = "qwen3-vl:8b"
+VL = "qwen3-vl:30b-a3b"
 
 WORKLOADS: list[dict] = [
 

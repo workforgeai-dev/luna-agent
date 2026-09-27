@@ -261,6 +261,13 @@ class AgentRuntime:
                 # conversão sua é provada — INCOMPLETE, nunca COMPLETED
                 task.context["_conversion_sources"] = (
                     conversion_sources_snapshot(task, wd) if not task.steps else {})
+            if "_workspace_snapshot" not in task.context:
+                from .validation import workspace_snapshot
+                # §42: None numa retomada = desconhecido; fonte referida + passo
+                # ok vira limitação no gate, nunca COMPLETED
+                task.context["_workspace_snapshot"] = (
+                    workspace_snapshot(task, wd, self.config.state_root / "workspace-snapshots")
+                    if not task.steps else None)
             if "_protected_files" not in task.context:
                 from .validation import protected_files_snapshot
                 # sem snapshot (retomada) a proibição fica por verificar

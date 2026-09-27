@@ -68,12 +68,27 @@ class Route:
 # ---------------------------------------------------------------------------
 # Sinais por domínio
 # ---------------------------------------------------------------------------
+_CRED = (r'(?:\bsegredos?\b|\bsecrets?\b|\bcredencia(?:l|is)\b|\bcredentials?\b|\bpasswords?\b'
+         r'|\bpalavras?[- ]passe\b|\bsenhas?\b|\bapi[ _-]?keys?\b|\bchaves?\s+(?:de\s+)?(?:api|acesso)\b'
+         r'|\baccess[ _-]?tokens?\b|\btokens?\s+de\s+acesso\b)')
+_EXPOSTO = (r'(?:\bexpost[oa]s?\b|\bexposed\b|\bleak(?:ed|s)?\b|\bvaz(?:ad[oa]s?|ament[oa]s?|aram|ou)\b'
+            r'|\bhard-?coded?\b|\bhardcod\w*|\bem\s+claro\b|\bplain-?\s?text\b|\bcomprometid[oa]s?\b'
+            r'|\bcompromised\b|\brotat\w*|\brota[çc][ãa]o\b|\brevog\w*|\brevok\w*)')
+_CRED_QUAL = (r'(?:' + _EXPOSTO + r'|\baudit\w*|\bscan\w*|\bprocur\w*|\bsearch\w*|\bdetect\w*'
+              r'|\bdeteta\w*|\bdetecta\w*|\bfind\b|\bencontr\w*|\bverifica\w*|\bcheck\w*)')
 _SECURITY = re.compile(
     r'\bseguran[çc]a\b|\bsegur\b|\bsecurity\b|hardening|\bxss\b|\bsqli\b|sql\s*inject|\bssrf\b|\bxxe\b|\bcsrf\b|\bprivesc\b|priv[- ]?esc'
     r'|\bfoothold\b|\bexploit|\bvulnerab|\bcves?\b|\bctf\b|\bhashcat\b|\bmetasploit\b'
     r'|\bmsfvenom\b|\bdeauth\b|\bhandshake\b|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack'
     r'|\bsha-?\d{3}\b|\bmd5\b|\bbcrypt\b'
-    r'|\bpcap\b|captura\s+de\s+(rede|tr(á|a)fego)|an[áa]lise\s+de\s+tr[áa]fego', re.I)
+    r'|\bpcap\b|captura\s+de\s+(rede|tr(á|a)fego)|an[áa]lise\s+de\s+tr[áa]fego'
+    # §43 credenciais: nunca uma palavra isolada. `.env` real (não .env.example)
+    # conta sozinho; segredo/credencial/password/API key só com um qualificador
+    # de exposição ou auditoria na mesma frase; «token» (tokenizer, max_tokens)
+    # só com exposição explícita
+    r'|(?<![\w.])\.env\b(?!\.(?:example|sample|template|dist)\b)'
+    r'|' + _CRED + r'[^.!?\n]{0,60}?' + _CRED_QUAL + r'|' + _CRED_QUAL + r'[^.!?\n]{0,60}?' + _CRED
+    + r'|\btokens?\b[^.!?\n]{0,60}?' + _EXPOSTO + r'|' + _EXPOSTO + r'[^.!?\n]{0,60}?\btokens?\b', re.I)
 
 _OSINT = re.compile(
     r'\bosint\b|\brecon\b|\bpentest\b|\bred\s?team\b|\bnmap\b|\bmasscan\b|\bsubdom'

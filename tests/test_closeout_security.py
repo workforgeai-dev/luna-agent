@@ -191,7 +191,7 @@ class AprovacaoSobreArgsCrus(unittest.TestCase):
             raise ConfirmationDeferred()
         t = tm.run(t, difere, lambda *a, **k: None)
         self.assertEqual(t.status, TaskState.WAITING_CONFIRMATION)
-        self.assertEqual(t.pending_confirmation["args"], {"command": "«[redigido]»"})
+        self.assertEqual(t.pending_confirmation["args"], {"command": "LUNA_TOKEN=«[redigido]»"})
         seq[:] = [segunda]
         os.environ["AI_JOB_APPROVE"] = "1"
         JobManager(self.cfg).run_worker(t.id)

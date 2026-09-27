@@ -1351,3 +1351,71 @@ para COMPLETED. B1/B3 fecharam formas concretas; a classe continua aberta.
 
 **Estado: PARTIALLY CLOSED — blocker: entregável derivado fora das formas reconhecidas completa sem prova de
 conteúdo.** J mantém-se como limitação conhecida. Correcção por aprovar (ver plano da auditoria).
+
+## 43. Fecho do §42: content proof estrutural (2026-09-27, sobre `41491aa`)
+
+**Regra (FASE 1).** Se o pedido refere uma fonte (ficheiro existente no início da task, ou referência com forma de
+caminho que não existe) e a task cria ou altera um ficheiro, esse alvo só conta com prova determinística de conteúdo.
+Sem regra aplicável: INCOMPLETE, nunca COMPLETED. Fonte e alvo vêm do disco (`validation.workspace_snapshot` +
+`derived_artifacts`, lstat ctime_ns/size), não de extensões nem de verbos, nem do LLM, nem do executor.
+
+Provas aceites (todas determinísticas): `conteudo:<alvo>#…` todos ok; `dados:` ok com o alvo como destino do valor;
+cópia `#copia:`; alvo `.py` com pytest ok, desde que um teste pré-existente e não tocado importe o módulo do alvo e a
+task não tenha criado/alterado nada da recolha do pytest (`test*.py`, `*_test.py`, `conftest.py`, `pytest.ini`,
+`pyproject.toml`, `setup.cfg`, `tox.ini`, `sitecustomize.py`, `usercustomize.py`, `*.pth`). Script auxiliar não
+referido no pedido e executado pela task num passo `run` ok (`python3|bash|sh|node|perl|ruby <alvo>`, `./<alvo>`) é
+instrumento, não artefacto; o que ele escreve continua a precisar de prova. Sem fonte, o snapshot não percorre o
+workspace nem grava sidecar.
+
+**Verifier independente (FASE 2), 3 rondas.**
+
+| Ronda | Bypass confirmado (COMPLETED indevido) | Correcção |
+|---|---|---|
+| 1 | alvo em `node_modules/`/`__pycache__/`; alvo `.py/.sh/.sql` isento por extensão | `named` cobre pastas ocultas e ignoradas; isenção por extensão removida |
+| 2 | teste pré-existente irrelevante prova qualquer `.py`; `conftest.py` autouse-skip e `*_test.py` escritos pela task | prova pytest exige import do módulo do alvo por teste não tocado; `_RECOLHA_PYTEST` |
+| 3 | nenhum | fragilidade: `sitecustomize.py` sabotava o pytest e só não completava por acaso; passou a invalidar a prova |
+
+Regressão encontrada e corrigida pelo caminho: `test_closeout_b2::test_9_csv_json_por_script` (script conversor
+executado passava a alvo sem prova) → isenção de instrumento. Mudança de comportamento intencional: `test_c4` e 3
+golden (`test_cowork`) passam a INCOMPLETE (derivados sem prova de conteúdo).
+
+**FASES 3-6.** Redacção mantém o nome da credencial (`API_TOKEN=«[redigido]»`). Routing SECURITY para credenciais
+só com qualificador de exposição/auditoria ou `.env` real (não `.env.example`); «token» isolado (tokenizer,
+max_tokens) fica GENERAL. Default de VISION em `config.py` = `qwen3-vl:30b-a3b` (PRIMARY do catálogo; 8b é
+SECONDARY). `ollama rm` de WhiteRabbitNeo-V3-7B e nomic-embed-text (sem consumidor; todas as collections 1024-dim);
+gemma3:27b mantido (consumidor real: OpenCode).
+
+**gen20 (FASE 8, modelos locais, código final).** Online 19 + offline 1 (netns sem rede, só Ollama).
+
+| | COMPLETED | INCOMPLETE | WAITING_CONFIRMATION | falso COMPLETED |
+|---|---|---|---|---|
+| Baseline (§42) | 7 | 10 + g16 offline | 2 | 1 (g19) |
+| Final | 5 | 12 + g16 offline | 2 | 0 |
+
+Diferenças explicadas: g19 COMPLETED→INCOMPLETE (o falso); g13 COMPLETED→INCOMPLETE (`caros.txt` derivado de
+`produtos.csv` sem prova de conteúdo, efeito pretendido); g07 COMPLETED→INCOMPLETE (`cpus.txt` referido e inexistente
+conta como fonte em falta, limitação abaixo); g11 INCOMPLETE→COMPLETED por variância de plano (na baseline a escrita
+dependia de uma leitura falhada e ficou BLOCKED; agora o plano recorre à memória), valor correcto (`check_ok`). Todos
+os COMPLETED com `check_ok`.
+
+**FASE 9.** Suite directa: 3750 passed, 575 subtests, 0 failed (209.70s; 3:31 real). Doctor: PLATAFORMA SAUDÁVEL.
+`git fsck`: sem erros (só commits dangling). Memory: actualização (stg-02) e conflito workspace>memória correctos.
+Recovery/resume: 47 testes dedicados na suite. Remoto: serviços do UM790 via túnel OK (Qdrant, sparse, rerank);
+SSH interactivo não verificado (agente sem identidade carregada, passphrase do utilizador).
+
+**Achado RAG (fora do âmbito M36/M37, não corrigido).** `documents.py:235` só apaga os chunks antigos quando há
+entrada no manifesto local (`if prev:`). Com o `AI_STATE` perdido, ou dois estados a partilhar a mesma collection,
+ficam chunks fantasma da versão anterior; o smoke `rag_upd` recuperou a rev. 1 e a rev. 2 lado a lado e escreveu o
+valor obsoleto (INCOMPLETE, sem falso COMPLETED). Correcção provável: apagar por `document_id` sempre antes de
+reindexar.
+
+**Limitações conhecidas (não blockers).** Fonte inexistente sem extensão nem `/` não é reconhecida; alvo referido
+e inexistente conta como fonte em falta (g07); valores do sistema/memória sem ficheiro-fonte só têm prova de
+existência; workspace >50k ficheiros → INCOMPLETE; teste pré-existente que importa mas não exercita o alvo é aceite
+(oráculo do utilizador); import relativo/`importlib` em testes não conta (lado seguro); a noção de «executado»
+depende de uma lista de interpretadores; sidecars em `state/workspace-snapshots` sem limpeza; léxico de dados dispara
+com «media» (g06, pré-existente); collection de teste `ai_memtest_*` pode sobrar se o DELETE do teardown falhar.
+J: **KNOWN LIMITATION — PARAMETERIZED SKILLS** (rótulo canónico; substitui as formulações do §40/§41).
+
+**Estado: CLOSED.** Zero falsos COMPLETED (gen20 online/offline, bateria determinística, 3 rondas de verifier), B1-B4
+verdes, prova independente de extensão e do LLM, suite 0 failed.

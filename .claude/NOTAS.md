@@ -1306,3 +1306,5 @@ Beco sem saída / residual: `redact_secrets` tem um falso positivo pré-existent
 - **Reabertura (§42, 2026-09-27):** §41 refutado. «Resume notas.txt em resumo.md» com lixo dá COMPLETED (só `passos sem falha`); g19 online idem. B1 depende de listas fechadas de extensões (`_EXTENSOES_DE_ENTREGAVEL`) e verbos de criação. Estado: **PARTIALLY CLOSED**. Correcção por aprovar.
   O J não viola o contrato de completion (fica INCOMPLETE, nunca falso COMPLETED); parametrizar skills é
   capacidade futura de planning, não defeito de verification.
+- **Fecho §42 → §43 (2026-09-27):** content proof estrutural em `validation.derived_artifacts`/`unproven_artifacts` (fonte+alvo pelo disco, sem extensões nem verbos). 3 rondas de verifier, última sem bypass. gen20: 0 falsos COMPLETED (7→5, todas as diferenças explicadas). Suite 3750 passed. M36/M37 **CLOSED**; J = KNOWN LIMITATION — PARAMETERIZED SKILLS.
+  Invariante: prova pytest só conta se nenhum ficheiro de recolha/arranque do pytest/interpretador foi tocado pela task (`_RECOLHA_PYTEST`); script executado não pedido é instrumento. Achado aberto: `documents.py:235` deixa chunks fantasma sem manifesto local.

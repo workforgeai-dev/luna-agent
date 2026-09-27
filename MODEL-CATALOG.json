@@ -1,6 +1,6 @@
 {
  "version": 4,
- "updated": "2026-09-21",
+ "updated": "2026-09-27",
  "notes": [
   "Fonte única do broker para seleção por capability (agent/catalog.py).",
   "Env/AgentConfig explícitos têm SEMPRE precedência sobre este catálogo.",
@@ -14,7 +14,8 @@
   "CONTENT-IMAGE deixam de ser 'sem backend'. TTS PT-PT deixa de ser GAP total",
   "(Piper voz tugão). Ver ~/ai/RELATORIO-OVERNIGHT-RD.md para o detalhe.",
   "2026-09-19 (Model Refresh 2026): qwen3.8, gpt-oss:20b, qwen3-next:80b, Muse Glimmer 30B, Kimi Linear testados/avaliados para GENERAL; qwen3-vl:30b-a3b promovido a PRIMARY de VISION; Foundation-Sec-8B (Instruct+Reasoning) e WhiteRabbitNeo-V3 testados para SECURITY; CODING sem candidato viável (baseline mantido). Achado central: nesta iGPU/Vulkan, throughput correlaciona com parâmetros ACTIVOS, não totais — modelos densos (qwen3.8, qwen3-vl:32b, gemma3:27b) são 3-8x mais lentos que MoE equivalentes com a mesma qualidade.",
-  "2026-09-21 (M23.2): CONTENT-IMAGE/CONTENT-VIDEO/IMAGE-EDIT passam a RETIRED — a geração de media saiu do core activo. for_capability() nunca devolve RETIRED (nem com AI_CATALOG_ALLOW_EXPERIMENTAL=1), logo nenhum destes modelos volta ao caminho de selecção sem uma decisão explícita. VISION e CONTENT-STT ficam intactos: ver é core, gerar não."
+  "2026-09-21 (M23.2): CONTENT-IMAGE/CONTENT-VIDEO/IMAGE-EDIT passam a RETIRED — a geração de media saiu do core activo. for_capability() nunca devolve RETIRED (nem com AI_CATALOG_ALLOW_EXPERIMENTAL=1), logo nenhum destes modelos volta ao caminho de selecção sem uma decisão explícita. VISION e CONTENT-STT ficam intactos: ver é core, gerar não.",
+  "2026-09-27 (closeout M36/M37 FASE 6): WhiteRabbitNeo-V3-7B (RETIRED) e nomic-embed-text removidos do Ollama do laptop (ollama rm): sem consumidor em código, todas as collections Qdrant são 1024-dim (bge-m3). gemma3:27b fica instalado: RETIRED para a LUNA mas usado pelo OpenCode (~/.config/opencode/opencode.json). Default de VISION em agent/config.py alinhado com o catálogo: qwen3-vl:30b-a3b (PRIMARY); o 8b é SECONDARY."
  ],
  "models": [
   {

@@ -159,11 +159,13 @@ class TestSemanticaExistentePreservada(_Base):
 
     def test_c4_mudanca_de_estrategia_recuperada_conclui(self):
         # zipfile falha, tarfile (mesma tool, mesma intenção) resolve: a
-        # falha conta como corrigida em validate() e a task conclui.
+        # falha conta como corrigida em validate(). §42: extraido.txt deriva
+        # de pacote.zip e nenhuma regra prova o conteúdo extraído, por isso
+        # INCOMPLETE (antes COMPLETED só por `passos sem falha`).
         t = self.corre(B5, [ZIP_FALHA, TAR_OK], {"pacote.zip": _tar_disfarcado_de_zip()})
         self.assertTrue(self.passos_sem_falha(t), self.resumo(t))
         self.assertIn("codigo-7731", (self.wd / "extraido.txt").read_text())
-        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+        self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
 
     def test_c5_retry_que_falha_e_depois_resulta_conclui(self):
         t = self.corre(COPIA, [

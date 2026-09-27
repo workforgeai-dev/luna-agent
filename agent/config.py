@@ -23,7 +23,7 @@ class AgentConfig:
     model_general: str = field(default_factory=lambda: os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b"))
     model_coding: str = field(default_factory=lambda: os.environ.get("AI_MODEL_CODING", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
     model_planner: str = field(default_factory=lambda: os.environ.get("AI_MODEL_PLANNER", os.environ.get("AI_MODEL_GENERAL", "qwen3.6:35b-a3b")))
-    model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:8b"))
+    model_vision: str = field(default_factory=lambda: os.environ.get("AI_MODEL_VISION", "qwen3-vl:30b-a3b"))
     model_security: str = field(default_factory=lambda: os.environ.get("AI_MODEL_SECURITY", "cy4k:latest"))  # CyberStrike Q4_K: 100% GPU, 61 tok/s @ ctx 8192. Q6_K fica manual-only (OOM-kill no load)
     # M23.2: o slot MEDIA (AI_MODEL_MEDIA) saiu daqui com a geração de media —
     # era o endpoint do backend gerador (ComfyUI/stable-diffusion) e nenhum call site de

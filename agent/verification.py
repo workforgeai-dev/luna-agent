@@ -1810,25 +1810,36 @@ def _folhas_por_concluir(task) -> str:
 def _derivado_sem_prova(task) -> str:
     """B1: entregável derivado de outro ficheiro só conta com prova de CONTEÚDO
     (`conteudo:<alvo>#<regra>` ok). `entregavel:<alvo>` prova existência e
-    mais nada. A rota DATA fica como está: tem a sua própria obrigação de
-    valor e a sua limitação (`data_checks`)."""
+    mais nada. A rota DATA fica fora do B1: tem a sua própria obrigação de
+    valor e a sua limitação (`data_checks`).
+
+    §42: a mesma exigência para cada ficheiro criado ou alterado durante a task
+    quando o pedido refere uma fonte (ficheiro no início, ou referência com
+    forma de caminho que não existe), reconhecidos pelo disco
+    (`validation.derived_artifacts`) e não por extensão ou verbo. Prova: todos
+    os `conteudo:<alvo>#…` ok, ou todos os `dados:` ok com o alvo como destino
+    do valor pedido, ou (alvo `.py`) pytest ok com um teste pré-existente e não
+    tocado que importa o módulo, sem a task mexer na recolha do pytest. Script
+    auxiliar não pedido e executado pela task é instrumento, não artefacto.
+    Sem regra aplicável fica por provar, nunca COMPLETED."""
     from .executive import derived_deliverables
     from .routing import route
+    from .validation import unproven_artifacts
     pedido = getattr(task, "request", "") or ""
     ctx = getattr(task, "context", None)
     ctx = ctx if isinstance(ctx, dict) else {}
     derivados = derived_deliverables(pedido, ctx.get("_named_inputs", ()))
-    if not derivados:
-        return ""
     forced = ctx.get("forced_cap") or ""
-    if route(pedido, forced=forced).intent == "DATA":
-        return ""
+    if derivados and route(pedido, forced=forced).intent == "DATA":
+        derivados = []
     checks = (getattr(task, "validation", None) or {}).get("checks", [])
     sem_prova = []
     for d in derivados:
         prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")]
         if not prova or not all(c.get("ok") is True for c in prova):
             sem_prova.append(f"{d['target']} (de {', '.join(d['sources'][:3])})")
+    ja = {d["target"] for d in derivados}
+    sem_prova += [s for s in unproven_artifacts(task, checks) if s.split(" (de ", 1)[0] not in ja]
     if not sem_prova:
         return ""
     return ("conteúdo derivado não verificado mecanicamente: "

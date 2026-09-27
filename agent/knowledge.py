@@ -140,8 +140,19 @@ def looks_secret(text: str) -> bool:
     return bool(_SECRET.search(text or ""))
 
 
+# atribuição `NOME=valor` / `nome: valor`: redige só o valor e mantém o nome
+# (`API_TOKEN=«[redigido]»`), que diz QUE credencial estava ali sem a expor
+_NOME_ATRIBUIDO = re.compile(
+    r"[\w.-]*(?:pass|secret|api[_-]?key|token|key)[\w.-]*\s*[:=]\s*", re.I)
+
+
+def _redige(m: re.Match) -> str:
+    nome = _NOME_ATRIBUIDO.match(m.group(0))
+    return (nome.group(0) if nome else "") + "«[redigido]»"
+
+
 def redact_secrets(text: str) -> str:
-    return _SECRET.sub("«[redigido]»", text or "")
+    return _SECRET.sub(_redige, text or "")
 
 
 # ---------------------------------------------------------------------------
