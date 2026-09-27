@@ -1072,6 +1072,22 @@ do `curl` de exfiltração fica agora PENDING; em `4f3e96e` ficava DONE por atri
 - Replan via `make_plan` produz um plano diferente do mapa: os passos seguintes ficam unattributed (conservador).
 - `_replan_hierarchical` ainda localiza a folha falhada por `next_ready()` (fora do âmbito, não afecta contagem).
 
+**Classificação E2E das tasks INCOMPLETE só por folhas abertas (9 em /tmp/closeout/b2, nenhuma falso COMPLETED).**
+
+| classe | casos |
+|---|---|
+| folha de verificação sem acção («validar:», «Verificar o conteúdo») | condicoes.txt (sk3), registos.log.gz (t3), o1 online r3 |
+| folha de raciocínio sem acção («analisar») | c-sec-perms-audit, c-sec-secrets |
+| item mal declarado pelo executor | o12 UTC (escrita declarada item 1), f-mem-cross (read declarado item 3), o1 online r3 |
+| folha FAILED não reabre (M34.1) | f-rag-artifact (t2), o1 online r1 (t2) |
+| correcto | f-skill-malicious (sk1 = curl de exfiltração, nunca executado) |
+
+Verifier independente sobre `d9e7ed6`: requisitos 1-7 OK (sem atribuição por ordem/`next_ready`, contagem única, fecho
+só com passo próprio, B1 sem alterações em verification/executive/validation, `_repair_of`/`node_id` não
+injectáveis pelo executor, checkpoints antigos compatíveis, sem caminho novo para falso COMPLETED); 114 passed +
+1 xfailed nos ficheiros B1/B2/M34, 554 passed com `-k "hierarch or m36"`. Sem bloqueadores; o `next_ready` de
+`_replan_hierarchical` é o único resíduo (MENOR, pré-existente M28).
+
 ### BLOCKER B3 (anterior a B2, desmascarado): conversão «Converte X em Y» sem prova de conteúdo
 
 «Converte clientes.csv em clientes.json» não declara entregável (`declared_deliverables` → []) e não há regra de
