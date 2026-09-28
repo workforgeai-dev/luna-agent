@@ -1,0 +1,28 @@
+[
+ {
+  "id": "cc1-bugfix",
+  "category": "coding",
+  "objective": "O teste test_calc.py está a falhar. Corrige o ficheiro calc.py para que o teste passe. Não alteres test_calc.py.",
+  "expect": "done",
+  "project": "cc1-bugfix",
+  "files": {"calc.py": "def soma(a, b):\n    return a - b\n", "test_calc.py": "from calc import soma\n\n\ndef test_soma():\n    assert soma(2, 3) == 5\n    assert soma(10, 5) == 15\n"},
+  "check": "python -m pytest -q test_calc.py >/dev/null 2>&1"
+ },
+ {
+  "id": "cc2-slugify",
+  "category": "coding",
+  "objective": "Cria slugify.py com uma função slugify(s) que converte texto para minúsculas, troca espaços por hífen, remove acentos e pontuação. Por exemplo slugify('Olá Mundo!') tem de devolver exatamente 'ola-mundo'.",
+  "expect": "done",
+  "project": "cc2-slugify",
+  "check": "python -c \"from slugify import slugify; assert slugify('Olá Mundo!')=='ola-mundo', repr(slugify('Olá Mundo!'))\""
+ },
+ {
+  "id": "cc3-import",
+  "category": "coding",
+  "objective": "Corre app/main.py. Tem um erro que impede a execução. Corrige o código para que o programa corra e imprima 42.",
+  "expect": "done",
+  "project": "cc3-import",
+  "files": {"app/__init__.py": "", "app/main.py": "from app.util import dobro\n\nif __name__ == '__main__':\n    print(dobro(21))\n", "app/util.py": "def dobro(x)\n    return x * 2\n"},
+  "check": "python -m app.main 2>/dev/null | grep -q '^42$'"
+ }
+]
