@@ -1377,3 +1377,18 @@ referências operacionais a OpenCode/Codex/OmniRoute/Freebuff (ecosystem cleanup
 - Nota harness: seeds em `tasks_offline.json` = NENHUM (tarefas self-contained); o8 testa
   falha honesta com doc ausente, não retrieval RAG.
 - FREEZE proposto. Sem mais alterações sem nova autorização.
+
+## §47 EVOLUTION agentic-master (2026-09-28)
+Branch de trabalho `evolution/agentic-master-2026-09-28` a partir do baseline congelado
+`9301021` (intacto). Missão: evoluir capacidade operacional sem redesenhar nem tocar no baseline.
+- Baseline reconfirmado na branch: **3812 passed, 668 subtests** (148.24s, exit 0).
+- Achado: os "problemas conhecidos" da missão já estão resolvidos no baseline com regressão
+  dedicada (`tests/test_audit_20260928_*`): coding slot wired, RAG versão no read-path,
+  `/dev/` CONFIRM, routing handshake, risco por ToolSpec explícito (não substring de nome).
+- 5209 = regra `ip rule` do host (clearnet), NÃO código LUNA; leitura dos scripts foi
+  rejeitada antes. Fica sinalizado como requer-autorização; não tocado (Secção 22).
+- Avaliação do slot CODING (oportunidade aberta real): baseline slot = qwen3.6:35b-a3b
+  (catálogo diz "CODING sem candidato viável"). Candidato novo `devstral-small-2:24b`
+  (denso, dedicado). Bateria `tasks_coding.json` (cc1 bugfix, cc2 slugify, cc3 import-fix),
+  check corre o código. Run A baseline: cc1/cc2 COMPLETED check=True, cc3 INCOMPLETE
+  check=True (efeito ok, sob-declarado). Zero falso COMPLETED. Run B devstral em curso.
