@@ -378,7 +378,9 @@ def test_broker_continua_a_funcionar_sem_o_selector():
 
 def test_resolve_models_nao_foi_alterado_pelo_launcher():
     from agent.catalog import _SLOT_CAP
-    assert set(_SLOT_CAP) == {"general", "security"}  # launcher não estendeu isto
+    # audit 2026-09-28: `coding` entrou por AI_MODEL_CODING (runtime/broker),
+    # não pelo launcher; a lista continua fechada ao que o launcher não toca.
+    assert set(_SLOT_CAP) == {"general", "security", "coding"}
 
 
 # --- 18. CLI não-interactiva existente (ai) continua intacta ----------------

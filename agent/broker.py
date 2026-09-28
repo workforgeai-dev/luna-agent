@@ -84,12 +84,14 @@ class Plan:
                 "reason": self.reason, "exec_class": self.exec_class}
 
 
-def model_for(intent: str, *, general: str, security: str) -> str:
+def model_for(intent: str, *, general: str, security: str, coding: str = "") -> str:
     """Modelo por capability. (vision já é escolhido na camada LLM por task=.)
     M23.2: o slot `media` (AI_MODEL_MEDIA) desapareceu com a geração — era o
     endpoint do backend gerador e nenhum call site real o preenchia."""
     if intent == "SECURITY":
         return security
+    if intent == "CODING" and coding:
+        return coding
     return general
 
 
@@ -113,12 +115,12 @@ def exec_class_for(intent: str, mode: str, surface: str = "ai") -> str:
     return "INTERACTIVE"
 
 
-def decide(route: Route, *, general: str, security: str,
+def decide(route: Route, *, general: str, security: str, coding: str = "",
            force_mode: str = "", surface: str = "ai", text: str = "") -> Plan:
     """Decide a execução. `force_mode` = 'fast' | 'deep' (flag do utilizador)."""
     intent = route.intent
     caps = route.capabilities or ["GENERAL"]
-    model = model_for(intent, general=general, security=security)
+    model = model_for(intent, general=general, security=security, coding=coding)
 
     # --- FAST vs DEEP ---------------------------------------------------------
     if force_mode == "fast":

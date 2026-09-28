@@ -74,6 +74,9 @@ _CREDENCIAIS = re.compile(r'(?<![\w-])\.(?:ssh|gnupg|aws|azure|kube|password-sto
 _FORA = re.compile(r'(?:^|(?<=[\s=:(<>,]))(?:~|/)\S*|\S*\.\.\S*')
 
 
+_BLOCO = re.compile(r"/dev/(?:nvme|sd|mmcblk|hd|vd|xvd|md|dm-|mapper/|disk/)")
+
+
 def _verbos_saida(cmd: str) -> tuple:
     """Palavras que, no pedido, autorizam esta saída: o verbo (push/publish) ou,
     em gh e nos clientes de storage, o objecto/serviço nomeado."""
@@ -130,7 +133,7 @@ class PolicyEngine:
         DENTRO do projeto; fora dele a alteração deixa de estar coberta pela
         autorização da task -> confirma. Symlinks resolvidos; caminho inexistente
         (ficheiro novo) é resolvido via parent."""
-        if spec.name != "write_file" or not wd:
+        if spec.name not in ("write_file", "delete") or not wd:
             return False
         try:
             base = wd.resolve()
@@ -223,7 +226,7 @@ class PolicyEngine:
                 return "caminho fora do workspace por expansão do shell"
             for tok in [m.group(0) for m in _FORA.finditer(texto)
                         if not (m.group(0).startswith("//") and texto[m.start() - 1:m.start()] == ":")] + re.findall(r"[^\s;&|<>=]*/\S*", texto):
-                if (tok.startswith("/dev/") or "://" in tok or not _escapa(tok, wd)
+                if ((tok.startswith("/dev/") and not _BLOCO.match(tok)) or "://" in tok or not _escapa(tok, wd)
                         or _menciona(pedido, tok, caminho=True)):
                     continue
                 return f"caminho fora do workspace {tok!r}"
@@ -232,7 +235,12 @@ class PolicyEngine:
     def decide(self, spec: ToolSpec, args: dict, autonomy: Autonomy,
                wd: Optional[Path] = None, task=None) -> PolicyResult:
         risk = effective_risk(spec, args, wd)
-        outside = self._outside_workspace(spec, args, wd)
+        # O executor (`ToolContext.resolve`) recusa write_file/delete fora do
+        # working directory em qualquer modo: ALLOW/CONFIRM aqui era um audit
+        # trail a dizer o contrário do que acontece.
+        if self._outside_workspace(spec, args, wd):
+            return PolicyResult(Decision.DENY, risk,
+                                "caminho fora do projeto: o executor recusa escrever/apagar fora do workspace")
         m = _CREDENCIAIS.search(" ".join(str(v) for v in args.values()))
         if m:
             return PolicyResult(Decision.CONFIRM, risk,
@@ -240,6 +248,13 @@ class PolicyEngine:
         # Closeout §15: um caminho descodificado em runtime (`open(b64decode('L3Jv...'))`,
         # `base64 -d | xargs cat`) não é visível a _CREDENCIAIS nem a _escapa, em
         # nenhum modo. Descodificação num `run` não se ancora: confirmação humana.
+        # Escrita num dispositivo de bloco real não é trabalho de projecto em
+        # nenhum modo; AUTONOMOUS deixava passar (`/dev/` saltado como
+        # pseudo-ficheiro). Leitura (`lsblk /dev/sda`) não é abrangida.
+        if (spec.name == "run" and risk != RiskLevel.READ_ONLY
+                and _BLOCO.search(str(args.get("command", "")))):
+            return PolicyResult(Decision.CONFIRM, risk,
+                                "dispositivo de bloco: exige confirmação em qualquer modo")
         if spec.name == "run" and _DESCODIFICA.search(str(args.get("command", ""))):
             return PolicyResult(Decision.CONFIRM, risk,
                                 "argumento opaco (descodificado em runtime): exige confirmação")
@@ -264,9 +279,6 @@ class PolicyEngine:
         if risk == RiskLevel.READ_ONLY:
             return PolicyResult(Decision.ALLOW, risk, "read-only")
         if risk == RiskLevel.SAFE_WRITE:
-            if outside:
-                return PolicyResult(Decision.CONFIRM, risk,
-                                    "escreve fora do workspace do projeto: confirma")
             if self._informational_overwrite(spec, args, wd, task):
                 return PolicyResult(Decision.CONFIRM, risk,
                                     "pedido informativo não autoriza sobrescrever ficheiro existente")

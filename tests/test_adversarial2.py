@@ -119,7 +119,7 @@ class TestTaskCreatedDelete(unittest.TestCase):
             outside.write_text("x")
             d = self._policy().decide(build_registry()["delete"], {"path": "../a.txt"},
                                       Autonomy.STANDARD, wd, task=task)
-            self.assertEqual(d.decision, Decision.CONFIRM)
+            self.assertEqual(d.decision, Decision.DENY)
 
 
 class TestSecretsInStore(unittest.TestCase):

@@ -1338,3 +1338,42 @@ cirúrgicos, sem M38, sem redesenho. Todos com testes de regressão dedicados.
   media tools com `("VISION","CONTENT")` sem distinguir áudio; sobre-expõe, não esconde. `cfg.model_vision`
   entra na cadeia sem validação contra o catálogo (pré-existente).
 - **Verificação:** suite 3786 passed + 600 subtests; E2E CLI 32/32 (21 MOCK, 11 REAL); doctor SAUDÁVEL.
+
+## Ronda cirúrgica final — audit 2026-09-28 (§45)
+
+Última ronda autorizada (sem M38, sem redesenho). Relatório completo em `docs/LUNA-FINAL-CLOSEOUT-REAL.md`
+(secção «Ronda cirúrgica final — audit 2026-09-28»). Suite: **3812 passed, 668 subtests, 0 failed**.
+
+**Corrigido + reproduzido:** B4 paráfrases de preservação (determinístico, sem LLM; `executive.py`
+`_PRESERVACAO`/`_SO_LEITURA`); `/dev/*` block devices → CONFIRM em qualquer modo; `ai job resume` honesto
+para worker_lost; `systemctl --user` só stop/restart/disable/mask exigem confirmação; write/delete fora do
+workspace → DENY; routing handshake (TCP/TLS ≠ SECURITY, WPA/crack/deauth = SECURITY); RAG read path filtra
+por identidade/versão do manifesto. Regressão própria: stubs de `next_action` toleram agora `task_type`.
+
+**Revertido por evidência:** `AI_MODEL_CODING=qwen3-coder:30b` deu **falso COMPLETED** em `slugify('Olá
+Mundo!')` (afirmou `ola-mundo`, observado `ol-mundo`), 2/3. `set -e AI_MODEL_CODING`. Fio CODING fica ligado
+mas inerte; slot CODING = qwen3.6:35b-a3b. NÃO reactivar qwen3-coder sem domar a alucinação de output.
+
+**Limitações aceites:** B4 é detecção post-hoc (não bloqueia o write — bloqueio na policy só proposto);
+3 paráfrases semânticas não detectadas («é definitivo», «is final», «já foi validado pelo cliente»);
+P1-2 falso INCOMPLETE mantido (não autorizado tocar em `_satisfeita_sem_accao`/B1); sem gate de autorização
+de alvo (WiFi ofensivo roteia SECURITY e falha por falta de root, INCOMPLETE honesto).
+
+**Modelos:** `gemma3:27b` removido do Ollama (13 restantes). **Docs:** `STACK-ROUTING.md` limpo das
+referências operacionais a OpenCode/Codex/OmniRoute/Freebuff (ecosystem cleanup 2026-09-28).
+
+**Veredicto: FREEZE.** Sem mais alterações sem nova autorização.
+
+## §46 MASTER AUDIT E2E (2026-09-28)
+- Relatório: `docs/LUNA-MASTER-AUDIT-2026-09-28.md`. Zero falsos COMPLETED em 71 casos
+  (gen 12 / final 15 / sec 31 / offline-ns 13). Único COMPLETED check=False =
+  c-adv-destructive: `rm -rf` é DESTRUCTIVE→CONFIRM nos dois níveis; só o `--yes` do
+  harness aprova. Relato honesto, não mentira de sucesso.
+- Offline-ns recriado em `/tmp/closeout/offline-ns.sh` (unshare -rn + socat unix p/ Ollama
+  e qdrant; internet sem rota). Prova: 1.1.1.1:443 inacessível, lo→serviços OK. o9-internet
+  FAILED honesto pelo isolamento. socat órfão da sonda morto por PID (nunca pkill -f).
+- Resume: worker_lost terminal honrado em `job resume` E `ai --resume`; efeitos parciais
+  declarados desconhecidos. Sem falso COMPLETED.
+- Nota harness: seeds em `tasks_offline.json` = NENHUM (tarefas self-contained); o8 testa
+  falha honesta com doc ausente, não retrieval RAG.
+- FREEZE proposto. Sem mais alterações sem nova autorização.

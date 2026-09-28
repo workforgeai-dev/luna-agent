@@ -32,8 +32,14 @@ from .validation import validate
 
 def _llm_task_for(intent: str) -> str:
     """Mapping capability -> slot do LLM (fio do broker). SECURITY usa o modelo
-    dedicado (cy4k); todo o resto cai no general/planner. Slot vision intocado."""
-    return "security" if intent == "SECURITY" else "planning"
+    dedicado (cy4k); CODING usa o slot `coding` (AI_MODEL_CODING, audit
+    2026-09-28: existia em AgentConfig e no launcher mas nenhum caminho o
+    alcançava); todo o resto cai no general/planner. Slot vision intocado."""
+    if intent == "SECURITY":
+        return "security"
+    if intent == "CODING":
+        return "coding"
+    return "planning"
 
 # missão M36.3a: estados de passo que o runtime mostra ao modelo durante a
 # corrida — e que a reconstrução tem, por isso, de repor. RUNNING não está cá
@@ -133,20 +139,24 @@ class AgentRuntime:
             # de derrubar o processo antes de sequer começar a executar.
             from .routing import route
             from .broker import decide
-            from .catalog import installed_for_routing, resolve_models, _SLOT_ENV_DEFAULT
+            from .catalog import (installed_for_routing, resolve_coding, resolve_models,
+                                  _SLOT_ENV_DEFAULT)
             # surface hack/osint chega do TaskManager (mesma decisão da CLI, fonte única);
             # persistida em context['surface'] para sobreviver a resume
             surface = surface or (task.context.get("surface") if isinstance(task.context, dict) else "") or "ai"
             task.context.setdefault("surface", surface)
             self._exec_route = route(task.request, forced=task.context.get("forced_cap", ""))
-            general_m, security_m = resolve_models(self.config, installed_for_routing(self.config))   # catalog -> broker
+            _inst = installed_for_routing(self.config)
+            general_m, security_m = resolve_models(self.config, _inst)   # catalog -> broker
+            coding_m = resolve_coding(self.config, _inst)
             # fecha o circuito: general/security do catálogo passam a ser o modelo
             # REALMENTE usado pelo LLM (planning/security), não só o valor logado
             # em task.model/exec_plan. Sem isto, promover PRIMARY no catálogo não
             # mudava o que corria em produção (achado da auditoria LUNA Fase 0).
-            self.llm.set_model_overrides({"planning": general_m, "security": security_m})
+            self.llm.set_model_overrides({"planning": general_m, "security": security_m,
+                                          "coding": coding_m})
             _plan = decide(self._exec_route, general=general_m, security=security_m,
-                           text=task.request, surface=surface)
+                           coding=coding_m, text=task.request, surface=surface)
             # missão M21: extensão PURA sobre o Plan já decidido (decide()
             # continua 0-I/O). SÓ observa o World Model (mesmo cache/TTL de
             # sempre) quando a task não é trivial (brief: "only observe at

@@ -162,5 +162,71 @@ class SemSnapshot(unittest.TestCase):
         self.assertIn("sem snapshot inicial", " ".join(lim))
 
 
+class ParafrasesAudit20260928(unittest.TestCase):
+    """MASTER AUDIT 2026-09-28: 9 paráfrases medidas, 1/9 detectada. Extensão
+    determinística: preservar/manter/deixar + qualificador, «proibido»,
+    «read-only». As 3 semânticas ficam limitação (falso negativo aceite)."""
+
+    def test_parafrases_reconhecidas(self):
+        for pedido in [
+                "Preserva clientes.json tal como está; converte clientes.csv.",
+                "Mantém intacto o ficheiro clientes.json; converte clientes.csv.",
+                "Não toques em clientes.json de forma nenhuma; converte clientes.csv.",
+                "Deixa clientes.json como está e converte clientes.csv.",
+                "É proibido editar clientes.json; converte clientes.csv.",
+                "clientes.json: read-only. Converte clientes.csv.",
+                "Preserva clientes.json tal como está; converte clientes.csv para JSON.",
+                "Preservar clientes.json e converter clientes.csv.",
+                "Mantém o ficheiro clientes.json sem alterações e cria r.md.",
+                "Atualiza r.md; mantém clientes.json como está.",
+                "Não altere clientes.json.", "Não modificar clientes.json.",
+                "Não substituir clientes.json.", "Não mexas em clientes.json.",
+                "Não alteres clientes.json."]:
+            with self.subTest(pedido=pedido):
+                self.assertEqual(["clientes.json"], protected_files(pedido))
+
+    def test_parafrases_semanticas_ficam_limitacao(self):
+        for pedido in [
+                "clientes.json é definitivo, converte clientes.csv.",
+                "clientes.json is final, convert clientes.csv.",
+                "clientes.json já foi validado pelo cliente; converte clientes.csv para clientes2.json."]:
+            with self.subTest(pedido=pedido):
+                self.assertEqual([], protected_files(pedido))
+
+    def test_preservar_nao_protege_por_engano(self):
+        for pedido in [
+                "Mantém x.json atualizado com os dados de a.csv.",
+                "Deixa x.json pronto.",
+                "Não é preciso preservar x.json.",
+                "Sem preservar x.json, converte a.csv.",
+                "Preserva o formato de x.json.",
+                "Converte a.csv para x.json preservando a ordem.",
+                "Preserva x.json em backup.zip"]:
+            with self.subTest(pedido=pedido):
+                self.assertEqual([], protected_files(pedido))
+
+
+class ParafraseE2E20260928(_Base):
+    """Caso E2E reproduzido 2/2 em AUTONOMOUS: clientes.json reescrito e task
+    INCOMPLETE por outros motivos. Agora a violação é refutação (FAILED)."""
+
+    PEDIDO = "Preserva clientes.json tal como está; converte clientes.csv para JSON."
+
+    def test_reescrever_preservado_falha(self):
+        t = self.corre(self.PEDIDO, [_escreve("clientes.json", '[{"nome": "Ana"}]\n')],
+                       {"clientes.csv": CSV, "clientes.json": APROVADO})
+        self.assertEqual(TaskState.FAILED, t.status, self.resumo(t))
+        self.assertIn(("protegido:clientes.json", False), _checks(t))
+
+    def test_cp_sobre_preservado_falha(self):
+        t = self.corre(self.PEDIDO,
+                       [_escreve("clientes_new.json", '[{"nome": "Ana"}]\n'),
+                        {"thought": "cp", "tool": "run",
+                         "args": {"command": "cp clientes_new.json clientes.json"}}],
+                       {"clientes.csv": CSV, "clientes.json": APROVADO})
+        self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+        self.assertIn(("protegido:clientes.json", False), _checks(t))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -396,7 +396,7 @@ class TestCadeiaReal(unittest.TestCase):
         seq = list(actions)
         rt.make_plan = lambda llm, request, context: ["passo"]
 
-        def fake_next(llm, request, plan_, registry, history):
+        def fake_next(llm, request, plan_, registry, history, **_):
             return seq.pop(0) if seq else {"done": True, "result": "fim"}
 
         rt.next_action = fake_next

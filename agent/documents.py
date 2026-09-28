@@ -342,9 +342,37 @@ class DocumentStore:
         return {"project_id": project_id, "documents": len(self.list(project_id)), "by_state": counts}
 
     def search(self, query: str, *, project_id: str, top_k: Optional[int] = None) -> list[Chunk]:
-        return self.reader.search(query, project_id=project_id,
-                                  scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
-                                  top_k=top_k or self.top_k)
+        return self._so_versao_activa(project_id, self.reader.search(
+            query, project_id=project_id,
+            scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
+            top_k=top_k or self.top_k))
+
+    def _so_versao_activa(self, project_id: str, chunks: list[Chunk]) -> list[Chunk]:
+        """Audit 2026-09-28: o caminho de LEITURA respeita a mesma identidade e
+        versão que o de escrita. A limpeza de A4 é pós-upsert e engole a
+        indisponibilidade do Qdrant no caminho defensivo (`remove`, falha de
+        ingestão), por isso podem sobrar chunks de uma versão que já não é a
+        activa, ou de um documento já removido do manifesto: nenhum deles pode
+        voltar como resultado. Não muda nada no esquema nem no que se escreve.
+
+        Só se julga o que ESTE manifesto conhece: um chunk de outro projeto
+        (GLOBAL partilhado) passa intacto — aqui não há informação sobre ele."""
+        docs = self._load_manifest(project_id)["documents"]
+        out = []
+        for c in chunks:
+            entrada = docs.get(c.doc_id)
+            if entrada is None:
+                if c.project_id and c.project_id == project_id:
+                    continue                       # doc removido do manifesto: ghost
+                out.append(c)                      # doc de outro projeto: não se julga
+                continue
+            if entrada.get("state") != READY:
+                continue                           # PARSING/INDEXING/FAILED não se lê
+            versao = c.chunk_id.split(":")[0] if c.chunk_id else ""
+            if versao and versao != entrada.get("version"):
+                continue                           # versão antiga sobrevivente
+            out.append(c)
+        return out
 
     def recall(self, query: str, *, project_id: str, top_k: Optional[int] = None) -> list[Chunk]:
         return self.search(query, project_id=project_id, top_k=top_k)

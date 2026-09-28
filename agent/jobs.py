@@ -539,7 +539,19 @@ def main(argv: list[str]) -> int:
         if not t:
             print("não encontrado", file=sys.stderr)
             return 1
-        nota = " (worker relançado)" if cmd in ("resume", "approve") else ""
+        # só há worker relançado quando resume/approve encontram o estado que
+        # o relança (PAUSED / WAITING_CONFIRMATION); nos restantes nada foi iniciado
+        lancado = {"resume": TaskState.PAUSED,
+                   "approve": TaskState.WAITING_CONFIRMATION}.get(cmd) == t.status
+        if lancado:
+            nota = " (worker relançado)"
+        elif cmd in ("resume", "approve") and t.worker_lost():
+            nota = (" (worker NÃO relançado: worker_lost, efeitos parciais "
+                    "desconhecidos; reveja e resubmeta)")
+        elif cmd in ("resume", "approve"):
+            nota = " (worker não relançado: estado não retomável)"
+        else:
+            nota = ""
         print(f"{cmd}: {t.id} -> {t.status.value}{nota}")
         return 0
     if cmd == "_run":

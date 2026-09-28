@@ -212,6 +212,46 @@ class TestJobLifecycleRecovery(unittest.TestCase):
             r = self.jm.resume(t.id)
         self.assertEqual(r.status.value, "FAILED")   # resume recusa (não é PAUSED)
 
+    def test_cli_resume_worker_lost_does_not_claim_relaunch(self):
+        """Audit 2026-09-28: `ai job resume` imprimia «FAILED (worker relançado)»
+        sem worker algum; worker_lost tem de dizer que não foi relançado."""
+        import contextlib
+        import io
+        from agent import jobs as jobs_mod
+        pid, identity = _spawn_dummy_worker()
+        _reap_dead(pid)
+        t = self._mk_running_job_with_lock(pid, identity)
+        for cmd in ("resume", "approve"):
+            out = io.StringIO()
+            with mock.patch.object(jobs_mod, "AgentConfig", return_value=self.cfg), \
+                 mock.patch.object(JobManager, "_spawn_worker",
+                                   lambda self_, tid, env=None: self.fail("relançou")), \
+                 mock.patch.object(JobManager, "_spawn_worker_env",
+                                   lambda self_, tid, env: self.fail("relançou")), \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(jobs_mod.main([cmd, t.id]), 0)
+            linha = out.getvalue()
+            self.assertIn("FAILED", linha)
+            self.assertNotIn("(worker relançado)", linha)
+            self.assertIn("NÃO relançado", linha)
+            self.assertIn("resubmeta", linha)
+
+    def test_cli_resume_paused_reports_relaunch(self):
+        import contextlib
+        import io
+        from agent import jobs as jobs_mod
+        with mock.patch.object(JobManager, "_spawn_worker", lambda self_, tid, env=None: None):
+            t = self.jm.submit("job pausável", working_directory=self.td.name)
+        self.jm.pause(t.id)
+        lancados, out = [], io.StringIO()
+        with mock.patch.object(jobs_mod, "AgentConfig", return_value=self.cfg), \
+             mock.patch.object(JobManager, "_spawn_worker",
+                               lambda self_, tid, env=None: lancados.append(tid)), \
+             contextlib.redirect_stdout(out):
+            jobs_mod.main(["resume", t.id])
+        self.assertEqual(lancados, [t.id])
+        self.assertIn("(worker relançado)", out.getvalue())
+
     # -- 12/15: estado terminal inequívoco, nunca fake success ---------------
     def test_worker_lost_is_terminal_and_never_completed(self):
         pid, identity = _spawn_dummy_worker()

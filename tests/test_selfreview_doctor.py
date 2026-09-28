@@ -22,7 +22,7 @@ class TestSelfReview(unittest.TestCase):
 
         rt.make_plan = lambda llm, request, context: ["passo"]
 
-        def fake_next(llm, request, plan_, registry, history):
+        def fake_next(llm, request, plan_, registry, history, **_):
             if seq:
                 return seq.pop(0)
             return {"done": True, "result": "fim"}

@@ -129,8 +129,9 @@ class ModelCatalog:
         return rows
 
 
-_SLOT_CAP = {"general": "GENERAL", "security": "SECURITY"}
-_SLOT_ENV_DEFAULT = {"general": "qwen3.6:35b-a3b", "security": "cy4k:latest"}
+_SLOT_CAP = {"general": "GENERAL", "security": "SECURITY", "coding": "CODING"}
+_SLOT_ENV_DEFAULT = {"general": "qwen3.6:35b-a3b", "security": "cy4k:latest",
+                     "coding": "qwen3.6:35b-a3b"}
 
 
 def _norm(name: str) -> str:
@@ -149,8 +150,8 @@ def model_overrides_from_catalog(config, installed: Optional[list[str]] = None) 
     """Modelos do catálogo que podem sobrepor os defaults do AgentConfig.
     ENV/Config explícitos têm SEMPRE precedência (o catálogo é default, não ordem).
 
-    Só general/security: são os únicos slots servidos por UM modelo de chat
-    Ollama (broker.model_for). 'media'/CONTENT não entra aqui de propósito —
+    general/security/coding: os slots servidos por UM modelo de chat Ollama
+    (broker.model_for). 'media'/CONTENT não entra aqui de propósito —
     cobre backends distintos por kind (STT/IMAGE/VIDEO/TTS/3D), resolvidos
     individualmente por ModelCatalog.model_name_for_content()."""
     cat = ModelCatalog()
@@ -167,6 +168,13 @@ def model_overrides_from_catalog(config, installed: Optional[list[str]] = None) 
         if name:
             overrides[slot] = name
     return overrides
+
+
+def resolve_coding(config, installed: Optional[list[str]] = None) -> str:
+    """Modelo final do slot CODING. Separado de resolve_models() para não mudar
+    a assinatura (general, security) que doctor/cli/runtime já consomem; mesma
+    regra: AI_MODEL_CODING/config explícito ganha ao catálogo."""
+    return model_overrides_from_catalog(config, installed).get("coding", config.model_coding)
 
 
 def resolve_models(config, installed: Optional[list[str]] = None) -> tuple[str, str]:

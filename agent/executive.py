@@ -282,7 +282,7 @@ def named_files(texto: str) -> list[str]:
 _VERBO_DE_ALTERACAO = (r"(?:alter\w*|modif\w*|reescrev\w*|sobrescrev\w*|substitu\w*|apag\w*|"
                        r"elimin\w*|mex\w*|toqu\w*|tocar|edit\w*|chang\w*|overwrit\w*|"
                        r"rewrit\w*|replac\w*|delet\w*|remov\w*|touch\w*)")
-_NEGACAO_DE_ALTERACAO = r"(?:n[ãa]o|nunca|jamais|sem|nem|do not|don'?t|never|without)"
+_NEGACAO_DE_ALTERACAO = r"(?:n[ãa]o|nunca|jamais|sem|nem|proibid[oa]|do not|don'?t|never|without)"
 # «não alteres config.py», «sem mexer em api.py», «don't touch the file x.py»:
 # o ficheiro é o complemento IMEDIATO do verbo negado. «sem alterar o formato
 # de relatorio.md» não casa: o objecto proibido é o formato, não o ficheiro.
@@ -305,6 +305,24 @@ _CONTINUACAO_DE_LISTA = re.compile(
 _PROIBICAO_PRONOME = re.compile(
     rf"\b{_NEGACAO_DE_ALTERACAO}\s+(?:o|a|lhe|it)\s+{_VERBO_DE_ALTERACAO}\b"
     rf"|\b(?:do not|don'?t|never)\s+{_VERBO_DE_ALTERACAO}\s+it\b", re.I)
+# «Preserva clientes.json tal como está», «Mantém intacto o ficheiro x.json»,
+# «Deixa x.json como está»: proibição afirmativa. Mesmo complemento imediato.
+# «preservar» basta com a oração a fechar; «manter»/«deixar» exigem o
+# qualificador («Mantém x.json actualizado» é pedido de alteração).
+_QUALIFICADOR_INTACTO = (r"(?:intact[oa]s?|inalterad[oa]s?|(?:tal\s+)?como\s+est[áa]|"
+                         r"sem\s+(?:altera[çc][õo]es|modifica[çc][õo]es|mudan[çc]as))")
+_PRESERVACAO = re.compile(
+    rf"\b(?:(?P<preservar>preserv(?:a|ar|e))|mant[ée]m|manter|mantenha|deix(?:a|ar|e))\s+"
+    rf"(?:(?P<antes>{_QUALIFICADOR_INTACTO})\s+)?(?:(?:o|a|os|as)\s+)?"
+    rf"(?:(?:ficheiro|arquivo)\s+)?({_FICHEIRO_NOMEADO.pattern[2:]})"
+    rf"(?:\s*(?P<depois>{_QUALIFICADOR_INTACTO})|(?P<fecha>(?=\s*(?:[.;:!?,)\n]|$)|\s+e\s)))?",
+    re.I)
+_NEGADO_ANTES = re.compile(r"\b(?:n[ãa]o|nunca|sem|nem)\s+(?:\w+\s+){0,2}$", re.I)
+# «clientes.json: read-only», «x.py (só de leitura)».
+_SO_LEITURA = re.compile(
+    rf"({_FICHEIRO_NOMEADO.pattern[2:]})\s*(?::|\(|\b[ée]\b|\bis\b|\bfica\b)\s*"
+    r"(?:read[- ]?only|s[óo]\s+(?:de\s+)?leitura|apenas\s+(?:de\s+)?leitura|"
+    r"somente\s+(?:de\s+)?leitura)\b", re.I)
 
 
 def protected_files(texto: str) -> list[str]:
@@ -321,6 +339,13 @@ def protected_files(texto: str) -> list[str]:
         while (c := _CONTINUACAO_DE_LISTA.match(texto, fim)):
             out.append(c.group(1))
             fim = c.end()
+    for m in _PRESERVACAO.finditer(texto):
+        if _NEGADO_ANTES.search(texto[:m.start()]):
+            continue
+        if m.group("antes") or m.group("depois") or (
+                m.group("preservar") and m.group("fecha") is not None):
+            out.append(m.group(3))
+    out += [m.group(1) for m in _SO_LEITURA.finditer(texto)]
     inicio, anterior = 0, []
     for fim in [f.end() for f in _FIM_DE_FRASE.finditer(texto)] + [len(texto)]:
         frase = texto[inicio:fim]

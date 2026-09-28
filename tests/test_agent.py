@@ -166,11 +166,11 @@ class TestPolicy(unittest.TestCase):
             # criar ficheiro novo dentro do projeto -> ALLOW
             self.assertEqual(p.decide(reg["write_file"], {"path": "novo.py", "content": "y"},
                                       Autonomy.STANDARD, Path(tmp)).decision, Decision.ALLOW)
-            # escrever FORA do workspace -> CONFIRM
+            # escrever FORA do workspace -> DENY (o executor recusa)
             self.assertEqual(p.decide(reg["write_file"], {"path": "../fora.txt", "content": "y"},
-                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.DENY)
             self.assertEqual(p.decide(reg["write_file"], {"path": "/tmp/absoluto.txt", "content": "y"},
-                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.CONFIRM)
+                                      Autonomy.STANDARD, Path(tmp)).decision, Decision.DENY)
 
     def test_informational_request_does_not_authorize_overwrite(self):
         """Smoke real 2026-09-24: `ai --cap security "explica o que é SHA-256"`

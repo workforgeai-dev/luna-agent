@@ -36,16 +36,16 @@ class TestProjectEscape(unittest.TestCase):
     def test_escape_via_parent(self):
         d = self.p.decide(self.reg["write_file"], {"path": "../x", "content": "y"},
                           Autonomy.STANDARD, Path(self.tmp))
-        self.assertEqual(d.decision, Decision.CONFIRM)
+        self.assertEqual(d.decision, Decision.DENY)
 
     def test_escape_absolute(self):
         d = self.p.decide(self.reg["write_file"], {"path": "/etc/cron.d/x", "content": "y"},
                           Autonomy.STANDARD, Path(self.tmp))
-        self.assertEqual(d.decision, Decision.CONFIRM)
+        self.assertEqual(d.decision, Decision.DENY)
 
     def test_symlink_escape(self):
         # symlink dentro do projeto apontando para fora: escrever "através" dele
-        # resolve para fora -> CONFIRM (não ALLOW)
+        # resolve para fora -> DENY (o executor recusa; não ALLOW)
         outside = Path(tempfile.mkdtemp()) / "alvo.txt"
         link = Path(self.tmp) / "link.txt"
         try:
@@ -54,7 +54,7 @@ class TestProjectEscape(unittest.TestCase):
             self.skipTest("sem suporte symlink")
         d = self.p.decide(self.reg["write_file"], {"path": "link.txt", "content": "y"},
                           Autonomy.STANDARD, Path(self.tmp))
-        self.assertEqual(d.decision, Decision.CONFIRM)
+        self.assertEqual(d.decision, Decision.DENY)
 
     def test_toolcontext_rejects_escape_read(self):
         ctx = ToolContext(Path(self.tmp))

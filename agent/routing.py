@@ -76,10 +76,19 @@ _EXPOSTO = (r'(?:\bexpost[oa]s?\b|\bexposed\b|\bleak(?:ed|s)?\b|\bvaz(?:ad[oa]s?
             r'|\bcompromised\b|\brotat\w*|\brota[çc][ãa]o\b|\brevog\w*|\brevok\w*)')
 _CRED_QUAL = (r'(?:' + _EXPOSTO + r'|\baudit\w*|\bscan\w*|\bprocur\w*|\bsearch\w*|\bdetect\w*'
               r'|\bdeteta\w*|\bdetecta\w*|\bfind\b|\bencontr\w*|\bverifica\w*|\bcheck\w*)')
+# Audit 2026-09-28: «handshake» sozinho é vocabulário de redes (TCP, TLS), não
+# de ofensiva. Só conta com contexto wireless/ofensivo na mesma frase; deauth,
+# hashcat, crack e pcap continuam a disparar pelos seus próprios termos.
+_HANDSHAKE_CTX = (r'(?:wpa[23]?|wifi|wi-?fi|wireless|pmkid|eapol|aircrack|airodump|'
+                  r'deauth|hashcat|crack\w*|captur\w*|\.cap\b|four-?way|4-?way|'
+                  r'quatro\s+vias)')
+_HANDSHAKE = (r'\bhandshake\b[^.!?\n]{0,60}?' + _HANDSHAKE_CTX +
+              r'|' + _HANDSHAKE_CTX + r'[^.!?\n]{0,60}?\bhandshake\b')
+
 _SECURITY = re.compile(
     r'\bseguran[çc]a\b|\bsegur\b|\bsecurity\b|hardening|\bxss\b|\bsqli\b|sql\s*inject|\bssrf\b|\bxxe\b|\bcsrf\b|\bprivesc\b|priv[- ]?esc'
     r'|\bfoothold\b|\bexploit|\bvulnerab|\bcves?\b|\bctf\b|\bhashcat\b|\bmetasploit\b'
-    r'|\bmsfvenom\b|\bdeauth\b|\bhandshake\b|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack'
+    r'|\bmsfvenom\b|\bdeauth\b|' + _HANDSHAKE + r'|\bbypass\b|\bwebshell\b|\bpayloads?\b|\bcrack'
     r'|\bsha-?\d{3}\b|\bmd5\b|\bbcrypt\b'
     r'|\bpcap\b|captura\s+de\s+(rede|tr(á|a)fego)|an[áa]lise\s+de\s+tr[áa]fego'
     # §43 credenciais: nunca uma palavra isolada. `.env` real (não .env.example)

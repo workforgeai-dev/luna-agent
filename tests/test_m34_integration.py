@@ -91,7 +91,7 @@ class TestDegradacaoDeStore(unittest.TestCase):
         self._orig = (rt.make_plan, rt.next_action)
         rt.make_plan = lambda llm, request, context: ["passo"]
 
-        def proximo(llm, request, plano, registry, history):
+        def proximo(llm, request, plano, registry, history, **_):
             return accoes.pop(0) if accoes else {"done": True, "result": "fim"}
 
         rt.next_action = proximo
