@@ -930,7 +930,7 @@ O confinamento lógico assume `wd` != raiz do agente, invariante que o código N
 
 ---
 
-## Missão 6 — Milestone B: baseline E4-pilot (variante A). H1 REFUTADO. (2026-09-29)
+## Missão 6 — Milestone B: baseline E4-pilot (variante A). H1 INCONCLUSIVE. (2026-09-29)
 
 Bateria `tasks_e4pilot.json` (19 tarefas: 8 `x-plan-*` novas + 7 recuperáveis reusadas + 4 NEG),
 código atual sem patch, estado/sandbox isolados. Agregador `experiments/closeout/agg_e4.py` lê o
@@ -944,15 +944,17 @@ EventLog por tarefa (`execution.replan`, `failure.diagnosed`).
 - false_incomplete (check=True mas status != COMPLETED): **10 de 19**.
 - Passos por tarefa: 0-7 (baixo). Diagnósticos: maioria `UNKNOWN`, alguns `ARGUMENT`.
 
-### Decisão: H1 REJEITADO pelo baseline
+### Decisão: H1 INCONCLUSIVE (hipótese não exercitada)
 
 O patch H1 injeta contexto de falha em `make_plan`/`decide_strategy`, alcançados só via
-`_replan()`. Com **0 replans em 19 tarefas**, o alvo do patch nunca está no caminho de execução:
-ganho demonstrável = zero. As falhas de passo classificam `ARGUMENT`/`UNKNOWN` e resolvem-se ao
+`_replan()`. Com **0 replans em 19 tarefas**, o alvo do patch nunca está no caminho de execução, pelo
+que a hipótese de failure-aware replanning **não chegou a ser exercitada** — classificação
+**INCONCLUSIVE, não FAILED**. As falhas de passo classificam `ARGUMENT`/`UNKNOWN` e resolvem-se ao
 nível do passo (`CORRECT_ARGUMENTS`/`ALTERNATIVE_TOOL`), nunca escalando a `MODIFY_PLAN`; nenhuma
 atinge estagnação (`max_consecutive_failures=3`). Conforme a diretiva ("implementa só se H1
-demonstrar ganho"), **não se altera produção**. H1 fica arquivado como inerte para esta classe de
-tarefas.
+demonstrar ganho"), **não se altera produção**: sem replans observados, não há ganho a demonstrar
+nesta classe de tarefas. Reexaminar H1 exigiria um pool que force `_replan` (VALIDATION/PROCEDURAL/
+PLAN ou estagnação real), não construído aqui.
 
 ### Achado que reorienta (não estava em H1-H4): a barreira real é a camada de EVIDÊNCIA
 

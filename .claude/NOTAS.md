@@ -1646,3 +1646,7 @@ Alavanca de capacidade real = alargar cobertura de data_obligations + alinhar ex
 extraível. Toca núcleo de verificação -> alteração estrutural, decisão do operador. NÃO implementado.
 
 Infra do pilot: experiments/closeout/tasks_e4pilot.json + experiments/closeout/agg_e4.py.
+
+**Correção (2026-09-29, decisão do operador):** H1 = **INCONCLUSIVE**, não refutado/rejeitado.
+0 replans significa que a hipótese failure-aware replanning nunca foi exercitada; não há ganho a
+demonstrar nesta classe, mas não está falsificada. Reexame exigiria pool que force _replan.
