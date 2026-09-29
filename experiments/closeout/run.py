@@ -60,12 +60,13 @@ def main():
     ap.add_argument("--state", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--only")
+    ap.add_argument("--tasks", default=str(HERE / "tasks.json"))
     ap.add_argument("--timeout", type=int, default=600)
     a = ap.parse_args()
     code, state, out = Path(a.code), Path(a.state), Path(a.out)
     harness.STATE = state
     out.mkdir(parents=True, exist_ok=True)
-    specs = json.loads((HERE / "tasks.json").read_text())
+    specs = json.loads(Path(a.tasks).read_text())
     if a.only:
         want = set(a.only.split(","))
         specs = [s for s in specs if s["id"] in want]

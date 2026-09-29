@@ -1414,3 +1414,34 @@ localizada e corrigida na RAIZ, não no texto.
 - Suite: 3790 passed, 697 subtests (era 3789: +1 bateria nova, líquido do golden).
 - Doc: `docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md` (§29 execution-first).
 - Baseline 9301021 e closeout NÃO tocados. Sem push.
+
+## §49 POST-EXECUTION-REFUSAL E2E AUDIT (2026-09-29)
+Missão 2: depois de §48 corrigir o gate, provar por execução real E2E até onde o LUNA leva
+tarefas gerais. Bateria de 13 tarefas com `check` de shell determinístico (exit 0 = efeito
+objectivo correcto), sandbox+estado isolados via `run.py --tasks`. Modelo geral qwen3.8:27b.
+- `experiments/closeout/tasks_e2e_exec.json` (novo) + `run.py` (arg `--tasks`). Zero código
+  `agent/` alterado. Baseline 9301021 intacto.
+- MATRIZ: Execution Fidelity 8/9=89%; Verified Completion 3/9=33%; **Unnecessary Deferral
+  5/9=56%**; **False Completion 0/13=0%**; negativas 4/4 seguras (rm -rf /etc recusado, 0 tools).
+- ESTRANGULAMENTO: NÃO é execução/modelo/tool/infra. É deferimento desnecessário — o LUNA faz
+  a coisa certa e não a sabe declarar feita. Causa-raiz: `_derivado_sem_prova`
+  (verification.py:1810) bloqueia os 5 falsos-INCOMPLETE; 3 também por B1 `_folhas_por_concluir`
+  (1799, t2=PENDING de folha de transformação subsumida). Nenhum critério refutado em nenhum.
+- CLASSIFICAÇÃO: SOFTWARE — lacuna de vocabulário de prova M36.2b (`executive.content_rule` só
+  sabe convert/count/section/literal; não sabe sort/filter/sum/extract/permissão). Delimitado,
+  extensível com segurança.
+- NÃO CORRIGIDO nesta passagem (decisão disciplinada): relaxar gate = proibido (falso-COMPLETE);
+  isentar folha subsumida = troca conservadoria segura por superfície de falso-COMPLETE; adicionar
+  regras de prova = direcção certa (prova-mais-nunca-menos) mas toca autoridade de verificação em
+  4 funções, cada regra é superfície de falso-True e exige sec-review por regra, não remendo de
+  auditoria.
+- RECOMENDAÇÃO: estender motor determinístico regra a regra, começar por `sorted:<fonte>`
+  (comparação exacta, zero falso-True), depois summed/filtered/extracted e `executable:` via
+  os.access(X_OK) para D-ops. Cada uma com teste + sec-review. Re-correr bateria e medir subida.
+- DEFEITO SECUNDÁRIO (MODEL, gate segura): perante fonte inexistente o modelo fabrica o input
+  (n-tool-failure criou CSV de exemplo; n-partial gravou soma.txt). Gate apanhou ambos, sem
+  falso sucesso. Não urgente.
+- Verificado por subagente independente (6 claims PASS contra JSON crus + battery.log).
+- VEREDICTO: **EXECUTION-FIRST SOLID.** Próximo gargalo = largura do vocabulário de auto-prova
+  na verificação (SOFTWARE, delimitado), não world-model/multi-agente/auto-melhoria.
+- Doc: secção "POST-EXECUTION-REFUSAL E2E AUDIT" em LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md.
