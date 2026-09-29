@@ -308,6 +308,44 @@ _COWORK = re.compile(
     r'|melhora (isto|isso)|mostra-me onde|onde estamos|estado do pro[jy]ecto'
     r'|pr[óo]ximos passos)', re.I)
 
+# pedido educado accionável ("podes criar o ficheiro?", "quero que apagues X"):
+# é execução, não conversa — mesmo terminando em "?".
+_POLITE_ACTION = re.compile(
+    r'^\s*(podes|podias|pode|pod[ei]am|consegues?|queres?|quero que|quero'
+    r'|gostava que|preciso que|precisas de|d[áa]-me|podes-me|faz(?:-me)? o favor)\b', re.I)
+
+# 1.ª palavra que começa uma frase mas NÃO é verbo (artigo, pronome, interrogativo,
+# adjectivo/interjeição comuns) — impede o detector morfológico de disparar nelas.
+_NAO_VERBO_INICIAL = {
+    "a", "o", "as", "os", "e", "que", "qual", "quais", "quem", "onde", "quando",
+    "porque", "porquê", "como", "um", "uma", "este", "esta", "isto", "isso",
+    "aquilo", "de", "do", "da", "em", "no", "na", "se", "sim", "nao", "não",
+    "talvez", "ok", "interessante", "obrigado", "obrigada", "bom", "boa", "ola", "olá",
+}
+_PRIMEIRA_PALAVRA = re.compile(r'^\s*([a-zà-ú]+)', re.I)
+
+
+def _is_imperative(t: str) -> bool:
+    """Modo imperativo / pedido accionável dirigido ao agente, detectado por
+    ESTRUTURA (não por whitelist de verbos): pedido educado explícito, ou frase
+    iniciada por verbo regular PT (termina em -a/-e/-i/-ar/-er/-ir). Execution-first:
+    a decisão executar-vs-explicar não pode depender de o verbo estar numa lista.
+    Chat explícito (_EXPLAIN/_CONVERSATIONAL) e pergunta pura têm sempre prioridade."""
+    t = (t or "").strip()
+    if _EXPLAIN.match(t) or _CONVERSATIONAL.match(t):
+        return False
+    if _POLITE_ACTION.search(t):
+        return True
+    if t.endswith("?"):
+        return False
+    m = _PRIMEIRA_PALAVRA.match(t)
+    if not m:
+        return False
+    w = m.group(1).lower()
+    if w in _NAO_VERBO_INICIAL:
+        return False
+    return len(w) >= 3 and bool(re.search(r'(a|e|i|ar|er|ir)$', w))
+
 
 def wants_chat(text: str) -> bool:
     """True -> resposta directa (chat one-shot no backend), sem loop agêntico.
@@ -326,6 +364,10 @@ def wants_chat(text: str) -> bool:
     if _COWORK.search(t):
         return False
     if _ACTION.search(t):
+        return False
+    # modo imperativo / pedido educado accionável, detectado por estrutura e não
+    # por whitelist de verbos (execution-first): "descarrega X", "podes criar Y?"
+    if _is_imperative(t):
         return False
     if _STATEQ.search(t):
         return False

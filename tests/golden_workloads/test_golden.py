@@ -230,17 +230,26 @@ class TestOrchestration:
 # 8. ISOLATED vs CONTEXTUAL (8 casos do benchmark 116/124)
 # ---------------------------------------------------------------------------
 class TestIsolatedVsContextual:
-    """Os 8 casos que eram 'falha isolada' são agent quando contextualizados
-    (mesmo input com proveniência — ficheiro/projecto/sinal de domínio na frase).
-    Não são defeitos; são artefacto de testar fragmentos sem contexto.
-    Mantém-se ISOLATED como regressão, e CONTEXTUAL prova o fix (nenhum código)."""
+    """Execution-first (missão agentic §26): um fragmento em modo IMPERATIVO é
+    accionável mesmo sem proveniência — vai ao agente, que dentro do loop pede o
+    que falta em vez de explicar de fora. Só fragmentos SEM verbo imperativo (nome
+    isolado, tópico) ficam em chat como fallback honesto. Antes desta correcção
+    'calcula X'/'sintetiza Y'/'apresenta Z' caíam em chat (EXPLAINED_ONLY), o viés
+    passivo que a missão condena. CONTEXTUAL continua a provar o caminho com
+    proveniência explícita."""
 
-    ISOLATED_FRAGMENTS = [
+    # Fragmentos imperativos: accionáveis por si, agente mesmo sem ficheiro.
+    ISOLATED_IMPERATIVE = [
         "calcula receita por produto",
         "cruza com legislação",
-        "research mercado IA",
         "sintetiza recomendação",
         "apresenta slide deck",
+    ]
+
+    # Fragmentos NÃO-imperativos (tópico/anglicismo sem verbo PT reconhecido):
+    # genuinamente ambíguos, chat é o fallback honesto.
+    ISOLATED_AMBIGUOUS = [
+        "research mercado IA",
     ]
 
     CONTEXTUAL_EQUIVALENTS = [
@@ -251,10 +260,15 @@ class TestIsolatedVsContextual:
         "gera slide deck do relatório",
     ]
 
-    def test_isolated_fragments_stay_chat(self):
-        # Isolados são ambíguos por design — chat é o fallback honesto
-        for t in self.ISOLATED_FRAGMENTS:
-            assert wants_chat(t) is True, f"isolado '{t}' deve ser chat (ambíguo)"
+    def test_isolated_imperative_go_agent(self):
+        # Imperativo isolado é execução, não explicação (execution-first)
+        for t in self.ISOLATED_IMPERATIVE:
+            assert wants_chat(t) is False, f"imperativo '{t}' deve ir ao agente"
+
+    def test_isolated_ambiguous_stay_chat(self):
+        # Sem verbo imperativo reconhecido → ambíguo → chat honesto
+        for t in self.ISOLATED_AMBIGUOUS:
+            assert wants_chat(t) is True, f"ambíguo '{t}' deve ser chat"
 
     def test_contextual_equivalents_go_agent(self):
         # Mesma intenção, com ficheiro/sinal de domínio → agent

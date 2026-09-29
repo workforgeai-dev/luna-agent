@@ -1392,3 +1392,25 @@ Branch de trabalho `evolution/agentic-master-2026-09-28` a partir do baseline co
   (denso, dedicado). Bateria `tasks_coding.json` (cc1 bugfix, cc2 slugify, cc3 import-fix),
   check corre o código. Run A baseline: cc1/cc2 COMPLETED check=True, cc3 INCOMPLETE
   check=True (efeito ok, sob-declarado). Zero falso COMPLETED. Run B devstral em curso.
+
+## §48 EXECUTION-FIRST — gate de routing por estrutura (2026-09-29)
+Missão agentic (execution-refusal): pedido accionável a virar "só explico". Causa-raiz
+localizada e corrigida na RAIZ, não no texto.
+- Locus: `agent/cli.py:368` `wants_chat()` -> se True chama `_chat()` (LLM one-shot SEM tools).
+  Única porta por onde execução vira explicação. Dentro do loop já é execution-first por
+  contrato (M36.3b `validate_action`: só `{tool}` ou `{done:true}`).
+- Causa: `routing.wants_chat` decidia agir por WHITELIST de verbos `_ACTION`. Imperativo fora
+  da lista, sem ficheiro nem sinal de domínio -> chat. Reprodução: 15/26 imperativos isolados
+  em EXPLAINED_ONLY. `_ACTION` deu False nos 26; os que iam a agente iam por `_signals`.
+- Fix: `_is_imperative()` em `routing.py` (detecta modo imperativo por ESTRUTURA: pedido
+  educado `_POLITE_ACTION` mesmo com "?", ou verbo-inicial regular PT com guarda
+  `_NAO_VERBO_INICIAL`). Ligado em `wants_chat` a seguir a `_ACTION`. Chat explícito
+  (`_EXPLAIN`/`_CONVERSATIONAL`) e pergunta pura mantêm prioridade.
+- Antes/depois: 15/26 -> 0/26 mal encaminhados; pedido educado com "?" -> agente; 0 FP novos.
+- INVARIANTE: a decisão executar-vs-explicar NÃO pode voltar a depender de lista de verbos.
+  Verbo novo não precisa de ser acrescentado a `_ACTION`; o detector estrutural cobre-o.
+- Teste golden `TestIsolatedVsContextual` REESCRITO (não silenciado): imperativos isolados
+  passam a agente (era "chat é fallback honesto" = viés passivo condenado pela missão).
+- Suite: 3790 passed, 697 subtests (era 3789: +1 bateria nova, líquido do golden).
+- Doc: `docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md` (§29 execution-first).
+- Baseline 9301021 e closeout NÃO tocados. Sem push.
