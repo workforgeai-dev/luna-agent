@@ -1480,3 +1480,27 @@ transformação. Só `sorted`; summed/filtered/extracted/executable ficaram fora
   "sem vocabulário de prova" para "matching critério-NL -> evidência determinística". Ortogonal
   a sorted, NÃO se resolve confiando na execução (§14). Próxima missão antes de summed/filtered.
 - Doc: secção "Missão 3 — sorted: (M36.2c)" em LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md.
+
+
+## M36.2d — critério NL → prova determinística (2026-09-29) — PROMOTE
+
+Ponte: uma folha do planeador cujo critério de sucesso em linguagem natural afirma
+ordenação fecha (sai de `open_leaves` sem ser DONE) SÓ quando a propriedade é IMPLICADA
+por uma obrigação de conteúdo `sorted:` declarada e JÁ VERIFIED. Não é "foi executada,
+logo confio" (§14 proíbe); é subsunção/entailment sobre prova determinística M36.2c.
+
+Diagnóstico refinado: o bloqueio do caso E2E `e-file-transform` NÃO era "critérios NL
+exigem artifact:" (como a Missão 3 supôs), era a folha de raciocínio `t2=PENDING` sem
+step atribuível (`_close_hierarchy` só fecha por atribuição de step).
+
+Alterações: `executive.py::sort_claim`, `verification.py::reasoning_sort_proof`,
+`hierarchy.py::_satisfeita_sem_accao` (ramo de ordenação). `tests/test_m36_2d_nl_sort_bridge.py`
+(34 casos). §22: SEM abstração `ProofIntent` nova; a obrigação declarada JÁ é a intenção de prova.
+
+Sec-review (Opus) apanhou defeito CRÍTICO: o ramo devolvia True no PRIMEIRO critério com
+prova, deixando propriedade co-localizada não-provável (email/total) por provar → falsa
+conclusão. Corrigido: `bool(crits) and all(reasoning_sort_proof(c) for c in crits)`.
+INVARIANTE: uma folha multi-critério só fecha se TODOS os critérios forem ordenação provada.
+
+Gates: regressão 3856 passed / 0 falhas; E2E alvo COMPLETED/check=True (real); 3 negativos
+E2E não inflados; allowlist fechado (só `sorted`). Próximo: `summed`/`filtered` pelo mesmo padrão.

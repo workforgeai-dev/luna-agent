@@ -296,6 +296,32 @@ def sorts(texto: str) -> list[dict]:
 _SEP_FRASE_ORDENACAO = re.compile(r"(?<=[.!?;\n])\s+")
 
 
+def sort_claim(texto: str) -> Optional[dict]:
+    """M36.2d: a AFIRMAÇÃO de ordenação que um critério de sucesso em linguagem
+    natural faz, decomposta em `kind`/`dir`/`both`/`extra`, ou None quando o
+    texto não afirma ordenação nenhuma.
+
+    NÃO resolve ambiguidade nem inventa direcção: `kind`/`dir` ficam None quando
+    o texto não os fixa. Fixar None NÃO é uma escolha — é a ausência de
+    restrição, e cabe a quem consome (`verification.reasoning_sort_proof`)
+    decidir se uma prova determinística EXISTENTE satisfaz textualmente a
+    afirmação. `both`=True quando o texto fixa as duas direcções ou os dois
+    tipos: uma contradição, nunca satisfazível. `extra`=True quando o texto
+    afirma mais do que ordenação 1:1 (dedup, filtro, negação) — aí uma prova de
+    ordenação, sozinha, não cobre o critério e não o pode fechar."""
+    texto = texto or ""
+    if not _VERBO_DE_ORDENACAO.search(texto):
+        return None
+    lex, num = bool(_CRITERIO_LEX.search(texto)), bool(_CRITERIO_NUM.search(texto))
+    asc, desc = bool(_ORDEM_ASC.search(texto)), bool(_ORDEM_DESC.search(texto))
+    return {
+        "kind": "lex" if lex and not num else "num" if num and not lex else None,
+        "dir": "asc" if asc and not desc else "desc" if desc and not asc else None,
+        "both": (lex and num) or (asc and desc),
+        "extra": bool(_RESTRICAO_DE_ORDENACAO.search(texto) or _NEGACAO.search(texto)),
+    }
+
+
 def declared_deliverables(texto: str) -> list[str]:
     """Ficheiros que o PEDIDO manda criar, por ordem de aparição e sem repetir.
 

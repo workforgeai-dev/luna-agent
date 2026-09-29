@@ -1846,6 +1846,63 @@ def _derivado_sem_prova(task) -> str:
             + "; ".join(sem_prova[:4]))[:200]
 
 
+def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
+    """M36.2d: liga um critério de sucesso em LINGUAGEM NATURAL que afirma
+    ORDENAÇÃO a uma obrigação de conteúdo DECLARADA e já VERIFICADA cuja prova
+    determinística (M36.2c, `conteúdo de X satisfaz [sorted:<dir>-<kind>]`) a
+    IMPLICA. Devolve o descritor da prova, ou None quando não há implicação
+    segura.
+
+    Isto NÃO cria prova nem verificador novo: reconhece que uma prova EXISTENTE
+    satisfaz textualmente a afirmação, e é o único ganho — passar a RECONHECER a
+    prova, sem baixar o rigor para a aceitar (a regra fundamental da missão).
+    O modelo nunca ganha autoridade de conclusão: a obrigação candidata é a que
+    `executive.requirement_criterion` deriva DETERMINISTICAMENTE do PEDIDO, não
+    do plano; o critério em linguagem natural só pode ser SATISFEITO por ela,
+    nunca fabricá-la.
+
+    Conservador por omissão — devolve None (o critério não fecha nada, a folha
+    fica aberta e bloqueia) sempre que:
+      * o texto não afirma ordenação (`sort_claim` None);
+      * afirma mais do que ordenação 1:1 (`extra`: dedup/filtro/negação);
+      * fixa as duas direcções ou os dois tipos (`both`: contradição);
+      * a direcção ou o tipo que FIXA conflitua com a prova;
+      * nomeia um ficheiro que não é o alvo da prova (proveniência);
+      * há zero, ou mais do que uma, prova candidata (ambiguidade de origem).
+    Só devolve prova quando existe EXACTAMENTE UMA obrigação verificada que a
+    implica — um `sorted:` provado implica a afirmação sem direcção/tipo fixos,
+    mas nunca uma afirmação que fixe direcção/tipo contrários."""
+    from . import executive
+    claim = executive.sort_claim(criterio or "")
+    if claim is None or claim["both"] or claim["extra"]:
+        return None
+    st = state_if_any(task)
+    if not st or not st.get("results"):
+        return None
+    nomeados = set(executive.named_files(criterio or ""))
+    candidatos: dict[str, dict] = {}
+    for r in st["results"].values():
+        m = _CONTEUDO_DECLARADO.match(str(r.get("criterion", "")))
+        if not m or r.get("status") != "VERIFIED" or is_stale(r, task=task)[0]:
+            continue
+        regra = m.group(2)
+        if not regra.startswith("sorted:") or regra.count("-") != 1:
+            continue
+        alvo = m.group(1)
+        direc, _, kind = regra[len("sorted:"):].partition("-")
+        if direc not in ("asc", "desc") or kind not in ("lex", "num"):
+            continue
+        if (claim["kind"] and claim["kind"] != kind) \
+                or (claim["dir"] and claim["dir"] != direc):
+            continue
+        if nomeados and alvo not in nomeados:
+            continue
+        origem = f"check:conteudo:{alvo}#sorted:{direc}-{kind}"
+        candidatos[origem] = {"target": alvo, "mode": f"{direc}-{kind}",
+                              "origin": origem, "criterion": r.get("criterion")}
+    return next(iter(candidatos.values())) if len(candidatos) == 1 else None
+
+
 def gate_completion(task) -> Optional[dict]:
     """M35: o que a verificação sustenta sobre os critérios RELEVANTES para
     decidir o estado terminal. Não é um segundo gate nem uma segunda

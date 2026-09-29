@@ -991,7 +991,21 @@ def _satisfeita_sem_accao(task, no: dict) -> bool:
         checks = (getattr(task, "validation", None) or {}).get("checks", [])
         return any(c.get("check") == nome and c.get("ok") is True
                    and c.get("level") == "content" for c in checks)
-    return False
+    # M36.2d: uma folha do PLANEADOR (sem `role`) cujo critério de sucesso em
+    # linguagem natural afirma SÓ ordenação e cuja afirmação é IMPLICADA por uma
+    # obrigação de conteúdo declarada JÁ VERIFICADA não é trabalho pendente: a
+    # propriedade que afirma está provada determinísticamente. Não é "foi
+    # executada, logo confio" (M36.2c §14 proíbe-o) — é "o resultado está
+    # provado, logo a folha que o afirma está satisfeita". Sem prova que a
+    # implique, `reasoning_sort_proof` devolve None e a folha continua a
+    # bloquear, exactamente como antes.
+    # TODOS os critérios têm de ser ordenação provada: uma folha multi-critério
+    # (fusão de subgoal de filho único em `_colapsa_*`, ou plano do modelo) que
+    # co-loque ordenação com outra propriedade não-provável (email enviado, total
+    # calculado) NÃO pode fechar por prova parcial — isso seria falsa conclusão.
+    from . import verification as _v
+    crits = [c for c in (no.get("success_criteria") or []) if c.strip()]
+    return bool(crits) and all(_v.reasoning_sort_proof(task, c) for c in crits)
 
 
 def goal_progress(task) -> dict:

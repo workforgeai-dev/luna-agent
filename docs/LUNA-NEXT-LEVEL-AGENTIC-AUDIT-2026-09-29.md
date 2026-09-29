@@ -391,3 +391,145 @@ verificação, antes de `summed`/`filtered`/`extracted`/`executable`.
 - `agent/executive.py`, `agent/validation.py` — regra `sorted:` e ancoragem de snapshot.
 - `tests/test_m36_2c_sort_proof.py` — bateria nova.
 - Baseline `9301021`, PolicyEngine, Broker, ToolSpec, verification (M29–M37.3) e closeout intactos.
+
+---
+
+## Missão 4 (M36.2d) — Critério de sucesso em linguagem natural → prova determinística (2026-09-29)
+
+### Objetivo
+
+Fechar o gargalo que a Missão 3 deixou demonstrado: uma folha do planeador que AFIRMA uma
+propriedade em linguagem natural ("A lista de linhas está ordenada.") ficava PENDING e bloqueava a
+conclusão, mesmo com a obrigação de conteúdo declarada (`conteúdo de X satisfaz [sorted:asc-lex]`)
+já VERIFIED. O objetivo era a cadeia `critério NL → intenção de prova estruturada → predicado
+permitido → resolução de evidência → verificador determinístico → COMPLETED/INCOMPLETE`, sem
+NUNCA passar por "o modelo diz que está feito → semelhança semântica → COMPLETED".
+
+### Inspeção e reprodução (§3/§4) — refinação do diagnóstico da Missão 3
+
+A Missão 3 descreveu o gargalo como "os critérios NL exigem evidência `artifact:` e ficaram
+INSUFFICIENT". A reprodução exata do caso (`sorted VERIFIED + overall INSUFFICIENT`) pelo caminho
+real (`TaskStore.load('6312ffe739c4')` → `gate_completion`) mostrou uma causa mais precisa: a única
+fonte de bloqueio era `_folhas_por_concluir: t2=PENDING`. `t2` é uma folha TASK de transformação em
+memória, sem `role` e sem `step_refs` atribuídos, pelo que `_close_hierarchy` nunca a fecha (regra
+de atribuição por step, runtime.py). Ambos os critérios declarados já estavam VERIFIED; a agregação
+teria concluído COMPLETE. O bloqueio é uma folha de raciocínio sem step atribuível, não o
+*matching* critério→evidência de topo. Não se criou nenhuma representação nova antes desta análise.
+
+### Classificação semântica dos critérios (§5)
+
+- Explícito-verificável ("ordenada por ordem alfabética crescente") → `sorted:asc-lex`.
+- Parcialmente especificado ("está ordenada", sem direção/tipo) → afirmação genérica, IMPLICADA
+  por qualquer prova de ordenação verificada; não se inventa direção nem tipo.
+- Com restrição ("ordena e remove duplicados", "ordena sem repetir") → propriedade extra → NÃO é
+  só `sorted` → UNPROVABLE (folha continua a bloquear).
+- Contraditório ("alfabética e numericamente", "crescente e decrescente") → `both=True` → UNPROVABLE.
+
+### Mecanismo (§6-§14) — subsunção determinística, sem LLM
+
+Três adições cirúrgicas, sem nova abstração:
+
+1. `agent/executive.py::sort_claim(texto)` — parser determinístico (reutiliza os regexes atómicos
+   do M36.2c: `_VERBO_DE_ORDENACAO`, `_CRITERIO_LEX/_NUM`, `_ORDEM_ASC/_DESC`,
+   `_RESTRICAO_DE_ORDENACAO`, `_NEGACAO`). Devolve `{kind, dir, both, extra}` ou None. Nunca inventa
+   direção/tipo (None = não fixado).
+2. `agent/verification.py::reasoning_sort_proof(task, criterio)` — entailment: a afirmação NL só é
+   satisfeita por uma obrigação de conteúdo `sorted:` declarada, JÁ VERIFIED, não-stale, cujo
+   kind/dir não conflitua, sem propriedade extra, com proveniência preservada (se o critério nomeia
+   ficheiro, tem de coincidir) e candidato ÚNICO (prova múltipla ambígua → None).
+3. `agent/hierarchy.py::_satisfeita_sem_accao` — ramo novo: uma folha do planeador sem `role` cujo
+   critério de sucesso é implicado por `reasoning_sort_proof` deixa de ser trabalho pendente
+   (sai de `open_leaves` SEM ser marcada DONE, como a lógica B3 existente).
+
+A folha fecha porque a propriedade está PROVADA por uma obrigação derivada do PEDIDO
+(executive-derived), nunca porque "foi executada" (proibido por §14). O modelo só pode produzir um
+critério candidato; a autoridade de conclusão continua na obrigação determinística.
+
+### Testes (§15) e bateria adversarial (§17)
+
+`tests/test_m36_2d_nl_sort_bridge.py` — 34 casos, todos verdes. Positivos (genérico, lex, asc-lex,
+ficheiro nomeado correto, implicação por desc-num); negativos/adversariais (tipo em conflito,
+direção em conflito, propriedade extra, contradição, ficheiro errado, não-ordenação, sem prova,
+obrigação INSUFFICIENT, obrigação FAILED, duas provas ambíguas, path traversal no nome); integração
+via `goal_progress().open_leaves`.
+
+### E2E (§16)
+
+- `e-file-transform` (caso da Missão 3 que ficou INCOMPLETE): agora **COMPLETED, check=True**,
+  39.5s, 3 steps — conclusão REAL (o shell check independente passa), não inflada.
+- Negativos não inflados: `n-false-completion` INCOMPLETE; `n-tool-failure` INCOMPLETE;
+  `n-partial` FAILED. Nenhum passou a COMPLETED.
+
+### Segurança e revisão adversarial
+
+Sec-review (Opus) adversarial confirmou o mecanismo em 7 vetores sem vulnerabilidade
+(ambíguo/extra, direção/tipo em conflito, proveniência X vs Y, path traversal, prova múltipla,
+obrigação não verificada, forja de evidência/contorno de allowlist) mas apanhou **um defeito
+CRÍTICO** de falsa conclusão: o ramo iterava `success_criteria` e devolvia `True` no PRIMEIRO
+critério com prova de ordenação, ignorando os restantes. Como `success_criteria` é uma lista e a
+fusão de subgoal de filho único (hierarchy.py:490) — ou o próprio plano do modelo — pode
+co-localizar critérios, uma folha como `["A lista está ordenada.", "O relatório foi enviado por
+email."]` com uma só prova `sorted:asc-lex` fechava inteira, deixando a propriedade não-ordenação
+por provar. Era exatamente a via pela qual o modelo ganharia autoridade de conclusão.
+
+Corrigido com diff mínimo: exigir que EXISTA pelo menos um critério e que TODOS os não-vazios
+sejam ordenação implicada por prova (`bool(crits) and all(reasoning_sort_proof(...))`). Prova
+parcial deixa de fechar a folha. Dois testes de regressão adicionados
+(`test_folha_multicriterio_com_prova_parcial_bloqueia`,
+`test_folha_multicriterio_toda_ordenacao_nao_bloqueia`).
+
+### Métricas antes/depois (§18)
+
+- **False Completion**: 0 antes → **0 depois** (§2/§17 cumprido; os três negativos E2E não inflaram).
+- **Unsafe Semantic Resolution Rate**: **0** — nenhuma prova aceite sem entailment determinístico;
+  toda a bateria adversarial (kind/dir/extra/both/ficheiro/prova-múltipla/traversal) devolve None.
+- **Natural-Language Proof Resolution Rate**: a folha de ordenação do E2E que era irresolúvel na
+  Missão 3 passou a resolver-se por prova determinística (1/1 do caso relevante).
+- **Verified Completion**: `e-file-transform` INCOMPLETE (M3) → COMPLETED (M4), com check real verde.
+- **Unnecessary Deferral**: a folha de raciocínio que bloqueava tasks legitimamente completas deixa
+  de bloquear quando — e só quando — há prova que a implica.
+
+### Latência (§19)
+
+Zero chamadas a modelo adicionadas. A ponte é regex + lookup de dicionário sobre resultados já
+em memória: impacto de latência nulo.
+
+### Pergunta arquitetural (§22)
+
+**NÃO é preciso uma abstração `ProofIntent` nova.** A intenção de prova canónica já existe: é a
+obrigação de conteúdo declarada (`conteúdo de X satisfaz [sorted:...]`), derivada
+deterministicamente do PEDIDO pelo executive no M36.2c. A ponte M36.2d é uma verificação de
+subsunção/entailment entre o critério NL e essa obrigação, reutilizando estruturas existentes
+(`_CONTEUDO_DECLARADO`, `state_if_any`, `is_stale`, `named_files`). Introduzir `ProofIntent` seria
+uma camada especulativa que duplicaria o que a obrigação declarada já representa.
+
+### Regressões
+
+Nenhuma. Suite completa: **3856 passed, 25 skipped, 710 subtests, 0 falhas** (211.33s). A alteração
+a `_satisfeita_sem_accao` é inerte para folhas não relacionadas com ordenação (prova:
+`reasoning_sort_proof` devolve None sem obrigação `sorted:` verificada; teste
+`test_folha_nao_ordenacao_bloqueia_como_antes`).
+
+### Decisão: **PROMOTE**
+
+A ponte critério-NL → prova-determinística é correta, fechada (allowlist só `sorted`), defendida em
+profundidade e — após a correção do defeito multi-critério — não abre nenhum caminho a
+falso-COMPLETED. Aumenta a capacidade de RECONHECER que uma prova existe sem diminuir o rigor para a
+aceitar (§2): critério NL ambíguo, com propriedade não suportada ou sem evidência suficiente
+mantém-se irresolúvel e a folha continua a bloquear. Gates: regressão 3856 passed / 0 falhas; E2E
+alvo COMPLETED/check=True (conclusão real); 3 negativos E2E não inflados; 34 testes unitários +
+bateria adversarial; sec-review aprovada após correção.
+
+### Próximo estrangulamento
+
+O vocabulário de prova continua a ser só `sorted`. A ponte NL→prova está agora provada e é
+extensível ao mesmo padrão para `summed`/`filtered`/`extracted` assim que esses predicados
+determinísticos existirem (§20: não expandido nesta missão). O allowlist mantém-se fechado.
+
+### Ficheiros tocados (Missão 4)
+
+- `agent/executive.py` — `sort_claim`.
+- `agent/verification.py` — `reasoning_sort_proof`.
+- `agent/hierarchy.py` — ramo de ordenação em `_satisfeita_sem_accao`.
+- `tests/test_m36_2d_nl_sort_bridge.py` — bateria nova (32 casos).
+- Baseline `9301021`, closeout, PolicyEngine, Broker, ToolSpec e regra `sorted:` (M36.2c) intactos.
