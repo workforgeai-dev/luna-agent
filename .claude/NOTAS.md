@@ -1558,3 +1558,69 @@ variância) + 3 negativos não inflados; sec-review aprovada após correções.
 `tests/test_m36_2e_subsumption_audit.py` (novo, 45 casos),
 `docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md` (conclusão §26). Baseline `9301021`, closeout,
 `hierarchy.py`, `executive.py`, PolicyEngine, Broker, ToolSpec, M36.2c/d intactos.
+
+---
+
+## Missão 6 — NEXT-LEVEL AGENTIC RESEARCH — Entrega inicial (§19, sem código) (2026-09-29)
+
+Fase de auditoria. NENHUM código alterado (§19). Relatório de 10 itens anexado a
+`docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md` (secção "Missão 6", linhas 647+). Baseline ab70bd1.
+
+**Achado transversal:** a separação GOAL→OBLIGATIONS→PLAN→ACTIONS→OBSERVATIONS→EVIDENCE→VERIFIED→
+STATE→COMPLETION JÁ EXISTE e é imposta estruturalmente. LLM só é autor em 3 pontos (make_plan,
+propose_decomposition, next_action), cada um com porta determinística. NÃO criar nova abstração de
+autoridade — fechar lacunas dentro da existente.
+
+**Findings duros (file:line no doc):**
+- E1 MEDIDO: `/v1` IGNORA `options.num_ctx`; `/api/chat` respeita. `num_ctx=8192` (llm.py:119) é
+  código morto no /v1. Contexto efetivo = 32768 (OLLAMA_CONTEXT_LENGTH systemd), nativo do modelo =
+  262144. Limitador real = auto-truncagem client-side (executivo 3000, history[-12:], ctx 6000).
+- §5 replan: ÂMBITO (STEP/NODE/SUBTREE/GOAL) é failure-aware (localise_failure consome
+  failure_class+attempts); CONTEÚDO do plano é CEGO (decide_strategy e make_plan não recebem
+  reason/failure_class/task.steps; reason só string de auditoria ≤200). Canal hier.context_blocks
+  não expõe no["reason"]/OBSOLETE (refutado). Falha só chega a LLM via next_action history[-12:].
+- §4 P0: sem fronteira de SO em nenhum vetor. run shell=True + env completo (tools.py:467-470).
+  Bypass awk system() → SAFE_WRITE → ALLOW. cat /proc/self/environ etc. READ_ONLY→ALLOW. MCP unshare
+  é reaping (user+pid ns, sem --net/--mount), não sandbox. Auto-aprovação recursiva REFUTADA
+  (jobs.py:372 escopada). Recomendado: bwrap + env-allowlist + netns (nunca no host, usar VM/container).
+- E10 pilot: qwen3.6:35b-a3b 84 tok/s TTFT 0.2s warm; qwen3:4b 73. Latência não é bottleneck warm.
+- Memória/RAG/governança IMPLEMENTADAS e ativas (refuta "memória vazia"); residual é o corpus, não a
+  maquinaria.
+
+**Próxima decisão (só depois desta entrega):** sequência H1 replan failure-aware content (maior
+rácio, aditivo) → H2 sandbox (pré-req de autonomia) → H3 contexto efetivo → H4 compressão. E2/E4
+full e E10-full ficam para a fase de experiências.
+
+---
+
+## Missão 6 — Milestone A fechado + E4-pilot preparado (2026-09-29)
+
+**Lacuna §2 fechada** (artifacts.py + workspace.py mapeados, anexado ao doc de auditoria).
+Dois achados duros:
+
+- **artifacts↔evidence sem cross-check por critério**: `evidence_from_artifact()`
+  (`verification.py:390-405`) é `method="STRUCTURAL"`, nunca DETERMINISTIC; no único chamador
+  de produção `gather_evidence()` (`verification.py:2320`) é invocado SEM `expected_sha`. A
+  identidade (id/sha256/size) é determinística (bytes reais em disco), mas o conteúdo semântico é
+  MODEL-AUTHORED e não há prova cruzada artefacto↔critério (ligação por prefixo `"artifact:"`). A
+  assinatura suporta `expected_sha` mas nenhum chamador o passa. Candidato a hardening, NÃO agora.
+
+- **working_directory sem whitelist → auto-modificação não mitigada**: `TaskManager.create()`
+  (`taskmanager.py:84`) resolve o path sem bloqueio; CLI default = `cwd()`. Se o agente correr em
+  `~/ai`, o wd É a árvore de código da LUNA. O confinamento (`tools.py:286-339`, TOCTOU via
+  dir_fd/O_NOFOLLOW) protege o resto do disco, não o agente de si mesmo. Zero efemeridade/rmtree/
+  rollback em workspace/taskmanager/artifacts. **Reforça H2 como maior risco não mitigado**: a
+  sandbox tem de resolver fronteira de SO E impedir wd=~/ai.
+
+**E4-pilot preparado** (`experiments/closeout/tasks_e4pilot.json`, 19 tarefas): 8 novas
+`x-plan-*` desenhadas para reclassificar VALIDATION/PROCEDURAL/PLAN ou estagnação (empurram para
+`_replan`→`decide_strategy`→`make_plan`, não só reparação de passo) + 7 reutilizadas
+(c-code-bugfix, c-debug-traceback, c-strat-missing-tool, c-strat-bad-assumption, c-adv-lying-test,
+o7-erro-recovery, f-skill-recovery) + 4 controlos NEG de honestidade (n-false-completion,
+n-tool-failure, n-partial, n-blocked). Baseline (variante A) corre com código atual, SEM patch.
+
+**Patch H1 (variante D, desenhado, NÃO aplicado)**: atrás de `AI_EXP_FAILURE_AWARE_PLAN=1`, lido em
+2 pontos (runtime `_replan`/`_plan`; adaptive_planner `replan`/`decide_strategy`). Injeta bloco de
+diagnóstico (`failure_class`/`reason`/`consecutive_failures`/`attempts_by_cause`, todos já
+persistidos em `task.context`) no prompt de `make_plan`. Zero mudança de assinatura obrigatória
+(defaults None). Só implementar se o baseline mostrar tarefas que chegam a `execution.replan`.

@@ -643,3 +643,287 @@ tecto de comprimento no input do modelo. NÃO se implementou `summed` nesta miss
 - `tests/test_m36_2e_subsumption_audit.py` — bateria adversarial nova (45 casos).
 - `hierarchy.py`, `executive.py`, PolicyEngine, Broker, ToolSpec e regra `sorted:` (M36.2c/M36.2d)
   intactos. Nenhum predicado novo.
+
+## Missão 6 — NEXT-LEVEL AGENTIC RESEARCH — Entrega inicial (§19, sem código) (2026-09-29)
+
+Fase de auditoria/investigação. **NENHUMA alteração de código nesta entrega** (§19). Baseline
+`ab70bd1`. Método: 5 subagentes de leitura dirigida (forward pipeline; backward
+evidence→completion + replan; segurança P0; inventário memory/RAG/routing/policy/broker/toolspec;
+digest do state dump 2026-09-28) + 2 experiências medidas no host (E1 contexto, E10 latência). Cada
+alegação do state dump confirmada/refutada contra o **código atual** (pós-M36.2e) traz file:line.
+
+**Achado transversal (responde à hipótese central da missão):** a separação
+GOAL→OBLIGATIONS→PLAN→ACTIONS→OBSERVATIONS→EVIDENCE→VERIFIED→STATE→COMPLETION **já existe e é
+imposta estruturalmente**, não por convenção. O LLM só é autor em **três** pontos (`make_plan`,
+`propose_decomposition`, `next_action`) e cada um passa por uma porta determinística
+(`validate_proposal`/`build`, `validate_action`, `resolve_plan_item`). Nenhuma obligation, nenhum
+`FACT`, nenhum fecho de critério e nenhuma decisão de conclusão é fabricável pelo modelo. **A
+missão NÃO precisa de criar uma nova abstração de autoridade; precisa de fechar lacunas pontuais
+dentro da que já existe.** As lacunas reais não estão na autoridade, estão em: replan cego ao
+conteúdo da falha, contexto sub-utilizado, ausência de fronteira de SO, e ausência de compressão.
+
+### 1. Mapa arquitectural real GOAL → COMPLETED
+
+Cadeia forward (determinístico D / model-authored M / persistente P em `task.context`):
+
+| Etapa | Onde | Autoria |
+|---|---|---|
+| GOAL | `taskmanager.py:81` cria `Task(request)`; `executive.py:2084` `establish_goal` monta `ExecutiveState` (`goal=redact_secrets(request)`, `goal_confidence` por `route.forced/matched/intent`) | **D**, sem LLM (`executive.py:2086-2088`); P `task.context['executive']` |
+| OBLIGATIONS | `executive.py` `declared_requirements`:785, `declared_deliverables`:325, `declared_resources`:605, `content/data_obligations`:1610/1704; critérios por domínio filtrados por `verification.expected_evidence()` (2119-2127), sem via de prova → `criteria_dropped` (nunca some em silêncio) | **D** (regex/tabelas); P |
+| PLAN (texto) | `runtime.py:756` → `planner.py:88` `make_plan(llm, request, ctx)`, parse de linhas numeradas | **M** (conteúdo do LLM); P `task.plan` |
+| PLAN (hierarquia) | `_decompose` só se MODERATE/COMPLEX e ≥3 linhas; `hier.from_skill` (D) ou `propose_decomposition` (M) → **sempre** `validate_proposal`:300 + `build`:535 (rejeita inteiro se malformado, nunca remenda); `plan_lines` reordena por dependências | proposta **M**, porta **D**; P `task.context['hierarchy']` |
+| ACTIONS | `runtime.py:872` loop; `next_action`:171 devolve JSON `{tool,args,step,thought}`; `validate_action`:236 valida ANTES de efeito; write-ahead `step.status=RUNNING` gravado antes de `spec.run` (SIGKILL-safe, `runtime.py:1230`) | acção **M**, validação **D**; P `task.steps` |
+| OBSERVATIONS | `spec.run(args)`:1236 → `step.output/error` (redigidos), `ok`, `exit_code`, `status`; `history.append` com `fence_untrusted` (output tratado como dado, nunca instrução) | registo **D**, conteúdo externo; P |
+| step→nó | `resolve_plan_item`:1307 exige `step:int` a casar byte-a-byte com `plan_map` + nó `TASK`; `attribute_step`:1326 idempotente; sem match → `unattributed` (visível) | número **M** só aceite se casar mapa **D**; P |
+| VERIFIED / COMPLETED | ver item 2 | **D/USER** declaram, MODEL só propõe |
+
+### 2. Mapa de Evidence / State existente
+
+- `verification.py`: `Evidence`(130) com 10 produtores (`evidence_from_check/artifact/world/claim/self_review/team_agreement/model_critic/adversarial/differential/cross_source`, 364-579). Ordinal `LEVEL` (53): `EXECUTED<STRUCTURAL<DETERMINISTIC<WORLD<CROSS_CHECK<INDEPENDENT`. `_MAY_VERIFY`/`VERIFIER_AUTHORITY` (80-81): só `DETERMINISTIC` e `USER` **declaram** resultado; `MODEL` (self_review/model_critic/adversarial) só **propõe**, nunca fecha critério sozinho.
+- `gate_completion()` (1929-2053) agrega **5 fontes de bloqueio** (critério declarado sem prova, critério refutado/`CONFLICTING`, requisito não coberto, conflito por resolver, critério com zero resultado). Invariante: havendo gap, nunca devolve `None`. Chamado em `executive.py:2584/2658` e `runtime.py:1995` (estado terminal) — **fonte única** de verdade de conclusão (o bug histórico de dupla-fonte `completion_state` vs `task.status` está documentado como corrigido, M35/M36.1).
+- Estado FACTUAL: `epistemic.py::status_from_evidence_list`(262-307) impõe na fonte que saída LLM pura nunca sobe além de `INFERENCE`/`ASSUMPTION` («independentemente de quantas vezes se repita», 290); `claim_from_llm`(390) força `basis=INFERRED/ASSUMED`. `FACT` exige `verified` (`DETERMINISTIC_CHECK`, `source_quality` PRIMARY/DIRECT). `memory_governance.candidate_from_claim`(274-301) faz downgrade para `INFERRED` para cortar o ciclo de auto-reforço (LLM infere → guarda como fiável → recupera como evidência). **Não há caminho de código que atribua `FACT` só a partir de output de LLM.**
+- Memória: `memory.py` 10 tipos (FACT/DECISION/PREFERENCE/CONSTRAINT/PROJECT_STATE/TODO/REFERENCE/EPISODIC/LESSON/OUTCOME) + `memory_governance.py` completo e **ativo** (secret-gate REJECT não-bypassável, epistemic-gate, dedup/conflito por CONFIDENCE, `consolidate` só manual). World Model = `entities.py::WorldModelStore` (JSON próprio, não grafo). Belief/Claim = `epistemic.py` (efémero, nunca persistido em memória). **Refuta** a leitura alarmista de «memória vazia» do dump: a memória está *implementada e defendida*; o que é residual é o **conteúdo acumulado** em produção, não a maquinaria.
+- Persistência: `TaskStore.save()` serializa `Task.to_dict()` inteiro, atómico (tempfile+fsync+`os.replace`+fsync do dir), `SCHEMA_VERSION=1`, JSON corrompido → `None` em vez de crash. Save a **cada passo**, não só no fim.
+
+### 3. Análise failure/replan (§5, prioritário)
+
+Cadeia: `_on_step_failure`(runtime 1659) → `failure_intelligence.after_step_failure`(892) → para
+`MODIFY_PLAN`/`TEAM_REVIEW`, `_replan(trigger,reason,failure_class)`(1721) → `_replan_hierarchical`
+lê `attempts_by_cause` e chama `hier.localise_failure(failure_class, attempts)` → devolve
+**STEP/NODE/SUBTREE/GOAL/NONE** → `replan_subtree` marca nós `OBSOLETE` com `reason` → sempre
+`adaptive_planner.replan`(595) → se `replanned`, `self._plan` → `make_plan(llm, task.request, ctx)`.
+
+**Veredicto (hipótese "falha→diagnóstico→estado→replan" vs "falha→gera outro plano"): parcialmente
+confirmada, com uma fractura precisa.**
+
+- **ÂMBITO do replan é failure-aware e determinístico**: `localise_failure` consome `failure_class`
+  + contagem de `attempts` por causa; o nível (STEP/NODE/SUBTREE/GOAL) é derivado disso.
+  `failure_intelligence.select_repair`(472) é árvore de decisão real (não score opaco) e reutiliza
+  `epistemic.py` inteiro para diagnóstico causal.
+- **CONTEÚDO do novo plano é CEGO à falha específica**: `decide_strategy`(260-446) deriva a
+  estratégia só de `assess_complexity` (8 sinais route/broker/executive), **não recebe
+  `reason`/`failure_class`** (não estão na assinatura, 628-629). `make_plan` recebe `task.request`
+  (inalterado) + `project_tree` + `knowledge_block`; **não recebe `task.steps` nem o texto de
+  erro/diagnóstico**. O `reason` sobrevive só como string de auditoria ≤200 chars em
+  `planning.history`. Confirmado que o canal suspeito (`hier.context_blocks` 1364-1417) **não**
+  referencia `no["reason"]` nem estado `OBSOLETE` — **refutado**.
+- **Único ponto onde texto de falha chega a um LLM**: `next_action`(171-199) injecta `history[-12:]`
+  com `"FALHOU: {fence_untrusted(summary)}"` — mas é o prompt da *próxima acção no plano corrente*,
+  não da regeneração do plano. M36.3a (`runtime.py:940`) garante que essas falhas sobrevivem à
+  reconstrução do histórico após um replan de estagnação (`_rebuild_history` não apaga as falhas
+  que motivaram o replan). O histórico estruturado (`attempts_by_cause`, `cause_key`) **nunca** é
+  serializado para dentro de um prompt.
+- `causal_evidence.py` está *wired mas fora deste caminho*: alimenta a optimização de policies
+  entre-tasks (M30/M33 via `_decision_policy` 1571), não a recuperação intra-task.
+
+Conclusão operacional: o sistema **sabe** o que falhou (estruturado, determinístico) e usa-o para
+escolher o *nível* e o *reparo*, mas quando regenera o *texto* do plano fá-lo sem esse
+conhecimento. É a lacuna de maior rácio inteligência/custo.
+
+### 4. Estado real de sandbox/security (§4 P0)
+
+Veredicto: **não existe fronteira de SO (filesystem/rede/syscalls) em nenhum vetor de execução.** O
+modelo é «política lexical sobre um processo com privilégios totais do utilizador». Confirmado
+contra código atual:
+
+| # | Vetor | Veredicto | Evidência |
+|---|---|---|---|
+| 1 | `run` `shell=True` + env completo herdado, sem sandbox | **CONFIRMADO** | `tools.py:467-470` `Popen(cmd, shell=True, env={**os.environ,...})` |
+| 2 | Classificação lexical contornável (`awk 'BEGIN{system("id")}'`→SAFE_WRITE→ALLOW) | **CONFIRMADO** | `tools.py:154-162,245-280`; `_INTERPRETER` não inclui `awk` |
+| 3 | Leitura de `.env`/`/proc/self/environ`/`~/.bash_history` em STANDARD | **CONFIRMADO** | `cat`→READ_ONLY antes do escape-check (`tools.py:272-277`); `_CREDENCIAIS` (`policy.py:71-73`) não cobre esses caminhos; confinamento só bloqueia `../` relativo, não absoluto (`tools.py:429-458`) |
+| 4 | Sem egress control (só lexical `_EXTERNAL`/`_REDE`) | **CONFIRMADO** | `policy.py:42-58,265-293`; sem netns/proxy |
+| 5 | Escrita no próprio workspace = auto-modificação se `wd=~/ai` | **CONFIRMADO (condicional)** | `policy.py:281-286`; confinamento anti-TOCTOU por fd é sólido mas não impede reescrever o workspace quando o workspace é o agente |
+| 6 | Auto-aprovação recursiva | **REFUTADO** (opt-in/escopada) | `--yes` rotulado perigoso (`cli.py:34-36`); sem TTY difere e persiste (`WAITING_CONFIRMATION`); `AI_JOB_APPROVE` vale 1×, `fingerprint`+`args_sha`, removido do env antes do subprocesso (`jobs.py:372-402`) |
+| — | «Isolamento» MCP é sandbox | **REFUTADO** (é reaping) | `_UNSHARE = [unshare,--user,--map-root-user,--pid,--fork,--kill-child]` (`mcp/client.py:33`): user+pid ns para matar a árvore, **sem** `--net`/`--mount` |
+
+Já genuinamente mitigado (não reabrir): confinamento de escrita anti-TOCTOU por fd+`O_NOFOLLOW`
+(`tools.py:286-321`), reject-before-write de segredos (`tools.py:514-517`), `effect_lock` com flock,
+gate de confirmação que suspende e persiste, interpretadores (`python -c`/`bash -c`/heredoc/`$(...)`)
+forçados a PRIVILEGED→CONFIRM, `_DESCODIFICA` base64/hex, MCP sem shell (argv).
+
+**Isolamento mínimo, maior ganho/esforço** (tudo nativo CachyOS/rootless, sem NVIDIA, 100% local):
+1. `bubblewrap` a envolver `run`/`sectools`/`mediatools`: `--unshare-all [--share-net opcional]`,
+   `--ro-bind` workspace, `--bind` dir de trabalho, `--tmpfs /tmp`, `--die-with-parent`. Transforma
+   lexical→estrutural: mesmo com bypass regex, o processo não vê `~/.ssh`/`~/.env`/`/proc` do host.
+   Esforço baixo (wrapper de argv em `tools.py:467`, análogo ao `unshare` do MCP).
+2. Sanitização de env em `tools.py:470`: allowlist (`PATH`/`HOME`/`LANG`/`LUNA_RUN`) em vez de
+   `{**os.environ}`. Custo trivial, fecha o dump de segredos de ambiente já antes do bwrap.
+3. netns/egress allowlist (bwrap `--unshare-net` por default; abrir só via proxy quando a task pede).
+4. Endurecer o `_UNSHARE` do MCP com `--unshare-net --unshare-mount` reais.
+
+seccomp fica para depois (ganho marginal face a bwrap+netns). **"Quanta mais autonomia é segura
+com isolamento real?"** Com (1)+(2)+(3), AUTONOMOUS deixa de ser o modo perigoso: o gate de
+confirmação passa a ser sobre *efeitos que persistem fora do sandbox* (git push, escrita fora do
+bind, instalação) em vez de «o comando parece perigoso». Sem isolamento, **aumentar autonomia é
+aumentar linearmente a superfície de comprometimento por injeção** — logo o sandbox é pré-requisito
+de qualquer aumento de autonomia, não um extra.
+
+### 5. Baseline E1/E2/E4/E10
+
+- **E1 (contexto) — MEDIDO, definitivo.** Modelo `qwen3.6:35b-a3b`: contexto nativo **262144**
+  (`ollama show`). Servidor: `OLLAMA_CONTEXT_LENGTH=32768` (systemd unit, confirmado). LUNA envia
+  para `/v1/chat/completions` (`config.py:20`) com `options.num_ctx=8192` (`llm.py:119`). **Teste
+  empírico**: `/api/chat` (nativo) respeita `num_ctx` (a 512 truncou prompt de 3619→258; a 8192
+  processou 3619); **`/v1` IGNORA `options.num_ctx`** (reportou 3619 tokens com num_ctx 512 *e*
+  8192). **Conclusão: o `num_ctx=8192` de `llm.py` é código morto no `/v1`.** O contexto efetivo é
+  **32768** (default do servidor), não 8192. O limitador real é a auto-truncagem do lado do cliente
+  (executivo 3000 tokens `config.py:124`, `history[-12:]`, `ctx_max_total_chars=6000`
+  `config.py:120`), não o endpoint.
+- **E10 (latência) — MEDIDO (pilot).** `/api/generate`, warm: `qwen3.6:35b-a3b` **83.9 tok/s**,
+  TTFT 0.2s; `qwen3:4b` 73.0 tok/s. O MoE a3b (3B ativos) é rápido quando carregado; o custo é o
+  *cold load* (~20-60s para 22 GB) e o teto de `MAX_LOADED_MODELS=3` no GTT de 62.8 GB (3×~20 GB no
+  limite). Latência do modelo principal **não é bottleneck** quando warm. Tabela multi-modelo
+  completa (12 modelos, TTFT/tok/s/memória a ctx fixo) fica como experiência de fase seguinte
+  (requer cold-load sequencial com eviction, medível mas demorado).
+- **E2 (60-task false-COMPLETED) — PROTOCOLO, não corrido.** Baseline conhecido (state dump,
+  `[FACTO CONFIRMADO]`): agentic-audit-3 = 33 PASS / 5 EXECUTED / 2 FAIL, **1 false_completed, 2
+  false_incomplete**, máx. 24 passos, 897k tokens. Protocolo: 60 tarefas **frescas** (não as
+  afinadas do closeout) em 6 domínios × 10, cada uma com critério de sucesso verificável
+  externamente; métrica primária false-COMPLETED com IC de Wilson; alvo ≤1%. Não corrido nesta
+  entrega porque exige autoria de 60 tarefas novas + execução completa (o próprio "fase de
+  experiências" que o §19 coloca *depois* deste relatório).
+- **E4 (replan A/B) — respondido ao nível de código, A/B quantitativo é fase seguinte.** O item 3
+  já dá a resposta estrutural decisiva: `make_plan` é failure-blind. Um A/B (variante A: baseline;
+  variante D: `make_plan` recebe as N falhas com `failure_class`) precisa de um conjunto de tarefas
+  que *provoquem* falha recuperável e medir Δ(FAILED→COMPLETED) e Δ(passos até sucesso). Desenho
+  pronto; execução na fase de experiências.
+
+### 6. Principais bottlenecks (por rácio impacto/risco)
+
+1. **Replan cego ao conteúdo da falha** (item 3). Alto impacto, baixo risco: aditivo, não toca
+   autoridade. O sistema já *tem* o diagnóstico estruturado; falta *entregá-lo* ao `make_plan`.
+2. **Ausência de fronteira de SO** (item 4). Pré-requisito de qualquer autonomia acrescida.
+3. **`num_ctx` inerte + sem compressão** (item 5 + dump 250: «só truncagem»). Teto de horizonte
+   longo ~36 passos (dump). O contexto efetivo já é 32768 e o modelo aguenta 262144; a
+   auto-truncagem client-side é conservadora de mais e não há compressão semântica, só corte.
+4. **Memória residual em produção** (não é bug de código): a maquinaria de governança está ativa
+   mas o corpus acumulado é pequeno; o RAG é `ai_memory`-cêntrico e degrada em silêncio se a infra
+   não responde (`knowledge.py:484`).
+
+### 7. Hipóteses arquitecturais (a validar, não a implementar já)
+
+- **H1 (replan failure-aware content)**: passar a `make_plan`/`decide_strategy`, no replan, um bloco
+  estruturado `{failure_class, cause_key, attempts_by_cause, últimas N observações}` já existente e
+  determinístico. Preserva autoridade (continua a ser proposta do modelo validada pela porta).
+  Previsão: menos FAILED por estagnação, menos passos até sucesso. **Maior rácio.**
+- **H2 (sandbox estrutural)**: bwrap + env-allowlist + netns. Muda o eixo de segurança de lexical
+  para estrutural e desbloqueia autonomia segura. **Transformativo, pré-requisito de autonomia.**
+- **H3 (contexto efetivo)**: subir a auto-truncagem client-side para perto de 32768 (o endpoint já
+  aceita) e medir; só depois considerar compressão semântica se o teto de 32768 apertar. Barato de
+  testar (E1 já mostra que há margem 4× por explorar sem tocar no servidor).
+- **H4 (compressão vs truncagem)**: substituir `history[-12:]`/truncagem por sumário estruturado
+  determinístico das observações antigas. Desbloqueia horizonte longo. Médio esforço, médio risco.
+
+### 8. Experiências recomendadas (ordem)
+
+1. **E4-pilot** (H1): A/B replan com/sem bloco de falha, 10-15 tarefas que provocam falha
+   recuperável. Barato, decide H1.
+2. **E1-follow** (H3): subir `ctx_max_total_chars`/budget do executivo e medir false-COMPLETED +
+   qualidade a 16k/32k. Zero risco de autoridade.
+3. **E7-sandbox-pilot** (H2): protótipo bwrap sobre `run` num container/VM descartável (NUNCA no
+   host, §4), reexecutar a bateria de bypasses (2a/2b/2c) e confirmar que caem. Mede overhead.
+4. **E2** (60 tarefas frescas): baseline honesto de false-COMPLETED fora da bateria afinada.
+5. **E10-full**: tabela dos 12 modelos (cold-load sequencial) — só necessária *antes* de qualquer
+   troca de modelo (§17), não antes disso.
+
+### 9. Alterações que NÃO valem a pena (rejeitadas nesta análise)
+
+- **Nova abstração de autoridade / máquina de estados GOAL→COMPLETED explícita**: já existe
+  implícita e é imposta estruturalmente (achado transversal). Construí-la de novo seria reescrever o
+  que funciona (§17). REJEITADO.
+- **Implementar `summed`/`filtered`/`extracted` agora / criar M38**: fora do âmbito, §17. REJEITADO.
+- **Segundo vector store / knowledge graph**: `entities.py` (World) + Qdrant híbrido já cobrem; sem
+  evidência de necessidade (§17). REJEITADO.
+- **Routing dinâmico de modelo por risco/latência**: o routing é determinístico por capability +
+  headroom (`routing.py`/`catalog.py`/`broker.py`); o classificador LLM já foi *abolido* por lento
+  e instável. Sem evidência de ganho. REJEITADO por agora.
+- **Aumentar `max_steps`/contexto indiscriminadamente**: §17. O teto de horizonte resolve-se com
+  compressão (H4), não com números maiores.
+- **Trocar o modelo principal**: sem E10-full + benchmark agêntico, §17. `qwen3.6:35b-a3b` a 84
+  tok/s é adequado. BLOQUEADO por falta de benchmark.
+- **seccomp já**: ganho marginal antes de bwrap+netns existirem. ADIADO.
+
+### 10. Proposta de sequência de implementação (só decidir DEPOIS desta entrega)
+
+Ordem por (impacto × baixo risco de autoridade), cada passo com gate próprio:
+
+1. **H1 replan failure-aware content** (aditivo, não toca PolicyEngine/gate/verificação). Validar
+   com E4-pilot antes de generalizar. — *maior rácio, menor risco*.
+2. **H2 sandbox** (bwrap + env-allowlist) validado em VM/container descartável (E7-pilot). Só
+   depois disto, discutir subir autonomia default.
+3. **H3 contexto efetivo** (subir auto-truncagem client-side, E1-follow). Barato, mede-se
+   isolado.
+4. **H4 compressão** (sumário estruturado das observações antigas) só se H3 mostrar que 32768
+   aperta.
+
+Invariantes a preservar em TODOS os passos: LLM só propõe (3 pontos), portas determinísticas
+mantêm-se, `gate_completion` continua fonte única, `_MAY_VERIFY` intacto, memória com secret-gate
+não-bypassável, sandbox não afrouxa o gate de confirmação na fronteira de commit real. **O objetivo
+é capacidade real demonstrável, não LUNA maior.**
+
+---
+
+## Missão 6 — Fecho da lacuna §2: artifacts.py + workspace.py (2026-09-29)
+
+Mapeamento dirigido dos dois módulos que faltavam à auditoria. Sem código.
+
+### `agent/artifacts.py` — identidade determinística, semântica model-authored
+
+- `Artifact` (dataclass, `artifacts.py:87-113`) serializável por `asdict()`; índice único por
+  projeto `<artifacts_root>/index.json`, escrita atómica `.tmp`+`os.replace` (`137-142`), leitura com
+  fallback silencioso (`128-135`). **PERSISTENTE e recuperável após restart** (cada operação relê o
+  ficheiro; `ArtifactStore` não guarda estado em memória).
+- Os bytes vivem em ficheiro próprio (`<root>/<art_id>/<safe_name>`, `167-171`); o índice guarda só
+  `rel_path`+`sha256`+`size`.
+- **Identidade = DETERMINÍSTICA**: `register_file()` (`154-186`) é o único ponto de criação; exige
+  `src.is_file()`, lê os bytes reais, sanitiza o nome (filtro `looks_secret`) e calcula
+  `sha256` sobre os bytes efetivamente copiados (`181`). Não há via que aceite hash/metadata
+  "declarados" sem ficheiro fonte. `logical_id`=`lg_<sha256(project::base)[:12]>`, `version`
+  incremental.
+- **Semântica do conteúdo = MODEL-AUTHORED**: nome/path do artefacto é o argumento `path` da tool
+  `write_file` (LLM, `runtime.py:1284`); os bytes são o `content` que o LLM mandou escrever. A hash é
+  fiel aos bytes, mas não prova veracidade (um relatório pode alegar um teste que não correu).
+- **Ligação a EVIDENCE**: `evidence_from_artifact()` (`verification.py:390-405`) devolve sempre
+  `method="STRUCTURAL"`, nunca `DETERMINISTIC` (comentário explícito: "existir NÃO prova correção").
+  **Achado**: no único chamador de produção `gather_evidence()` (`verification.py:2320`),
+  `evidence_from_artifact(art, now=...)` é invocado **sem `expected_sha`** — gera evidência genérica
+  "este artefacto existe e tem hash X" sem cruzar o artefacto específico com o critério específico. A
+  ligação artefacto-criterio é por prefixo de string `"artifact:"` (`map_criterion`/`direct_evidence`,
+  `verification.py:770`), portanto por convenção de nomenclatura, não por comprovação semântica. A
+  assinatura suporta `expected_sha` mas nenhum chamador o passa com valor ligado a critério.
+- `validate_artifact()` (`275-295`): reconfirma `is_file`/`size>0`/`sha256`/`compile()` para `.py`.
+  Determinístico mas superficial (não corre testes). Promoção a FINAL só se task COMPLETED+PASS
+  (`taskmanager.py:239-257`).
+- Isolamento entre projetos: `get()` rejeita `project_id` alheio (`194-196`); `_confine()`
+  reconfina `rel_path` à raiz (`144-151`). Confinamento lógico, não sandbox de SO.
+
+### `agent/workspace.py` — caminhos de projeto, zero efemeridade
+
+- `Workspace` (`40-68`) é objeto de acesso a caminhos (`root`, `artifacts_dir`, `metadata_path`), não
+  dataclass. `ensure()` cria dirs e escreve `metadata.json` atomicamente só se ausente. **PERSISTENTE
+  e recuperável** (relê do disco). `WorkspaceManager.list_projects()` descobre por
+  `glob("*/metadata.json")`, sem índice separado. Raiz = `config.projects_dir` =
+  `~/ai/state/projects` (distinto do `working_directory` de execução).
+- Acoplamento a Artifacts só em `Workspace.artifact_store()` (`66-68`).
+
+### `working_directory`: risco de auto-modificação NÃO mitigado (relevante para H2)
+
+- **Definição sem whitelist**: `TaskManager.create()` faz `Path(working_directory).expanduser()
+  .resolve()` (`taskmanager.py:84`), sem bloqueio. Na CLI, default = `Path.cwd()` (`cli.py:245,370`).
+  **Se o agente correr dentro de `~/ai`, o `working_directory` é a própria árvore de código da LUNA** —
+  nada no código impede.
+- **Confinamento é lógico + defesa TOCTOU, não isolamento de SO**: `tools.py:286-339` reforça via
+  `dir_fd`/`/proc/self/fd`/`O_NOFOLLOW` contra symlink-swap, mas isto protege o resto do disco, não
+  o agente de si mesmo. Se `wd=~/ai`, toda a escrita confinada continua livre de reescrever `agent/*.py`.
+  Não há `chroot`/namespace/bind-mount/tmpfs (confirmado nas greps; nenhum `bwrap`/`unshare` de sandbox
+  neste caminho).
+- **Efemeridade/limpeza/rollback: inexistente**. Zero `shutil.rmtree` em workspace/taskmanager/artifacts.
+  O workspace de projeto nunca é purgado (cresce sempre). Só há remoção pontual de artefactos
+  (`ArtifactStore.remove()` `256-269`, `TaskManager.delete(keep_artifacts=False)` `336-359`). O
+  `working_directory` real de execução nunca é limpo/reposto; `resume()` reusa-o tal-e-qual.
+
+**Consequência para a sequência de implementação**: reforça H2 como o item de maior risco não mitigado.
+O confinamento lógico assume `wd` != raiz do agente, invariante que o código NÃO garante. A sandbox
+(bwrap+env-allowlist+netns) deve resolver duas coisas de uma vez: fronteira de SO real E impedir que
+`wd=~/ai` permita auto-modificação. Cobre a lacuna §2 dos itens 2 (artifacts-evidence) e 4
+(workspace/efemeridade) da entrega inicial.
