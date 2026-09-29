@@ -1624,3 +1624,25 @@ n-tool-failure, n-partial, n-blocked). Baseline (variante A) corre com código a
 diagnóstico (`failure_class`/`reason`/`consecutive_failures`/`attempts_by_cause`, todos já
 persistidos em `task.context`) no prompt de `make_plan`. Zero mudança de assinatura obrigatória
 (defaults None). Só implementar se o baseline mostrar tarefas que chegam a `execution.replan`.
+
+---
+
+## Missão 6 — Milestone B: H1 REFUTADO pelo baseline E4 (2026-09-29)
+
+Baseline tasks_e4pilot.json (19 tarefas), código atual: **0 replans em 19**. O patch H1
+(contexto de falha em make_plan/decide_strategy) só toca o caminho de _replan, nunca alcançado.
+Ganho = zero -> **não implementado** (diretiva: só se H1 demonstrar ganho). H1 arquivado como
+inerte para esta classe. Falhas de passo classificam ARGUMENT/UNKNOWN e resolvem-se ao nível do passo.
+
+**Achado maior que H1 (H5, fora de H1-H4): a barreira é a camada de evidência, não o replan.**
+10/19 falsos-incompletos (output correto em disco, status INCOMPLETE), todos SEGUROS:
+- data_obligations() (executive.py:1653-1726) devolve [] para "a soma da coluna X"/"a idade
+  média"/"conta linhas", mas o domínio DATA (executive.py:41) exige sempre confirmação
+  independente -> critério check:dados: pedido, produtor validation.data_checks nunca corre ->
+  INSUFFICIENT permanente. Confirmado por teste directo.
+- Recolha pytest por nome: testes.py não é recolhido (espera test_*.py) -> "testes passam"
+  fica INSUFFICIENT.
+Alavanca de capacidade real = alargar cobertura de data_obligations + alinhar exigência DATA ao
+extraível. Toca núcleo de verificação -> alteração estrutural, decisão do operador. NÃO implementado.
+
+Infra do pilot: experiments/closeout/tasks_e4pilot.json + experiments/closeout/agg_e4.py.
