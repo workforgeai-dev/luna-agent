@@ -1504,3 +1504,57 @@ INVARIANTE: uma folha multi-critério só fecha se TODOS os critérios forem ord
 
 Gates: regressão 3856 passed / 0 falhas; E2E alvo COMPLETED/check=True (real); 3 negativos
 E2E não inflados; allowlist fechado (só `sorted`). Próximo: `summed`/`filtered` pelo mesmo padrão.
+
+---
+
+## Missão 5 (M36.2e) — Auditoria adversarial da ponte de subsunção (2026-09-29)
+
+Missão de VALIDAÇÃO da ponte NL→prova (M36.2c/d), não de expansão. Nenhum predicado novo,
+nenhum ProofIntent, nenhum matching por LLM, arquitetura intacta.
+
+**Cadeia de autoridade confirmada sã**: o modelo só SELECIONA uma obrigação determinística
+existente (executive-derived do PEDIDO, VERIFIED por M36.2c); nunca fabrica prova nem se torna
+autoridade de conclusão. Planos do modelo entram com `role=""` → forçados pelo ramo
+determinístico de `_satisfeita_sem_accao`. Fecho incondicional `role=="reasoning"` é só de skills.
+Fecho de folha é NECESSÁRIO-NÃO-SUFICIENTE: `gate_completion` agrega obrigações declaradas de forma
+independente.
+
+**Dois defeitos encontrados e corrigidos (HARDEN), diff mínimo, sem nova abstração:**
+
+- **A — degradação de proveniência (§8/§9)**: critério que nomeava ficheiro que `named_files` não
+  reconhece (`.bak`, `/etc/passwd`, sem extensão) degradava para «genérico» e casava com prova de
+  OUTRO ficheiro. Fix em `reasoning_sort_proof`: `_MENCAO_DE_FICHEIRO` + guard
+  `(nomeados or menciona_ficheiro) and alvo not in nomeados`. Monotónico (só bloqueia mais).
+
+- **B — ReDoS (§21)**: o regex de menção e o `_FICHEIRO_NOMEADO` de `named_files` (`[\w.\-/]*\.`)
+  são O(n²) sobre texto de plano do modelo, sem tecto (`"a."×15000` → 7.4s, self-DoS). Fix: (a)
+  `_MENCAO_DE_FICHEIRO` linear `[~/\\]|[^\s.]\.[A-Za-z]`; (b) tecto de 2 KB sobre `criterio` no topo
+  de `reasoning_sort_proof` (limita TODAS as regex a jusante, incl. o `named_files` pré-existente).
+  NOTA: `_FICHEIRO_NOMEADO` continua quadrático noutros chamadores — o tecto só protege este
+  caminho. Candidato a hardening global futuro se houver mais chamadas sobre texto do modelo.
+
+**Invariante para novos predicados** (`summed`/`filtered`/`extracted`, quando existirem): identidade
+de artefacto faz parte da prova; candidato único; monotonia para o bloqueio; tecto de comprimento no
+input do modelo. O padrão é reutilizável mantendo estes invariantes.
+
+**E2E `e-file-transform` é sensível à variância do plano LLM**: COMPLETED quando a folha bloqueadora
+é uma afirmação de ORDENAÇÃO (bridge fecha), sub-conclusão (INCOMPLETE, check_ok=True) quando é uma
+afirmação de GRAVAÇÃO de ficheiro («O ficheiro foi gravado com sucesso.») — que o bridge de sort não
+toca (é outro predicado). Isto é sub-conclusão SEGURA, nunca falso-COMPLETED. O COMPLETED da M36.2d
+era em parte sorte de fraseado do plano.
+
+**Métricas §20**: Proof Subsumption Precision 100%; Unsafe Subsumption Rate 0%; Partial-Proof
+Completion Rate 0%; Cross-Task Contamination 0.
+
+**Sec-review (opus) adversarial**: 4 vetores (bypass proveniência / falso-negativo regex /
+falso-COMPLETED / ReDoS) todos SEGUROS após correções. Residual BAIXO conhecido: nome sem extensão
+e sem separador («passwd») degrada a genérico — limitado pela regra de candidato único, não
+escala autoridade (indistinguível de substantivo genérico).
+
+**Gates**: suite completa 0 falhas; 45 testes de auditoria; E2E alvo COMPLETED com check real (sob
+variância) + 3 negativos não inflados; sec-review aprovada após correções.
+
+**Ficheiros tocados**: `agent/verification.py` (`reasoning_sort_proof`),
+`tests/test_m36_2e_subsumption_audit.py` (novo, 45 casos),
+`docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md` (conclusão §26). Baseline `9301021`, closeout,
+`hierarchy.py`, `executive.py`, PolicyEngine, Broker, ToolSpec, M36.2c/d intactos.

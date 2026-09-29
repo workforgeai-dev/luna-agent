@@ -626,6 +626,15 @@ _ENTREGAVEL_DECLARADO = re.compile(r"entreg[áa]vel\s+(\S+)\s+existe", re.I)
 # não a uma família.
 _CONTEUDO_DECLARADO = re.compile(
     r"conte[úu]do de (\S+) satisfaz \[([^\]\s]+)\]", re.I)
+# M36.2e: um critério menciona um ficheiro/caminho quando tem um separador de
+# caminho (`/ \ ~`) ou uma extensão de letra inicial — um ponto imediatamente
+# entre um caractere não-espaço e uma letra (`x.txt`, `dados.txt.bak`). Números
+# decimais (`2.0`) não contam (o ponto é seguido de dígito). Padrão sem
+# quantificador sobreposto: linear, imune a backtracking catastrófico sobre
+# texto de plano arbitrário. Serve só para NÃO tratar como genérico um critério
+# que nomeia um ficheiro que `named_files` não reconhece — o lado seguro é
+# bloquear, nunca casar por engano.
+_MENCAO_DE_FICHEIRO = re.compile(r"[~/\\]|[^\s.]\.[A-Za-z]")
 # B3: forma canónica de um critério de RECURSO externo, produzida por
 # `executive.requirement_criterion` a partir do molde `resource`. Nomeia o
 # recurso e liga-o a UMA evidência (`check:recurso:<nome>` de
@@ -1873,13 +1882,27 @@ def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
     implica — um `sorted:` provado implica a afirmação sem direcção/tipo fixos,
     mas nunca uma afirmação que fixe direcção/tipo contrários."""
     from . import executive
-    claim = executive.sort_claim(criterio or "")
+    # M36.2e (DoS): `criterio` é texto de plano autorado pelo modelo, sem tecto
+    # de comprimento no caminho até aqui. `named_files`/`_FICHEIRO_NOMEADO` têm
+    # uma classe `[\w.\-/]*\.` com backtracking O(n²) (medido: `"a."*15000` →
+    # 7.4s). Um critério de sucesso legítimo é uma frase; qualquer menção real
+    # de ficheiro aparece muito antes de 2 KB. Truncar aqui limita o custo de
+    # TODAS as regex a jusante sem alterar semântica.
+    criterio = (criterio or "")[:2048]
+    claim = executive.sort_claim(criterio)
     if claim is None or claim["both"] or claim["extra"]:
         return None
     st = state_if_any(task)
     if not st or not st.get("results"):
         return None
     nomeados = set(executive.named_files(criterio or ""))
+    # M36.2e (proveniência): se o critério menciona QUALQUER token de ficheiro
+    # ou caminho — mesmo um que `named_files` não reconheça como entregável
+    # (extensão desconhecida, caminho absoluto, `/etc/passwd`) — NÃO degrada
+    # para "critério genérico". Degradar deixava a prova de OUTRO ficheiro
+    # satisfazer uma afirmação sobre este: confusão de identidade (§8/§9). Só
+    # um critério sem menção nenhuma de ficheiro segue o caminho genérico.
+    menciona_ficheiro = bool(_MENCAO_DE_FICHEIRO.search(criterio or ""))
     candidatos: dict[str, dict] = {}
     for r in st["results"].values():
         m = _CONTEUDO_DECLARADO.match(str(r.get("criterion", "")))
@@ -1895,7 +1918,7 @@ def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
         if (claim["kind"] and claim["kind"] != kind) \
                 or (claim["dir"] and claim["dir"] != direc):
             continue
-        if nomeados and alvo not in nomeados:
+        if (nomeados or menciona_ficheiro) and alvo not in nomeados:
             continue
         origem = f"check:conteudo:{alvo}#sorted:{direc}-{kind}"
         candidatos[origem] = {"target": alvo, "mode": f"{direc}-{kind}",

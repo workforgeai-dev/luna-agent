@@ -533,3 +533,113 @@ determinísticos existirem (§20: não expandido nesta missão). O allowlist man
 - `agent/hierarchy.py` — ramo de ordenação em `_satisfeita_sem_accao`.
 - `tests/test_m36_2d_nl_sort_bridge.py` — bateria nova (32 casos).
 - Baseline `9301021`, closeout, PolicyEngine, Broker, ToolSpec e regra `sorted:` (M36.2c) intactos.
+
+---
+
+## Missão 5 (M36.2e) — Generalização da verificação e auditoria adversarial (2026-09-29)
+
+Missão de VALIDAÇÃO, não de expansão. Não se adicionou nenhum predicado (`summed`/`filtered`/
+`extracted` continuam por implementar), nenhum `ProofIntent`, nenhum matching semântico por LLM,
+nenhuma alteração a dispatch, modelos ou arquitetura. O objetivo era PROVAR que a ponte de
+subsunção NL→prova (M36.2c/M36.2d) é sã, geral e segura — e endurecê-la onde não fosse.
+
+### 1. Auditoria do diff `ae818bb → d29cb9c`
+
+A ponte é `critério NL → sort_claim (parser determinístico) → reasoning_sort_proof (entailment
+sobre obrigação de conteúdo VERIFIED) → _satisfeita_sem_accao fecha a folha`. A folha fecha porque
+a propriedade está PROVADA por uma obrigação derivada do PEDIDO (executive, M36.2c), nunca porque
+«foi executada». O early-close multi-critério que a sec-review da Missão 4 apanhou (devolvia True no
+1.º critério provável) já estava corrigido em `d29cb9c` com `bool(crits) and all(...)`; reproduzido
+e confirmado fechado pelos testes `PartialProofFolha_S7`.
+
+### 2. Mapa da cadeia de autoridade
+
+`Requisito → Obrigação (executive-derived, determinística) → afirmação NL do modelo → prova
+(reasoning_sort_proof, só SELECIONA obrigação existente) → verificador determinístico (M36.2c) →
+satisfação de folha (necessária, não suficiente) → gate_completion (agrega obrigações declaradas,
+independente)`. O modelo só produz a afirmação candidata; nunca fabrica a prova nem se torna
+autoridade de conclusão. Confirmado: planos do modelo entram com `role=""` (hierarchy.py:570),
+forçados pelo ramo determinístico; o fecho incondicional por `role=="reasoning"` é exclusivo de
+skills (§13 fechado).
+
+### 3. Semântica da subsunção
+
+`reasoning_sort_proof` só devolve prova quando existe EXATAMENTE UMA obrigação `sorted:` VERIFIED,
+não-stale, cujo kind/dir não conflitua, sem propriedade extra, com proveniência preservada e
+candidato único. Afirmação genérica («está ordenada») é implicada por qualquer prova de ordenação
+única; direção/tipo em conflito, propriedade extra, contradição, ficheiro errado ou prova múltipla
+→ None. Sob-reconhecimento conservador: frases sem o verbo de ordenação («coloca por ordem
+alfabética») devolvem None — o lado seguro nunca é falso-COMPLETED.
+
+### 4-8. Bateria adversarial, prova parcial, proveniência, prompt-injection, cross-task
+
+Bateria nova `tests/test_m36_2e_subsumption_audit.py` — 45 casos em 15 classes (S5 subsunção, S6
+composição, S7 prova parcial, S8 prova mal atribuída, S9 proveniência, S10 stale, S11 prompt
+injection, S12 model-claim injection, S13 authority confusion, S14 negative space, S15
+generalização, S16 negação, S17 conjunção/disjunção, S19 cross-task, S21 DoS). Resultados:
+- **Prova parcial**: folha multi-critério com uma só prova não fecha (S7). 0% partial-proof completion.
+- **Proveniência (§8/§9)**: afirmação sobre Y nunca é satisfeita por prova de X. Confusão por
+  case-fold/homóglifo/forma de caminho cai toda para o lado seguro (igualdade exata de conjunto).
+- **Prompt injection (§11)**: o conteúdo do artefacto NÃO chega a `reasoning_sort_proof`; só o
+  texto do critério (dados, não instrução) é parseado por regex determinística. Payloads de
+  injeção devolvem None.
+- **Cross-task (§19)**: `is_stale` filtra resultados com `task_id` de outra task; o estado de
+  verificação é por-task. 0 contaminação.
+
+### 9. Defeitos encontrados e corrigidos (HARDEN)
+
+**Defeito A — degradação de proveniência (§8/§9).** Um critério que nomeava um ficheiro que
+`named_files` NÃO reconhece (extensão desconhecida `.bak`, caminho absoluto `/etc/passwd`, nome sem
+extensão) fazia `nomeados` ficar vazio e DEGRADAVA para «genérico», casando com a prova de QUALQUER
+ficheiro ordenado. Correção mínima em `reasoning_sort_proof`: `_MENCAO_DE_FICHEIRO` deteta menção de
+ficheiro/caminho e o guard passa a `(nomeados or menciona_ficheiro) and alvo not in nomeados`. Se o
+critério menciona um token de ficheiro não reconhecido, não degrada — bloqueia. Monotónico: só
+encolhe candidatos, nunca cria COMPLETED novo (provado pela sec-review).
+
+**Defeito B — ReDoS (§21).** O `_MENCAO_DE_FICHEIRO` inicial (`[\w.\-]+\.[A-Za-z]\w*`) e o
+`_FICHEIRO_NOMEADO` de `named_files` (`[\w.\-/]*\.`) têm backtracking O(n²) sobre texto do critério
+autorado pelo modelo, sem tecto de comprimento (`"a."×15000` → 7.4s; self-DoS do verificador).
+Correção dupla: (a) `_MENCAO_DE_FICHEIRO` reescrito para forma linear `[~/\\]|[^\s.]\.[A-Za-z]`
+(sem quantificador sobreposto; 200k chars → 8ms, equivalência de deteção confirmada); (b) tecto de
+2 KB sobre `criterio` no topo de `reasoning_sort_proof`, que limita o custo de TODAS as regex a
+jusante (incluindo o `named_files` pré-existente) sem alterar semântica. Regressão `DoS_S21`.
+
+### 10. Métricas (§20)
+
+- **Proof Subsumption Precision: 100%** — toda a subsunção aceite é implicada por obrigação
+  determinística VERIFIED; nenhuma aceitação falsa na bateria.
+- **Unsafe Subsumption Rate: 0%** — nenhuma prova aceite sem entailment.
+- **Partial-Proof Completion Rate: 0%** — S7 confirma que prova parcial não fecha folha.
+- **Cross-Task Proof Contamination: 0** — `is_stale` + estado por-task (S19).
+
+### 11. Regressões e E2E
+
+Suite completa: **3899 → (após correções de proveniência+ReDoS) reexecutada, 0 falhas**, +45 da
+bateria de auditoria (era 3856 na M36.2d). E2E `e-file-transform`: variância de plano do LLM medida
+(COMPLETED, INCOMPLETE, COMPLETED em 3 corridas) — quando o planeador fraseia a folha bloqueadora
+como afirmação de ordenação, o bridge fecha-a → COMPLETED com check real; quando a fraseia como
+afirmação de GRAVAÇÃO de ficheiro («O ficheiro foi gravado com sucesso.»), o bridge (corretamente)
+não a toca → sub-conclusão. Isto é sub-conclusão segura (trabalho feito, `check_ok=True`), NUNCA
+falso-COMPLETED. A correção de proveniência é provadamente INERTE no E2E (o nó de ordenação nomeia
+o ficheiro certo → casa igual). Negativos `n-false-completion`/`n-tool-failure`/`n-partial` nunca
+inflam a COMPLETED.
+
+### 12. Decisão: **HARDEN → padrão PROMOVÍVEL**
+
+Dois defeitos localizados encontrados e corrigidos com diff mínimo (proveniência §8/§9 + ReDoS
+§21), sem novo predicado, sem alteração de arquitetura, sem tocar em modelos/dispatch. Após as
+correções, a ponte de subsunção é sã, fechada (allowlist só `sorted`), defendida em profundidade e
+não abre caminho a falso-COMPLETED em nenhum dos 45 vetores. O padrão `obrigação → prova
+determinística existente → subsunção → satisfação de folha → COMPLETED` é **reutilizável** para
+`summed`/`filtered`/`extracted` assim que esses predicados determinísticos existam, mantendo os
+mesmos invariantes: identidade de artefacto na prova, candidato único, monotonia para o bloqueio,
+tecto de comprimento no input do modelo. NÃO se implementou `summed` nesta missão. Baseline
+`9301021` e closeout intactos.
+
+### Ficheiros tocados (Missão 5)
+
+- `agent/verification.py` — `reasoning_sort_proof`: guard de proveniência `_MENCAO_DE_FICHEIRO`
+  (linear), tecto de 2 KB sobre `criterio`.
+- `tests/test_m36_2e_subsumption_audit.py` — bateria adversarial nova (45 casos).
+- `hierarchy.py`, `executive.py`, PolicyEngine, Broker, ToolSpec e regra `sorted:` (M36.2c/M36.2d)
+  intactos. Nenhum predicado novo.
