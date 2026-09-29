@@ -1445,3 +1445,38 @@ objectivo correcto), sandbox+estado isolados via `run.py --tasks`. Modelo geral 
 - VEREDICTO: **EXECUTION-FIRST SOLID.** Próximo gargalo = largura do vocabulário de auto-prova
   na verificação (SOFTWARE, delimitado), não world-model/multi-agente/auto-melhoria.
 - Doc: secção "POST-EXECUTION-REFUSAL E2E AUDIT" em LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md.
+
+## §50 VERIFICATION EXPANSION — sorted: (M36.2c) (2026-09-29)
+Missão 3: fechar o gargalo §49 (vocabulário de prova) com a PRIMEIRA regra nova de prova de
+transformação. Só `sorted`; summed/filtered/extracted/executable ficaram fora por desenho.
+- ALTERAÇÃO: `agent/executive.py` (detector `sorts()`, `_criterio_de_ordenacao()`,
+  `_com_prefixo()`, `sort_source()`, ramo `sorted:` em `content_rule`, veredicto `_ordenado()`
+  em `content_rule_result`) + `agent/validation.py` (`content_checks` e
+  `conversion_sources_snapshot` ancoram fontes de ordenação: `conversion_source or sort_source`).
+- SEMÂNTICA `sorted:<direc>-<kind>` (asc/desc × lex/num): `splitlines()`, prova 1:1
+  (`Counter(alvo)==Counter(fonte)`), lex=igualdade a `sorted(reverse)`, num=`_numero`+monotonia.
+  Fonte vazia/critério ambíguo/restrição (dedup/filtro/top) = UNPROVABLE (erra p/ INCOMPLETE).
+  Compara SÓ snapshot da fonte + bytes do alvo; nada do que o modelo afirma entra.
+- INVARIANTE: a prova de ordenação usa o snapshot `_conversion_sources` (SHA antes do passo 1);
+  fonte reescrita depois da execução diverge no SHA e o veredicto NÃO prova. `sorted` NUNCA se
+  resolve por "transformação foi executada -> confia" (§14 proibido).
+- DEFEITO CORRIGIDO na revisão: `sorts()` verificava `..` sobre o nome já truncado por
+  `_FICHEIRO_NOMEADO`; `../secret.txt` chegava como `secret.txt` e provava contra ficheiro
+  errado. `_com_prefixo` reconstrói o prefixo; fonte insegura recusada em 3 barreiras (guard de
+  sorts, `_CAMINHO_DE_FONTE` fullmatch, `is_relative_to`). Regressão adicionada.
+- TESTES: `tests/test_m36_2c_sort_proof.py` (32 casos): reconhecimento/recusa, semântica directa
+  A-L, e runtime real (snapshot ancorado, fonte reescrita/inexistente/fora-do-workspace/vazia,
+  caso benchmark a COMPLETED). Suite completa: 3822 passed, 25 skipped, 0 falhas.
+- SEC-REVIEW (Opus) adversarial: sem vetor nos 7 pontos (sem execução arbitrária, sem traversal/
+  symlink, sem confiança em metadata, snapshot sempre engatado, DoS 4 MiB, nenhum caminho de
+  resultado incorrecto->COMPLETED). E2E: `conteudo:nomes_ordenados.txt#sorted:asc-lex` VERIFIED
+  em qwen3.8:27b real. n-false-completion manteve-se conclusão VERDADEIRA (0 falso-COMPLETED).
+- MÉTRICAS: False Completion 0->0 (requisito depois<=antes cumprido). Prova determinística nova
+  que não existia na Missão 2.
+- DECISÃO: **PROMOTE.** Commit local, sem push. Baseline 9301021/closeout intactos.
+- PRÓXIMO GARGALO DEMONSTRADO: no E2E `e-file-transform` ainda NÃO transitou a COMPLETED apesar
+  do `sorted` VERIFIED — o modelo emitiu critérios de sucesso em linguagem natural que exigem
+  evidência `artifact:` e ficaram INSUFFICIENT, bloqueando `gate_completion`. Gargalo mudou de
+  "sem vocabulário de prova" para "matching critério-NL -> evidência determinística". Ortogonal
+  a sorted, NÃO se resolve confiando na execução (§14). Próxima missão antes de summed/filtered.
+- Doc: secção "Missão 3 — sorted: (M36.2c)" em LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md.

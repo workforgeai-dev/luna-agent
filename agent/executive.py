@@ -203,6 +203,99 @@ def conversions(texto: str) -> list[dict]:
     return out
 
 
+# M36.2c — ORDENAÇÃO. Primeira regra de prova de TRANSFORMAÇÃO 1:1 (o alvo é a
+# fonte reordenada, nem mais nem menos). Detecta-se só a forma inequívoca: um
+# verbo de ordenação, um CRITÉRIO explícito (alfabético OU numérico, nunca os
+# dois nem nenhum), e fonte e alvo nomeados na mesma frase. Sem critério
+# explícito o pedido é ambíguo ("ordena a lista" não diz por quê) e não sai
+# daqui regra — UNPROVABLE, que é a resposta honesta (§5 da missão). Qualquer
+# sinal de que a ordenação NÃO é 1:1 (dedup, filtro, top-N, negação) tira a
+# regra: uma prova de reordenação integral refutaria o que foi pedido.
+_VERBO_DE_ORDENACAO = re.compile(r"\b(?:ordena\w*|ordene\w*|reordena\w*|sort\w*)\b", re.I)
+_CRITERIO_LEX = re.compile(
+    r"\b(?:alfab[ée]tic\w*|lexicogr[áa]fic\w*|alphabetic\w*|lexicographic\w*|a-?z|z-?a)\b", re.I)
+_CRITERIO_NUM = re.compile(
+    r"\b(?:num[ée]ric\w*|numerical\w*|por\s+valor(?:\s+num[ée]rico)?)\b", re.I)
+_ORDEM_DESC = re.compile(
+    r"\b(?:decrescent\w*|descending\w*|invers\w*|reverse\w*|z-?a|decreasing|"
+    r"(?:do\s+)?maior\s+(?:para|ao)\s+(?:o\s+)?menor)\b", re.I)
+_ORDEM_ASC = re.compile(
+    r"\b(?:crescent\w*|ascending\w*|a-?z|increasing|"
+    r"(?:do\s+)?menor\s+(?:para|ao)\s+(?:o\s+)?maior)\b", re.I)
+# Sinais de que a operação não é uma reordenação 1:1. Generoso de propósito:
+# um falso positivo aqui só faz o requisito ficar UNPROVABLE (INCOMPLETE), que é
+# o lado seguro; deixar passar uma dedup/filtro como "sort" era o lado errado.
+_RESTRICAO_DE_ORDENACAO = re.compile(
+    r"\b(?:duplicad\w*|repetid\w*|[úu]nic\w*|distint\w*|dedup\w*|unique|duplicat\w*|"
+    r"filtr\w*|exclu\w*|remov\w*|elimin\w*|apenas|s[óo]|somente|only|top|primeir\w*|"
+    r"[úu]ltim\w*|first|last)\b", re.I)
+
+
+def _criterio_de_ordenacao(frase: str) -> str:
+    """`asc-lex`/`desc-lex`/`asc-num`/`desc-num`, ou "" quando o critério é
+    ambíguo. Ambíguo é: nenhum critério, os dois critérios, ou as duas direcções
+    na mesma frase. A direcção por omissão é ascendente."""
+    lex, num = _CRITERIO_LEX.search(frase), _CRITERIO_NUM.search(frase)
+    if bool(lex) == bool(num):
+        return ""
+    if _ORDEM_DESC.search(frase) and _ORDEM_ASC.search(frase):
+        return ""
+    direc = "desc" if _ORDEM_DESC.search(frase) else "asc"
+    return f"{direc}-{'lex' if lex else 'num'}"
+
+
+def _com_prefixo(m, frase: str) -> str:
+    """Nome do ficheiro com o prefixo de caminho que `_FICHEIRO_NOMEADO`
+    truncou (`../`, `/`, `~/`). `./` é inofensivo e descarta-se. Mesma
+    reconstrução que `conversions` faz para a fonte."""
+    truncado = _PREFIXO_TRUNCADO.search(
+        frase[max(0, m.start() - _JANELA_DE_PREFIXO):m.start()])
+    prefixo = truncado.group(0) if truncado and truncado.group(0) != "./" else ""
+    return prefixo + m.group(1)
+
+
+def sorts(texto: str) -> list[dict]:
+    """`[{"source", "target", "mode", "restricted"}]` das ordenações que o
+    pedido declara na forma inequívoca. Fonte é o ficheiro lido/ordenado (o
+    último nomeado antes do verbo, ou o primeiro logo a seguir); alvo é o
+    ficheiro escrito (o último nomeado depois do verbo). Fora desta forma não
+    sai ordenação — e é `content_rule`/`declared_requirements` que exigem ainda
+    que o alvo seja um entregável declarado."""
+    texto = texto or ""
+    out = []
+    for frase in _SEP_FRASE_ORDENACAO.split(texto):
+        verbos = list(_VERBO_DE_ORDENACAO.finditer(frase))
+        if not verbos:
+            continue
+        mode = _criterio_de_ordenacao(frase)
+        if not mode:
+            continue
+        nomes = list(_FICHEIRO_NOMEADO.finditer(frase))
+        if len(nomes) < 2:
+            continue
+        v = verbos[0]
+        antes = [n for n in nomes if n.end() <= v.start()]
+        depois = [n for n in nomes if n.start() >= v.end()]
+        # a fonte/alvo levam o prefixo que `_FICHEIRO_NOMEADO` truncou (como em
+        # `conversions`): sem isto «../segredos/x.txt» chegava como «x.txt», um
+        # caminho de fuga disfarçado de relativo limpo, e provava-se contra o
+        # ficheiro errado dentro do workspace.
+        m_src = antes[-1] if antes else (depois[0] if depois else None)
+        source = _com_prefixo(m_src, frase) if m_src else ""
+        target = _com_prefixo(depois[-1], frase) if depois else ""
+        if not source or not target or source == target:
+            continue
+        if ".." in Path(source).parts or ".." in Path(target).parts:
+            continue
+        out.append({"source": source, "target": target, "mode": mode,
+                    "restricted": bool(_RESTRICAO_DE_ORDENACAO.search(frase)
+                                       or _NEGACAO.search(frase))})
+    return out
+
+
+_SEP_FRASE_ORDENACAO = re.compile(r"(?<=[.!?;\n])\s+")
+
+
 def declared_deliverables(texto: str) -> list[str]:
     """Ficheiros que o PEDIDO manda criar, por ordem de aparição e sem repetir.
 
@@ -687,6 +780,12 @@ def declared_requirements(texto: str) -> list[dict]:
         fontes_de.setdefault(c["target"], [])
         if c["source"] not in fontes_de[c["target"]]:
             fontes_de[c["target"]].append(c["source"])
+    # M36.2c: alvo -> (fonte, modo) da ordenação. Só a primeira por alvo, e só
+    # a não restrita: uma dedup/filtro deixa o alvo sem obrigação decidível.
+    ordena_de: dict[str, tuple[str, str]] = {}
+    for s in sorts(texto):
+        if not s["restricted"]:
+            ordena_de.setdefault(s["target"], (s["source"], s["mode"]))
     for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
         # B3: a conversão é SEMPRE uma obrigação de conteúdo. Sem regra que a
@@ -695,6 +794,13 @@ def declared_requirements(texto: str) -> list[dict]:
             restricao = " com restrição" if nome in restritas else ""
             out.append({"kind": "content", "target": nome,
                         "text": f"conversão{restricao} de {', '.join(fontes_de[nome])} em {nome}"})
+        # M36.2c: ordenação é obrigação de conteúdo, provada contra a fonte tal
+        # como estava antes do primeiro passo, ou UNPROVABLE. Uma conversão do
+        # mesmo alvo tem prioridade (não se declaram as duas sobre o mesmo).
+        elif nome in ordena_de:
+            src, modo = ordena_de[nome]
+            out.append({"kind": "content", "target": nome,
+                        "text": f"ordenação {modo} de {src} em {nome}"})
         clausula = _clausula_de_conteudo(texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
@@ -1034,6 +1140,18 @@ def conversion_source(texto: str) -> str:
     return m.group(1) if m else ""
 
 
+# M36.2c: «ordenação asc-lex de nomes.txt em nomes_ordenados.txt». Mesmo contrato
+# de `_TEXTO_DE_CONVERSAO`: a fonte vai no `text` do requisito e é ancorada por
+# snapshot antes da execução, nunca lida do estado em que o agente a deixou.
+_TEXTO_DE_ORDENACAO = re.compile(r"ordenação (asc|desc)-(lex|num) de (\S+) em (\S+)")
+
+
+def sort_source(texto: str) -> str:
+    """A fonte de uma obrigação de ordenação (o `text` do requisito), ou ""."""
+    m = _TEXTO_DE_ORDENACAO.fullmatch(texto or "")
+    return m.group(3) if m else ""
+
+
 def _json_de(texto: str):
     """(dados, erro): o mesmo parse estrito de `_formato`."""
     import json
@@ -1164,6 +1282,42 @@ def _conversao(par: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
     return True, f"{len(linhas)} linha(s) iguais à fonte, pela ordem"
 
 
+def _ordenado(modo: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
+    """Prova que `alvo` é `fonte` reordenada pelo critério `modo`, sem adição,
+    remoção nem dedução de linhas (1:1). `fonte` é o snapshot ancorado pelo
+    chamador; a comparação nunca usa o texto produzido pelo modelo como termo.
+
+    Refuta (False): swap, linha a mais, linha em falta, ordem errada, critério
+    numérico com o alvo por ordem de outro critério. Fica por decidir (None):
+    fonte vazia (ordenação vácua), ou critério numérico com alguma linha não
+    numérica ou ambígua, onde não há termo de comparação determinístico."""
+    from collections import Counter
+    direc, _, kind = modo.partition("-")
+    if direc not in ("asc", "desc") or kind not in ("lex", "num"):
+        raise ValueError(f"modo de ordenação sem regra: {modo!r}")
+    origem = fonte.splitlines()
+    if not origem:
+        return None, "fonte vazia: ordenação sem veredicto"
+    obtido = alvo.splitlines()
+    if Counter(obtido) != Counter(origem):
+        return (False, f"{len(obtido)} linha(s) no alvo != multiconjunto de "
+                f"{len(origem)} linha(s) da fonte (adição, remoção ou alteração)")
+    reverso = direc == "desc"
+    if kind == "lex":
+        esperado = sorted(origem, reverse=reverso)
+        if obtido != esperado:
+            return False, f"{len(obtido)} linha(s) presentes mas fora de ordem {modo}"
+        return True, f"{len(obtido)} linha(s), mesmas da fonte, em ordem {modo}"
+    valores = [_numero(l.strip()) for l in obtido]
+    if any(v is None for v in valores):
+        return None, "linha não numérica ou ambígua: ordenação numérica sem veredicto"
+    ordenado = all(a <= b for a, b in zip(valores, valores[1:])) if not reverso \
+        else all(a >= b for a, b in zip(valores, valores[1:]))
+    if not ordenado:
+        return False, f"{len(obtido)} linha(s) presentes mas fora de ordem {modo}"
+    return True, f"{len(obtido)} linha(s), mesmas da fonte, em ordem {modo}"
+
+
 def content_rule(req: dict) -> str:
     """A regra determinística que decide este requisito de conteúdo, ou "".
 
@@ -1195,6 +1349,12 @@ def content_rule(req: dict) -> str:
     conversao = _TEXTO_DE_CONVERSAO.fullmatch(texto)
     if conversao:
         return _regra_de_conversao(conversao.group(1), conversao.group(2), alvo)
+    ordenacao = _TEXTO_DE_ORDENACAO.fullmatch(texto)
+    if ordenacao:
+        direc, kind, src, alv = ordenacao.groups()
+        if alv != alvo or not _CAMINHO_DE_FONTE.fullmatch(src) or ".." in Path(src).parts:
+            return ""
+        return f"sorted:{direc}-{kind}"
     regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
     if not regras:
         return ""
@@ -1272,6 +1432,12 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         if fonte is None:
             return None, "fonte da conversão não lida: sem veredicto"
         return _conversao(arg, fonte, texto)
+    if nome == "sorted":
+        # M36.2c: mesma âncora da conversão. Sem a fonte lida e igual ao
+        # snapshot não há termo de comparação independente.
+        if fonte is None:
+            return None, "fonte da ordenação não lida: sem veredicto"
+        return _ordenado(arg, fonte, texto)
     if nome == "min_lines":
         n = _cardinal(arg)
         # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para

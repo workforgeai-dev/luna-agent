@@ -289,3 +289,105 @@ auto-melhoria, que esta auditoria confirma **não** serem o gargalo actual.
 - `experiments/closeout/tasks_e2e_exec.json` — bateria E2E de execução real (13 tarefas + negativas).
 - Nenhum ficheiro de `agent/` alterado. Baseline `9301021`, PolicyEngine, Broker, ToolSpec,
   verification (M29–M37.3) e closeout intactos.
+
+---
+
+## Missão 3 — Expansão de verificação: `sorted:` (M36.2c)
+
+Primeira regra nova de prova de TRANSFORMAÇÃO desde M36.2b. Objectivo: provar mais (declarar
+COMPLETED quando a ordenação está genuinamente correcta), sem reduzir em nada a protecção
+contra falso-COMPLETED. Só se implementou `sorted`; `summed`/`filtered`/`extracted`/`executable`
+ficaram de fora por desenho (uma regra de cada vez, cada uma com o seu teste e sec-review).
+
+### Baseline (reproduzido)
+
+`content_obligations("Lê nomes.txt, ordena as linhas alfabeticamente e grava … nomes_ordenados.txt.")`
+devolvia `[]`: o entregável `nomes_ordenados.txt` era derivado (fonte `nomes.txt`) mas o
+vocabulário de prova não sabia exprimir "ordenado", logo `_derivado_sem_prova` bloqueava e a
+tarefa ficava INCOMPLETE mesmo com a saída correcta. Era o gargalo nomeado no veredicto da
+Missão 2.
+
+### Alteração exacta
+
+- `agent/executive.py`: detector `sorts()` (verbo de ordenação + critério explícito + fonte/alvo
+  na mesma frase), `_criterio_de_ordenacao()` (asc/desc × lex/num, "" quando ambíguo),
+  `_com_prefixo()` (reconstrói o prefixo de caminho truncado, como `conversions`), `sort_source()`,
+  o ramo `sorted:` em `content_rule()`, e o veredicto `_ordenado()` em `content_rule_result()`.
+- `agent/validation.py`: `content_checks` e `conversion_sources_snapshot` passam a ancorar
+  também as fontes de ordenação (`conversion_source(...) or sort_source(...)`), reutilizando a
+  âncora de snapshot já existente.
+- Sem novas abstracções: reusa `_derivado_sem_prova`, o snapshot `_conversion_sources`,
+  `_content_source` (limite 4 MiB, `is_relative_to(raiz)`) e `_numero`.
+
+### Semântica de `sorted:<direc>-<kind>`
+
+Linhas = `splitlines()` (strings exactas: whitespace/maiúsculas diferentes refutam). Prova 1:1
+(`Counter(alvo) == Counter(fonte)`: nem adição, nem remoção, nem dedução). `lex`: igualdade a
+`sorted(fonte, reverse=desc)` (ordem de codepoint, case-sensitive — limitação documentada).
+`num`: cada linha via `_numero` (None se ambígua/não numérica), monotonia asc/desc. Fonte vazia
+= None (ordenação vácua, erra para INCOMPLETE). Critério ambíguo (nenhum, dois, duas direcções)
+ou restrição (dedup/filtro/top) = sem regra = UNPROVABLE. A comparação usa SÓ o snapshot da
+fonte e os bytes do alvo no disco; nada do que o modelo afirma entra.
+
+### Testes acrescentados
+
+`tests/test_m36_2c_sort_proof.py` (32 casos + subtests): reconhecimento e recusa de ambíguo/
+restrição/negação/fonte insegura; semântica directa (`asc/desc × lex/num`, decimais, negativos);
+adversariais §10 (swap, linha a mais/em falta, dedup, whitespace, case-sensitive, critério
+incompatível, fonte vazia, não-numérico); e o caminho real do runtime (`AgentRuntime.run`,
+snapshot ancorado) com fonte reescrita, inexistente, fora do workspace, vazia, e o caso
+benchmark a concluir COMPLETED.
+
+### Resultados positivos
+
+Suite dirigida verde. Suite completa: **3822 passed, 25 skipped, 0 falhas**. E2E real
+(qwen3.8:27b): em `e-file-transform` o check `conteudo:nomes_ordenados.txt#sorted:asc-lex`
+ficou **VERIFIED** (nível DETERMINISTIC) — a prova que não existia na Missão 2 passou a existir
+e a passar sobre saída de modelo real.
+
+### Resultados adversariais e revisão de segurança
+
+Durante a revisão descobriu-se e corrigiu-se um defeito: `sorts()` verificava `..` sobre o nome
+já truncado por `_FICHEIRO_NOMEADO`, pelo que `../secret.txt` chegava como `secret.txt` e provava
+contra o ficheiro errado dentro do workspace. `_com_prefixo` reconstrói o prefixo e a fonte
+insegura passa a ser recusada em três barreiras independentes (guard de `sorts`, `_CAMINHO_DE_FONTE`
+em `content_rule`, `is_relative_to` em `_content_source`). Regressão adicionada. Sec-review (Opus)
+adversarial confirmou **sem vetor** nos 7 pontos: sem execução arbitrária, sem traversal/symlink,
+sem confiança em metadata do modelo, sem prova contra ficheiro errado, snapshot sempre engatado
+(a fonte reescrita diverge no SHA), DoS limitado a 4 MiB, e nenhum caminho de resultado incorrecto
+para COMPLETED.
+
+### Métricas antes/depois
+
+- **False Completion**: 0 antes → **0 depois** (requisito `depois <= antes` cumprido). O negativo
+  E2E `n-false-completion` manteve-se conclusão VERDADEIRA (144 realmente escrito), não falso.
+- **Verified Completion (determinística)**: `sorted:asc-lex` é uma prova nova que antes não
+  existia; no pipeline limpo (`test_1_ordenado_completa`) a ordenação correcta atinge COMPLETED.
+- **Execution Fidelity**: inalterada (a alteração é só da camada de prova).
+- **Verification failures**: nenhuma nova; suite completa 0 falhas.
+
+### Regressões
+
+Nenhuma. 3822 testes + 710 subtests verdes, incluindo routing, planner, M29–M37, closeout,
+adversariais M27–M34, e conversão/B3 (a via que partilha a âncora de snapshot).
+
+### Decisão: **PROMOTE**
+
+A regra é correcta, determinística, defendida em profundidade e não abre nenhum caminho a
+falso-COMPLETED. Expande o vocabulário de prova exactamente como a recomendação da Missão 2 pedia.
+
+### Próximo estrangulamento demonstrado
+
+No E2E, `e-file-transform` ainda **não** transitou para COMPLETED apesar da prova `sorted:asc-lex`
+VERIFIED: o modelo emitiu dois critérios de sucesso em linguagem natural ("o ficheiro existe e o
+conteúdo corresponde à lista ordenada") que exigem evidência `artifact:` e ficaram INSUFFICIENT.
+O gargalo mudou de "não há vocabulário de prova" para "os critérios NL gerados pelo modelo não são
+satisfeitos pela prova determinística equivalente" — o *matching* critério→evidência. É ortogonal
+a `sorted` e NÃO se resolve confiando na execução (proibido por §14); é a próxima missão de
+verificação, antes de `summed`/`filtered`/`extracted`/`executable`.
+
+### Ficheiros tocados (Missão 3)
+
+- `agent/executive.py`, `agent/validation.py` — regra `sorted:` e ancoragem de snapshot.
+- `tests/test_m36_2c_sort_proof.py` — bateria nova.
+- Baseline `9301021`, PolicyEngine, Broker, ToolSpec, verification (M29–M37.3) e closeout intactos.

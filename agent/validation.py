@@ -409,7 +409,7 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     FAIL: dizer "não consegui ler" na forma de "o conteúdo está errado" seria
     inventar uma refutação. A ausência do ficheiro já é refutada pelo check
     `entregavel:<alvo>`, que é o pré-requisito deste."""
-    from .executive import content_obligations, content_rule_result, conversion_source
+    from .executive import content_obligations, content_rule_result, conversion_source, sort_source
     checks: list[dict] = []
     limitacoes: list[str] = []
     raiz = working_directory.resolve()
@@ -428,18 +428,18 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
                 limitacoes.append(limite)
             continue
         fonte = None
-        src = conversion_source(ob["text"])
+        src = conversion_source(ob["text"]) or sort_source(ob["text"])
         if src:
-            # B3: a conversão prova-se contra a fonte TAL COMO ESTAVA antes do
-            # primeiro passo (mesma âncora de `data_checks`). Sem snapshot, ou
-            # com a fonte alterada, não há termo de comparação independente:
-            # reescrever a fonte para bater com o alvo dava COMPLETED.
+            # B3: a conversão/ordenação prova-se contra a fonte TAL COMO ESTAVA
+            # antes do primeiro passo (mesma âncora de `data_checks`). Sem
+            # snapshot, ou com a fonte alterada, não há termo de comparação
+            # independente: reescrever a fonte para bater com o alvo dava COMPLETED.
             fonte, fsha, fmotivo = _content_source(working_directory / src, raiz)
             if fmotivo or src not in inicial or inicial[src] != fsha:
                 porque = fmotivo or ("fonte sem snapshot inicial" if src not in inicial else
                                      f"fonte alterada durante a task (sha inicial "
                                      f"{inicial[src] or 'ausente'}, actual {fsha})")
-                limitacoes.append(f"conversão {src} -> {alvo} não verificada: {porque}")
+                limitacoes.append(f"fonte {src} -> {alvo} não verificada: {porque}")
                 continue
         ok, detalhe = content_rule_result(regra, texto, alvo, fonte)
         if ok is None:
@@ -473,11 +473,11 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
 def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     """B3: sha de cada fonte de conversão declarada, lida ANTES da execução
     ("" se não é legível). Âncora de independência de `content_checks`."""
-    from .executive import content_obligations, conversion_source
+    from .executive import content_obligations, conversion_source, sort_source
     raiz = working_directory.resolve()
     out = {}
     for ob in content_obligations(getattr(task, "request", "") or ""):
-        src = conversion_source(ob["text"])
+        src = conversion_source(ob["text"]) or sort_source(ob["text"])
         if src:
             out[src] = _content_source(working_directory / src, raiz)[1]
     return out
