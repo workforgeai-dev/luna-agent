@@ -2087,3 +2087,24 @@ capacidade e violaria os invariantes. Por isso NADA foi apagado.
 Conclusão da fase: 22 testes novos, zero código de produção alterado, zero
 remoções. Só se fechou cobertura genuinamente ausente em caminhos alcançáveis.
 Próximo: Fase F (baterias finais, doctor, smoke de runtime, docs, fecho Git).
+
+## FASE F — FINAL (20-27), 2026-09-30 — CLOSEOUT ENTREGUE
+
+- Bateria completa: 4043 passed, 740 subtests, 165.28s (inclui os 22 testes novos
+  da Fase E). Estado isolado em AI_STATE tmp; hermeticidade de modelos via conftest.
+- Doctor: OPERACIONAL COM AVISOS. Verde em tudo excepto SPARSE (8092) e RERANK
+  (8091), em baixo no UM790 => RAG denso-puro (limitação operacional de infra,
+  degradação graciosa e testada, não defeito).
+- Smoke agêntico E2E real (cwd descartável, --agent --yes): planner->executor->
+  write_file->verificação->COMPLETED, ficheiro real correcto (15 bytes),
+  qwen3.6:35b-a3b 100% local. Validação reportou "existência verificada; conteúdo
+  NÃO verificado" — invariante epistémico vivo (recusa reivindicar prova que não fez).
+- Entregável: docs/LUNA-FINAL-ENGINEERING-STATE-2026-09-30.md (24 secções +
+  relatório A-L).
+
+VEREDICTO: **OPERACIONALMENTE COMPLETO COM LIMITAÇÕES CONHECIDAS**. Código forte,
+testado e demonstrado vivo, invariantes (autoridade/conclusão/segurança) intactos,
+gaps de engenharia reais fechados (B.7, C.10, E). As duas únicas limitações são
+OPERACIONAIS, não de código: (1) RAG híbrido degradado até subir sparse/rerank no
+UM790; (2) framework A/B causal nunca exercido com dados reais (nada provado =>
+nada promovido). Ambas recuperáveis sem tocar em arquitectura. Closeout fechado.
