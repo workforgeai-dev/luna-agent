@@ -2047,3 +2047,43 @@ Conclusão da fase: zero alterações. Infra de medição->compressão->A/B->pro
 ligada e forte, com o invariante central de que experiências NUNCA enfraquecem gates nem
 autoridade. Nada provado => nada promovido. B.6 fica como experiência registável com desenho
 fechado. Próximo: Fase E (limpeza, 17-19).
+
+## FASE E — LIMPEZA (17-19), 2026-09-30
+
+Disciplina aplicada: "preservar o que é forte -> fechar gaps REAIS -> não apagar
+capacidade testada por ganho trivial, não encher a lista de testes". A auditoria
+§18 enquadra os itens dormentes como **dormência funcional** (caminho implementado
+e testado, sem caller de produção), não código órfão — apagá-los removeria
+capacidade e violaria os invariantes. Por isso NADA foi apagado.
+
+- **E.17 — dead/duplicate arch: DOCUMENTAR, não apagar.** `known_procedure_for`
+  (executive.py:2748) é um wrapper fino sobre `skill_governance.recommend_skill`
+  (a lógica real, essa usada noutros sítios); único ref é o mapa de reachability
+  (tests/m341_reachability.py:109), zero callers de produção. Decisão: fica como
+  superfície de API alcançável e testada — apagá-lo obrigaria a editar o mapa de
+  reachability por ganho nulo; ligá-lo ao planner seria feature especulativa (sem
+  defeito reproduzível, viola "não reconstruir planner"). World-model propose_*/
+  accept/AuthorityError, ramo `world=` de memory_governance, state/checkpoints/
+  vestigial: idem — dormência funcional, ficam. Colecções Qdrant obsoletas e
+  modelos RETIRED instalados: STOP CONDITION / estado externo, NÃO tocados.
+- **E.18/E.19 — gaps de teste REAIS fechados (aditivos).** Dois caminhos de
+  produção com ZERO cobertura directa (confirmado por grep, não rg — rg mangla
+  identificadores neste shell):
+  - `tests/test_research_cli.py` (12 testes): camada CLI `ai research` — comando
+    de produção provado E2E na Fase C, antes sem um único ref em testes. Trava
+    dispatch argparse, códigos de saída dos handlers, caminho "objectivo
+    desconhecido" (rc=2), roundtrip add/show/list/rm, `add` id inválido/duplicado,
+    e `run --dry-run` em LOCAL_ONLY que promete "nada foi recolhido". Estado
+    isolado em AI_STATE tmp; RAG/memória/documentos off => determinístico, sem rede.
+  - `tests/test_planner_decomposition.py` (10 testes): parsing da decomposição M28
+    (`propose_decomposition` + `_extract_json_array`), caminho de runtime.py:804
+    sem cobertura. Trava o invariante epistémico (mesma classe do PARSE_ERROR de
+    next_action): saída do LLM que não é array JSON válido degrada para `[]`,
+    NUNCA vira decomposição/estrutura falsa; objecto `{...}` não passa por lista.
+  - NÃO adicionados testes dedicados a validation.py (já exercido indirectamente
+    por e2e/epistemic_production/quality_gates/m28/m31) nem a `.rank` (trivial):
+    seriam encher a lista, não fechar gap.
+
+Conclusão da fase: 22 testes novos, zero código de produção alterado, zero
+remoções. Só se fechou cobertura genuinamente ausente em caminhos alcançáveis.
+Próximo: Fase F (baterias finais, doctor, smoke de runtime, docs, fecho Git).
