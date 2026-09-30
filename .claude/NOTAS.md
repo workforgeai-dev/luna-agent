@@ -1844,3 +1844,28 @@ fora do alcance do agente: decisão de arquitetura do utilizador, fora do âmbit
 **Correção de estado:** `kb_hybrid` (25703 pts) e `ai_documents` (0 pts) EXISTEM no Qdrant do
 UM790 (túnel ssh ativo). A nota anterior "inexistentes" estava errada. SPARSE/RERANK (8092/8091)
 indisponíveis: RAG só denso.
+
+
+## 2026-09-30 — os dois blockers de M37 FECHADOS (M36/M37 CLOSED)
+
+O "limite estrutural" acima deixou de ser limite. Fechado com alteração mínima, sem M38,
+sem redesenho, sem enfraquecer gates.
+
+- **Sandbox (blocker 1)** — `agent/tools.py`: `run()` corre em bubblewrap, raiz `--ro-bind / /`,
+  só o workspace `--bind ws ws`, `--dev --proc --unshare-user --die-with-parent`. Rede NÃO
+  isolada (Ollama/localhost/sectools OK). Mount namespace herdada => confinamento estrutural,
+  imune a `bash -c`/`python -c`/find -exec/xargs/dd/cp -t/rsync/variável/subprocesso. `/tmp` fora
+  do ws é read-only; `TMPDIR=ws`. Fallback `LUNA_SANDBOX=0` -> guards textuais. Overhead ~2.4ms/exec.
+  INVARIANTE: manter host pid namespace (sem `--unshare-pid`) para o reaping por `LUNA_RUN` em /proc.
+- **Job approval (blocker 2)** — `agent/policy.py`: `run()` com `AI_JOB_APPROVE`/`job approve`
+  -> `CONFIRM human_only`. `--yes` não a fabrica; worker sem TTY difere. O fluxo legítimo
+  (`ai job approve <id>` no terminal do dono) NÃO passa pela policy, logo não regride.
+- **args_sha team (achado baixo)** — `agent/team.py`: `pending_confirmation` passou a levar
+  `args_sha`; sem isto o worker rejeitava sempre a aprovação de jobs em modo team.
+- **Prova**: matriz adversarial `experiments/closeout/sandbox-adversarial/matrix.py` 27 ataques,
+  0 escapes (13 guard, 14 só-sandbox); controlo negativo `LUNA_SANDBOX=0` = 13 escapes. E2E real
+  `ai --yes` (Ollama): rm bloqueado, `python -c` contido pelo SO (OSError ro-fs), credencial
+  human_only diferida. Suite `pytest -q`: 3990 passed, 734 subtests, rc=0.
+- Testes novos: `tests/test_run_sandbox.py` (22), `AgenteNaoSeAutoAprova` + team args_sha.
+- Artefactos NÃO commitados: JSONs de resultado da matriz, dirs de experimentos. Commits
+  separados por responsabilidade (sandbox / job approval / args / testes / docs).
