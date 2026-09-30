@@ -418,3 +418,99 @@ def test_launcher_cli_model_desconhecido_falha_com_mensagem(capsys, monkeypatch)
     rc = launcher_cli.main(["--model", "isto-nao-existe:1b"])
     assert rc == 1
     assert "desconhecido" in capsys.readouterr().err
+
+
+# --- N1: `ia` é a entrada universal de intenção livre (não um selector) -----
+# Inversão do default (2026-09-30): sem flags, `ia` entra directamente na
+# sessão em AUTO (o broker decide modelo/capability/plano). O antigo menu
+# obrigatório (pick_context + pick) passou a opt-in via `--pick`. As escolhas
+# explícitas (`--model`, `--context`) mantêm-se byte a byte.
+def _proibir(msg):
+    def _raise(*_a, **_k):
+        raise AssertionError(msg)
+    return _raise
+
+
+def test_n1_sem_argumentos_entra_em_intencao_livre_auto(monkeypatch, capsys):
+    from agent import launcher_cli
+    monkeypatch.setattr(launcher_cli, "installed_ids", lambda: set())
+    monkeypatch.setattr(launcher_cli, "pick",
+                        _proibir("sem flags, `ia` não pode abrir o selector"))
+    monkeypatch.setattr(launcher_cli, "pick_context",
+                        _proibir("sem flags, `ia` não pode pedir contexto"))
+    captured = {}
+
+    def fake_loop(env):
+        captured["env"] = env
+        return 0
+    monkeypatch.setattr(launcher_cli, "_session_loop", fake_loop)
+    rc = launcher_cli.main([])
+    assert rc == 0
+    # AUTO: nenhum override de modelo de sessão acrescentado ao ambiente
+    for k in SESSION_MODEL_ENVS:
+        assert captured["env"].get(k) == os.environ.get(k)
+    out = capsys.readouterr().out
+    assert "LUNA" in out
+    assert "Intenção livre" in out
+
+
+def test_n1_pick_recupera_o_selector_opt_in(monkeypatch):
+    from agent import launcher_cli
+    monkeypatch.setattr(launcher_cli, "installed_ids", lambda: set())
+    chamado = {"pick": False, "ctx": False}
+
+    def fake_pick(items, title=None):
+        chamado["pick"] = True
+        return items[0]  # AUTO
+
+    def fake_ctx(catalog):
+        chamado["ctx"] = True
+        return None
+    monkeypatch.setattr(launcher_cli, "pick", fake_pick)
+    monkeypatch.setattr(launcher_cli, "pick_context", fake_ctx)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(launcher_cli, "_session_loop", lambda env: 0)
+    rc = launcher_cli.main(["--pick"])
+    assert rc == 0
+    assert chamado["pick"] and chamado["ctx"]
+
+
+def test_n1_model_explicito_despacha_sem_menu(monkeypatch):
+    from agent import launcher_cli
+    monkeypatch.setattr(launcher_cli, "installed_ids",
+                        lambda: _fake_installed("qwen3.6:35b-a3b"))
+    monkeypatch.setattr(launcher_cli, "pick",
+                        _proibir("--model não pode abrir menu"))
+    monkeypatch.setattr(launcher_cli, "pick_context",
+                        _proibir("--model não pode pedir contexto"))
+    captured = {}
+
+    def fake_dispatch(argv, session_env):
+        captured["argv"] = argv
+        captured["env"] = session_env
+        return 0
+    monkeypatch.setattr(launcher_cli, "_dispatch", fake_dispatch)
+    rc = launcher_cli.main(["--model", "qwen3.6:35b-a3b", "analisa", "isto"])
+    assert rc == 0
+    assert captured["argv"] == ["analisa", "isto"]
+    assert captured["env"]["AI_MODEL_GENERAL"] == "qwen3.6:35b-a3b"
+
+
+def test_n1_context_filtra_e_abre_picker(monkeypatch):
+    from agent import launcher_cli
+    monkeypatch.setattr(launcher_cli, "installed_ids",
+                        lambda: _fake_installed("cy4k:latest"))
+    visto = {}
+
+    def fake_pick(items, title=None):
+        visto["ids"] = [it.id for it in items]
+        visto["title"] = title
+        return next(it for it in items if it.id == "cy4k:latest")
+    monkeypatch.setattr(launcher_cli, "pick", fake_pick)
+    monkeypatch.setattr(launcher_cli, "pick_context",
+                        _proibir("--context não passa pelo pick_context"))
+    monkeypatch.setattr(launcher_cli, "_session_loop", lambda env: 0)
+    rc = launcher_cli.main(["--context", "SECURITY"])
+    assert rc == 0
+    assert "cy4k:latest" in visto["ids"]
+    assert "SECURITY" in visto["title"]

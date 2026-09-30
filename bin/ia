@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# `ia` — launcher interactivo de modelos locais (nova interface de entrada;
-# não substitui `ai`, só escolhe o modelo/contexto antes de o invocar).
+# ia: entrada universal da LUNA. Sem argumentos, entra numa sessão de intenção
+# livre em AUTO (o broker decide tudo); modelo/contexto são opt-in (--model,
+# --context, --pick). Não substitui `ai`, que continua a ser o backend invocado.
 export AI_STATE="${AI_STATE:-$HOME/ai/state}"
 export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
 exec python3 -m agent.launcher_cli "$@"

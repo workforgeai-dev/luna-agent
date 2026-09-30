@@ -1,10 +1,12 @@
-"""`ia` — launcher interactivo de modelos locais (Model Refresh 2026, Fase 2).
+"""ia: entrada universal da LUNA, sessão interactiva de intenção livre (N1).
 
-Isto é só uma NOVA INTERFACE DE ENTRADA sobre a arquitectura já existente:
-lê o `ModelCatalog` (via `agent/launcher.py`), deixa escolher um modelo ou
-AUTO, e despacha para o `ai` de sempre (`bin/ai` -> `agent.cli.main()`) com um
-override de ambiente que só existe no processo filho — nunca escreve em
-`os.environ` persistente, `AI_MODEL_*` universal, nem no catálogo.
+Interface de entrada sobre a arquitectura já existente. Sem argumentos, entra
+directamente na sessão em AUTO (o broker decide modelo/capability/plano); o
+selector de modelo/contexto passou a opt-in (`--model`, `--context`, `--pick`).
+Lê o `ModelCatalog` (via `agent/launcher.py`) e despacha para o `ai` de sempre
+(`bin/ai` -> `agent.cli.main()`) com um override de ambiente que só existe no
+processo filho: nunca escreve em `os.environ` persistente, `AI_MODEL_*`
+universal, nem no catálogo.
 
 Fluxo (missão, Parte 12):
     ia (CLI) -> selecção -> override de ambiente transitório -> bin/ai
@@ -211,19 +213,24 @@ def _print_matrix(catalog: ModelCatalog) -> None:
 
 
 def _print_selected(item: MenuItem, overrides: dict) -> None:
+    if item.is_auto:
+        print()
+        print(BOLD("LUNA"))
+        print("Intenção livre. O que queres fazer?")
+        print()
+        print(DIM("Escreve o que precisas; a LUNA decide o resto. Ctrl-D ou 'sair' para terminar."))
+        print()
+        return
     print()
     print(BOLD("Selected:"))
-    if item.is_auto:
-        print("  AUTO — router automático (comportamento actual, sem override)")
-    else:
-        caps = "/".join(item.capabilities)
-        print(f"  {item.display_name}")
-        print(f"  {caps}")
-        print(f"  Model: {item.id}")
-        if overrides:
-            alvo = "todos os slots de modelo (incl. vision)" if "AI_MODEL_VISION" in overrides \
-                else "slots de texto (general/coding/planner/security/heavy)"
-            print(DIM(f"  (sessão, {alvo}) -> {item.id}"))
+    caps = "/".join(item.capabilities)
+    print(f"  {item.display_name}")
+    print(f"  {caps}")
+    print(f"  Model: {item.id}")
+    if overrides:
+        alvo = "todos os slots de modelo (incl. vision)" if "AI_MODEL_VISION" in overrides \
+            else "slots de texto (general/coding/planner/security/heavy)"
+        print(DIM(f"  (sessão, {alvo}) -> {item.id}"))
     print()
     print(DIM("A iniciar sessão local... (Ctrl-D ou 'sair' para terminar)"))
     print()
@@ -257,11 +264,12 @@ def _session_loop(session_env: dict) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="ia", description="Launcher interactivo de modelos locais — escolhe contexto/modelo antes de iniciar a sessão.")
+        prog="ia", description="Sessão LUNA de intenção livre. Sem opções, entra directamente; modelo/contexto são opcionais.")
     ap.add_argument("request", nargs="*", help="pedido opcional (one-shot); sem isto entra em sessão interactiva")
-    ap.add_argument("--auto", action="store_true", help="router automático — mesmo comportamento que `ai`, sem menu")
+    ap.add_argument("--auto", action="store_true", help="router automático (é já o comportamento por omissão)")
     ap.add_argument("--model", metavar="ID", help="escolher um modelo do catálogo directamente pelo id")
-    ap.add_argument("--context", metavar="NOME", help="filtrar o menu por contexto (ex.: vision, security, coding)")
+    ap.add_argument("--context", metavar="NOME", help="escolher o modelo dentro de um contexto (ex.: vision, security, coding)")
+    ap.add_argument("--pick", action="store_true", help="abrir o selector interactivo de contexto/modelo (opt-in)")
     ap.add_argument("--list-models", action="store_true", help="listar o catálogo (instalado/não instalado) e sair")
     return ap
 
@@ -303,12 +311,17 @@ def main(argv=None) -> int:
         selection = pick(items, title=f"IA — {args.context.upper()}")
         if selection is None:
             return 130
-    else:
+    elif args.pick:
         context = pick_context(catalog) if sys.stdin.isatty() else None
         items = build_items(catalog, context=context, installed=installed)
         selection = pick(items)
         if selection is None:
             return 130
+    else:
+        # N1: entrada universal. Sem flags, intenção livre directa em AUTO,
+        # sem escolher modelo/contexto. O backend (broker) decide tudo.
+        selection = next(it for it in build_items(catalog, installed=installed)
+                         if it.id == AUTO_ID)
 
     overrides = override_env_for(selection)
     session_env = {**os.environ, **overrides}
