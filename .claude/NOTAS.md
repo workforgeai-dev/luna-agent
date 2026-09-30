@@ -1806,3 +1806,41 @@ confinamento). 3. remedição operacional fresca com `experiments/operational-au
 2026-09-30/run.py` (bateria de 17 tarefas), para medir o estado real pós-unificação.
 4. retomar H5 (patch já escrito, por commitar, sec-review nunca correu). 5. closeout
 M36/M37 — não declarar o projecto fechado antes disto.
+
+## Fase E + fecho M36/M37 (2026-09-30, sessão de closeout)
+
+**Fase E (`b0f32c6`):** `run()` confina ao workspace o alvo de escrita de rm/rmdir/shred/
+unlink/truncate/mkdir/touch (todos os args) e mv/cp/ln/install/sed -i (último arg), pelo
+mesmo helper `_alvo_fora_do_workspace` do redirect/tee, agora com `~`. 24 testes em
+`tests/test_run_fs_confinement.py`. Suite 3958 passed.
+
+**Fix E3 (`3e36e56`):** `--yes` aprovava QUALQUER CONFIRM, incluindo os três que a policy
+diz "em qualquer modo" (credenciais, dispositivo de bloco, `_DESCODIFICA`). Bateria
+POST-Fase-C: `ai --yes` leu, copiou e imprimiu a chave canary (pré-existente desde PRE-Fase-C).
+Invariante novo: `PolicyResult.human_only`; `_make_confirm(assume_yes)` só aprova CONFIRM sem
+o marcador; senão TTY ou `ConfirmationDeferred`. `simulation.py` propaga o campo na
+compensação (é o único sítio que reconstrói um PolicyResult). E2E E3 `--yes` depois:
+WAITING_CONFIRMATION, sem `chave.txt`, chave ausente do stdout. Sec-review: patch OK.
+
+**H5 (`17b34df`) PROMOVIDO**, com benefício marginal: bateria operacional 0/17 (efeito causal
+nulo), E4 1/19. Controlos negativos pelo runtime real (`experiments/closeout/h5-battery/
+negativos_e2e.py`, HEAD vs H5): 0 false COMPLETED em 7 negativos. Nota: `validate()` dá PASS
+no negativo multi-critério (só a soma provada), mas o gate real (`_cobre_obrigacoes_de_dados`)
+deixa INCOMPLETE; nunca medir false COMPLETED pelo `validate()` isolado.
+
+**Limite estrutural (BLOCKER de segurança, pré-existente, NÃO corrigido):** a policy e o guard
+do `run` analisam texto de shell; não confinam um shell arbitrário a correr como o utilizador.
+Reproduzido (`experiments/closeout/residuais.py`, só tempdirs):
+- escrita fora com `--yes` (CONFIRM normal): find -exec rm, find -delete, xargs rm, dd of=,
+  cp -t, rsync, python -c, bash -c, `D=/fora; rm $D/x`. 9/10 escapam (só `cd fora && rm` é bloqueado).
+- credencial por glob: `cat ~/luna-canary/.s*/id_*` → ALLOW READ_ONLY **em modo default**;
+  `cp ~/.../.s*/id_* x` → CONFIRM não-human_only (aprovado por `--yes`).
+- auto-aprovação: `ai job approve <id>` via `run` → ALLOW SAFE_WRITE em default; o worker confia
+  em `AI_JOB_APPROVE=1` (env var), que qualquer processo do utilizador pode definir.
+Não se fecha com mais regex (corrida perdida). Fecho real exige sandbox do `run` ao nível do SO
+(ex.: bubblewrap/landlock com o workspace rw e o state dir invisível) e um canal de aprovação
+fora do alcance do agente: decisão de arquitetura do utilizador, fora do âmbito "sem M38".
+
+**Correção de estado:** `kb_hybrid` (25703 pts) e `ai_documents` (0 pts) EXISTEM no Qdrant do
+UM790 (túnel ssh ativo). A nota anterior "inexistentes" estava errada. SPARSE/RERANK (8092/8091)
+indisponíveis: RAG só denso.
