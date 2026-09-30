@@ -2000,3 +2000,50 @@ provadas E2E ao vivo e confirmadas fortes (C.11 research LOCAL_ONLY com cap de a
 estrutural; C.12 vision com guard anti-exfiltração). Web research continua desligado por
 decisão de operador (egress). Próximo: Fase D (long-horizon: medição, compressão de contexto,
 A/B, promover só com prova — inclui a aplicação do downgrade do placement B.6).
+
+## 2026-09-30 — Post-M37 closeout, Fase D (long-horizon: medir, comprimir, A/B, promover só com prova)
+
+Critério mantido, aqui na sua forma mais exigente: "promover só com prova". Resultado: ZERO
+alterações de código. Toda a infra long-horizon está BUILT + WIRED + forte; nada está provado,
+logo nada é promovido — que é o estado disciplinado correto, não uma lacuna.
+
+- **D.13 — medição (JÁ FORTE)** Telemetria por task (`llm.telemetry_summary`, inclui agora
+  `fallbacks` do B.7) emitida como evento `llm.telemetry` (runtime.py:619), só metadados
+  (modelo, task-type, latência, tokens, contagem de fallbacks — nunca prompts/segredos).
+  `build_outcome_record` regista latency_s + placement/resource_class/resource_downgraded (B.6).
+  Drops de orçamento de contexto registados (`context.budget_dropped`). Não adicionei
+  `fallbacks` ao outcome record: visível já no EventLog e nenhuma experiência concreta o exige —
+  adicioná-lo seria especulativo.
+- **D.14 — compressão de contexto (JÁ FORTE)** `context_compiler.compile_context` já é
+  compressão-por-prioridade, não truncação: tiers HOT (goal/success/open-questions, NUNCA
+  cortado) / WARM (memória+docs curados do projecto, ordenados por confiança) / COLD (RAG
+  partilhado, cai primeiro), dentro de `executive_context_budget_tokens` (3000), com `dropped`
+  registado honestamente (nunca silencioso). Compressão-por-sumário LLM seria especulativa: sem
+  dano demonstrado dos drops, acrescenta custo por passo e uma preocupação de confiança (sumário
+  de conteúdo não confiável). Não adicionada.
+- **D.15 — A/B (JÁ FORTE)** M32 `experiment.py` é framework causal maduro com os invariantes
+  certos: `verification_downgrade` (tratamento NUNCA verifica menos que o controlo),
+  `forbidden_dimension` (autoridade nunca é dimensão de experiência), atribuição no PLANEAMENTO
+  (nunca pós-facto — escolher braço depois do resultado seria fraude), estratificação,
+  `simpson_check`, `gate_state`/min_samples, `effect()` (success/verifiable/missing_rate +
+  latency/replans/repair/tool_calls). M33 `causal_evidence`: evidência A FAVOR nunca dispensa
+  predicados do gate, ausência de experiência NÃO é sinal contra (gate corre como pré-M33).
+  Ligado ao runtime (`_experiment` observa desfechos; CONCLUDE/SAFETY_STOP). 127 testes
+  (M32+M33) verdes, incl. `test_m30_evidencia_forte_nao_salva_um_gate_que_falha`,
+  `test_a05_conclusao_nunca_e_um_vencedor`, `test_h02_braco_nunca_baixa_a_verificacao`,
+  `test_l02_dimensao_proibida_nunca_atribui`.
+- **D.16 — promover só com prova (APLICADO como disciplina, sem promoção)** `state/experiments`
+  está VAZIO: nenhuma experiência registada, zero dados, nada provado. Portanto nada foi
+  promovido — comportamento correto e já desenhado (gate corre inalterado sem evidência). A
+  aplicação do downgrade do placement B.6 continua candidata REGISTÁVEL, NÃO activada: activá-la
+  exigiria (a) escrever a alteração de selecção no braço de tratamento e (b) deixar uma
+  experiência a perturbar tráfego real de produção — incompatível com um closeout ESTÁVEL.
+  Desenho documentado para execução deliberada futura: dimensão=placement, controlo=sem
+  downgrade, tratamento=downgrade sob pressão de memória; gate = `verifiable_rate` NÃO baixa
+  (invariante de qualidade: modelo menor não pode verificar/suceder menos) enquanto latência/uso
+  de memória melhoram; min_samples por braço via `gate_state`. Mensurável com o `effect()` atual.
+
+Conclusão da fase: zero alterações. Infra de medição->compressão->A/B->promoção construída,
+ligada e forte, com o invariante central de que experiências NUNCA enfraquecem gates nem
+autoridade. Nada provado => nada promovido. B.6 fica como experiência registável com desenho
+fechado. Próximo: Fase E (limpeza, 17-19).
