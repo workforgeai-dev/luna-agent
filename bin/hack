@@ -45,6 +45,15 @@ esac
 
 REQ="$*"
 if [ -z "$REQ" ]; then
+  if [ -t 0 ]; then
+    # `hack` sem argumentos, em TTY: sessão interactiva no MESMO backend
+    # (--cap security), não um modo à parte — a policy do backend fica intacta.
+    source "$(dirname "$(readlink -f "$0")")/_repl.sh"
+    printf '\033[33m⚠ hack\033[0m — só em sistemas PRÓPRIOS/AUTORIZADOS, labs, CTFs, sandboxes. Policy do backend intacta.\n' >&2
+    luna_repl "Cyber/Security (autorizado) · perfil: hack · execução: activa" "hack" \
+      "${AGENT_FLAG[@]}" "${TEAM_FLAG[@]}" --cap security
+    exit $?
+  fi
   echo "uso: hack \"<pedido de segurança autorizado>\"  |  hack --agent \"...\"  |  hack --team \"...\"  |  hack --single \"...\""
   echo "     hack --background \"...\"  |  hack job submit|list|show|logs|cancel <id>"
   echo "     hack doctor"

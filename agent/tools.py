@@ -297,6 +297,19 @@ def _dir_confinado(ctx: ToolContext, p: Path) -> int:
     return fd
 
 
+def _alvo_fora_do_workspace(tok: str, base: Path) -> bool:
+    """Verdadeiro se `tok` for um caminho absoluto que resolve para fora de
+    `base`. Usado pelo guard de escrita do `run` (secção 9, 2026-09-30)."""
+    t = tok.strip('"\'')
+    if not os.path.isabs(t):
+        return False
+    try:
+        p = Path(t).resolve()
+    except OSError:
+        return False
+    return base != p and base not in p.parents
+
+
 def _mkdir_confinado(ctx: ToolContext, p: Path) -> None:
     """Cria os parents de `p` componente a componente a partir do fd do
     workspace, sem seguir symlinks: `mkdir(parents=True)` pelo nome criava
@@ -456,6 +469,27 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
             return False, "", (f"{tok}: caminho relativo fora do workspace; o run está "
                                 f"confinado a {ctx.working_directory}; ler fora do projecto "
                                 f"não é permitido (usa um caminho dentro do workspace)")
+    # Guard de confinamento — parte 2 (POLICY GAP confirmado 2026-09-30):
+    # classify_command já marca escrita para fora do workspace como DESTRUCTIVE,
+    # mas isso só pede confirmação humana — --yes salta-a e o comando escrevia
+    # fora na mesma (`run("echo x > /tmp/f")` com --yes criava /tmp/f sem
+    # barreira nenhuma). read_file/write_file/delete nunca dependem de
+    # confirmação para o confinamento; --yes remove confirmação humana, nunca
+    # fronteira de confinamento. Só o ALVO da escrita é validado — ler por
+    # caminho absoluto continua permitido de propósito (guard acima).
+    for m in re.finditer(r'>{1,2}\s*(?!&\d\b|/dev/(?:null|stdout|stderr)\b)([^\s;&|<>]+)', cmd):
+        alvo = m.group(1)
+        if _alvo_fora_do_workspace(alvo, base):
+            return False, "", (f"{alvo}: escrita fora do workspace; o run está confinado a "
+                                f"{ctx.working_directory} mesmo com --yes")
+    for seg in re.split(r'[;&|]', cmd):
+        if re.search(r'\btee\b', seg):
+            for tok in re.split(r'\btee\b', seg, maxsplit=1)[1].split():
+                if tok.startswith('-') or tok in ("/dev/null", "/dev/stdout", "/dev/stderr"):
+                    continue
+                if _alvo_fora_do_workspace(tok, base):
+                    return False, "", (f"{tok}: escrita fora do workspace; o run está confinado "
+                                        f"a {ctx.working_directory} mesmo com --yes")
     # Closeout final: o PDEATHSIG não passa aos netos. Com `cmd &` o passo
     # esperava pelo timeout e, depois de dado como FAILED, o processo em
     # background continuava a produzir efeito; `nohup cmd >/dev/null &`

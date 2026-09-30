@@ -4,4 +4,14 @@
 # O routing determinístico vive no backend (agent/routing.py); a shell só despacha.
 export AI_STATE="${AI_STATE:-$HOME/ai/state}"
 export PYTHONPATH="$HOME/ai:${PYTHONPATH:-}"
+
+# `ai` sem argumentos, em TTY: sessão interactiva no MESMO backend (não um
+# chat à parte) — cada linha corre routing/broker/policy/tools/verificação
+# exactamente como `ai "<pedido>"`. Sem TTY (pipe/script), mantém o
+# comportamento antigo: agent.cli imprime help e sai 2.
+if [ $# -eq 0 ] && [ -t 0 ]; then
+  source "$(dirname "$(readlink -f "$0")")/_repl.sh"
+  luna_repl "General · perfil: general · execução: activa" "general"
+  exit $?
+fi
 exec python3 -m agent.cli "$@"

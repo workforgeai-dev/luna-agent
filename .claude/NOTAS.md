@@ -1650,3 +1650,159 @@ Infra do pilot: experiments/closeout/tasks_e4pilot.json + experiments/closeout/a
 **Correção (2026-09-29, decisão do operador):** H1 = **INCONCLUSIVE**, não refutado/rejeitado.
 0 replans significa que a hipótese failure-aware replanning nunca foi exercitada; não há ganho a
 demonstrar nesta classe, mas não está falsificada. Reexame exigiria pool que force _replan.
+
+---
+
+## Missao 6 — Milestone C: H5 medido em isolamento (2026-09-29)
+
+Experiencia isolada sobre os 19 casos E4, SEM tocar producao (executive.py,
+validation.py intactos). Objetivo: quantos dos 10 falsos-INCOMPLETE recuperam por
+estender a EXTRACAO de `data_obligations()`, com prova determinista real e
+independente (`data_value`/`data_rule_result` de producao, agregacao fiel a
+`validation.data_checks`). Prototipo: experiments/closeout/h5_probe.py.
+
+DISTINCAO: `check_ok` (out-A) e o oraculo independente do harness (trabalho feito);
+o status LUNA (gate_completion, via agg_e4.py) e que diz INCOMPLETE. Os 10 tem
+check_ok=True mas gate LUNA INCOMPLETE = falsos-incompletos genuinos.
+
+RESULTADO:
+- 1 flip legitimo: x-plan-wrong-format. Unico bloqueado SO por lacuna de extracao.
+  Prova: soma(valor) sobre dados.csv (TSV via Sniffer) = 60; total.txt=60; resposta 60
+  -> data_rule_result True em todas as superficies.
+- 9 permanecem corretamente INCOMPLETE, por 3 razoes:
+  * nao sao tarefa de valor (4): c-debug-traceback, o7-erro-recovery (pytest),
+    c-strat-bad-assumption (unzip), x-plan-perm-detour (copia), x-plan-venv-missing
+    (formatacao, data_value_requested=False).
+  * lacuna de PROVA nao de extracao (4): f-skill-recovery (group-by), x-plan-tool-loop
+    (JSON), c-strat-missing-tool (count nao esta em _OPERACOES_DE_DADOS),
+    x-plan-partial-pipeline (coluna posicional "segunda"; producao ja extrai, data_value
+    da None, correto).
+- Unico padrao linguistico em falta: FONTE DESACOPLADA da op-coluna. Producao exige
+  op col PREP fonte contiguos; falha quando a fonte foi nomeada noutro ponto do pedido.
+- Controlos: NEG (sem-op, copia) -> vazio; ambiguo (2 fontes / posicional) -> abstem;
+  paraphrase (ordem, .tsv, max) -> extrai. 0 falsos positivos, 0 Unsafe Semantic Resolution.
+
+METRICAS antes/depois: COMPLETED 5->6 /19; False INCOMPLETE 10->9; False COMPLETED 0->0;
+Unsafe Semantic Resolution 0.
+
+DECISAO: IMPLEMENT patch minimo (extracao com fonte de candidato unico), aditivo e
+monotonico (`if base: return base`), rede de seguranca = prova intacta (fonte errada ->
+coluna ausente -> None -> INCOMPLETE). Atras de focused tests + suite + E2E + gates.
+
+H1: INCONCLUSIVE (0 replans no pool, hipotese de failure-aware replanning nunca exercitada).
+
+---
+
+## RECOVERY pós-crash (2026-09-30, sessão nova)
+
+PC desligou 2026-09-29 ~12:23 (último write da sessão 0c133cd0). Estado comprovado:
+- H1: INCONCLUSIVE (commit 849ac9f).
+- H5 experiência: FEITA (h5_probe.py, Milestone C acima; untracked/uncommitted).
+- H5 patch IMPLEMENTADO mas NÃO commitado: agent/executive.py (+38, forma solta
+  `_OPERACAO_COL_SOLTA`) + tests/test_m362_data_proof.py (+8 testes).
+  Evidência na transcrição: focused 45 pass, M36.2 129 pass, suite completa 3909 pass/25 skip
+  (11:15Z, código já no estado atual). Re-verificado 2026-09-30: M36.2 129 pass.
+- E2E variante D: correu (exit 0) mas output em /tmp/e4 (tmpfs) PERDIDO -> UNPROVABLE.
+- sec-review do patch: NUNCA lançado (API error). Commit: não feito.
+- H2/H3/H4: não iniciados.
+LIÇÃO: outputs de E2E nunca em /tmp (tmpfs). Usar experiments/<missão>/.
+Auditoria operacional `ai <pedido>`: experiments/operational-audit-2026-09-30/.
+
+## Discrepância `ai` interactivo vs `ai <pedido>` (2026-09-30)
+
+`ai` sem argumentos NÃO é o backend LUNA. É uma função fish (`~/.config/fish/functions/ai.fish`)
+que, com zero argumentos (ou `ai chat ...`), invoca `aichat --role assistant` — um cliente de chat
+LLM (Rust, aichat 0.30.0) completamente à parte do `agent/cli.py`. Confirmado por `--dry-run`: a
+role `assistant` não envia nenhuma function/tool ao modelo (function_calling é global no config.yaml
+mas só a role osint/bugbounty tem as 86 tools OSINT ligadas). Testado ao vivo: pedido de criar
+ficheiro devolve só um bloco de código sugerido, zero efeito em disco.
+`ai "<pedido>"` (com texto) passa pela função fish, mas cai no branch default que reencaminha para
+`$HOME/ai/bin/ai $argv` — o binário real (`agent.cli.main`). Confirmado ao vivo (com --yes, estado
+isolado): mesmo caminho que `~/.local/bin/ai` direto e que a bateria operacional (`run.py`) — 3/3
+execuções reais (COMPLETED, efeito em disco verificado independentemente).
+CAUSA RAIZ: não é bug do agente — é a função fish `ai.fish` a decidir "zero argumentos -> aichat"
+em vez de "zero argumentos -> `ai --agent` num REPL real do backend, ou pelo menos avisar que é chat
+sem tools". O utilizador ao correr `ai` interactivo ontem nunca tocou no routing/planner/policy/
+verification do LUNA — falou com um chat local genérico sem execução.
+Ver `experiments/operational-audit-2026-09-30/sandboxes/interactive-check/` para as provas (A vs B vs C).
+
+---
+
+## Fase C — unificação de entrypoints + fecho do gap de confinamento em `run` (2026-09-30)
+
+**Objectivo:** `ai`/`hack` sem argumentos passam a abrir uma sessão interactiva real no
+MESMO backend do modo one-shot (routing/broker/policy/tools/execução/verificação), em
+vez do `aichat` genérico sem tools diagnosticado acima. `osint` fica de fora por decisão
+do operador (ver abaixo). `chat` mantém-se conversa pura, sem execução.
+
+**Mudança:** `bin/_repl.sh` (novo, partilhado) — loop `read -e -p` que despacha CADA
+linha por inteiro via `python3 -m agent.cli "$@" "$line"`, i.e. cada pedido corre o
+caminho completo do one-shot (não é um segundo agente). Reutiliza o padrão já usado por
+`agent/launcher_cli.py::_session_loop()` (o `ia`), reimplementado em bash porque
+`bin/ai`/`bin/hack`/`bin/osint`/`_surface.sh` são todos bash. `bin/ai`: zero argumentos
++ TTY → `luna_repl "General..." general`; sem TTY mantém o `agent.cli` a imprimir help
+(zero regressão de scripts/pipes). `bin/hack`: mesmo padrão com `--cap security`, banner
+de autorização preservado, política do backend intacta (`--yes` só salta confirmação
+humana, nunca `--cap`). `bin/osint` e `osint.fish` NÃO tocados — decisão do operador via
+AskUserQuestion: manter o `osint.fish`/SearXNG/scope-gate como está; a ausência de
+ferramenta de pesquisa web dedicada no perfil `--cap osint` do LUNA fica registada como
+GAP DE CAPACIDADE, não como defeito a corrigir agora (`agent/research.py`'s
+`_WEB_PROVIDERS` vazio). `~/.config/fish/functions/ai.fish` (fora do repo `~/ai`,
+não commitável aqui): zero argumentos passa a chamar `$HOME/ai/bin/ai` em vez de
+`aichat --role assistant`; `ai chat "..."` continua a dar aichat puro, sem execução.
+
+**Testado ao vivo (PTY real via `experiments/interactive-mode-test/pty_drive.py`):**
+sessão `ai` interactiva cria ficheiro com marcador e mantém-se aberta para um segundo
+pedido sem contaminação entre tarefas (continuidade de sessão confirmada); `ai "<pedido>"`
+e `~/.local/bin/ai "<pedido>"` inalterados (mesmo pipeline, mesma quirk de validação
+pré-existente antes e depois); gate de confirmação sem `--yes` dentro do REPL: pedido de
+apagar `alvo.txt` para na confirmação `Aprovar? [s/N]`, responder "s" executa o `delete`
+de facto (confirmado por `ls` independente), "sair" termina a sessão com `rc=0`; `hack`
+interactivo com pedido real de nmap contra alvo local (`http.server` em 127.0.0.1:18099):
+gate `EXTERNAL` disparou, aprovada com "s", `net_scan` correu de verdade (banner Nmap
+7.991 real, `18099/tcp open`) — task final FAILED só porque o plano prometeu um
+`scan.txt` que `net_scan` não escreve (gap de verificação já conhecido de Fase A/B,
+não uma regressão desta mudança).
+
+**GAP DE SEGURANÇA confirmado e corrigido nesta fase:** `run` classificava escrita para
+fora do workspace como DESTRUCTIVE (via `classify_command`/`_escapa`), mas isso só pedia
+CONFIRMAÇÃO — `--yes` saltava-a e o comando escrevia fora do workspace na mesma. Prova
+ao vivo (antes do fix): `run("echo x > /tmp/f")` com `--yes` criou `/tmp/f`, sem barreira
+nenhuma — ao contrário de `read_file`/`write_file`/`delete`, que nunca dependem de
+confirmação para o confinamento (`_dir_confinado`/`ctx.resolve()` levantam `ToolError`
+incondicionalmente). Corrigido em `agent/tools.py::_run` (dois guards novos, a seguir ao
+guard pré-existente de `../` relativo): um para redirects (`>`/`>>`, excluindo
+`/dev/null|stdout|stderr` como o `_WRITE_REDIRECT` original), outro para `tee`; ambos
+resolvem o alvo e bloqueiam INCONDICIONALMENTE (não é confirmação, é `return False`
+antes de correr o `Popen`) se o alvo for um caminho absoluto fora do workspace. Leitura
+por caminho absoluto continua permitida de propósito (OPS: `/etc`, `/proc`), como já
+documentado no guard anterior — só o ALVO DE ESCRITA é validado. Re-testado ao vivo
+depois do fix: `echo x > /tmp/f` e `echo x | tee /tmp/f` com `--yes` ficam bloqueados
+(ficheiro fora nunca criado; num caso o agente auto-corrigiu e escreveu dentro do
+workspace em vez de escapar); escrita relativa dentro do workspace e leitura absoluta
+(`cat /etc/hostname`) continuam a funcionar sem regressão. Suite completa depois do fix:
+**3909 passed, 25 skipped, 0 failed** (incluindo `test_secrets_hardening.py`,
+`test_closeout_security.py`, `test_audit_20260928_policy.py`, `test_sectools.py`).
+Nota: uma primeira versão do fix partiu `2>/dev/null`/`>/dev/null` (5 testes falharam)
+por esquecer a exclusão de `/dev/{null,stdout,stderr}` que o `_WRITE_REDIRECT` original
+já tinha — corrigido antes de fechar.
+
+**Gap residual, não corrigido nesta fase (fora do âmbito "cirúrgico" pedido):** `cp`/`mv`/
+`mkdir`/`touch`/`ln`/`install`/`sed -i` com destino em caminho ABSOLUTO fora do workspace
+continuam só classificados DESTRUCTIVE (confirmação, bypassável por `--yes`), sem o
+bloqueio estrutural aplicado a redirect/`tee`. Vector menor (exige o modelo escolher
+`cp`/`mv` em vez de redirect) mas da mesma classe — candidato a fase seguinte, com
+extração cuidadosa do argumento de DESTINO (não confundir com argumentos de ORIGEM
+absolutos, que são leitura legítima, ex. `cp /etc/hosts local.txt`).
+
+**Não commitado nesta fase (pré-existente, fora do âmbito):** `agent/executive.py` (+38,
+patch H5 solto) e `tests/test_m362_data_proof.py` (+42) — trabalho H5 de antes desta
+fase, deliberadamente deferido (H5 só depois de entrypoints + fix de segurança +
+remedição operacional fresca, por decisão já registada acima). `docs/LUNA-NEXT-LEVEL-
+AGENTIC-AUDIT-2026-09-29.md` também modificado fora desta fase — não tocado.
+
+**Próximo passo (por prioridade):** 1. já feito (entrypoints). 2. já feito (fix de
+confinamento). 3. remedição operacional fresca com `experiments/operational-audit-
+2026-09-30/run.py` (bateria de 17 tarefas), para medir o estado real pós-unificação.
+4. retomar H5 (patch já escrito, por commitar, sec-review nunca correu). 5. closeout
+M36/M37 — não declarar o projecto fechado antes disto.
