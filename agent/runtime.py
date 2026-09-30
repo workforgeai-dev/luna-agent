@@ -763,7 +763,13 @@ class AgentRuntime:
         self._knowledge = ctx["knowledge_block"]
         self._decompose(task, log)
         log.emit("task.planned", steps=task.plan)
-        self.progress("planned", plan=task.plan)
+        # X2: a complexidade REAL já decidida (assess_complexity, guardada em
+        # task.context['planning']) acompanha o plano para a camada de
+        # apresentação adaptar o briefing. Sinal já existente — nunca um segundo
+        # cálculo nem uma decisão nova aqui; só observabilidade para a UI.
+        _cx = (task.context.get("planning") or {}).get("complexity", "") \
+            if isinstance(task.context, dict) else ""
+        self.progress("planned", plan=task.plan, complexity=_cx)
         self.store.save(task)
 
     def _decompose(self, task: Task, log: EventLog) -> None:

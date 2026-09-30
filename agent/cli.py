@@ -65,6 +65,37 @@ _TEAM_ROUND_LABEL = {"planning": "Planning", "specialists": "Specialist analysis
                      "verification": "Verification", "synthesis": "Synthesis"}
 
 
+def _x2_briefing(plan, complexity: str) -> None:
+    """X2 — Briefing por Complexidade. Adapta ao nível de complexidade REAL da
+    task (agent/adaptive_planner.py::assess_complexity, já decidido e guardado
+    em task.context['planning']) a quantidade de informação mostrada antes da
+    execução dos passos. É APRESENTAÇÃO, não autoridade: não pede confirmação,
+    não lê input, não bloqueia e nunca substitui a PolicyEngine. O plano é o
+    plano REAL que vai executar (task.plan), nunca um plano paralelo gerado só
+    para UX. Complexidade e risco são coisas diferentes: uma task COMPLEX não
+    pára à espera de um sim/não, continua automaticamente.
+        LIGHT    -> execução directa, sem briefing
+        MODERATE -> uma linha de contexto curta, sem despejar o plano completo
+        COMPLEX  -> preview operacional do plano; a execução continua a seguir
+    Complexidade desconhecida (paths sem planning/retoma) mantém o preview
+    completo de sempre, para nunca esconder informação por omissão."""
+    steps = list(plan or [])
+    if complexity == "LIGHT":
+        return                                    # execução directa, sem ruído
+    if complexity == "MODERATE":
+        if steps:
+            resumo = "; ".join(s.rstrip(".") for s in steps[:2])
+            print(DIM(f"Tarefa moderada: {resumo}."))
+            print()
+        return
+    if complexity == "COMPLEX":
+        print(BOLD("Tarefa complexa."))
+    print(BOLD("Plano:"))
+    for i, s in enumerate(steps, 1):
+        print(f"  {i}. {s}")
+    print()
+
+
 def _make_progress(verbose: bool, verbose_team: bool = False):
     def progress(event: str, **f):
         if event == "team_assembled":
@@ -80,10 +111,7 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
         elif event == "planning":
             print(DIM("A planear..."))
         elif event == "planned":
-            print(BOLD("Plano:"))
-            for i, s in enumerate(f.get("plan", []), 1):
-                print(f"  {i}. {s}")
-            print()
+            _x2_briefing(f.get("plan", []), f.get("complexity", ""))
         elif event == "rag":
             if verbose:
                 m = f.get("meta", {})
