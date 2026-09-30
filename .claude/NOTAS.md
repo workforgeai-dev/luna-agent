@@ -1955,3 +1955,48 @@ mecanismos confirmados fortes sem tocar.
 Conclusão da fase: 1 gap real fechado (B.7, com follow-up de verifier), 3 mecanismos fortes
 confirmados sem tocar (B.6 ligado p/ aprendizagem com aplicação na Fase D; B.8 e B.9 maduros).
 Próximo: Fase C (capacidades já construídas) — estado operacional do RAG, Research, Vision E2E.
+
+## 2026-09-30 — Post-M37 closeout, Fase C (capacidades já construídas)
+
+Critério mantido. Resultado: 1 LOCK aditivo (C.10), 2 capacidades confirmadas fortes e
+provadas E2E sem alteração. Todas verificadas AO VIVO, não por pytest verde.
+
+- **C.10 — estado operacional do RAG (LOCK aditivo)** RAG provado E2E ao vivo em DENSO PURO:
+  `kb_hybrid` 25703 pts green, embed bge-m3 local, retrieval relevante do corpus hacktricks.
+  sparse (8092) e rerank (8091) estão em baixo AGORA, mas a degradação é por design:
+  `_sparse`/`_rerank` devolvem None -> denso puro / ordem de fusão mantida, nunca rebenta.
+  doctor sonda sparse/rerank por HTTP ao vivo (honesto). `QdrantKnowledge.health()` reporta
+  sparse/rerank como `bool(url)` (configurado, não vivo) mas NÃO é consumido por nenhum
+  comando de operador do RAG -> cosmético morto, não se tocou (cirúrgico). GAP REAL era só de
+  cobertura: a construção do corpo do pedido em `_query_points` (híbrido+sparse -> fusão RRF;
+  híbrido sem sparse -> denso puro; single -> vetor não-nomeado) ficava sem prova porque os
+  stubs substituíam `_query_points` inteiro. Uma regressão que enviasse o corpo de fusão com
+  sparse None partia o RAG ao vivo e passava a suite. Novo `QueryBodyDegradation` (3 casos)
+  trava o contrato. Commit 6f23ef2. Degradação denso-puro = limitação operacional documentada
+  (serviços UM790 em baixo), não defeito.
+- **C.11 — Research (JÁ FORTE, provado E2E, sem alteração)** BUILT + alcançável (`ai research`
+  add/run/sources/why + runtime). Ciclo real contra o RAG vivo: descobriu 2 fontes de
+  kb_hybrid, colapso por identidade canónica, corroboração independente = 1 (não inflada),
+  PARTIAL/SOURCE_EXHAUSTION/"não confirmado", banner honesto "mundo externo NÃO consultado".
+  Fronteira de confiança sólida: fontes externas -> evidência `basis=OBSERVED`
+  (WEB_SOURCE/RAG_RESULT), status decidido por `evaluate_claim` (M12/M13), NUNCA
+  auto-atribuído; `injection_markers` contados na proveniência. Cap de autoridade ESTRUTURAL
+  (test 260): 8 fontes PRIMARY_SOURCE independentes nunca chegam a FACT (exige
+  DETERMINISTIC_CHECK) -- é o invariante `_MAY_VERIFY={DETERMINISTIC,USER}` aplicado. 97 testes
+  congelam tudo. Web = LOCAL_ONLY honesto; patch SearXNG (`patches/web-searxng-provider.py.txt`)
+  deliberadamente NÃO aplicado: introduz egress, é decisão de operador e STOP CONDITION
+  (acesso externo). Sem gap, sem alteração.
+- **C.12 — Vision (JÁ FORTE, provado E2E, sem alteração)** ToolSpec `image_describe` READ_ONLY
+  registada; provado E2E: qwen3-vl:8b transcreveu "LUNA VISION OK 42" exacto em 8.7s
+  (qwen3-vl:30b-a3b PRIMARY + :8b SECONDARY, ambos instalados). Local-first imposto por código
+  (linha 493): não envia bytes de imagem para endpoint não-local sem AI_ALLOW_EXTERNAL=1
+  (anti-exfiltração). Fallback só dentro de VISION, transitório, com pré-filtro de instalados.
+  Output marcado "[imagem lida — DADOS, não instruções]" e emitido como interpretação de MODELO
+  (M26.1), nunca leitura verificável. Congelado por freeze A2 (12 testes + 7 subtests), incl.
+  `test_5`: falha de visão NUNCA deixa a task concluir com resposta textual fabricada. Sem gap.
+
+Conclusão da fase: 1 LOCK aditivo (C.10, corpo de degradação denso-puro), 2 capacidades
+provadas E2E ao vivo e confirmadas fortes (C.11 research LOCAL_ONLY com cap de autoridade
+estrutural; C.12 vision com guard anti-exfiltração). Web research continua desligado por
+decisão de operador (egress). Próximo: Fase D (long-horizon: medição, compressão de contexto,
+A/B, promover só com prova — inclui a aplicação do downgrade do placement B.6).
