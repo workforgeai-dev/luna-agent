@@ -285,5 +285,57 @@ class TestQdrantIntegration(unittest.TestCase):
         self.assertNotIn("SQLite", texts)
 
 
+class QueryBodyDegradation(unittest.TestCase):
+    """Congela a construção do corpo do pedido Qdrant em `_query_points`. É o
+    contrato da degradação que LUNA vive AGORA: `kb_hybrid` configurado como
+    híbrido mas o serviço sparse (8092) em baixo -> `_sparse` devolve None ->
+    tem de sair um corpo DENSO PURO (`using: dense`), nunca o corpo de fusão
+    RRF com prefetch (que exige o vetor sparse e falharia ao vivo). Os stubs
+    dos outros testes substituem `_query_points` inteiro, por isso este ramo
+    ficava sem prova: uma regressão que enviasse o corpo de fusão com sparse
+    None partia o RAG ao vivo e passava a suite."""
+
+    def _captura_body(self, *, vector_mode, sparse):
+        import agent.knowledge as K
+        capturado = {}
+
+        def fake_post(url, body, timeout, retries=1):
+            capturado["url"] = url
+            capturado["body"] = body
+            return {"result": {"points": []}}
+
+        orig = K._post
+        K._post = fake_post
+        try:
+            kb = QdrantKnowledge(qdrant_url="http://x", collection="c",
+                                 embed_endpoint="http://x", embed_model="m",
+                                 vector_mode=vector_mode)
+            kb._query_points([0.1] * 4, sparse, None, 24)
+        finally:
+            K._post = orig
+        return capturado["body"]
+
+    def test_hibrido_com_sparse_usa_fusao_rrf(self):
+        body = self._captura_body(vector_mode="hybrid",
+                                  sparse={"indices": [1], "values": [0.5]})
+        self.assertIn("prefetch", body)
+        usados = {p["using"] for p in body["prefetch"]}
+        self.assertEqual(usados, {"dense", "sparse"})
+        self.assertEqual(body["query"], {"fusion": "rrf"})
+
+    def test_hibrido_sem_sparse_degrada_para_denso_puro(self):
+        # sparse em baixo (_sparse -> None): NUNCA corpo de fusão, só denso.
+        body = self._captura_body(vector_mode="hybrid", sparse=None)
+        self.assertNotIn("prefetch", body)
+        self.assertEqual(body.get("using"), "dense")
+        self.assertEqual(body["query"], [0.1] * 4)
+
+    def test_single_usa_vetor_nao_nomeado(self):
+        body = self._captura_body(vector_mode="single", sparse=None)
+        self.assertNotIn("prefetch", body)
+        self.assertNotIn("using", body)          # colecção de vetor único
+        self.assertEqual(body["query"], [0.1] * 4)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
