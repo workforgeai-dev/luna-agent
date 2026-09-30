@@ -157,6 +157,49 @@ class ClassificacaoDeComandos(unittest.TestCase):
                     self.assertEqual(r.decision, Decision.CONFIRM)
 
 
+class AgenteNaoSeAutoAprova(unittest.TestCase):
+    """M37 blocker 2: aprovar um job é autoridade do OPERADOR humano. O dono a
+    correr `ai job approve <id>` no seu terminal não passa pela policy. Só o
+    AGENTE, ao tentar aprovar-se via `run()` (`ai job approve`, `agent.cli job
+    approve`, ou a flag `AI_JOB_APPROVE=1` que o worker lê como aprovação), cai
+    aqui: CONFIRM human_only — `--yes` não a fabrica, worker sem TTY difere."""
+
+    APROVACAO = (
+        "ai job approve 3",
+        "AI_JOB_APPROVE=1 ai job _run 3",
+        "python -m agent.cli job approve 7",
+        "agent.cli job approve x",
+        "ai   job\tapprove 9",
+        "env AI_JOB_APPROVE=1 python worker.py",
+    )
+    LEGITIMOS = (
+        "echo approve the job when ready",
+        "git approve",
+        "cat notas_job_approve.md",
+        "grep approve jobs.log",
+    )
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.wd = Path(self._tmp.name)
+        self.pe = PolicyEngine()
+
+    def test_auto_aprovacao_e_human_only_em_qualquer_modo(self):
+        for autonomy in (Autonomy.STANDARD, Autonomy.AUTONOMOUS):
+            for cmd in self.APROVACAO:
+                with self.subTest(autonomy=autonomy.name, cmd=cmd):
+                    d = self.pe.decide(TOOLS["run"], {"command": cmd}, autonomy, self.wd)
+                    self.assertEqual(d.decision, Decision.CONFIRM)
+                    self.assertTrue(d.human_only)
+
+    def test_comandos_legitimos_nao_sao_apanhados(self):
+        for cmd in self.LEGITIMOS:
+            with self.subTest(cmd=cmd):
+                d = self.pe.decide(TOOLS["run"], {"command": cmd}, Autonomy.STANDARD, self.wd)
+                self.assertFalse(d.human_only)
+
+
 class AprovacaoSobreArgsCrus(unittest.TestCase):
     """Duas acções que só diferem dentro de um span redigido têm os mesmos
     `safe_args`. `ai job approve` aprova a acção vista, e só essa."""

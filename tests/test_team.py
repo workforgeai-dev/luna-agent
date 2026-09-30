@@ -662,6 +662,28 @@ class TestTeamRounds(unittest.TestCase):
         self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
         self.assertEqual(task.context["team"]["synthesis"], "")   # critic/verifier/synth nunca correram
 
+    def test_confirmacao_do_team_carrega_args_sha_dos_args_crus(self):
+        # M37 blocker 2 (FASE 9): sem args_sha no pending, o worker rejeita SEMPRE
+        # a aprovação (`not pend.get("args_sha")`) — o caminho team não casava. O
+        # pending tem de trazer o hash dos args CRUS, igual ao single-agent.
+        wd = self.td.name
+        cmd = "rm -rf ~/precioso"          # policy -> CONFIRM (destrutivo, fora do ws)
+        actions = {"SPECIALIST": [{"tool": "run", "args": {"command": cmd},
+                                   "thought": "limpa"}]}
+        rt, cfg, _ = make_team_runtime(wd, worker_actions=actions,
+                                       confirm_side_effect=ConfirmationDeferred())
+        task = make_task(wd, request="limpa ficheiros temporários")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+               {"role": "SPECIALIST", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
+        sha = task.pending_confirmation.get("args_sha")
+        self.assertTrue(sha, "pending_confirmation sem args_sha: worker rejeitaria a aprovação")
+        self.assertEqual(sha, AgentRuntime._args_sha({"command": cmd}))
+
     # -- 19: privacy boundary — nunca chain-of-thought em mensagens publicadas -
     def test_private_thought_never_reaches_published_messages(self):
         secret_thought = "PENSAMENTO PRIVADO: tentar X antes de Y por causa de Z"
