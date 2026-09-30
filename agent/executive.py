@@ -1690,6 +1690,21 @@ _TOTAL_POR_GERUNDIO = re.compile(
     r"(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)\s*,?\s+"
     r"(?:somando|summing)\s+(?:(?:a|o|the)\s+)?(?:(?:coluna|campo|column|field)\s+)?"
     r"(?P<col>[^\W\d_][\w\-]*)", re.I)
+# Terceira forma: operação e coluna limpas ("a soma da coluna valor") mas a fonte
+# foi nomeada noutro ponto do pedido ("Lê dados.csv e escreve ... a soma da coluna
+# valor"). Só resolve quando há UMA única fonte csv/tsv candidata (não entregável,
+# não destino, não posição) — candidato único, o mesmo critério de segurança que
+# `data_value` já aplica à coluna. Fonte errada -> coluna ausente -> None, nunca um
+# valor calculado sobre a tabela errada.
+_OPERACAO_COL_SOLTA = re.compile(
+    r"\b(?P<op>" + "|".join(f"(?P<{k}>{v})" for k, v in _OPERACOES_DE_DADOS.items()) + r")\s+"
+    r"(?:(?:d[aeo]s?|a|o|as|os|the|of)\s+)*"
+    r"(?:(?:coluna|campo|column|field)\s+)"
+    r"(?P<col>[^\W\d_][\w\-]*)", re.I)
+_FONTE_TABULAR = re.compile(r"\b(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)", re.I)
+_COLUNA_POSICIONAL = frozenset({
+    "primeira", "segunda", "terceira", "quarta", "quinta", "sexta", "ultima", "última",
+    "first", "second", "third", "fourth", "fifth", "last", "next", "próxima", "proxima"})
 
 
 def data_value_requested(texto: str, *, forced: str = "") -> bool:
@@ -1725,6 +1740,29 @@ def data_obligations(texto: str) -> list[dict]:
             vistos.add(chave)
             out.append({"source": src, "op": op, "column": m.group("col"),
                         "text": m.group(0)})
+    if out:
+        return out
+    # forma solta: fonte desacoplada, resolvida só com candidato único
+    fontes = {m.group("src") for m in _FONTE_TABULAR.finditer(texto)
+              if ".." not in m.group("src").split("/") and m.group("src") not in entregaveis}
+    if len(fontes) != 1:
+        return out
+    src = next(iter(fontes))
+    for m in _OPERACAO_COL_SOLTA.finditer(texto):
+        resto = texto[m.end():]
+        if _FONTE_TABULAR.match(resto.lstrip()[:80]) or re.match(
+                r"\s+(?:em|de|d[aeo]s?|n[aeo]s?|in|of|from)\s", resto):
+            continue    # fonte contígua a seguir: já a teria casado a forma estreita
+        if not _FIM_DE_ORACAO.match(texto, m.end()):
+            continue
+        col = m.group("col")
+        if col.lower() in _COLUNA_POSICIONAL:
+            continue
+        op = next(k for k in _OPERACOES_DE_DADOS if m.group(k))
+        chave = (src, op, col)
+        if chave not in vistos:
+            vistos.add(chave)
+            out.append({"source": src, "op": op, "column": col, "text": m.group(0)})
     return out
 
 

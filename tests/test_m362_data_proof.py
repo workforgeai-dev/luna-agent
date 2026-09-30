@@ -112,6 +112,48 @@ class TestEspecificacao(unittest.TestCase):
         self.assertEqual([], ex.data_obligations("escreve a soma de preco em resultado.csv"))
 
 
+class TestFonteDesacoplada(unittest.TestCase):
+    """Forma solta: op+coluna limpas, fonte nomeada noutro ponto do pedido.
+    Só resolve com candidato único; nunca sobre a tabela errada."""
+    def _spec(self, pedido):
+        return [(o["source"], o["op"], o["column"]) for o in ex.data_obligations(pedido)]
+
+    def test_fonte_antes_da_operacao(self):
+        self.assertEqual(
+            [("dados.csv", "soma", "valor")],
+            self._spec("Le dados.csv e escreve em total.txt a soma da coluna valor."))
+
+    def test_paraphrase_a_partir_de(self):
+        self.assertEqual(
+            [("vendas.csv", "soma", "preco")],
+            self._spec("A partir de vendas.csv, calcula a soma da coluna preco."))
+
+    def test_paraphrase_media_e_max(self):
+        self.assertEqual([("folha.tsv", "media", "nota")],
+                         self._spec("Le folha.tsv e grava em r.txt a media da coluna nota."))
+        self.assertEqual([("stock.csv", "max", "qtd")],
+                         self._spec("Usando stock.csv escreve em m.txt o maximo da coluna qtd."))
+
+    def test_abstem_com_duas_fontes(self):
+        self.assertEqual([], self._spec("Soma a coluna valor. Usa a.csv ou b.csv."))
+
+    def test_abstem_coluna_posicional(self):
+        self.assertEqual([], self._spec("Soma a segunda coluna. A fonte e dados.csv."))
+
+    def test_sem_op_nao_extrai(self):
+        self.assertEqual([], self._spec("Le dados.csv e escreve um resumo em resumo.txt."))
+        self.assertEqual([], self._spec("Copia dados.csv para backup.csv."))
+
+    def test_forma_contigua_continua_a_ganhar(self):
+        # a forma estreita não regride: fonte contígua dá o mesmo resultado
+        self.assertEqual([("itens.csv", "soma", "preco")],
+                         self._spec("Soma a coluna preco de itens.csv."))
+
+    def test_filtro_anula_a_forma_solta(self):
+        self.assertEqual(
+            [], self._spec("Le dados.csv e escreve a soma da coluna valor onde tipo=A."))
+
+
 # ---------------------------------------------------------------------------
 # Cálculo + comparação: tri-estado, sem comparação textual ingénua
 # ---------------------------------------------------------------------------
