@@ -96,7 +96,7 @@ def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
         user += ("\n\nConhecimento recuperado (referência de apoio; pode estar "
                  "desatualizado — os ficheiros do projeto e o pedido do utilizador "
                  f"têm precedência):\n{_FENCE_RULE}{kb[:3000]}")
-    raw = llm.complete(
+    raw = llm.complete_resilient(
         [{"role": "system", "content": PLAN_SYSTEM},
          {"role": "user", "content": user}],
         task=task_type, temperature=0.2)
@@ -142,7 +142,7 @@ def propose_decomposition(llm: LLM, request: str, plan: list[str], context: dict
     task_type = context.get("_task_type", "planning") if isinstance(context, dict) else "planning"
     user = (f"Pedido: {request}\n\nPlano já produzido:\n"
             + "\n".join(f"{i}. {p}" for i, p in enumerate(plan[:12], start=1)))
-    raw = llm.complete(
+    raw = llm.complete_resilient(
         [{"role": "system", "content": DECOMPOSE_SYSTEM},
          {"role": "user", "content": user}],
         task=task_type, temperature=0.1)
@@ -185,7 +185,7 @@ def next_action(llm: LLM, request: str, plan: list[str], registry: dict[str, Too
             f"Ações já executadas:\n{hist_txt}\n\nPróxima ação (JSON):")
     if knowledge:
         user = f"{knowledge}\n\n{user}"
-    raw = llm.complete(
+    raw = llm.complete_resilient(
         [{"role": "system", "content": ACTION_SYSTEM.format(tools=_tools_doc(registry))},
          {"role": "user", "content": user}],
         task=task_type, temperature=0.1)

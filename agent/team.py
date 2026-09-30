@@ -602,7 +602,7 @@ class TeamCoordinator:
 
     def _round_critic(self, task: Task) -> None:
         findings = self._findings_text(task)
-        raw = self.rt.llm.complete(
+        raw = self.rt.llm.complete_resilient(
             [{"role": "system", "content": _CRITIC_SYSTEM},
              {"role": "user", "content": f"Missão: {task.request}\n\nAchados da equipa:\n{findings}"}],
             task="planning", temperature=0.2)
@@ -751,7 +751,7 @@ class TeamCoordinator:
                f"Críticas/avisos:\n{warnings}\n\nConflitos:\n{conflicts_txt}\n\n"
                f"Verificação: {verif.get('verdict', 'PARTIAL')} "
                f"({len(verif.get('checks', []))} check(s))\n\nResposta final:")
-        result = self.rt.llm.complete(
+        result = self.rt.llm.complete_resilient(
             [{"role": "system", "content": _SYNTH_SYSTEM}, {"role": "user", "content": user}],
             task="planning", temperature=0.2)
         team["synthesis"] = result

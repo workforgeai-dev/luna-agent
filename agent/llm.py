@@ -35,6 +35,16 @@ class LLMError(RuntimeError):
         self.status = status
 
 
+# Slot de task -> capability do catálogo, para a cadeia de fallback LOCAL de
+# complete_resilient(). Um slot sem capability conhecida não tem cadeia (só o
+# modelo configurado): um task-type novo mantém EXACTAMENTE o comportamento de
+# complete(), sem fallback implícito.
+_TASK_CAPABILITY = {
+    "planning": "GENERAL", "general": "GENERAL", "heavy": "GENERAL",
+    "coding": "CODING", "security": "SECURITY", "vision": "VISION",
+}
+
+
 class LLM:
     def __init__(self, config: AgentConfig):
         self.config = config
@@ -46,9 +56,15 @@ class LLM:
         # NUNCA prompts, respostas, mensagens ou segredos — a fronteira de dados
         # do EventLog mantém-se (mesma disciplina de skill.outcome/planning.outcome).
         self._telemetry: list[dict] = []
+        # Trocas de modelo feitas por complete_resilient() nesta task (falha
+        # transitória do modelo escolhido -> próximo LOCAL da mesma capability).
+        # Só metadados (task, from, to); torna o fallback VISÍVEL na telemetria,
+        # nunca silencioso — mesma disciplina do fallback de VISION.
+        self._fallbacks: list[dict] = []
 
     def reset_telemetry(self) -> None:
         self._telemetry = []
+        self._fallbacks = []
 
     def _record(self, task: str, model: str, t0: float, *, ok: bool,
                 usage: Optional[dict]) -> None:
@@ -79,6 +95,7 @@ class LLM:
             "completion_tokens": _sum("completion_tokens"),
             "total_tokens": _sum("total_tokens"),
             "by_model": by_model,
+            "fallbacks": len(self._fallbacks),
         }
 
     def set_model_overrides(self, overrides: dict[str, str]) -> None:
@@ -172,3 +189,52 @@ class LLM:
         content = _re.sub(r"<think>.*?</think>", "", content, flags=_re.S)
         content = _re.sub(r"<think>.*\Z", "", content, flags=_re.S)
         return content
+
+    def _fallback_chain(self, task: str) -> list[str]:
+        """Modelos LOCAIS da MESMA capability, o configurado à cabeça. Cadeia de
+        um só elemento (= sem fallback) quando o slot não mapeia capability
+        conhecida, para preservar o comportamento de complete()."""
+        head = self.model_for(task)
+        cap = _TASK_CAPABILITY.get(task)
+        if not cap:
+            return [head]
+        from .catalog import ModelCatalog, _norm
+        resto = [n for n in ModelCatalog().names_for(cap) if _norm(n) != _norm(head)]
+        return [head, *resto]
+
+    def complete_resilient(self, messages: list[dict], task: str = "general",
+                           **kw) -> str:
+        """Como complete(), mas cai para o próximo modelo LOCAL da MESMA
+        capability quando o escolhido falha de forma TRANSITÓRIA (missing/
+        server/timeout: modelo não carregado, 5xx a subir para VRAM, timeout
+        de leitura). Endpoint em baixo (unreachable), pedido recusado (rejected)
+        ou resposta inválida falham já — não há por que trocar, e mascará-los
+        esconderia o problema real. Mesmo princípio do fallback de VISION
+        (mediatools._read_image), aqui para o caminho planner/executor; nunca
+        sai da capability nem da máquina local. A troca fica registada em
+        self._fallbacks (telemetria), nunca silenciosa.
+
+        A selecção do modelo passa por self._overrides[task] (o mesmo canal que
+        o runtime já usa), por isso complete() é chamado com a assinatura
+        habitual — os stubs de teste que substituem `.complete` continuam a
+        funcionar sem alteração."""
+        cadeia = self._fallback_chain(task)
+        tinha_override = task in self._overrides
+        override_guardado = self._overrides.get(task)
+        try:
+            for model in cadeia:
+                self._overrides[task] = model
+                try:
+                    out = self.complete(messages, task=task, **kw)
+                except LLMError as e:
+                    if e.kind in ("missing", "server", "timeout") and model != cadeia[-1]:
+                        continue
+                    raise
+                if model != cadeia[0]:
+                    self._fallbacks.append({"task": task, "from": cadeia[0], "to": model})
+                return out
+        finally:
+            if tinha_override:
+                self._overrides[task] = override_guardado
+            else:
+                self._overrides.pop(task, None)

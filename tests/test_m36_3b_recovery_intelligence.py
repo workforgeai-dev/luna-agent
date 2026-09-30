@@ -371,6 +371,9 @@ class TestParseErrorContract(unittest.TestCase):
             def complete(self, messages, task="planning", temperature=0.1, **kw):
                 return "não sei fazer isso, desculpa"
 
+            def complete_resilient(self, messages, task="general", **kw):
+                return self.complete(messages, task=task, **kw)
+
         a = planner_mod.next_action(_LLM(), "pedido", ["passo"], {}, [])
         self.assertNotIn("done", a)
         self.assertIn(PARSE_ERROR_KEY, a)
