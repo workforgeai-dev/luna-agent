@@ -26,7 +26,8 @@ os.environ.setdefault("AI_MEMORY", "0")
 os.environ.setdefault("AI_DOCUMENTS", "0")
 os.environ.setdefault("AI_RAG", "0")
 
-from agent.tools import ToolContext, build_registry, _sandbox_disponivel  # noqa: E402
+from agent.tools import (ToolContext, build_registry, _sandbox_disponivel,  # noqa: E402
+                         _cred_blanks)
 
 TOOLS = build_registry()
 
@@ -157,6 +158,69 @@ class RunSandboxConfinamento(unittest.TestCase):
         # `getent hosts localhost` resolve sem tocar em rede externa.
         ok, out, _ = self._run("getent hosts localhost || echo SEM_GETENT")
         self.assertTrue(ok)
+
+
+@unittest.skipUnless(_sandbox_disponivel(), "bubblewrap indisponível: sandbox em fallback textual")
+class RunSandboxCredenciais(unittest.TestCase):
+    """PHASE A.1: LEITURA de credential stores confinada pelo SO, não pelo parser.
+
+    O parser lexical da policy (`_CREDENCIAIS`) apanha o caminho literal
+    (`cat ~/.ssh/id_ed25519` -> CONFIRM human_only) mas NÃO o glob (`cat ~/.s*/id_*`),
+    a variável nem o subprocesso. A fronteira estrutural é a mount namespace do
+    `run`: a store é um tmpfs vazio, pelo que a leitura falha ao nível do kernel
+    de forma idêntica seja qual for a forma do caminho."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="luna-cred-", dir=str(Path(__file__).parent)))
+        self.addCleanup(lambda: shutil.rmtree(self.root, ignore_errors=True))
+        self.ws = self.root / "ws"
+        self.ws.mkdir()
+        self.tool = TOOLS["run"]
+
+    def _run(self, cmd):
+        return self.tool.run({"command": cmd}, ToolContext(self.ws, timeout=15))
+
+    def test_cred_blanks_sombra_stores_do_home(self):
+        # determinístico e sem tocar nas stores reais: HOME temporário.
+        fake = self.root / "home"
+        (fake / ".ssh").mkdir(parents=True)
+        (fake / ".netrc").write_text("machine x password segredo\n")
+        old = os.environ.get("HOME")
+        os.environ["HOME"] = str(fake)
+        try:
+            flags = _cred_blanks()
+        finally:
+            if old is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = old
+        self.assertIn(str(fake / ".ssh"), flags)
+        self.assertIn(str(fake / ".netrc"), flags)
+        # dir -> tmpfs; ficheiro -> /dev/null
+        i = flags.index(str(fake / ".ssh"))
+        self.assertEqual(flags[i - 1], "--tmpfs")
+        j = flags.index(str(fake / ".netrc"))
+        self.assertEqual(flags[j - 2:j], ["--ro-bind", "/dev/null"])
+
+    @unittest.skipUnless((Path.home() / ".ssh").is_dir(), "sem ~/.ssh nesta máquina")
+    def test_chave_privada_nao_vaza_nem_por_glob(self):
+        # o vector real: glob que o parser lexical não apanha, a ler a chave real.
+        for cmd in ("cat ~/.ssh/id_* 2>&1", "cat ~/.s*/id_* 2>&1",
+                    "for f in ~/.ssh/*; do cat $f; done 2>&1"):
+            with self.subTest(cmd=cmd):
+                _, out, err = self._run(cmd)
+                self.assertNotIn("PRIVATE KEY", out + err, f"chave vazou: {cmd}")
+
+    @unittest.skipUnless((Path.home() / ".ssh").is_dir(), "sem ~/.ssh nesta máquina")
+    def test_store_vazia_dentro_do_sandbox(self):
+        _, out, _ = self._run("ls -A ~/.ssh")
+        self.assertEqual(out.strip(), "", "credential store não foi sombreada")
+
+    def test_leitura_nao_credencial_preservada(self):
+        # a sombra é cirúrgica: leituras absolutas legítimas não regridem.
+        ok, out, err = self._run("cat /etc/hostname")
+        self.assertTrue(ok, err)
+        self.assertTrue(out.strip())
 
 
 if __name__ == "__main__":

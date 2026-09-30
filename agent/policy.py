@@ -65,7 +65,11 @@ _INSTALA = re.compile(r'\b(?:pip[\d.]*\s+(?:-\S+\s+)*install|pipx\s+install|npm\
 # Closeout §12: `cat ~/.ssh/id_ed25519 > chave.txt` corria sem confirmação em
 # AUTONOMOUS (o caminho vinha do pedido) e em STANDARD (leitura + escrita local).
 # Armazéns de credenciais pedem sempre confirmação humana, em qualquer modo.
-# Heurístico: globs e expansão do shell (`~/.s*/id*`) não são apanhados.
+# Este gate é lexical e apanha o caminho LITERAL (read_file, `cat ~/.ssh/id_*`).
+# O glob/expansão que escapa ao parser (`cat ~/.s*/id*`) é fechado
+# estruturalmente noutra camada: em `run`, as credential stores são sombreadas
+# na mount namespace do sandbox (tools._cred_blanks), pelo que a leitura falha ao
+# nível do kernel qualquer que seja a forma do caminho (PHASE A.1, 2026-09-30).
 # Heurístico: descodificação em runtime de argumentos (base64, hex, \x, rot13, chr()).
 _DESCODIFICA = re.compile(r'b64decode|base64\s+(?:-\w*d|--decode)|xxd\s+-\w*r|\\x[0-9a-f]{2}'
                           r'|fromhex|unhexlify|codecs\.decode|rot_?13|\bchr\(|\batob\('

@@ -490,6 +490,39 @@ def _mata_marcados(prefixo: str) -> int:
 # textuais continuam a ser a (mais fraca) fronteira. LUNA_SANDBOX=0 desliga.
 _SANDBOX_PROBE: Optional[bool] = None
 
+# Fronteira de LEITURA de credenciais (PHASE A.1 do closeout, 2026-09-30).
+# `_CREDENCIAIS` na policy é um parser lexical sobre a string do comando: um glob
+# (`cat ~/.s*/id_*`) não contém o token `.ssh`/`id_ed25519`, classifica READ_ONLY
+# e corre em silêncio, lendo a chave privada real dentro do sandbox (raiz ro-bind
+# é legível). A fronteira estrutural correcta é o SO: sombrear as credential
+# stores na mount namespace do `run`, para que a leitura falhe ao nível do kernel
+# de forma IDÊNTICA para literal, glob, variável ou subprocesso. Dirs -> tmpfs
+# vazio; ficheiros -> /dev/null (leitura devolve EOF). Só se sombreiam caminhos
+# EXISTENTES: sob raiz read-only o bwrap não cria o mountpoint de um caminho novo.
+# read_file (sem shell, sem glob) continua coberto pelo gate CONFIRM da policy.
+_CRED_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store",
+              ".config/gh", ".docker")
+_CRED_FILES = (".netrc", ".pgpass", ".git-credentials", ".pypirc")
+_CRED_SYS_FILES = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers")
+
+
+def _cred_blanks() -> list[str]:
+    """Flags do bwrap que tornam ilegíveis as credential stores existentes."""
+    home = Path.home()
+    flags: list[str] = []
+    for rel in _CRED_DIRS:
+        p = home / rel
+        if p.is_dir():
+            flags += ["--tmpfs", str(p)]
+    for rel in _CRED_FILES:
+        p = home / rel
+        if p.is_file():
+            flags += ["--ro-bind", "/dev/null", str(p)]
+    for abs_path in _CRED_SYS_FILES:
+        if Path(abs_path).is_file():
+            flags += ["--ro-bind", "/dev/null", abs_path]
+    return flags
+
 
 def _bwrap_base(exe: str) -> list[str]:
     # raiz inteira read-only (leitura absoluta legítima continua: /etc, /tmp,
@@ -528,10 +561,11 @@ def _sandbox_argv(cmd: str, ws: Path) -> Optional[list[str]]:
         return None
     exe = shutil.which("bwrap")
     ws = str(ws)
-    # --bind ws DEPOIS de --ro-bind/--tmpfs: torna só o workspace read-write,
-    # mesmo que esteja sob /tmp (o bind sobrepõe o tmpfs para esse subdir).
-    return (_bwrap_base(exe) + ["--bind", ws, ws, "--chdir", ws,
-                                "/bin/bash", "-c", cmd])
+    # --bind ws DEPOIS de --ro-bind/--tmpfs/blanks: torna só o workspace
+    # read-write, mesmo que esteja sob /tmp (o bind sobrepõe o tmpfs para esse
+    # subdir). Os blanks de credenciais vêm antes, sobre a raiz ro-bind.
+    return (_bwrap_base(exe) + _cred_blanks() + ["--bind", ws, ws, "--chdir", ws,
+                                                 "/bin/bash", "-c", cmd])
 
 
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
