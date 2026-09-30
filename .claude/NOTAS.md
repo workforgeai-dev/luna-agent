@@ -1910,3 +1910,48 @@ que está forte, fechar gaps reais, não criar M38, não enfraquecer gates. Bran
 Conclusão da fase: 2 gaps reais fechados (A.1, A.2), 1 lock aditivo (A.5), 2 invariantes
 confirmados fortes sem tocar (A.3, A.4). Próximo: Fase B (runtime agêntico) — placement
 resource-aware, fallback de modelo, replaneamento proactivo, orçamento cumulativo.
+
+## 2026-09-30 — Post-M37 closeout, Fase B (runtime agêntico)
+
+Critério: preservar o que está forte, fechar gaps reais, ligar capacidades já construídas,
+nunca adicionar features só para alongar a lista. Resultado: 1 gap real fechado (B.7), 3
+mecanismos confirmados fortes sem tocar.
+
+- **B.6 — placement resource-aware (CONSTRUÍDO + LIGADO p/ aprendizagem, aplicação diferida)**
+  `broker.resource_aware_placement()` é função pura completa (downgrade/hard_block/UNKNOWN);
+  ligada em runtime.py:188-201 (computada, registada, guardada em
+  `task.context["resource_placement"]`) e consumida por `outcome_learning.build_outcome_record`
+  (campos placement/resource_class/resource_downgraded) + `placement_learning_preference` como
+  SOFT preference que nunca vence o hard constraint. A aplicação do downgrade ao modelo ACTIVO
+  (runtime.py:209 mantém sempre `_plan.model`) está deliberadamente diferida — é candidata da
+  Fase D (medir -> A/B -> promover só com prova), coerente com "não escolher inferior sem
+  evidência". Sem alteração.
+- **B.7 — fallback de falha de modelo (GAP REAL, corrigido)** VISION já caía para o próximo
+  modelo LOCAL da mesma capability em falha transitória; o caminho planner/executor não — uma
+  falha transitória do primário (5xx a carregar, timeout, não instalado) matava a task inteira
+  apesar de haver SECONDARY locais reais. Novo `LLM.complete_resilient` (mesmo critério de troca
+  do VISION: só missing/server/timeout, nunca unreachable/rejected/invalid; nunca sai da
+  capability nem da máquina local; troca visível em `_fallbacks`->telemetria). Ligado em
+  planner (make_plan/propose_decomposition/next_action) e team (crítica/síntese). Selecção via
+  `_overrides[task]` restaurado em finally, por isso complete() mantém assinatura e os stubs de
+  teste não partem. Diferença deliberada face a VISION documentada: não pré-consulta Ollama por
+  passo (custo). Commits b92dac2 + 170bede (follow-up do verifier: docstring honesto + teste do
+  caminho missing). Novo `tests/test_model_failure_fallback.py` (14 casos). Verifier: sólido em
+  segurança/autoridade/correção.
+- **B.8 — replaneamento proactivo (JÁ FORTE, sem alteração)** runtime.py:910 detecta estagnação
+  (N falhas consecutivas idênticas) ANTES de gastar nova chamada LLM -> `_replan` material, com
+  orçamento (max_replans material-only), deteção de ciclo (v1->v2->v3->v1 = loop_detected ->
+  FAILED), terminação honesta (nunca COMPLETED falso nem loop infinito), preserva `task.steps` e
+  reconstrói histórico com as falhas que motivaram o replan (M36.3a). Já incorpora achados de
+  verifier anteriores (guarda de status RUNNING contra race pause/cancel). Sem defeito.
+- **B.9 — orçamento cumulativo (JÁ FORTE, sem alteração)** `max_steps` (36) é o orçamento
+  cumulativo primário, aplicado no loop (`while n < max_steps`) e VERDADEIRAMENTE cumulativo:
+  após replan `n = len(task.steps)`, nunca reinicia; sobrevive a replan e resume; self-review
+  respeita o remanescente (`max_steps - len(steps)`, skip se < 3). Complementado por max_replans
+  (material) e max_consecutive_failures (estagnação). Sem orçamento de tokens/custo (local =
+  grátis, seria especulativo) nem deadline wall-clock (max_steps + timeouts por chamada já
+  limitam; sem runaway demonstrado). Sem gap.
+
+Conclusão da fase: 1 gap real fechado (B.7, com follow-up de verifier), 3 mecanismos fortes
+confirmados sem tocar (B.6 ligado p/ aprendizagem com aplicação na Fase D; B.8 e B.9 maduros).
+Próximo: Fase C (capacidades já construídas) — estado operacional do RAG, Research, Vision E2E.
