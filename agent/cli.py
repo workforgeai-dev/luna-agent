@@ -31,7 +31,7 @@ def _make_confirm(assume_yes: bool):
     WAITING_CONFIRMATION e sobrevive ao fecho da CLI) — alinhado com task_cli.py.
     Recusar cegamente fazia o executor repetir a ação gated em loop."""
     def confirm(step: Step, decision: PolicyResult) -> bool:
-        if assume_yes:
+        if assume_yes and not decision.human_only:
             print(f"  {DIM('--yes: aprovado automaticamente')}")
             return True
         if not sys.stdin.isatty():

@@ -41,7 +41,7 @@ def _make_confirm(assume_yes: bool):
     """Interativo num TTY; sem TTY (e sem --yes) DIFERE (task fica WAITING_CONFIRMATION
     e sobrevive ao fecho da CLI) em vez de recusar cegamente."""
     def confirm(step: Step, decision: PolicyResult) -> bool:
-        if assume_yes:
+        if assume_yes and not decision.human_only:
             return True
         if not sys.stdin.isatty():
             raise ConfirmationDeferred()

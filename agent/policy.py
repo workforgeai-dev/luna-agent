@@ -32,6 +32,8 @@ class PolicyResult:
     decision: Decision
     risk: RiskLevel
     reason: str
+    # CONFIRM que só um humano pode aprovar: --yes não conta como aprovação
+    human_only: bool = False
 
 
 # risco -> exige confirmação em autonomia STANDARD
@@ -244,7 +246,8 @@ class PolicyEngine:
         m = _CREDENCIAIS.search(" ".join(str(v) for v in args.values()))
         if m:
             return PolicyResult(Decision.CONFIRM, risk,
-                                f"acede a credenciais ({m.group(0)}): exige confirmação em qualquer modo")
+                                f"acede a credenciais ({m.group(0)}): exige confirmação em qualquer modo",
+                                human_only=True)
         # Closeout §15: um caminho descodificado em runtime (`open(b64decode('L3Jv...'))`,
         # `base64 -d | xargs cat`) não é visível a _CREDENCIAIS nem a _escapa, em
         # nenhum modo. Descodificação num `run` não se ancora: confirmação humana.
@@ -254,10 +257,12 @@ class PolicyEngine:
         if (spec.name == "run" and risk != RiskLevel.READ_ONLY
                 and _BLOCO.search(str(args.get("command", "")))):
             return PolicyResult(Decision.CONFIRM, risk,
-                                "dispositivo de bloco: exige confirmação em qualquer modo")
+                                "dispositivo de bloco: exige confirmação em qualquer modo",
+                                human_only=True)
         if spec.name == "run" and _DESCODIFICA.search(str(args.get("command", ""))):
             return PolicyResult(Decision.CONFIRM, risk,
-                                "argumento opaco (descodificado em runtime): exige confirmação")
+                                "argumento opaco (descodificado em runtime): exige confirmação",
+                                human_only=True)
 
         # AUTONOMOUS (opt-in explícito): corre tudo, sem parar, excepto o que
         # sai do workspace sem vir do pedido do utilizador. Uma skill, documento,

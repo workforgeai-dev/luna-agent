@@ -620,7 +620,8 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
         return {"rolled_back": False, "reason": f"rollback negado pela policy: {decision.reason}", "detail": ""}
     if decision.decision == Decision.CONFIRM:
         from .policy import PolicyResult
-        approved = confirm(step, PolicyResult(decision.decision, decision.risk, decision.reason))
+        approved = confirm(step, PolicyResult(decision.decision, decision.risk, decision.reason,
+                                                  human_only=decision.human_only))
         if not approved:
             return {"rolled_back": False, "reason": "rollback não confirmado pelo utilizador", "detail": ""}
     # M37.3: `target_lock` (o effect lock do alvo) só entra depois da
