@@ -209,10 +209,18 @@ class LLM:
         server/timeout: modelo não carregado, 5xx a subir para VRAM, timeout
         de leitura). Endpoint em baixo (unreachable), pedido recusado (rejected)
         ou resposta inválida falham já — não há por que trocar, e mascará-los
-        esconderia o problema real. Mesmo princípio do fallback de VISION
-        (mediatools._read_image), aqui para o caminho planner/executor; nunca
-        sai da capability nem da máquina local. A troca fica registada em
+        esconderia o problema real. Mesmo critério de troca do fallback de
+        VISION (mediatools._read_image), aqui para o caminho planner/executor;
+        nunca sai da capability nem da máquina local. A troca fica registada em
         self._fallbacks (telemetria), nunca silenciosa.
+
+        Diferença deliberada face a VISION: este caminho NÃO pré-consulta o
+        Ollama (installed_for_routing) para saltar candidatos não instalados.
+        next_action() corre a cada passo do loop e uma chamada HTTP por passo
+        seria uma regressão de custo real; um candidato do catálogo que não foi
+        `ollama pull` devolve 404 -> kind="missing" -> a cadeia avança na mesma,
+        só com um round-trip barato extra na já-rara via de fallback. VISION
+        pré-filtra porque corre uma vez por leitura de imagem, não em loop.
 
         A selecção do modelo passa por self._overrides[task] (o mesmo canal que
         o runtime já usa), por isso complete() é chamado com a assinatura

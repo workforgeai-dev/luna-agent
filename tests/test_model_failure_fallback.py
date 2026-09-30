@@ -64,6 +64,19 @@ class ControloDoFallback(unittest.TestCase):
         self.assertEqual(chamados, ["primary", "secondary"])
         self.assertEqual(llm._fallbacks, [{"task": "planning", "from": "primary", "to": "secondary"}])
 
+    def test_missing_e_transitorio_salta_candidato_nao_instalado(self):
+        # um candidato do catálogo que não foi `ollama pull` devolve 404 ->
+        # kind="missing"; a cadeia avança para o próximo LOCAL em vez de morrer.
+        llm = _llm_com_cadeia(["nao-instalado", "instalado"])
+        chamados = self._instala_complete(llm, {
+            "nao-instalado": LLMError("model not found", kind="missing", status=404),
+            "instalado": "OK",
+        })
+        out = llm.complete_resilient([{"role": "user", "content": "x"}], task="planning")
+        self.assertEqual(out, "OK")
+        self.assertEqual(chamados, ["nao-instalado", "instalado"])
+        self.assertEqual(llm._fallbacks, [{"task": "planning", "from": "nao-instalado", "to": "instalado"}])
+
     def test_nao_transitorio_falha_ja_sem_trocar(self):
         for kind in ("unreachable", "rejected", "invalid"):
             with self.subTest(kind=kind):
