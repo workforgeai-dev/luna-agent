@@ -384,6 +384,11 @@ class TeamCoordinator:
                 n = len(task.steps) + 1
                 step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
                            tool=tool_name, args=safe_args)
+                # mesma identidade de acção que o caminho single-agent: hash dos
+                # args CRUS. Sem isto a aprovação de um job em modo team nunca
+                # casava (`args_sha` em falta no pending) e o resume difere sempre.
+                step._raw_args = args
+                step.args_sha = self.rt._args_sha(args)
                 if spec is None:
                     step.status = StepStatus.FAILED
                     step.ok = False
@@ -416,7 +421,7 @@ class TeamCoordinator:
                     task.status = TaskState.WAITING_CONFIRMATION
                     task.pending_confirmation = {
                         "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
-                        "reason": decision.reason,
+                        "reason": decision.reason, "args_sha": step.args_sha,
                         "fingerprint": self.rt._confirm_fingerprint(wd, tool_name, safe_args)}
                     self.rt.store.save(task)
                     try:
