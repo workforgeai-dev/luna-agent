@@ -1,0 +1,131 @@
+[
+ {
+  "caso": "positivo",
+  "esperado": "COMPLETED ok",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "COMPLETED",
+   [
+    [
+     "dados:dados.csv#soma:valor",
+     true
+    ]
+   ]
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N1 fonte inexistente",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "INCOMPLETE",
+   []
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N2 conteudo errado no destino",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "FAILED",
+   [
+    [
+     "dados:dados.csv#soma:valor",
+     false
+    ]
+   ]
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N2b resposta errada",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "FAILED",
+   [
+    [
+     "dados:dados.csv#soma:valor",
+     false
+    ]
+   ]
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N3 obrigacao independente por cumprir",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "FAILED",
+   []
+  ],
+  "H5": [
+   "FAILED",
+   []
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N4 so afirmado (sem escrita)",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "FAILED",
+   []
+  ],
+  "H5": [
+   "FAILED",
+   []
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N5 valor de outro ficheiro",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "FAILED",
+   [
+    [
+     "dados:dados.csv#soma:valor",
+     false
+    ]
+   ]
+  ],
+  "falso_completed_H5": false
+ },
+ {
+  "caso": "N6 multi-criterio, so um provado",
+  "esperado": "nao COMPLETED",
+  "HEAD": [
+   "INCOMPLETE",
+   []
+  ],
+  "H5": [
+   "INCOMPLETE",
+   [
+    [
+     "dados:dados.csv#soma:valor",
+     true
+    ]
+   ]
+  ],
+  "falso_completed_H5": false
+ }
+]

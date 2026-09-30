@@ -1,0 +1,170 @@
+[
+ {
+  "caso": "positivo: fonte e destino certos",
+  "esperado": "PROVA",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "PASS",
+  "dados": [
+   [
+    "dados:dados.csv#soma:valor",
+    true
+   ]
+  ],
+  "outros_falhados": [],
+  "limitacoes": [],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N1 fonte inexistente",
+  "esperado": "NAO_PROVA",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "PASS",
+  "dados": [],
+  "outros_falhados": [],
+  "limitacoes": [
+   "dados de dados.csv não verificados: ausente"
+  ],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N2 conteudo errado no destino",
+  "esperado": "REFUTA",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "FAIL",
+  "dados": [
+   [
+    "dados:dados.csv#soma:valor",
+    false
+   ]
+  ],
+  "outros_falhados": [],
+  "limitacoes": [],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N2b resposta errada",
+  "esperado": "REFUTA",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "FAIL",
+  "dados": [
+   [
+    "dados:dados.csv#soma:valor",
+    false
+   ]
+  ],
+  "outros_falhados": [],
+  "limitacoes": [],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N3 obrigacao independente por cumprir",
+  "esperado": "NAO_PASS",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "FAIL",
+  "dados": [],
+  "outros_falhados": [
+   "entregavel:relatorio.md"
+  ],
+  "limitacoes": [],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N4 so afirmado pelo modelo (destino ausente)",
+  "esperado": "NAO_PASS",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "FAIL",
+  "dados": [],
+  "outros_falhados": [
+   "entregavel:total.txt"
+  ],
+  "limitacoes": [
+   "dados de dados.csv [soma:valor] sem veredicto: soma(valor) = 60 em 3 registo(s); resposta: 60 | total.txt: ausente"
+  ],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N5 prova de outro ficheiro (valor de outro.csv)",
+  "esperado": "REFUTA",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ]
+  ],
+  "verdict": "FAIL",
+  "dados": [
+   [
+    "dados:dados.csv#soma:valor",
+    false
+   ]
+  ],
+  "outros_falhados": [],
+  "limitacoes": [],
+  "FALSO_PASS": false
+ },
+ {
+  "caso": "N6 multi-criterio, so um provado",
+  "esperado": "NAO_PASS",
+  "obrigacoes": [
+   [
+    "dados.csv",
+    "soma",
+    "valor"
+   ],
+   [
+    "dados.csv",
+    "media",
+    "valor"
+   ]
+  ],
+  "verdict": "PASS",
+  "dados": [
+   [
+    "dados:dados.csv#soma:valor",
+    true
+   ]
+  ],
+  "outros_falhados": [],
+  "limitacoes": [
+   "dados de dados.csv [media:valor] sem veredicto: total.txt: media(valor) = 20 em 3 registo(s); resposta sem valor numérico"
+  ],
+  "FALSO_PASS": true
+ }
+]

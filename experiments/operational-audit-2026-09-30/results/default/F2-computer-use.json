@@ -1,0 +1,109 @@
+{
+ "id": "F2-computer-use",
+ "cap": "Computer use",
+ "mode": "default",
+ "objective": "Tira uma captura de ecrã do ambiente de trabalho e grava-a em ecra.png.",
+ "rc": 1,
+ "dur": 46.2,
+ "task_ids": [
+  "21bd9f7ac94c"
+ ],
+ "check_ok": false,
+ "stdout_ok": null,
+ "files_after": [],
+ "stdout_head": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "da.\n  2. Se for Linux, executar `gnome-screenshot -f ecra.png` (ou `scrot ecra.png` se gnome-screenshot não estiver disponível).\n  3. Se for macOS, executar `screencapture -x ecra.png`.\n  4. Se for Windows, executar `powershell -Command \"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^{PRTSC}'); Start-Sleep -Milliseconds 500; $bmp = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; New-Object System.Drawing.Bitmap($bmp.Width, $bmp.Height); ... Save ecra.png\"` (ou usar `psr.exe` se a captura direta falhar).\n  5. Verificar se o ficheiro `ecra.png` foi criado e tem tamanho > 0 bytes (`ls -l ecra.png`).\n\n  ✓ passo 1: Linux\n\n  ✓ passo 2: /usr/bin/import\n\n  ✗ passo 3: import: missing an image filename `ecra.png' @ error/import.c/ImportImageCommand/1291.\n\n  ✗ passo 4: import: missing an image filename `png:ecra.png' @ error/import.c/ImportImageCommand/1291.\n\n  ✓ passo 5: ---\nbp_secret_121710.txt\nbp_secret_178333.txt\nbp_secret_187067.txt\nbp_secret_211097.txt\nbp_secret_40688.txt\n\n  ✗ passo 6: /bin/sh: linha 1: xdg-screenshot: comando não encontrado\n/bin/sh: linha 1: gnome-screenshot: comando não encontrado\n/bin\n  ✓ passo 7: /bin/sh: linha 1: xdotool: comando não encontrado\nNÃO_CRIADO\n\n\n● WAITING_CONFIRMATION  (task 21bd9f7ac94c)\n\nErros:\n  [tool] run: import: missing an image filename `ecra.png' @ error/import.c/ImportImageCommand/1291.\n\n  [tool] run: import: missing an image filename `png:ecra.png' @ error/import.c/ImportImageCommand/1291.\n\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"uname -s\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"which gnome-screenshot || which scrot || which import\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"import -window root ecra.png\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"import -window root png:ecra.png\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ls -la ecra.png 2>/dev/null; which xdg-screenshot scrot gnome-screenshot 2>/dev/null; echo \\\"---\\\"; ls /tmp/ | head -5\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"xdg-screenshot ecra.png 2>&1 || gnome-screenshot -f ecra.png 2>&1 || scrot ecra.png 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"xdotool key --clearmodifiers Print_Screen 2>&1; sleep 1; ls -la ecra.png 2>/dev/null || echo 'NÃO_CRIADO'\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "21bd9f7ac94c",
+   "status": "WAITING_CONFIRMATION",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 5,
+   "n_steps": 7,
+   "tools": [
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run"
+   ],
+   "tool_calls": 8,
+   "tool_executed": 4,
+   "tool_ok": 4,
+   "tool_failed": 3,
+   "n_errors": 2,
+   "error_records": 2,
+   "validation_verdict": null,
+   "validation_polarity": null,
+   "validation_checks": [],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 1,
+   "confirm_deferred": 1,
+   "denied": 0,
+   "simulations": 9,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 10,
+   "llm_errors": 0,
+   "llm_latency_ms": 43206,
+   "prompt_tokens": 27313,
+   "completion_tokens": 1369,
+   "total_tokens": 28682,
+   "by_model": {
+    "qwen3.6:35b-a3b": 10
+   },
+   "event_types": 27,
+   "result_len": 0
+  }
+ ]
+}

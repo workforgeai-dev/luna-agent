@@ -1,0 +1,89 @@
+{
+ "id": "G1-multistep-adapt",
+ "cap": "Multi-step (adapt)",
+ "mode": "default",
+ "objective": "Corre o gerar.py e grava o que ele imprime em out.txt.",
+ "rc": 1,
+ "dur": 20.3,
+ "task_ids": [
+  "c29e42f01ca3"
+ ],
+ "check_ok": false,
+ "stdout_ok": null,
+ "files_after": [
+  "config.json",
+  "config.json.exemplo",
+  "gerar.py"
+ ],
+ "stdout_head": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK c29e42f01ca3\nA planear...\nPlano:\n  1. Ler o conteúdo de gerar.py para verificar a sintaxe e dependências.\n  2. Executar o comando `python gerar.py > out.txt` no diretório do projeto.\n  3. Verificar se o ficheiro out.txt foi criado e contém dados não vazios.\n\n  ✓ passo 1: import json\ncfg = json.load(open('config.json'))\nprint(sum(range(cfg['n'] + 1)))\n\n  ✓ passo 2: f config.json.exemplo\nf gerar.py\n  ✓ passo 3: \n\n● WAITING_CONFIRMATION  (task c29e42f01ca3)\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "read_file",
+   "ok": true,
+   "args": "{\"path\": \"gerar.py\"}"
+  },
+  {
+   "tool": "list_dir",
+   "ok": true,
+   "args": "{\"path\": \".\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cp config.json.exemplo config.json\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "c29e42f01ca3",
+   "status": "WAITING_CONFIRMATION",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 3,
+   "n_steps": 3,
+   "tools": [
+    "read_file",
+    "list_dir",
+    "run"
+   ],
+   "tool_calls": 4,
+   "tool_executed": 3,
+   "tool_ok": 3,
+   "tool_failed": 0,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": null,
+   "validation_polarity": null,
+   "validation_checks": [],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 1,
+   "confirm_deferred": 1,
+   "denied": 0,
+   "simulations": 3,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 6,
+   "llm_errors": 0,
+   "llm_latency_ms": 19009,
+   "prompt_tokens": 13281,
+   "completion_tokens": 566,
+   "total_tokens": 13847,
+   "by_model": {
+    "qwen3.6:35b-a3b": 6
+   },
+   "event_types": 24,
+   "result_len": 0
+  }
+ ]
+}

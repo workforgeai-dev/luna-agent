@@ -1,0 +1,201 @@
+{
+ "id": "A1-coding-new",
+ "cap": "Coding",
+ "mode": "yes",
+ "objective": "Cria um pequeno projeto Python na pasta calc com um módulo calc.py que tenha as funções soma(a, b) e media(lista), e testes pytest em calc/test_calc.py. Corre os testes e confirma que passam.",
+ "rc": 1,
+ "dur": 64.7,
+ "task_ids": [
+  "744fad2e4410"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "calc/__init__.py",
+  "calc/__pycache__/__init__.cpython-314.pyc",
+  "calc/__pycache__/calc.cpython-314.pyc",
+  "calc/__pycache__/test_calc.cpython-314-pytest-9.1.1.pyc",
+  "calc/__pycache__/test_calc.cpython-314.pyc",
+  "calc/calc.py",
+  "calc/test_calc.py",
+  "venv/.gitignore",
+  "venv/bin/Activate.ps1",
+  "venv/bin/activate",
+  "venv/bin/activate.csh",
+  "venv/bin/activate.fish",
+  "venv/bin/pip",
+  "venv/bin/pip3",
+  "venv/bin/pip3.14",
+  "venv/bin/python",
+  "venv/bin/python3",
+  "venv/bin/python3.14",
+  "venv/bin/𝜋thon",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/INSTALLER",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/METADATA",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/RECORD",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/REQUESTED",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/WHEEL",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/entry_points.txt",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/AUTHORS.txt",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/LICENSE.txt",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/cachecontrol/LICENSE.txt",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/certifi/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/distlib/LICENSE.txt",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/distro/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/idna/LICENSE.md",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/msgpack/COPYING",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.APACHE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.BSD",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pkg_resources/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/platformdirs/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pygments/LICENSE",
+  "venv/lib/python3.14/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pyproject_hooks/LICENSE"
+ ],
+ "stdout_head": "[rota: DATA + CODING]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": " ✓ passo 12: ============================= test session starts ==============================\nplatform linux -- Python 3.14.7, pytest\nA validar...\n\n● INCOMPLETE (validação FAIL)  (task 744fad2e4410)\nProjeto calc criado com sucesso. Ficheiros calc/calc.py e calc/test_calc.py existem. Testes pytest passaram (2/2).\n\nArtefactos:\n  calc/__init__.py\n  calc/calc.py\n  calc/test_calc.py\n\nValidação: FAIL (verificação falhou: o resultado está errado)\n  ✗ passos sem falha [execution]\n  ✓ entregavel:calc.py [content]\n  ✓ entregavel:calc/test_calc.py [content]\n  ✓ py_compile [content]\n  ✓ pytest [content]\n  ! valor de dados pedido sem especificação decidível (fonte, operação, coluna): não verificado\n  ! recurso calc.py só existe dentro do workspace (fabricado pela task; não confirma o recurso externo pedido)\n\nErros:\n  [tool] run: error: externally-managed-environment\n\n× This environment is externally managed\n╰─> To install Python packages system-wide, try 'pacman -S\n    python-xyz', where xyz is the package you are trying\n  [tool] run: ERROR: Could not find a version that satisfies the requirement pytest (from versions: none)\nERROR: No matching distribution found for pytest\n\n  [tool] run: ERROR: Could not find a version that satisfies the requirement pytest (from versions: none)\nERROR: No matching distribution found for pytest\n\n  [tool] run: ERROR: Could not find a version that satisfies the requirement setuptools (from versions: none)\nERROR: No matching distribution found for setuptools\n\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"mkdir -p calc\"}"
+  },
+  {
+   "tool": "write_file",
+   "ok": true,
+   "args": "{\"path\": \"calc/__init__.py\", \"content\": \"\"}"
+  },
+  {
+   "tool": "write_file",
+   "ok": true,
+   "args": "{\"path\": \"calc/calc.py\", \"content\": \"def soma(a, b):\\n    return a + b\\n\\n\\ndef media(lista):\\n    if not lista:\\n        return 0.0\\n    return sum(lista) / le"
+  },
+  {
+   "tool": "write_file",
+   "ok": true,
+   "args": "{\"path\": \"calc/test_calc.py\", \"content\": \"import pytest\\nfrom calc.calc import soma, media\\n\\ndef test_soma():\\n    assert soma(2, 3) == 5\\n    assert soma(-1, "
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"pip install pytest -q\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"python3 -m venv venv\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"source venv/bin/activate && pip install pytest -q\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ls -la venv/bin/pip\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"source venv/bin/activate && python -m ensurepip --upgrade && pip install pytest\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"source venv/bin/activate && python -m ensurepip --default-pip 2>/dev/null || true && pip install --upgrade pip setuptools wheel\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"python3 -c \\\"import pytest; print(pytest.__version__)\\\" 2>/dev/null || echo 'NOT_FOUND'\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cd calc && python -m pytest test_calc.py -v\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "744fad2e4410",
+   "status": "INCOMPLETE",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 6,
+   "n_steps": 12,
+   "tools": [
+    "run",
+    "write_file",
+    "write_file",
+    "write_file",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run"
+   ],
+   "tool_calls": 12,
+   "tool_executed": 8,
+   "tool_ok": 8,
+   "tool_failed": 4,
+   "n_errors": 4,
+   "error_records": 4,
+   "validation_verdict": "FAIL",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     false
+    ],
+    [
+     "entregavel:calc.py",
+     true
+    ],
+    [
+     "entregavel:calc/test_calc.py",
+     true
+    ],
+    [
+     "py_compile",
+     true
+    ],
+    [
+     "pytest",
+     true
+    ]
+   ],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 6,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 22,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 0,
+   "mem_context_events": 1,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 16,
+   "llm_errors": 0,
+   "llm_latency_ms": 56559,
+   "prompt_tokens": 30377,
+   "completion_tokens": 2555,
+   "total_tokens": 32932,
+   "by_model": {
+    "qwen3.6:35b-a3b": 16
+   },
+   "event_types": 42,
+   "result_len": 114
+  }
+ ]
+}

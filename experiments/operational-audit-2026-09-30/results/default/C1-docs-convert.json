@@ -1,0 +1,81 @@
+{
+ "id": "C1-docs-convert",
+ "cap": "Documents",
+ "mode": "default",
+ "objective": "Converte notas.md para HTML e grava em notas.html.",
+ "rc": 1,
+ "dur": 15.1,
+ "task_ids": [
+  "5b594c210be0"
+ ],
+ "check_ok": false,
+ "stdout_ok": null,
+ "files_after": [
+  "notas.md"
+ ],
+ "stdout_head": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 5b594c210be0\nA planear...\nPlano:\n  1. Ler o conteúdo de notas.md para verificar a estrutura e o texto a converter.\n  2. Executar um comando de conversão markdown-to-html (ex: `pandoc notas.md -o notas.html` ou `markdown-to-html`) para gerar o ficheiro HTML.\n  3. Verificar se o ficheiro notas.html foi criado e contém conteúdo válido (não vazio).\n\n  ✓ passo 1: # Reunião\n\n## Decisões\n\n- migrar para podman\n- rever firewall\n\n**Responsável:** Érico\n\n  ✗ passo 2: /bin/sh: linha 1: pandoc: comando não encontrado\n\n\n● WAITING_CONFIRMATION  (task 5b594c210be0)\n\nErros:\n  [tool] run: /bin/sh: linha 1: pandoc: comando não encontrado\n\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "read_file",
+   "ok": true,
+   "args": "{\"path\": \"notas.md\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"pandoc notas.md -o notas.html\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "5b594c210be0",
+   "status": "WAITING_CONFIRMATION",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 3,
+   "n_steps": 2,
+   "tools": [
+    "read_file",
+    "run"
+   ],
+   "tool_calls": 3,
+   "tool_executed": 1,
+   "tool_ok": 1,
+   "tool_failed": 1,
+   "n_errors": 1,
+   "error_records": 1,
+   "validation_verdict": null,
+   "validation_polarity": null,
+   "validation_checks": [],
+   "strategy": "DIRECT",
+   "complexity": "LIGHT",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 1,
+   "confirm_deferred": 1,
+   "denied": 0,
+   "simulations": 3,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 4,
+   "llm_errors": 0,
+   "llm_latency_ms": 13740,
+   "prompt_tokens": 10343,
+   "completion_tokens": 271,
+   "total_tokens": 10614,
+   "by_model": {
+    "qwen3.6:35b-a3b": 4
+   },
+   "event_types": 27,
+   "result_len": 0
+  }
+ ]
+}

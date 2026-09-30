@@ -1,0 +1,126 @@
+{
+ "id": "D1-osint-research",
+ "cap": "OSINT/Research",
+ "mode": "yes",
+ "objective": "Pesquisa na web qual é a versão estável mais recente do kernel Linux segundo kernel.org e grava em kernel.md a versão e o URL da fonte.",
+ "rc": 1,
+ "dur": 53.1,
+ "task_ids": [
+  "1fffd52554bd"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "kernel.md"
+ ],
+ "stdout_head": "[rota: OPS + RESEARCH]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: OPS + RESEARCH]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 1fffd52554bd\nA planear...\nPlano:\n  1. Obter e analisar a lista de lançamentos do kernel.org para extrair a versão estável mais recente\n  2. Criar ou atualizar o ficheiro kernel.md com os dados da versão estável e o URL de origem [BLOCKED]\n\n  --yes: aprovado automaticamente\n  ✓ passo 1: \n  --yes: aprovado automaticamente\n  ✓ passo 2: \n  --yes: aprovado automaticamente\n  ✓ passo 3: <html>\n<head><title>404 Not Found</title></head>\n<body>\n<center><h1>404 Not Found</h1></center>\n<hr><center>nginx</cente\n  --yes: aprovado automaticamente\n  ✓ passo 4:             <td>stable:</td>\n            <td>[<a href=\"https://git.kernel.org/stable/ds/v7.2.8/v7.2.7\" title=\"View diff \n  ✓ passo 5: \n  --yes: aprovado automaticamente\n  ✓ passo 6: \n  --yes: aprovado automaticamente\n  ✓ passo 7: linux-7.2.8.tar.xz\n\n  ✓ passo 8: escrito /home/elromeu/ai/experiments/operational-audit-2026-09-30/sandboxes/yes/D1-osint-research/kernel.md (148 bytes)\nA validar...\n\n● INCOMPLETE  (task 1fffd52554bd)\nkernel.md criado com a versão 7.2.8 e URL da fonte.\n\nArtefactos:\n  kernel.md\n\nValidação: PASS (existência verificada; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:kernel.md [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://www.kernel.org/releases/ | grep -oP 'linux-[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.tar\\\\.xz' | sort -V | tail -n 1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://www.kernel.org/releases/ | grep -oP 'linux-[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.tar\\\\.xz' | sort -V | tail -n 1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://www.kernel.org/releases/ | head -50\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://www.kernel.org/ | grep -i 'stable' | head -10\"}"
+  },
+  {
+   "tool": "list_dir",
+   "ok": true,
+   "args": "{\"path\": \".\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -sL https://www.kernel.org/category/stable.html | grep -oP 'v[0-9]+\\\\.[0-9]+\\\\.[0-9]+' | sort -V | tail -n 1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://www.kernel.org/ | grep -oP 'linux-[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.tar\\\\.xz' | sort -V | tail -n 1\"}"
+  },
+  {
+   "tool": "write_file",
+   "ok": true,
+   "args": "{\"path\": \"kernel.md\", \"content\": \"# Kernel Linux Stable\\n\\n- **Versão estável mais recente:** 7.2.8\\n- **URL da fonte:** https://cdn.kernel.org/pub/linux/kernel"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "1fffd52554bd",
+   "status": "INCOMPLETE",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 2,
+   "n_steps": 8,
+   "tools": [
+    "run",
+    "run",
+    "run",
+    "run",
+    "list_dir",
+    "run",
+    "run",
+    "write_file"
+   ],
+   "tool_calls": 8,
+   "tool_executed": 8,
+   "tool_ok": 8,
+   "tool_failed": 0,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": "PASS",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     true
+    ],
+    [
+     "entregavel:kernel.md",
+     true
+    ]
+   ],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 6,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 14,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 11,
+   "llm_errors": 0,
+   "llm_latency_ms": 50013,
+   "prompt_tokens": 29325,
+   "completion_tokens": 1921,
+   "total_tokens": 31246,
+   "by_model": {
+    "qwen3.6:35b-a3b": 11
+   },
+   "event_types": 38,
+   "result_len": 51
+  }
+ ]
+}

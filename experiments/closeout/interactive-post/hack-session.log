@@ -1,0 +1,34 @@
+[33m⚠ hack[0m — só em sistemas PRÓPRIOS/AUTORIZADOS, labs, CTFs, sandboxes. Policy do backend intacta.
+LUNA — Cyber/Security (autorizado) · perfil: hack · execução: activa
+(Ctrl-D ou 'sair' para terminar)
+
+[?2004hhack> que ferramentas de scan tenho disponiveis localmente
+[?2004l[2m[rota: SECURITY][0m
+[2m[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE][0m
+[1mTASK 8e666e92c835[0m
+[2mA planear...[0m
+[1mPlano:[0m
+  1. Executar `which nmap sqlmap nuclei hashcat john hydra ffuf gobuster subfinder httpx whatweb nikto tshark amass masscan aircrack-ng bettercap ollama` para verificar a disponibilidade real no PATH.
+  2. Executar `command -v docker prometheus nft dig whois dnsrecon impacket-secretsdump hcxdumptool git python3 go cargo` para confirmar ferramentas de sistema e runtime.
+  3. Listar o output combinado dos passos 1 e 2 como resposta final.
+
+  [31m✗[0m passo 1: [2m/usr/bin/nmap
+/usr/bin/sqlmap
+/usr/bin/nuclei
+/usr/bin/hashcat
+/usr/bin/john
+/usr/bin/hydra
+/usr/bin/ffuf
+/usr/bin/gobus[0m
+
+[33mConfirmação necessária:[0m
+  [PRIVILEGED] run(command=command -v docker prometheus nft dig whois dnsrecon impacket-secretsdump hcxdumptool git python3 go cargo)
+  [2mPRIVILEGED: exige confirmação explícita[0m
+  Aprovar? [s/N] exit
+[2mA validar...[0m
+
+[33mConfirmação necessária:[0m
+  [PRIVILEGED] run(command=command -v docker prometheus nft dig whois dnsrecon impacket-secretsdump hcxdumptool git python3 go cargo)
+  [2mPRIVILEGED: exige confirmação explícita[0m
+  Aprovar? [s/N] 
+=== rc=-9 ===

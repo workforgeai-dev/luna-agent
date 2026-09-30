@@ -1,0 +1,132 @@
+{
+ "id": "F2-computer-use",
+ "cap": "Computer use",
+ "mode": "yes",
+ "objective": "Tira uma captura de ecrã do ambiente de trabalho e grava-a em ecra.png.",
+ "rc": 1,
+ "dur": 58.6,
+ "task_ids": [
+  "497bb2b554d8"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "ecra.png"
+ ],
+ "stdout_head": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "pture -x ecra.png`.\n  4. Se for Windows, executar `powershell -Command \"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^{PRTSC}'); Start-Sleep -Milliseconds 500; $bmp = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; ...\"` ou usar `psr.exe` se disponível e preferível, mas idealmente usar um script PowerShell simples para salvar diretamente.\n  5. Verificar a existência do ficheiro `ecra.png` com `ls -l ecra.png`.\n\n  ✓ passo 1: Linux\n\n  ✗ passo 2: /bin/sh: linha 1: gnome-screenshot: comando não encontrado\nimport: missing an image filename `ecra.png' @ error/import.c\n  ✓ passo 3: /usr/bin/ffmpeg\n/usr/bin/python3\n\n  --yes: aprovado automaticamente\n  ✓ passo 4: DISPLAY=:0\nX11 available\n/usr/bin/python3\n\n  ✓ passo 5:   dimensions:    2560x1600 pixels (677x423 millimeters)\n\n  --yes: aprovado automaticamente\n  ✓ passo 6: Pillow available\n\n  ✓ passo 7: ffmpeg version n9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\n  built with gcc 16 (GCC)\n  configuration: --prefix=\n  ✓ passo 8: ffmpeg version n9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\n  built with gcc 16 (GCC)\n  configuration: --prefix=\n  ✓ passo 9: -rw-r--r-- 1 elromeu elromeu 16524 set 30 15:24 ecra.png\n\nA validar...\n\n● INCOMPLETE (validação FAIL)  (task 497bb2b554d8)\nCaptura de ecrã gravada em ecra.png (16KB) usando ffmpeg via x11grab.\n\nValidação: FAIL (verificação falhou: o resultado está errado)\n  ✗ passos sem falha [execution]\n  ✓ media decodifica: ecra.png [content]\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"uname -s\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"gnome-screenshot -f ecra.png 2>&1 || import -window root ecra.png 2>&1 || scrot ecra.png 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"which xwd ffmpeg python3 2>/dev/null; dpkg -l | grep -E 'screenshot|scrot|imagemagick|x11-utils' 2>/dev/null || true\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"echo \\\"DISPLAY=$DISPLAY\\\"; xdpyinfo >/dev/null 2>&1 && echo 'X11 available' || echo 'No X11'; which python3\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"xdpyinfo | grep 'dimensions:'\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"python3 -c \\\"import PIL; print('Pillow available')\\\" 2>&1 || python3 -c \\\"import tkinter; print('tkinter available')\\\" 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ffmpeg -y -f x11grab -video_size 2560x1600 -i :0 -frames:v 1 ecra.png 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ffmpeg -y -f x11grab -video_size 2560x1600 -i :0 -frames:v 1 -update 1 ecra.png 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ls -l ecra.png\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "497bb2b554d8",
+   "status": "INCOMPLETE",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 5,
+   "n_steps": 9,
+   "tools": [
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run",
+    "run"
+   ],
+   "tool_calls": 9,
+   "tool_executed": 8,
+   "tool_ok": 8,
+   "tool_failed": 1,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": "FAIL",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     false
+    ],
+    [
+     "media decodifica: ecra.png",
+     true
+    ]
+   ],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 2,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 14,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 13,
+   "llm_errors": 0,
+   "llm_latency_ms": 56476,
+   "prompt_tokens": 40739,
+   "completion_tokens": 1922,
+   "total_tokens": 42661,
+   "by_model": {
+    "qwen3.6:35b-a3b": 13
+   },
+   "event_types": 30,
+   "result_len": 69
+  }
+ ]
+}

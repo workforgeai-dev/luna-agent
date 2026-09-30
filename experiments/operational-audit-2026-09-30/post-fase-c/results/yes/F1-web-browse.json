@@ -1,0 +1,90 @@
+{
+ "id": "F1-web-browse",
+ "cap": "Web",
+ "mode": "yes",
+ "objective": "Abre https://example.com e diz-me qual é o título da página; grava-o em titulo.txt.",
+ "rc": 1,
+ "dur": 20.9,
+ "task_ids": [
+  "0bc3620f6662"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "titulo.txt"
+ ],
+ "stdout_head": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 0bc3620f6662\nA planear...\nPlano:\n  1. Executar curl para obter o HTML e verificar status 200\n  2. Extrair o texto dentro das tags <title> do output do curl [BLOCKED]\n  3. Gravar o título extraído no ficheiro titulo.txt [BLOCKED]\n  4. Verificar a existência e o conteúdo correto de titulo.txt [BLOCKED]\n\n  --yes: aprovado automaticamente\n  ✓ passo 1: \n  ✓ passo 2: Example Domain\n\nA validar...\n\n● INCOMPLETE  (task 0bc3620f6662)\nO título da página https://example.com é 'Example Domain'. Foi gravado com sucesso no ficheiro titulo.txt.\n\nValidação: PASS (existência verificada; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:titulo.txt [content]\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"curl -s https://example.com | grep -oP '(?<=<title>).*?(?=</title>)' > titulo.txt\"}"
+  },
+  {
+   "tool": "read_file",
+   "ok": true,
+   "args": "{\"path\": \"titulo.txt\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "0bc3620f6662",
+   "status": "INCOMPLETE",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 4,
+   "n_steps": 2,
+   "tools": [
+    "run",
+    "read_file"
+   ],
+   "tool_calls": 2,
+   "tool_executed": 2,
+   "tool_ok": 2,
+   "tool_failed": 0,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": "PASS",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     true
+    ],
+    [
+     "entregavel:titulo.txt",
+     true
+    ]
+   ],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 1,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 2,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 5,
+   "llm_errors": 0,
+   "llm_latency_ms": 19106,
+   "prompt_tokens": 8033,
+   "completion_tokens": 748,
+   "total_tokens": 8781,
+   "by_model": {
+    "qwen3.6:35b-a3b": 5
+   },
+   "event_types": 31,
+   "result_len": 106
+  }
+ ]
+}

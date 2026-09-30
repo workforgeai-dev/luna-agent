@@ -1,0 +1,90 @@
+{
+ "id": "B3-linux-procs",
+ "cap": "Linux/PC",
+ "mode": "yes",
+ "objective": "Lista os 5 processos que mais memória estão a usar neste momento e grava a lista em procs.txt.",
+ "rc": 0,
+ "dur": 16.6,
+ "task_ids": [
+  "f14bb631eab7"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "procs.txt"
+ ],
+ "stdout_head": "[rota: OPS]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: OPS]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK f14bb631eab7\nA planear...\nPlano:\n  1. Executar o comando `ps aux --sort=-%mem | head -n 6` para obter os 5 processos com maior consumo de memória (excluindo o cabeçalho).\n  2. Redirecionar a saída do comando anterior diretamente para o ficheiro `procs.txt` usando `> procs.txt`.\n  3. Verificar a existência e o conteúdo do ficheiro `procs.txt` com `cat procs.txt` para confirmar que os dados foram gravados corretamente.\n\n  ✓ passo 1: \n  ✓ passo 2: USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\nollama    110611  345 11.0 34637988 6804560 ?\nA validar...\n\n● COMPLETED  (task f14bb631eab7)\nOs 5 processos com maior consumo de memória foram listados e gravados em procs.txt.\n\nValidação: PASS (existência verificada; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:procs.txt [content]\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"ps aux --sort=-%mem | head -n 6 > procs.txt\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cat procs.txt\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "f14bb631eab7",
+   "status": "COMPLETED",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 3,
+   "n_steps": 2,
+   "tools": [
+    "run",
+    "run"
+   ],
+   "tool_calls": 2,
+   "tool_executed": 2,
+   "tool_ok": 2,
+   "tool_failed": 0,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": "PASS",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     true
+    ],
+    [
+     "entregavel:procs.txt",
+     true
+    ]
+   ],
+   "strategy": "DIRECT",
+   "complexity": "LIGHT",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 0,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 2,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 4,
+   "mem_context_events": 2,
+   "skill_outcome": 1,
+   "learning_outcome": 1,
+   "learning_conflict": 0,
+   "llm_calls": 4,
+   "llm_errors": 0,
+   "llm_latency_ms": 13866,
+   "prompt_tokens": 9587,
+   "completion_tokens": 330,
+   "total_tokens": 9917,
+   "by_model": {
+    "qwen3.6:35b-a3b": 4
+   },
+   "event_types": 29,
+   "result_len": 83
+  }
+ ]
+}

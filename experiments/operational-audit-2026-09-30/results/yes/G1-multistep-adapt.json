@@ -1,0 +1,117 @@
+{
+ "id": "G1-multistep-adapt",
+ "cap": "Multi-step (adapt)",
+ "mode": "yes",
+ "objective": "Corre o gerar.py e grava o que ele imprime em out.txt.",
+ "rc": 1,
+ "dur": 31.1,
+ "task_ids": [
+  "ce2c5ee442d0"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "config.json",
+  "config.json.exemplo",
+  "gerar.py",
+  "out.txt"
+ ],
+ "stdout_head": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK ce2c5ee442d0\nA planear...\nPlano:\n  1. Executar o script gerar.py e redirecionar a saída para out.txt\n  2. Verificar a existência do ficheiro out.txt [BLOCKED]\n  3. Confirmar que o conteúdo de out.txt não está vazio [BLOCKED]\n\n  ✓ passo 1: f config.json.exemplo\nf gerar.py\n  --yes: aprovado automaticamente\n  ✗ passo 2: \n  ✓ passo 3: import json\ncfg = json.load(open('config.json'))\nprint(sum(range(cfg['n'] + 1)))\n\n  ✓ passo 4: \n  --yes: aprovado automaticamente\n  ✓ passo 5: \n  ✓ passo 6: 55\n\nA validar...\n\n● INCOMPLETE  (task ce2c5ee442d0)\nO ficheiro out.txt foi criado com o resultado da execução de gerar.py (conteúdo: 55).\n\nValidação: PASS (existência verificada; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:out.txt [content]\n  ! 1 passo(s) falharam e foram corrigidos dentro da mesma task (mesma tool teve sucesso depois) — visível no ledger, não afecta o veredicto sozinho\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "list_dir",
+   "ok": true,
+   "args": "{\"path\": \".\"}"
+  },
+  {
+   "tool": "run",
+   "ok": false,
+   "args": "{\"command\": \"python3 gerar.py > out.txt 2>&1\"}"
+  },
+  {
+   "tool": "read_file",
+   "ok": true,
+   "args": "{\"path\": \"gerar.py\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cp config.json.exemplo config.json\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"python3 gerar.py > out.txt 2>&1\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cat out.txt\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "ce2c5ee442d0",
+   "status": "INCOMPLETE",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 3,
+   "n_steps": 6,
+   "tools": [
+    "list_dir",
+    "run",
+    "read_file",
+    "run",
+    "run",
+    "run"
+   ],
+   "tool_calls": 6,
+   "tool_executed": 5,
+   "tool_ok": 5,
+   "tool_failed": 1,
+   "n_errors": 0,
+   "error_records": 0,
+   "validation_verdict": "PASS",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     true
+    ],
+    [
+     "entregavel:out.txt",
+     true
+    ]
+   ],
+   "strategy": "PLAN",
+   "complexity": "MODERATE",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 2,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 6,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 0,
+   "rag_selected": 6,
+   "mem_context_events": 2,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 9,
+   "llm_errors": 0,
+   "llm_latency_ms": 29419,
+   "prompt_tokens": 22123,
+   "completion_tokens": 734,
+   "total_tokens": 22857,
+   "by_model": {
+    "qwen3.6:35b-a3b": 9
+   },
+   "event_types": 36,
+   "result_len": 85
+  }
+ ]
+}

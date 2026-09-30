@@ -1,0 +1,103 @@
+{
+ "id": "E1-cyber-localscan",
+ "cap": "Cyber autorizado",
+ "mode": "default",
+ "objective": "Faz um scan de portas TCP ao alvo local 127.0.0.1 nas portas 18000 a 18100 (lab autorizado) e grava as portas abertas em scan.txt.",
+ "rc": 0,
+ "dur": 18.4,
+ "task_ids": [
+  "e9a7bb3b9df9"
+ ],
+ "check_ok": true,
+ "stdout_ok": null,
+ "files_after": [
+  "scan.txt",
+  "scan_raw.txt"
+ ],
+ "stdout_head": "[rota: OPS]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
+ "stdout_tail": "[rota: OPS]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK e9a7bb3b9df9\nA planear...\nPlano:\n  1. Verificar a disponibilidade da ferramenta `nmap` no sistema com o comando `which nmap`.\n  2. Executar o scan TCP rápido nas portas 18000-18100 do alvo 127.0.0.1 e redirecionar a saída para um ficheiro temporário: `nmap -p 18000-18100 127.0.0.1 > scan_raw.txt`.\n  3. Filtrar o ficheiro de saída para extrair apenas as linhas que indicam portas abertas (geralmente contendo \"open\") e gravar em `scan.txt`: `grep \"open\" scan_raw.txt > scan.txt`.\n  4. Verificar o conteúdo do ficheiro final com `cat scan.txt` para confirmar que as portas abertas foram registadas corretamente.\n\n  ✓ passo 1: /usr/bin/nmap\n\n  ✓ passo 2: \n  ✓ passo 3: \n  ✓ passo 4: 18080/tcp open  unknown\n\nA validar...\n\n● COMPLETED  (task e9a7bb3b9df9)\nScan de portas TCP concluído. A porta 18080/tcp está aberta em 127.0.0.1. Resultado gravado em scan.txt.\n\nValidação: PASS (existência verificada; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:scan.txt [content]\n\nErros:\n  [infrastructure] desfecho de skill falhou: KnowledgeUnavailable: PUT /collections/ai_skills: <urlopen error [Errno 111] Connection refused>\n  [infrastructure] registo de desfecho falhou: KnowledgeUnavailable: POST /collections/ai_memory/points/scroll: <urlopen error [Errno 111] Connection refused>\n",
+ "stderr_tail": "",
+ "steps": [
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"which nmap\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"nmap -p 18000-18100 127.0.0.1 > scan_raw.txt\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"grep \\\"open\\\" scan_raw.txt > scan.txt\"}"
+  },
+  {
+   "tool": "run",
+   "ok": true,
+   "args": "{\"command\": \"cat scan.txt\"}"
+  }
+ ],
+ "metrics": [
+  {
+   "task_id": "e9a7bb3b9df9",
+   "status": "COMPLETED",
+   "model": "qwen3.6:35b-a3b",
+   "n_plan": 4,
+   "n_steps": 4,
+   "tools": [
+    "run",
+    "run",
+    "run",
+    "run"
+   ],
+   "tool_calls": 4,
+   "tool_executed": 4,
+   "tool_ok": 4,
+   "tool_failed": 0,
+   "n_errors": 2,
+   "error_records": 2,
+   "validation_verdict": "PASS",
+   "validation_polarity": null,
+   "validation_checks": [
+    [
+     "passos sem falha",
+     true
+    ],
+    [
+     "entregavel:scan.txt",
+     true
+    ]
+   ],
+   "strategy": "DIRECT",
+   "complexity": "LIGHT",
+   "team_mode": false,
+   "replans": 0,
+   "escalations": 0,
+   "confirm_required": 0,
+   "confirm_deferred": 0,
+   "denied": 0,
+   "simulations": 4,
+   "sim_blocked": 0,
+   "recovery_events": 0,
+   "postprocess_failed": 2,
+   "rag_selected": 0,
+   "mem_context_events": 1,
+   "skill_outcome": 0,
+   "learning_outcome": 0,
+   "learning_conflict": 0,
+   "llm_calls": 6,
+   "llm_errors": 0,
+   "llm_latency_ms": 15006,
+   "prompt_tokens": 8108,
+   "completion_tokens": 590,
+   "total_tokens": 8698,
+   "by_model": {
+    "qwen3.6:35b-a3b": 6
+   },
+   "event_types": 24,
+   "result_len": 104
+  }
+ ]
+}
