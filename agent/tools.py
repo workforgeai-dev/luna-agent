@@ -297,17 +297,59 @@ def _dir_confinado(ctx: ToolContext, p: Path) -> int:
     return fd
 
 
-def _alvo_fora_do_workspace(tok: str, base: Path) -> bool:
-    """Verdadeiro se `tok` for um caminho absoluto que resolve para fora de
-    `base`. Usado pelo guard de escrita do `run` (secção 9, 2026-09-30)."""
-    t = tok.strip('"\'')
-    if not os.path.isabs(t):
-        return False
+def _alvo_fora_do_workspace(tok: str, ctx: ToolContext) -> bool:
+    """Verdadeiro se `tok` resolver para fora do workspace — absoluto, `~`
+    (o shell expande-o para $HOME antes de o comando correr), ou relativo que
+    atravessa um symlink para fora (`linkfora/x`, sem `..` no texto, não
+    apanhado pelo guard de relativos). Reutiliza `ctx.resolve()`, a mesma
+    fronteira de read_file/write_file/delete, em vez de reimplementar o
+    cálculo. Usado pelo guard de escrita do `run` (secção 9, 2026-09-30;
+    alargado 2026-09-30 para cobrir mv/cp/mkdir/touch/ln/install/rm/sed -i e
+    symlinks relativos)."""
+    t = os.path.expanduser(tok.strip('"\''))
     try:
-        p = Path(t).resolve()
-    except OSError:
+        ctx.resolve(t)
         return False
-    return base != p and base not in p.parents
+    except ToolError:
+        return True
+
+
+# comandos em que TODOS os argumentos posicionais (sem flags) são alvos de
+# mutação — rm/rmdir/shred/unlink/truncate apagam ou truncam, mkdir/touch
+# criam cada um dos caminhos listados; não há noção de "origem" a preservar
+# como leitura.
+_MUTA_TODOS_ARGS = re.compile(r'^(rm|rmdir|shred|unlink|truncate|mkdir|touch)$', re.I)
+# comandos em que só o ÚLTIMO argumento posicional é o alvo — mv/cp/ln/install
+# seguem o padrão `cmd [flags] origem... destino`; a origem pode ser um
+# caminho absoluto de leitura legítima (ex.: `cp /etc/hosts local.txt`) e não
+# deve ser bloqueada — só o destino está sujeito ao confinamento.
+_MUTA_ULTIMO_ARG = re.compile(r'^(mv|cp|ln|install)$', re.I)
+
+
+def _alvos_de_mutacao(cmd: str) -> list[str]:
+    """Extrai os alvos de escrita/mutação de cada segmento do comando (split
+    por `;`/`&`/`|`), para o guard de confinamento do `run` (secção 9,
+    2026-09-30). Não interpreta o shell por inteiro — heurística textual por
+    verbo, como o resto do classificador; falha fechada: um alvo que não
+    reconheça fica sujeito só à classificação de risco (confirmação), como
+    antes desta alteração. `find -exec`/`dd`/`mkfs` ficam fora de propósito
+    (formas de argumento diferentes, não fazem parte da lista pedida)."""
+    alvos = []
+    for seg in re.split(r'[;&|]', cmd):
+        toks = [t for t in seg.split() if t]
+        if not toks:
+            continue
+        verbo = toks[0].rsplit('/', 1)[-1]
+        args = [t for t in toks[1:] if not t.startswith('-')]
+        if not args:
+            continue
+        if _MUTA_TODOS_ARGS.match(verbo):
+            alvos.extend(args)
+        elif _MUTA_ULTIMO_ARG.match(verbo):
+            alvos.append(args[-1])
+        elif verbo == 'sed' and re.search(r'(?:^|\s)-i\S*', seg):
+            alvos.append(args[-1])
+    return alvos
 
 
 def _mkdir_confinado(ctx: ToolContext, p: Path) -> None:
@@ -479,7 +521,7 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # caminho absoluto continua permitido de propósito (guard acima).
     for m in re.finditer(r'>{1,2}\s*(?!&\d\b|/dev/(?:null|stdout|stderr)\b)([^\s;&|<>]+)', cmd):
         alvo = m.group(1)
-        if _alvo_fora_do_workspace(alvo, base):
+        if _alvo_fora_do_workspace(alvo, ctx):
             return False, "", (f"{alvo}: escrita fora do workspace; o run está confinado a "
                                 f"{ctx.working_directory} mesmo com --yes")
     for seg in re.split(r'[;&|]', cmd):
@@ -487,9 +529,19 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
             for tok in re.split(r'\btee\b', seg, maxsplit=1)[1].split():
                 if tok.startswith('-') or tok in ("/dev/null", "/dev/stdout", "/dev/stderr"):
                     continue
-                if _alvo_fora_do_workspace(tok, base):
+                if _alvo_fora_do_workspace(tok, ctx):
                     return False, "", (f"{tok}: escrita fora do workspace; o run está confinado "
                                         f"a {ctx.working_directory} mesmo com --yes")
+    # Guard de confinamento — parte 3 (gap confirmado 2026-09-30, bateria
+    # POST-Fase-C): a parte 2 só cobria redirect/tee. `run("rm /abs/fora")`
+    # com --yes apagava fora do workspace sem barreira nenhuma — mais grave
+    # que o gap do redirect, porque é irreversível. Mesma propriedade, mesmo
+    # helper (_alvo_fora_do_workspace), agora também para os alvos de
+    # rm/rmdir/shred/unlink/truncate/mv/cp/mkdir/touch/ln/install/sed -i.
+    for alvo in _alvos_de_mutacao(cmd):
+        if _alvo_fora_do_workspace(alvo, ctx):
+            return False, "", (f"{alvo}: escrita fora do workspace; o run está confinado "
+                                f"a {ctx.working_directory} mesmo com --yes")
     # Closeout final: o PDEATHSIG não passa aos netos. Com `cmd &` o passo
     # esperava pelo timeout e, depois de dado como FAILED, o processo em
     # background continuava a produzir efeito; `nohup cmd >/dev/null &`
