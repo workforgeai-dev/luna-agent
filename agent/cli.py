@@ -322,6 +322,67 @@ def _maybe_clarify(request: str, forced: str = "") -> str:
     return f"{request}\n\n[clarificação do utilizador] {answer}"
 
 
+def _do_resume(task_id: str, tm, confirm, progress, args, config) -> int:
+    """Entrega ao MESMO mecanismo de resume de --resume (tm.resume). Não há
+    caminho de execução paralelo: a continuidade só resolve um TASK_ID."""
+    task = tm.resume(task_id, confirm, progress)
+    if not task:
+        print(RED(f"task {task_id} não encontrada"), file=sys.stderr)
+        return 1
+    print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
+    _render_final(task, verbose=args.verbose, config=config)
+    return 0 if task.status == TaskState.COMPLETED else 1
+
+
+def _ask_which_task(cands):
+    """CASO 2: várias candidatas plausíveis. UMA pergunta concreta, derivada das
+    Tasks reais. Só com TTY; sem TTY devolve None e NUNCA escolhe em silêncio."""
+    from . import continuity
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    shown = cands[:6]
+    print()
+    print("Encontrei mais do que um trabalho para retomar:")
+    for i, t in enumerate(shown, 1):
+        print(f"  {i}. {t.project} · {t.title or t.request[:50]}  " + DIM(f"[{t.id}]"))
+    try:
+        answer = input("> qual queres retomar? (número ou nome) ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+    return continuity.select_answer(answer, shown)
+
+
+def _maybe_resume_by_reference(request, tm, confirm, progress, args, config):
+    """X3 — Continuidade Semântica. Detecta um pedido claro de retomar trabalho
+    anterior e resolve-o para uma Task REAL, entregando ao mecanismo de resume
+    existente (tm.resume) — sem exigir TASK_ID. Perante várias candidatas nunca
+    escolhe em silêncio: faz UMA pergunta concreta (só TTY). Sem candidata (ou
+    sem TTY para desambiguar), devolve None e o pedido segue o fluxo normal.
+    Não concede autoridade: a Task retomada mantém-se sujeita a policy,
+    confirmação, verificação e gates de conclusão."""
+    from . import continuity
+    from .context import default_project_id
+    ref = continuity.continuity_reference(request)
+    if ref is None:
+        return None
+    wd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+    cwd_project = args.project or default_project_id(wd)
+    cands = continuity.resume_candidates(tm.list(), ref)
+    if not cands:
+        return None                                  # CASO 3: sem candidata -> fluxo normal
+    if len(cands) == 1:
+        return _do_resume(cands[0].id, tm, confirm, progress, args, config)  # CASO 1
+    # várias: o projeto do cwd é sinal forte, mas "mesmo projeto" != "mesma Task".
+    narrowed = [t for t in cands if t.project == cwd_project]
+    if len(narrowed) == 1:
+        return _do_resume(narrowed[0].id, tm, confirm, progress, args, config)  # CASO 1 (cwd)
+    chosen = _ask_which_task(narrowed or cands)      # CASO 2: uma pergunta
+    if chosen is None:
+        return None
+    return _do_resume(chosen.id, tm, confirm, progress, args, config)
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # `ai agent ...` == `ai --agent ...` (compatibilidade com a superfície antiga)
@@ -417,6 +478,15 @@ def main(argv=None) -> int:
     if not request:
         ap.print_help()
         return 2
+
+    # -- X3: continuidade semântica ANTES de X1/chat/routing, para que "continua
+    # o trabalho de ontem" não seja classificado como objetivo novo (X1) nem
+    # respondido como pergunta (chat). Só LOCALIZA uma Task real e delega no
+    # mecanismo de resume; --resume explícito, hack/osint (--cap) não entram.
+    if not args.resume and args.cap is None:
+        rc = _maybe_resume_by_reference(request, tm, confirm, progress, args, config)
+        if rc is not None:
+            return rc
 
     # -- chat one-shot (default): perguntas puras respondem-se directamente,
     # sem loop de tools nem gasto de ferramentas (friction minimization).
