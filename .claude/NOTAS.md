@@ -1869,3 +1869,44 @@ sem redesenho, sem enfraquecer gates.
 - Testes novos: `tests/test_run_sandbox.py` (22), `AgenteNaoSeAutoAprova` + team args_sha.
 - Artefactos NÃO commitados: JSONs de resultado da matriz, dirs de experimentos. Commits
   separados por responsabilidade (sandbox / job approval / args / testes / docs).
+
+
+## 2026-09-30 — Post-M37 closeout, Fase A (segurança/confiança) FECHADA
+
+Trabalho de engenharia (não auditoria) sobre o estado CLOSED pós-M37. Regra: preservar o
+que está forte, fechar gaps reais, não criar M38, não enfraquecer gates. Branch
+`evolution/agentic-master-2026-09-28`. Baseline verde 3994 passed; após Fase A: 4001 passed
+/ 737 subtests, rc=0.
+
+- **A.1 — leitura de credenciais (GAP REAL, corrigido)** `agent/tools.py::_cred_blanks()`:
+  o parser lexical da policy apanha o caminho literal mas não glob/variável/subprocesso. Fechado
+  ESTRUTURALMENTE na mount namespace do `run`: stores de credenciais existentes (`.ssh`, `.gnupg`,
+  `.aws`, `.azure`, `.kube`, `.password-store`, `.config/gh`, `.docker`; ficheiros `.netrc`,
+  `.pgpass`, `.git-credentials`, `.pypirc`; `/etc/shadow|gshadow|sudoers`) ficam `--tmpfs` (dir) ou
+  `--ro-bind /dev/null` (ficheiro). Só sombreia o que EXISTE (bwrap não cria mountpoint sob raiz ro).
+  Prova empírica: chave OpenSSH real lida pela base bwrap, invisível após o fix, inclusive por glob.
+  Commit 97e9b19. Testes: `RunSandboxCredenciais` em test_run_sandbox.py.
+- **A.2 — promoção de skill (GAP REAL, corrigido)** O gate (>=2 sucessos validados, 0 falhas,
+  validação declarada) vivia só no chamador (skill_governance). `skills.py::set_status` passou a
+  recusar (SkillError) a transição para ACTIVE sem essa evidência, lida por `inspect` no PONTO DE
+  MUTAÇÃO. `ACTIVATION_THRESHOLD` movida para skills.py (fonte única). Commit 7d6869d. Novo
+  `tests/test_skill_promotion_authority.py` (7 casos, writer em memória exercendo set_status real).
+- **A.3 — autoridade do World Model (JÁ FORTE, sem alteração)** Todas as escritas
+  (upsert_entity/relation, set_attribute, merge, set_scope, deprecate, close_relation) aplicam
+  `_WRITE_AUTHORITY={DETERMINISTIC,USER}`; `accept` impede auto-aceitação de MODEL; produtores
+  (taskmanager, runtime) ancoram tudo em campos determinísticos, nenhum lava texto do LLM; estado
+  interno do store não é mutado por nenhum módulo externo. Fixado por test_m27_adversarial
+  (v02/v06/v07/v11/v16). Nenhum defeito reproduzível.
+- **A.4 — validação existência vs conteúdo (JÁ FORTE, sem alteração)** `proof_note` é a única
+  fonte da frase "conteúdo verificado" e exclui checks de existência (`entregavel:`/`recurso:`/
+  `protegido:`); ambos os consumidores (cli, jobs) passam por ela; o gate de conclusão bloqueia
+  entregável derivado sem prova → INCOMPLETE. B1 conta existência para o VEREDICTO por decisão
+  deliberada e testada, mas a nota nunca sobre-afirma. Não mexer em M35/M36.2 sem defeito.
+- **A.5 — autoridade única de conclusão (JÁ FORTE + LOCK aditivo)** Uma só atribuição de
+  COMPLETED em toda a produção: runtime.py:455 via `_estado_terminal` (contrato M36.1, três chãos
+  de INCOMPLETE). Adicionado `tests/test_completion_single_authority.py` (AST) que trava a
+  introdução de um segundo caminho de conclusão. Commit e2f3e17. Sem alteração de comportamento.
+
+Conclusão da fase: 2 gaps reais fechados (A.1, A.2), 1 lock aditivo (A.5), 2 invariantes
+confirmados fortes sem tocar (A.3, A.4). Próximo: Fase B (runtime agêntico) — placement
+resource-aware, fallback de modelo, replaneamento proactivo, orçamento cumulativo.
