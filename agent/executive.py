@@ -2119,6 +2119,58 @@ def _is_verifiable_question(request: str) -> bool:
     return r.endswith("?") or bool(_QUESTION_WORD.match(r))
 
 
+def classify_goal_confidence(route, request: str) -> str:
+    """M10/X1: confiança no objetivo só a partir do sinal de routing e do texto.
+    Determinística, sem LLM. Fonte única, partilhada por establish_goal e pelo
+    intake de clarificação (X1) — os dois têm de classificar do mesmo modo."""
+    if route.forced or route.matched:
+        return "KNOWN"          # sinal textual ou domínio forçado explícito
+    if route.intent and route.intent != "GENERAL":
+        return "INFERRED"       # capability implícita, sem sinal literal
+    if (request or "").strip():
+        return "AMBIGUOUS"      # GENERAL sem nenhum sinal: pedido em aberto
+    return "UNKNOWN"
+
+
+def _ambiguity_open_question(goal_confidence: str, request: str) -> str:
+    """A open_question de um pedido AMBÍGUO/UNKNOWN (M10 Fase 9). Vazia quando
+    não se aplica. Fonte única partilhada por establish_goal e intake_signals."""
+    if goal_confidence in ("AMBIGUOUS", "UNKNOWN") and (request or "").strip():
+        return ("pedido " + ("ambíguo" if goal_confidence == "AMBIGUOUS" else "vazio") +
+                " — sem sinal de domínio claro; a interpretar com a informação disponível")
+    return ""
+
+
+def intake_signals(request: str, route) -> tuple[str, list[str]]:
+    """X1: sinais determinísticos de intake (goal_confidence + open_questions já
+    conhecidas ANTES de executar), sem criar Task nem correr o runtime. Reusa
+    exactamente a classificação de establish_goal, para o intake decidir uma
+    eventual clarificação com a mesma informação que a execução veria."""
+    confidence = classify_goal_confidence(route, request)
+    questions: list[str] = []
+    oq = _ambiguity_open_question(confidence, request)
+    if oq:
+        questions.append(oq)
+    return confidence, questions
+
+
+def clarifying_question(goal_confidence: str, open_questions) -> str:
+    """X1 — Material Ambiguity Clarification. Devolve UMA pergunta curta e
+    concreta quando o objetivo é materialmente ambíguo E há perguntas em aberto;
+    string vazia caso contrário. Determinística, sem I/O e sem LLM. Usa só a
+    informação já existente em open_questions (a primeira, nunca várias). NÃO é
+    autoridade: não substitui a PolicyEngine nem toca em verificação/completion;
+    só ajuda a interpretar o objetivo antes de executar."""
+    if goal_confidence not in ("AMBIGUOUS", "UNKNOWN"):
+        return ""
+    if not open_questions:
+        return ""
+    first = str(open_questions[0]).strip()
+    if not first:
+        return ""
+    return f"Antes de avançar preciso de perceber melhor o objetivo ({first}). O que pretendes exactamente?"
+
+
 def establish_goal(task, route) -> dict:
     """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
     USER GOAL (interpretação, com confiança marcada). Determinístico — a
@@ -2131,14 +2183,7 @@ def establish_goal(task, route) -> dict:
     # usada para logs/erros. task.request em si não é tocado (continua fonte
     # única e intacta; isto é só a cópia derivada para o Executive State).
     st["goal"] = redact_secrets(task.request)
-    if route.forced or route.matched:
-        st["goal_confidence"] = "KNOWN"        # sinal textual ou domínio forçado explícito
-    elif route.intent and route.intent != "GENERAL":
-        st["goal_confidence"] = "INFERRED"     # capability implícita, sem sinal literal
-    elif task.request.strip():
-        st["goal_confidence"] = "AMBIGUOUS"    # GENERAL sem nenhum sinal: pedido em aberto
-    else:
-        st["goal_confidence"] = "UNKNOWN"
+    st["goal_confidence"] = classify_goal_confidence(route, task.request)
     st["success_criteria"] = list(_SUCCESS_CRITERIA_BY_DOMAIN.get(route.intent, _DEFAULT_SUCCESS_CRITERIA))
     # M35: a tabela por domínio contém critérios que NENHUMA evidência deste
     # sistema consegue provar — "comportamento pedido funciona", "conteúdo
@@ -2265,21 +2310,19 @@ def establish_goal(task, route) -> dict:
     # todos por igual, e qualquer das duas formas de o fazer está errada.
     st["declared_criteria"] = declarados
     # missão M10 Fase 9: pedido AMBÍGUO/UNKNOWN é informação em falta que
-    # MATERIALMENTE afecta o resultado — marcado como open_question em vez de
-    # perguntado ao utilizador de imediato. Não existe hoje um mecanismo de
-    # pergunta interactiva a meio da task (nenhuma tool "ask_user"); a ordem
-    # de recuperação autónoma preferencial (ficheiros locais > memória >
-    # projecto > RAG > tools locais > tools autorizadas > web) já é a ordem
-    # natural do loop ReAct existente (PolicyEngine exige CONFIRM para
-    # tools EXTERNAL/web, nunca para leitura local) — não duplicado aqui.
-    # Ficará por resolver autonomamente durante a execução; se continuar por
-    # resolver no fim, sync_completion_from_task() nunca marca COMPLETE em
-    # silêncio (Fase 17).
-    if st["goal_confidence"] in ("AMBIGUOUS", "UNKNOWN") and task.request.strip():
-        note = ("pedido " + ("ambíguo" if st["goal_confidence"] == "AMBIGUOUS" else "vazio") +
-                " — sem sinal de domínio claro; a interpretar com a informação disponível")
-        if note not in st["open_questions"]:
-            st["open_questions"].append(note)
+    # MATERIALMENTE afecta o resultado — marcado como open_question. X1 (intake)
+    # pode fazer UMA pergunta de clarificação ANTES de chegar aqui quando há
+    # TTY; esta nota continua a ser a fonte de verdade para o caminho autónomo
+    # (sem TTY, ou quando a clarificação foi saltada). A ordem de recuperação
+    # autónoma preferencial (ficheiros locais > memória > projecto > RAG > tools
+    # locais > tools autorizadas > web) já é a ordem natural do loop ReAct
+    # existente (PolicyEngine exige CONFIRM para tools EXTERNAL/web, nunca para
+    # leitura local) — não duplicado aqui. Fica por resolver autonomamente
+    # durante a execução; se continuar por resolver no fim,
+    # sync_completion_from_task() nunca marca COMPLETE em silêncio (Fase 17).
+    _oq = _ambiguity_open_question(st["goal_confidence"], task.request)
+    if _oq and _oq not in st["open_questions"]:
+        st["open_questions"].append(_oq)
     st["last_updated"] = time.time()
     return st
 

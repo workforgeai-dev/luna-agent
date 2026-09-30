@@ -266,6 +266,34 @@ def _chat(request: str, config: AgentConfig, project: str = "",
     return 0
 
 
+def _maybe_clarify(request: str, forced: str = "") -> str:
+    """X1 — Material Ambiguity Clarification (intake). Quando o objetivo é
+    materialmente ambíguo e há perguntas em aberto conhecidas, faz UMA pergunta
+    objetiva antes de executar e incorpora a resposta no pedido. Só com TTY
+    (stdin+stdout): sem TTY devolve o pedido inalterado, preservando o
+    comportamento autónomo de `ai`, scripts, pipes e jobs. Não é autoridade de
+    segurança (a PolicyEngine continua a decidir risco) nem cria memória; a
+    resposta fica só no pedido desta task."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return request
+    from .executive import clarifying_question, intake_signals
+    r = route(request, forced=(forced or "").upper())
+    confidence, questions = intake_signals(request, r)
+    question = clarifying_question(confidence, questions)
+    if not question:
+        return request
+    print()
+    print(question)
+    try:
+        answer = input("> ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return request
+    if not answer:
+        return request
+    return f"{request}\n\n[clarificação do utilizador] {answer}"
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # `ai agent ...` == `ai --agent ...` (compatibilidade com a superfície antiga)
@@ -368,6 +396,11 @@ def main(argv=None) -> int:
         if wants_chat(request):
             return _chat(request, config, project=args.project,
                          working_directory=Path(args.cwd).expanduser().resolve() if args.cwd else None)
+
+    # -- X1: clarificação de ambiguidade material no intake (antes de rotear,
+    # criar Task ou executar). Retoma (--resume) já tem objetivo; não pergunta.
+    if not args.resume:
+        request = _maybe_clarify(request, forced=args.cap or "")
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
     # route()/resolve_models()/decide() correm aqui ANTES de existir Task (só
