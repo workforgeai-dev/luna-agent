@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -468,6 +469,71 @@ def _mata_marcados(prefixo: str) -> int:
     return total
 
 
+# ---------------------------------------------------------------------------
+# Confinamento ESTRUTURAL de `run` (fronteira final de M37, 2026-09-30)
+#
+# Os guards textuais acima (parts 1-3) são regex sobre a string do comando:
+# apanham rm/mv/cp/redirect/tee/`..`, mas NÃO um shell arbitrário (`bash -c`,
+# `python -c`, `find -exec rm`, `xargs rm`, `perl`, `awk system()`, `dd of=`).
+# A conclusão do closeout foi que parsing textual não é fronteira de segurança
+# suficiente. A fronteira real é o SO: o processo iniciado por `run` corre
+# dentro de um bubblewrap com a raiz em READ-ONLY e só o workspace read-write,
+# pelo que QUALQUER escrita fora do workspace falha ao nível do kernel,
+# independentemente do comando, de `--yes`, de subprocessos ou de quoting.
+#
+# Propriedade herdada por todos os descendentes (mesma mount namespace). Leitura
+# absoluta continua permitida (raiz ro-bind: cat /etc/hosts, cp /abs workspace/).
+# Rede do host preservada (sem --unshare-net): Ollama 127.0.0.1 e sectools
+# funcionam. /tmp é um tmpfs privado: escrita lá não toca o /tmp real.
+#
+# Fallback seguro: sem bwrap funcional, cai no shell directo e os guards
+# textuais continuam a ser a (mais fraca) fronteira. LUNA_SANDBOX=0 desliga.
+_SANDBOX_PROBE: Optional[bool] = None
+
+
+def _bwrap_base(exe: str) -> list[str]:
+    # raiz inteira read-only (leitura absoluta legítima continua: /etc, /tmp,
+    # cp /abs workspace/), /dev e /proc mínimos. Sem --tmpfs /tmp: sombrear /tmp
+    # partia leituras de /tmp; ler /tmp fica permitido, escrever lá falha com
+    # EROFS como qualquer outro caminho fora do workspace. O scratch escrevível
+    # é o próprio workspace, exportado como TMPDIR no site do Popen.
+    return [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--unshare-user", "--die-with-parent"]
+
+
+def _sandbox_disponivel() -> bool:
+    """bwrap presente e funcional (userns). Probe único, em cache."""
+    global _SANDBOX_PROBE
+    if os.environ.get("LUNA_SANDBOX") == "0":
+        return False
+    if _SANDBOX_PROBE is not None:
+        return _SANDBOX_PROBE
+    exe = shutil.which("bwrap")
+    if not exe:
+        _SANDBOX_PROBE = False
+        return False
+    try:
+        r = subprocess.run(_bwrap_base(exe) + ["true"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10)
+        _SANDBOX_PROBE = (r.returncode == 0)
+    except (OSError, subprocess.SubprocessError):
+        _SANDBOX_PROBE = False
+    return _SANDBOX_PROBE
+
+
+def _sandbox_argv(cmd: str, ws: Path) -> Optional[list[str]]:
+    """argv do bwrap que confina a escrita a `ws`, ou None se indisponível."""
+    if not _sandbox_disponivel():
+        return None
+    exe = shutil.which("bwrap")
+    ws = str(ws)
+    # --bind ws DEPOIS de --ro-bind/--tmpfs: torna só o workspace read-write,
+    # mesmo que esteja sob /tmp (o bind sobrepõe o tmpfs para esse subdir).
+    return (_bwrap_base(exe) + ["--bind", ws, ws, "--chdir", ws,
+                                "/bin/bash", "-c", cmd])
+
+
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     cmd = args["command"]
     # Bypass fechado (achado da missão LUNA M2): `write_file` recusa conteúdo
@@ -550,10 +616,17 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # EOF de um pipe que o neto herdou. `setsid -f` sai do grupo: a marca
     # LUNA_RUN no ambiente apanha-o no fim do passo e no resume.
     marca = f"{ctx.run_mark or 'luna'}/{uuid.uuid4().hex}"
-    p = subprocess.Popen(cmd, shell=True, cwd=str(ctx.working_directory),
+    ws = ctx.working_directory.resolve()
+    sbox = _sandbox_argv(cmd, ws)
+    popen_cmd = sbox if sbox is not None else cmd
+    env = {**os.environ, "LUNA_RUN": marca}
+    if sbox is not None:
+        # /tmp é read-only na sandbox; o scratch escrevível é o workspace
+        env["TMPDIR"] = str(ws)
+    p = subprocess.Popen(popen_cmd, shell=sbox is None, cwd=str(ctx.working_directory),
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          preexec_fn=_morre_com_o_pai, start_new_session=True,
-                         env={**os.environ, "LUNA_RUN": marca})
+                         env=env)
     limite = time.monotonic() + ctx.timeout
     try:
         while True:
