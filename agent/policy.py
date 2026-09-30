@@ -78,6 +78,15 @@ _FORA = re.compile(r'(?:^|(?<=[\s=:(<>,]))(?:~|/)\S*|\S*\.\.\S*')
 
 _BLOCO = re.compile(r"/dev/(?:nvme|sd|mmcblk|hd|vd|xvd|md|dm-|mapper/|disk/)")
 
+# Aprovação de um job é autoridade do OPERADOR humano, não do agente (M37,
+# blocker 2). O fluxo legítimo é o dono a correr `ai job approve <id>` no seu
+# terminal — que nunca passa por esta policy. Só o AGENTE, ao tentar aprovar-se
+# a si próprio via `run()` (`ai job approve`, `agent.cli job approve`, ou a
+# flag `AI_JOB_APPROVE=1` que o worker lê como aprovação), cai aqui: CONFIRM
+# human_only, portanto `--yes` não a fabrica e um worker desanexado sem TTY
+# difere em vez de executar.
+_JOB_APROVACAO = re.compile(r'\bAI_JOB_APPROVE\b|\bjob\s+approve\b', re.I)
+
 
 def _verbos_saida(cmd: str) -> tuple:
     """Palavras que, no pedido, autorizam esta saída: o verbo (push/publish) ou,
@@ -262,6 +271,11 @@ class PolicyEngine:
         if spec.name == "run" and _DESCODIFICA.search(str(args.get("command", ""))):
             return PolicyResult(Decision.CONFIRM, risk,
                                 "argumento opaco (descodificado em runtime): exige confirmação",
+                                human_only=True)
+        if spec.name == "run" and _JOB_APROVACAO.search(str(args.get("command", ""))):
+            return PolicyResult(Decision.CONFIRM, risk,
+                                "aprovar um job é autoridade do operador humano: o agente não a "
+                                "fabrica com --yes nem via run()",
                                 human_only=True)
 
         # AUTONOMOUS (opt-in explícito): corre tudo, sem parar, excepto o que
