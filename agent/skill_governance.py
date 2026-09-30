@@ -24,7 +24,8 @@ from typing import Optional
 
 from .knowledge import Scope, looks_secret, redact_secrets
 from .memory_governance import interpret_memory_directive
-from .skills import Skill, SkillRegistry, SecretInSkill, SkillError, looks_like_secret_in_skill
+from .skills import (Skill, SkillRegistry, SecretInSkill, SkillError,
+                     looks_like_secret_in_skill, ACTIVATION_THRESHOLD)
 
 # Fase 6: mesmo conjunto de status epistémicos "fracos" da M13/M14 — nunca
 # promove/cria a partir de CONFLICTING/UNKNOWN quando uma claim de resposta
@@ -34,7 +35,8 @@ _WEAK_EPISTEMIC_STATUS = {"CONFLICTING", "UNKNOWN"}
 # Fase 5: "não fixar obrigatoriamente 3 vezes" — 2ª reutilização VALIDADA
 # (success_count chega a 2, sem nenhuma falha registada) é suficiente para
 # ACTIVE. Ponto de partida documentado, não uma lei física; ver Limitações.
-_ACTIVATION_THRESHOLD = 2
+# Limiar em agent/skills.py::ACTIVATION_THRESHOLD (fonte única; gate também no
+# ponto de mutação set_status).
 
 # Fase 17: procedimento "materialmente diferente" o suficiente para merecer
 # nova versão em vez de reforçar a existente — texto do procedimento
@@ -304,7 +306,7 @@ def apply_skill_decision(decision: SkillDecision, registry: SkillRegistry, *,
             return registry.inspect(skill.id, project_id=skill.project_id)
         if decision.action == "REINFORCE":
             updated = registry.reinforce(decision.existing_id, skill.project_id, task_id=task_id)
-            if updated and updated.get("success_count", 0) >= _ACTIVATION_THRESHOLD \
+            if updated and updated.get("success_count", 0) >= ACTIVATION_THRESHOLD \
                     and updated.get("failure_count", 0) == 0 and updated.get("status") == "CANDIDATE" \
                     and (updated.get("validation") or "").strip():
                 # Fase 14: sem validação declarada, uma skill NUNCA chega a

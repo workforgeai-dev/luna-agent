@@ -18,7 +18,7 @@ from agent.skills import (
     looks_like_secret_in_skill,
 )
 from agent.skill_governance import (
-    SkillDecision, _ACTIVATION_THRESHOLD, apply_skill_decision,
+    SkillDecision, ACTIVATION_THRESHOLD, apply_skill_decision,
     consider_skill_outcome, evaluate_skill_candidate, extract_procedure,
     find_matching_skill, format_skill_advisory, recommend_skill,
     record_skill_used_outcome, skill_candidate_from_task,
@@ -436,7 +436,7 @@ class TestApplySkillDecision(unittest.TestCase):
         t = validated_task()
         s1 = skill_candidate_from_task(t, route=make_route())
         apply_skill_decision(SkillDecision("CREATE", "", s1), reg)
-        for _ in range(_ACTIVATION_THRESHOLD - 1):
+        for _ in range(ACTIVATION_THRESHOLD - 1):
             s2 = skill_candidate_from_task(t, route=make_route())
             d = evaluate_skill_candidate(s2, reg)
             self.assertEqual(d.action, "REINFORCE")
@@ -451,7 +451,7 @@ class TestApplySkillDecision(unittest.TestCase):
         s1 = Skill(name="n", description="d", procedure=["p"], project_id="proj-a",
                    validation="", success_count=1)
         apply_skill_decision(SkillDecision("CREATE", "", s1), reg)
-        for i in range(_ACTIVATION_THRESHOLD):
+        for i in range(ACTIVATION_THRESHOLD):
             s_n = Skill(name="n", description="d", procedure=["p"], project_id="proj-a",
                        validation="")
             d = evaluate_skill_candidate(s_n, reg)

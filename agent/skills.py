@@ -36,6 +36,11 @@ from .qstore import QdrantWriter
 # nascer (Fase 3/6). Cinco estados chegam.
 SKILL_STATUS = ("CANDIDATE", "ACTIVE", "DEPRECATED", "SUPERSEDED", "REJECTED")
 
+# Limiar de promoção a ACTIVE: 2ª reutilização VALIDADA (success_count chega a
+# 2, zero falhas). Fonte única — o skill_governance importa-a daqui, e o gate de
+# evidência vive no PONTO DE MUTAÇÃO (set_status), não só no chamador.
+ACTIVATION_THRESHOLD = 2
+
 # domínio == capability primária (agent/routing.py::CAPABILITIES) — nunca uma
 # taxonomia nova; uma skill é sempre sobre UMA capability dominante.
 DOMAINS = ("GENERAL", "CODING", "DATA", "CONTENT", "DOCS", "RESEARCH", "OPS",
@@ -143,6 +148,22 @@ class SkillRegistry:
         return pl
 
     def set_status(self, skill_id: str, project_id: str, status: str) -> Optional[dict]:
+        # PHASE A.2 — autoridade no PONTO DE MUTAÇÃO. Promover a ACTIVE exige a
+        # MESMA evidência que o skill_governance verifica: reutilização validada
+        # (>= ACTIVATION_THRESHOLD sucessos, 0 falhas) e um critério de validação
+        # declarado. Sem isto o gate vivia só no chamador e um set_status(ACTIVE)
+        # directo — bug, caminho futuro, skill importada não confiável — elevava
+        # um CANDIDATE sem prova. A camada de armazenamento recusa.
+        if status == "ACTIVE":
+            current = self.inspect(skill_id, project_id=project_id)
+            if current is None:
+                return None
+            if current.get("success_count", 0) < ACTIVATION_THRESHOLD \
+                    or current.get("failure_count", 0) != 0 \
+                    or not str(current.get("validation") or "").strip():
+                raise SkillError(
+                    "promoção a ACTIVE recusada: exige reutilização validada "
+                    f"(>= {ACTIVATION_THRESHOLD} sucessos, 0 falhas) e validação declarada")
         return self._set_fields(skill_id, project_id, status=status)
 
     def evolve(self, skill_id: str, project_id: str, *, version: int,
