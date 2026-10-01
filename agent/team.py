@@ -339,6 +339,21 @@ class TeamCoordinator:
                     return history, True, False
                 if task.status == TaskState.WAITING_CONFIRMATION:
                     return history, False, False
+                # L4.1: o MESMO orçamento cumulativo da task (a equipa corre
+                # dentro de UMA task, logo partilha self.rt._budget_tracker por
+                # construção — contadores cumulativos, nunca um ledger paralelo).
+                # Verificado no topo da iteração, sob o lock (fold idempotente,
+                # seguro entre papéis paralelos): esgotado -> nenhuma ação nova,
+                # o papel desiste (completed=False) e o coordenador para.
+                if self.rt._budget_tracker is not None:
+                    _bdim = self.rt._budget_tracker.fold_and_check(task, self.rt.llm)
+                    if _bdim is not None:
+                        detail = self.rt._budget_tracker.exhaustion_detail(task, self.rt.llm, _bdim)
+                        if isinstance(task.context, dict):
+                            task.context["_budget_exhausted"] = detail
+                        log.emit("budget.exhausted", team_role=role, **detail)
+                        self.rt.store.save(task)
+                        return history, False, False
             action = next_action(self.rt.llm, request, task.plan, self.rt.registry,
                                  history, knowledge=self.rt._executor_context(),
                                  task_type=("security" if capability == "SECURITY" else "planning"))

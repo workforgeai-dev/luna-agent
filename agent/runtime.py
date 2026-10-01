@@ -99,6 +99,12 @@ class AgentRuntime:
         self.artifact_store_for = artifact_store_for
         # M34.1: a ponte M11->M27 corre uma vez por runtime (ver _world_model)
         self._world_bridged = False
+        # L4.1: budget cumulativo da task — resolvido no preflight de run(), mas o
+        # atributo existe sempre para que o caminho da equipa (_run_role chamado
+        # diretamente nos testes ou via coordenador) possa consultá-lo sem exigir
+        # que run() tenha corrido primeiro. None = sem budget (comportamento atual).
+        self._budget = None
+        self._budget_tracker = None
         self.llm = LLM(config)
         self.local_registry = build_registry()
         # missão §3/§16/§17: tools de media (probe/convert/transcribe) — registo
@@ -153,6 +159,27 @@ class AgentRuntime:
         if self._scope is not None:
             task.context.pop("scope_block", None)
             log.emit("authorization.scope_active", **self._scope.audit_fields())
+        # L4.1 pré-flight: carrega e VALIDA o budget cumulativo da task (assinatura
+        # HMAC + ligação à task) UMA vez, antes de qualquer execução. Budget
+        # adulterado (limite subido ou consumo baixado à mão) NÃO executa: pára em
+        # WAITING_CONFIRMATION e exige novo ato humano, tal como o scope. Sem budget
+        # -> self._budget=None (comportamento atual; utilizador normal não configura).
+        from . import budget as _budget_mod
+        self._budget = None
+        self._budget_tracker = None
+        _budget_load = _budget_mod.load_for_run(task, self.config)
+        if _budget_load.code:
+            task.status = TaskState.WAITING_CONFIRMATION
+            task.context["budget_block"] = {"code": _budget_load.code, "reason": _budget_load.reason}
+            log.emit("budget.rejected", code=_budget_load.code, reason=_budget_load.reason[:200])
+            task.updated_at = time.time()
+            self.store.save(task)
+            return task
+        if _budget_load.budget is not None:
+            task.context.pop("budget_block", None)
+            self._budget = _budget_load.budget
+            self._budget_tracker = _budget_mod.BudgetTracker(self._budget, self.config)
+            log.emit("budget.active", **self._budget.audit_fields())
         manager = None
         try:
             # modelo por capability (broker): fio no slot `model` da task p/
@@ -431,6 +458,13 @@ class AgentRuntime:
             # não valida nem conclui se ficou suspensa/à espera/cancelada
             giveup = (task.context.pop("_planner_giveup", None)
                       if isinstance(task.context, dict) else None)
+            # L4.1: budget esgotado interrompeu a execução. Tal como `giveup`, não
+            # há ronda de reparação (gastaria recursos que já não existem) e o
+            # estado terminal fica com chão em INCOMPLETE — budget exhausted NUNCA
+            # é FAILED (brief secção 5): parámos por falta de recursos, não por
+            # refutação do entregável.
+            budget_stop = (task.context.pop("_budget_exhausted", None)
+                           if isinstance(task.context, dict) else None)
             if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
                                    TaskState.CANCELLED, TaskState.FAILED):
                 self._validate(task, log)
@@ -438,7 +472,7 @@ class AgentRuntime:
                 # o planeador acabou de falhar o contrato 3x seguidas, invocá-lo
                 # de novo em self-review só gastaria uma chamada LLM sem via de
                 # sucesso. O estado terminal fica com chão em INCOMPLETE (abaixo).
-                if not giveup:
+                if not giveup and not budget_stop:
                     self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
                 # FALSO SUCESSO nunca: entregável provadamente quebrado (código escrito
                 # não compila / testes falham) → FAILED, não COMPLETED com FAIL
@@ -466,7 +500,8 @@ class AgentRuntime:
                 failed_probe = any(
                     s.ok is False and s.status.value == "FAILED" and is_probe_step(s)
                     for s in task.steps)
-                if ((task.validation or {}).get("verdict") == "FAIL"
+                if (budget_stop is None
+                        and (task.validation or {}).get("verdict") == "FAIL"
                         and deliverable_broken and not failed_probe):
                     task.status = TaskState.FAILED
                     task.record_error("validation",
@@ -475,8 +510,8 @@ class AgentRuntime:
                     log.emit("task.failed", reason="validation FAIL",
                              deliverable_broken=True)
                 else:
-                    task.status = self._estado_terminal(task, log,
-                                                        floor_incomplete=bool(giveup))
+                    task.status = self._estado_terminal(
+                        task, log, floor_incomplete=bool(giveup) or bool(budget_stop))
         except LLMError as e:
             task.status = TaskState.FAILED
             task.record_error("model", str(e))
@@ -640,6 +675,12 @@ class AgentRuntime:
             # guarda prompts nem respostas. Emitido no fim, cobre planning +
             # execução + qualquer chamada de post-processing.
             log.emit("llm.telemetry", **self.llm.telemetry_summary())
+            # L4.1: dobra o consumo final deste run no ledger assinado, mesmo
+            # quando a task termina DENTRO do budget — garante que um resume vê o
+            # consumo cumulativo real (planning + execução + post-processing) e
+            # nunca o repõe a zero. Idempotente; só persiste, nunca decide aqui.
+            if self._budget_tracker is not None:
+                self._budget_tracker.fold(task, self.llm)
             self.store.save(task)
         log.emit("task." + {TaskState.COMPLETED: "completed", TaskState.CANCELLED: "cancelled",
                             TaskState.PAUSED: "paused",
@@ -940,6 +981,24 @@ class AgentRuntime:
                 self.progress("paused")
                 self.store.save(task)
                 return
+            # L4.1: orçamento cumulativo por task — COMPLEMENTAR a max_steps (já
+            # aplicado por este `while`) e a execution_controller.budget_exhausted.
+            # Verificado no TOPO do loop para garantir que NENHUMA ação nova corre
+            # depois de um limite duro ser atingido (brief secção 5). O consumo é
+            # dobrado do telemetry REAL do run para o ledger assinado e persistido;
+            # esgotamento NÃO é falha: marca `_budget_exhausted` e sai, e run()
+            # produz INCOMPLETE (ausência de recursos != refutação).
+            if self._budget_tracker is not None:
+                dim = self._budget_tracker.fold_and_check(task, self.llm)
+                if dim is not None:
+                    detail = self._budget_tracker.exhaustion_detail(task, self.llm, dim)
+                    task.context["_budget_exhausted"] = detail
+                    task.result = (f"budget esgotado: {dim} "
+                                   f"({detail['consumed']}/{detail['limit']})")
+                    log.emit("budget.exhausted", **detail)
+                    self.progress("budget_exhausted", dimension=dim)
+                    self.store.save(task)
+                    break
             # missão M17: estagnação (N falhas CONSECUTIVAS com a MESMA
             # assinatura tool+erro) é detectada ANTES de gastar mais uma
             # chamada LLM — nunca depois de já ter tentado a mesma acção

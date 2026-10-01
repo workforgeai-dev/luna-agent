@@ -44,6 +44,23 @@ def _print_scope(scope) -> None:
     print(DIM("  nota:   human_only continua a exigir confirmação (o escopo não a anula)"))
 
 
+def _print_budget(b) -> None:
+    print(BOLD("EXECUTION BUDGET ") + DIM(f"{b.budget_id} (fp {b.fingerprint[:12]})"))
+    nomes = {"max_elapsed_seconds": "elapsed(s)", "max_steps": "steps",
+             "max_llm_calls": "llm_calls", "max_tokens": "tokens",
+             "max_replans": "replans", "max_tool_executions": "tools"}
+    for attr, label in nomes.items():
+        v = getattr(b, attr)
+        if v is not None:
+            print(DIM(f"  {label}: ") + str(v))
+    consumido = (b.consumed_llm_calls or b.consumed_tokens or b.consumed_elapsed_seconds)
+    if consumido:
+        print(DIM(f"  consumido já: {b.consumed_llm_calls} llm · "
+                  f"{b.consumed_tokens if b.tokens_measured else 'n/d'} tokens · "
+                  f"{b.consumed_elapsed_seconds:.0f}s"))
+    print(DIM("  nota:   esgotar o budget pára a task em INCOMPLETE; não autoriza ações"))
+
+
 def _make_confirm(assume_yes: bool):
     """Interativo num TTY; sem TTY (e sem --yes) DIFERE (task fica
     WAITING_CONFIRMATION e sobrevive ao fecho da CLI) — alinhado com task_cli.py.
@@ -344,6 +361,35 @@ def _explain(task: Task) -> None:
         print(f"  Atenção humana: {attention}")
 
 
+def _budget_line(task) -> str:
+    """Linha de observabilidade do budget — SÓ dimensões com limite declarado e
+    medíveis, a partir do ledger persistido (brief secção 10: não inventar
+    números; tasks sem budget preservam o comportamento atual)."""
+    raw = task.context.get("budget") if isinstance(task.context, dict) else None
+    if not raw:
+        return ""
+    consumed = raw.get("consumed") or {}
+    pares = [("steps", "max_steps", "steps"), ("llm_calls", "max_llm_calls", "llm"),
+             ("tokens", "max_tokens", "tok"), ("tool_executions", "max_tool_executions", "tools"),
+             ("replans", "max_replans", "replans"),
+             ("elapsed_seconds", "max_elapsed_seconds", "s")]
+    segs = []
+    for dim, lim_key, label in pares:
+        lim = raw.get(lim_key)
+        if lim is None:
+            continue
+        val = consumed.get(dim)
+        if val is None:                     # dimensão não medível (ex.: tokens UNAVAILABLE)
+            segs.append(f"{label}: n/d/{int(lim)}")
+        elif dim == "elapsed_seconds":
+            segs.append(f"{int(val)}s/{int(lim)}s")
+        else:
+            segs.append(f"{int(val)}/{int(lim)} {label}")
+    if not segs:
+        return ""
+    return DIM("Budget: ") + DIM(" · ".join(segs))
+
+
 def _render_final(task: Task, *, verbose: bool = False, config=None, mode: str = ""):
     print()
     status = task.status.value
@@ -355,6 +401,9 @@ def _render_final(task: Task, *, verbose: bool = False, config=None, mode: str =
     marca = f"● {status}" + (" (validação FAIL)" if v == "FAIL" else "")
     frase = _headline(task)
     print(col(marca) + (f"  {frase}" if frase else "") + DIM(f"  (task {task.id})"))
+    _bline = _budget_line(task)
+    if _bline:
+        print(_bline)
     if status != "COMPLETED":
         # X4: o que falta/porquê, a partir do que o RUNTIME guardou (gate de
         # conclusão, perguntas em aberto, confirmação pendente) — nunca do modelo
@@ -633,6 +682,12 @@ def main(argv=None) -> int:
                          "'chave=val;chave=val' com chaves targets,paths,risk,caps,ttl,id,subdomains. "
                          "Ex.: 'targets=127.0.0.1,localhost;risk=EXTERNAL;ttl=1h'. Dentro do escopo a "
                          "LUNA corre sem confirmações; fora, PARA. Nunca autoriza operações human_only.")
+    ap.add_argument("--budget", metavar="SPEC", default=None,
+                    help="L4.1: orçamento CUMULATIVO de recursos para a task (acto humano). "
+                         "Gramática 'chave=val;chave=val' com chaves elapsed,steps,llm_calls,"
+                         "tokens,replans,tools,id. Ex.: 'steps=20;llm_calls=10;elapsed=5m'. "
+                         "Esgotado -> a task pára com INCOMPLETE (não FAILED); só um novo --budget "
+                         "(humano) o alarga, preservando o consumo. Não autoriza nada, só limita.")
     ap.add_argument("--interaction", type=str.lower, default="",
                     choices=["autonomous", "collaborative", "explanatory"],
                     help="modo de interação (só apresentação/interação; NÃO é autorização "
@@ -696,6 +751,31 @@ def main(argv=None) -> int:
             t0.context.pop("scope_block", None)
             tm.store.save(t0)
             _print_scope(scope)
+        if args.budget:
+            # L4.1: --budget no resume é um NOVO acto humano — alarga/instala o
+            # orçamento, mas o consumo já gasto é PRESERVADO (carry), nunca
+            # reposto a zero. Não há via automática de 'budget extension'.
+            from . import budget as _budget_mod
+            t0 = tm.get(args.resume)
+            if not t0:
+                print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
+                return 1
+            carry = None
+            raw = t0.context.get("budget") if isinstance(t0.context, dict) else None
+            if raw:
+                try:
+                    carry = _budget_mod.TaskBudget.from_dict(raw)
+                except Exception:  # noqa: BLE001 - ledger ilegível: começa sem carry
+                    carry = None
+            try:
+                b = _budget_mod.build_from_cli(args.budget, task_id=t0.id, config=config, carry=carry)
+            except _budget_mod.BudgetError as e:
+                print(RED(f"--budget inválido: {e}"), file=sys.stderr)
+                return 2
+            t0.context["budget"] = b.to_dict()
+            t0.context.pop("budget_block", None)
+            tm.store.save(t0)
+            _print_budget(b)
         task = tm.resume(args.resume, confirm, progress)
         if not task:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
@@ -779,7 +859,8 @@ def main(argv=None) -> int:
     # auto-submete BACKGROUND JOB (job_id + status + progress + artifact) e o
     # chat continua utilizável. --sync força execução inline.
     if (surface == "content" and plan.exec_class == "MEDIA"
-            and not getattr(args, "sync", False) and not args.authorize):
+            and not getattr(args, "sync", False) and not args.authorize
+            and not args.budget):
         from .jobs import JobManager
         jm = JobManager(config)
         job = jm.submit(request, working_directory=str(wd), project=args.project,
@@ -807,6 +888,19 @@ def main(argv=None) -> int:
         task.context["authorization_scope"] = scope.to_dict()
         tm.store.save(task)
         _print_scope(scope)
+    # L4.1: orçamento cumulativo explícito (--budget). Construído e assinado AQUI,
+    # religado a esta task, injectado no contexto ANTES de correr. A preflight de
+    # runtime.run valida a assinatura antes de executar.
+    if args.budget:
+        from . import budget as _budget_mod
+        try:
+            b = _budget_mod.build_from_cli(args.budget, task_id=task.id, config=config)
+        except _budget_mod.BudgetError as e:
+            print(RED(f"--budget inválido: {e}"), file=sys.stderr)
+            return 2
+        task.context["budget"] = b.to_dict()
+        tm.store.save(task)
+        _print_budget(b)
     task = tm.run(task, confirm, progress)
     _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
     return 0 if task.status == TaskState.COMPLETED else 1

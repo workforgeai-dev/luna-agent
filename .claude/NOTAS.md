@@ -2217,3 +2217,46 @@ INVARIANTES:
 - Testes: tests/test_l3_authorization.py — matriz adversarial de 38 + E2E A-G
   (fixtures só locais/localhost). Suite completa 4221 passed / 25 skipped, sem
   regressões.
+
+## L4.1 — Budget cumulativo + telemetria de execução (2026-10-01) — FECHADO
+- Módulo novo `agent/budget.py`. TRÊS autoridades separadas por construção:
+  AuthorizationScope autoriza a operação, PolicyEngine permite a ação, Budget diz
+  se ainda HÁ recursos. Budget nunca aumenta autoridade, só subtrai:
+  `scope ALLOW != budget infinito`; `budget disponível != policy ALLOW`.
+- `TaskBudget` imutável (`frozen=True`), assinado HMAC-SHA256 sobre JSON canónico,
+  REUTILIZA `authorization.scope_key` (chave por instalação, sem segunda chave).
+  6 dimensões: elapsed_seconds, steps, llm_calls, tokens, replans, tool_executions.
+  Limite None = sem tecto nessa dimensão. Origem SÓ `human_cli`.
+- Consumo = SÓ execução real. Persistidos+assinados: elapsed/llm_calls/tokens
+  (dobrados do `llm.telemetry_summary()` do run). Derivados (recomputados de
+  task.steps, NÃO assinados): steps, replans (adaptive_planner.material_replans),
+  tool_executions (Steps com `finished_at` — marca autoritária de execução real;
+  passos bloqueados/negados/simulados nunca têm). A vista `consumed` no contexto é
+  informativa; religada no load. tokens sem usage do backend -> UNAVAILABLE, nunca
+  um número inventado.
+- Fold idempotente e MONOTÓNICO: `persistido = max(base_runs_anteriores,
+  sinal_deste_run)`. Seguro sob concorrência (equipa partilha UM tracker) e
+  sobrevive a resume/crash/worker-loss sem repor a zero (worker perdido NÃO faz o
+  budget voltar a zero).
+- Integração runtime: preflight único em `run()` valida assinatura+ligação à task
+  (adulterado -> WAITING_CONFIRMATION + `budget.rejected`, não executa). Check no
+  TOPO do while de `_execute` (e de `team._run_role`, sob lock) -> NENHUMA ação
+  nova após limite duro. Esgotado marca `_budget_exhausted`, sai, e o fluxo
+  terminal produz INCOMPLETE (chão via `_estado_terminal(floor_incomplete=True)`),
+  salta self-review e NÃO cai em FAILED. INCOMPLETE != FAILED (falta de recursos
+  != refutação do entregável). `fold` final no `finally` persiste consumo mesmo
+  quando acaba dentro do budget. `_budget/_budget_tracker` inicializados no
+  `__init__` (o caminho da equipa consulta-os sem run() ter corrido).
+- Aumentar budget SÓ por novo ato humano (`--budget` no resume, carry preserva
+  consumo). Sem mecanismo automático de extension. O modelo NUNCA é autoridade.
+- CLI: `--budget 'steps=20;llm_calls=10;elapsed=5m'` (create+resume; força inline,
+  nunca background job). `_print_budget` à entrada; `_budget_line` no final só com
+  dimensões declaradas+medíveis (n/d para UNAVAILABLE). Utilizador normal não
+  configura budget.
+- Telemetria sem segredos: eventos `budget.active/rejected/exhausted` só com
+  IDs/fingerprint/dimensão/consumido/limite; nunca prompts/respostas/credenciais.
+- Testes: tests/test_l4_budget.py — 31 (spec+integridade adversarial do ledger,
+  tracker determinístico por dimensão, UNAVAILABLE, resume/worker-loss não reseta,
+  E2E no runtime real: esgotamento->INCOMPLETE, nenhuma ação nova depois, resume
+  sem reset, novo ato humano alarga preservando consumo, adulteração não executa).
+  Compat: M29/M36/M37/L1/L2/L3 preservados; suite completa sem regressões.
