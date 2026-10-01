@@ -2108,3 +2108,112 @@ gaps de engenharia reais fechados (B.7, C.10, E). As duas únicas limitações s
 OPERACIONAIS, não de código: (1) RAG híbrido degradado até subir sparse/rerank no
 UM790; (2) framework A/B causal nunca exercido com dados reais (nada provado =>
 nada promovido). Ambas recuperáveis sem tocar em arquitectura. Closeout fechado.
+
+
+---
+
+## X3 — Continuidade Semântica de Tarefas (2026-09-30, commit 5b306a3)
+
+Camada FINA de resolução de referência sobre o TaskManager, não um segundo
+sistema de tarefas. "continua o trabalho de ontem" / "retoma aquele trabalho do
+projeto X" -> TASK_ID real -> mecanismo de resume EXISTENTE (tm.resume). Sem
+exigir --resume abc123.
+
+INVARIANTES:
+- Detecção determinística (regex, sem LLM): exige VERBO de retoma + referência a
+  trabalho anterior. "continua" sozinho não dispara.
+- Resolução só sobre Tasks NÃO-TERMINAIS reais. Âncora temporal (ontem/hoje via
+  hora local; updated_at preferido a created_at). Pistas de projeto por substring.
+- Várias candidatas -> NUNCA escolher em silêncio. cwd é sinal forte (desambigua
+  para 1) mas "mesmo projeto" != "mesma Task"; 2+ no mesmo projeto -> pergunta.
+  Pergunta única, só TTY; sem TTY devolve None (fluxo normal).
+- Zero autoridade nova: entrega o confirm/progress já resolvido de args.yes; não
+  toca PolicyEngine. Call site protegido por `not args.resume and args.cap is None`
+  (--resume/hack/osint não entram). Corre ANTES de X1/chat.
+- agent/continuity.py (puro) + _maybe_resume_by_reference em cli.py. 28 testes +
+  smoke real A/B/C/D em store isolado. NÃO avançar para X4.
+
+## X4 Progress & Result Polish (2026-10-01)
+- Só apresentação, só agent/cli.py. Cabeçalho final (`_headline`) deriva de
+  status + verdict + proof_note, nunca do texto do modelo. Fora de COMPLETED o
+  texto do modelo fica rotulado "Resultado reportado (não confirmado)" e aparecem
+  Porquê/Em aberto/Pendente a partir do executive state e pending_confirmation.
+- Lição do smoke B: o modelo afirmou ter corrigido app.py quando só escreveu
+  test_app.py. Efeitos em disco (MUTATING_TOOLS) mostram SEMPRE o summary
+  determinístico da tool ("escrito <path> (N bytes)"), em qualquer complexidade.
+- `[rota:]`/`[exec:]` mantidos: test_runtime_robustness e e2e dependem deles.
+- task_cli._make_progress não tocado (renderer próprio).
+- LIGHT real difícil de obter: em GENERAL o executive marca "pedido ambíguo",
+  2 sinais -> MODERATE. Não mexido (fora de âmbito).
+- Label do resume X3 (_task_label) é impresso sem interação: redigir ANTES de
+  truncar (token cortado ao meio escapa ao regex). Commit 98dee40.
+
+## L1 — Preferences as Context (2026-10-01)
+- Invariante: preference -> contexto de apresentação; nunca -> policy/autoridade.
+  agent/preferences.py só LÊ; nenhum módulo de autoridade importa memory/preferences
+  (teste AST em test_l1_preferences.py).
+- Reutiliza PREFERENCE existente e a autoridade de escrita existente (ai memory add,
+  supersede/invalidate/forget, EXPLICIT_STORE). Sem LLM, sem auto-persistência.
+- Leitura determinística (não semântica): idioma/concisão raramente casam com o pedido.
+  Só ACTIVE + CONFIRMED/USER_STATED + não expirada + dimensão de apresentação.
+  idioma/detalhe: a mais recente vence; formato acumula; máx 5, 200 chars, fenced.
+- Injectado em _executor_context (onde nasce o result, inclui equipa) e no _chat X1.
+  Plano, policy, verificação não recebem o bloco.
+- Smoke: o shell do Bash tool é zsh; `set -x` NÃO exporta (liga xtrace). Usar `env VAR=..`.
+
+## L2 — Interaction Modes (2026-10-01)
+- Invariante: o modo é só apresentação/interação da CLI. Resolvido em cli.main antes da
+  Task existir; nunca entra em Task.context, runtime, planner, policy, broker, tools,
+  verification ou completion (teste AST em test_l2_interaction.py).
+- Flag `--interaction` (não `--autonomy`, que é autoridade da policy). Precedência:
+  --interaction > AI_INTERACTION (`ia --interaction`) > preferência L1 explícita
+  "modo de interação: X" (USER_STATED/CONFIRMED, ACTIVE) > nenhum. Nunca escreve preferência.
+- AUTONOMOUS só corta interação voluntária (briefing X2 e pergunta X1); confirmações,
+  human_only, pergunta X3 de escolha de task e render final intactos.
+- COLLABORATIVE: plano real + "→ a seguir" só para passos não READ_ONLY ou não ALLOW.
+- EXPLANATORY: plano, cada passo, e _explain no fim a partir do estado registado
+  (sem thought do modelo, sem LLM extra; "confirmado" só se headline verificado).
+- Smoke: o qwen varia o plano entre corridas (ls extra antes do delete); comparar
+  decisão/risco por tool, não a sequência inteira.
+
+## Auditoria pós-L2 / readiness L3 (2026-10-01)
+- Sem defeitos. Modo só em cli.py; _make_confirm não recebe modo; anúncio COLLABORATIVE
+  = mesmo `decision` da policy (runtime.py:1161-1169, team.py:400-404).
+- policy.decide tem 3 chamadores: runtime.py:1161, team.py:400, simulation.py:618
+  (compensação). L3 AuthorizationScope tem de cobrir os três + resume (taskmanager).
+- `hack`/`osint` não aceitam `--interaction` como flag (cai no texto do pedido);
+  modo nesses entrypoints só via AI_INTERACTION ou preferência.
+- [infrastructure] em COMPLETED vem de runtime._etapa (pós-processamento); L1/L2 não
+  lhe tocam (falha de preferências só emite context.preferences_failed).
+
+## L3 — AuthorizationScope (2026-10-01) — FECHADO
+- Módulo novo `agent/authorization.py`: dataclass `AuthorizationScope` imutável
+  (`frozen=True`). Reutiliza `RiskLevel` (frozenset) e `routing.CAPABILITIES`
+  (frozenset), sem taxonomia paralela e sem segunda PolicyEngine.
+- Origem SÓ `human_cli`: as únicas vias de criação são `build_from_cli()` (flag
+  `--authorize`) e `derive()`. Assinatura HMAC-SHA256 com chave por instalação em
+  `state_root/authorization/scope.key` (0600), FORA do JSON da task. Um scope posto
+  no contexto por modelo/skill/memória não tem assinatura válida -> SCOPE_INVALID.
+- Gate PRÉ-execução `scope_gate()` puro, a seguir à policy nos 3 call sites
+  (runtime.py, team.py, simulation.py compensação) + preflight único em
+  runtime.run (cobre resume via taskmanager). Regra: dentro do scope
+  CONFIRM->ALLOW (fricção removida); fora -> OUT_OF_SCOPE -> WAITING_CONFIRMATION
+  (STOP, nunca execução silenciosa). DENY e human_only soberanos: o scope NUNCA
+  os anula (mesmo scope=tudo + --yes). sandbox intocado (tools._run).
+- Matching determinístico (sem LLM/RAG/DNS): rede por `ipaddress`
+  (IPv4/IPv6/CIDR) + host em fronteira de rótulo (`example.com` != `evil-example.com`
+  != `example.com.evil.com`; subdomínios opt-in). Alvo por NOME nunca casa um IP
+  literal. Porta só rejeita quando ambos a conhecem e diferem. EXTERNAL sem host
+  identificável -> OUT_OF_SCOPE (fail-closed). FS por resolução canónica
+  (symlink/`..`) contra `fs_roots` em write_file/delete.
+- TTL finito obrigatório (default 1h, tecto 30d), sem auto-renew. Expirado ->
+  SCOPE_EXPIRED. Corrompido/adulterado/religado a outra task -> SCOPE_INVALID.
+- Herança monotónica `derive()`: scope-filho IGUAL ou MAIS ESTREITO, religado à
+  task-filha e reassinado; qualquer alargamento (alvo/risco/caps/FS/expiry) levanta
+  ScopeError. Equipa corre na mesma task -> mesmo scope por construção.
+- `--authorize SPEC` na CLI (create e resume). No resume é novo acto humano
+  soberano (instala scope fresco após OUT_OF_SCOPE); sem flag, o scope original é
+  revalidado tal como está, nunca alargado. Audit events sem segredos.
+- Testes: tests/test_l3_authorization.py — matriz adversarial de 38 + E2E A-G
+  (fixtures só locais/localhost). Suite completa 4221 passed / 25 skipped, sem
+  regressões.

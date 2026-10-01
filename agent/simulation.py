@@ -568,7 +568,7 @@ def _classify_write_by_identity(args: dict, txn: dict, post: dict, detalhe: str,
 
 
 def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm,
-                         persist=None, target_lock=None) -> dict:
+                         scope=None, persist=None, target_lock=None) -> dict:
     """Rollback REAL, nunca automático: passa outra vez por PolicyEngine
     (a MESMA autoridade de qualquer tool call), nunca fabrica sucesso.
     Devolve {"rolled_back": bool, "reason": str, "detail": str}.
@@ -616,6 +616,16 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
     if comp_spec is None:
         return {"rolled_back": False, "reason": "tool de compensação indisponível no registo actual", "detail": ""}
     decision = policy.decide(comp_spec, comp_args, autonomy, wd, task=task)
+    # L3: a compensação passa pelo MESMO gate de scope que qualquer operação. Uma
+    # reversão fora do scope autorizado não corre em silêncio — fica por fazer e é
+    # reportada (o operador decide com nova autorização).
+    if scope is not None:
+        from . import authorization
+        sg = authorization.scope_gate(scope, decision, comp_spec, comp_args, wd, task)
+        if sg.status == authorization.OUT_OF_SCOPE:
+            return {"rolled_back": False,
+                    "reason": f"compensação fora do scope autorizado: {sg.reason}", "detail": ""}
+        decision = sg.decision
     if decision.decision == Decision.DENY:
         return {"rolled_back": False, "reason": f"rollback negado pela policy: {decision.reason}", "detail": ""}
     if decision.decision == Decision.CONFIRM:

@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from . import authorization
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
 from .contracts import (Autonomy, Decision, RiskLevel, Step, StepStatus, Task, TaskState)
@@ -119,6 +120,9 @@ class AgentRuntime:
         # tudo local. Ver docs/LUNA-MEDIA-GENERATION-RETIREMENT.md.
         self.registry = self.local_registry     # combinado (local+MCP) por-task em run()
         self.policy = PolicyEngine(allow_external=config.allow_external)
+        # L3 AuthorizationScope: escopo autorizado pelo humano para ESTA run.
+        # Carregado e validado no pré-flight de run(); None = comportamento atual.
+        self._scope = None
         self.store = TaskStore(config.tasks_dir)
         self.knowledge = build_knowledge(config)
         self.memory_store = build_memory_store(config)      # ai_memory (SEPARADO)
@@ -130,6 +134,25 @@ class AgentRuntime:
         log = EventLog(self.config.logs_dir, task.id)
         self.llm.reset_telemetry()   # §21.5: telemetria por task (instância partilhada)
         wd = Path(task.working_directory).resolve()
+        # L3 pré-flight: carrega e VALIDA o AuthorizationScope da task (assinatura
+        # HMAC + ligação à task + expiry) UMA vez, antes de qualquer execução.
+        # Cobre também o resume (que reentra aqui). Scope corrompido/adulterado ou
+        # expirado NÃO executa: pára em WAITING_CONFIRMATION e exige nova
+        # autorização humana. Sem scope -> self._scope=None (comportamento atual).
+        self._scope = None
+        _scope_load = authorization.load_for_run(task, self.config)
+        if _scope_load.code:
+            task.status = TaskState.WAITING_CONFIRMATION
+            task.context["scope_block"] = {"code": _scope_load.code, "reason": _scope_load.reason}
+            log.emit("authorization.scope_rejected", code=_scope_load.code,
+                     reason=_scope_load.reason[:200])
+            task.updated_at = time.time()
+            self.store.save(task)
+            return task
+        self._scope = _scope_load.scope
+        if self._scope is not None:
+            task.context.pop("scope_block", None)
+            log.emit("authorization.scope_active", **self._scope.audit_fields())
         manager = None
         try:
             # modelo por capability (broker): fio no slot `model` da task p/
@@ -1160,6 +1183,25 @@ class AgentRuntime:
 
                 decision = self.policy.decide(spec, args, task.autonomy, tctx.working_directory,
                                               task=task)
+                # L3: gate de AuthorizationScope a seguir à policy (PRÉ-execução).
+                # Dentro do scope: CONFIRM->ALLOW (fricção removida). Fora do scope:
+                # PARA e exige nova autorização humana (nunca execução silenciosa).
+                # Nunca anula DENY nem human_only (soberanos).
+                sg = authorization.scope_gate(self._scope, decision, spec, args,
+                                              tctx.working_directory, task)
+                if sg.status == authorization.OUT_OF_SCOPE:
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.current_step = n - 1
+                    if isinstance(task.context, dict):
+                        task.context["scope_block"] = {
+                            "code": "OUT_OF_SCOPE", "n": n, "tool": tool_name,
+                            "reason": sg.reason}
+                    log.emit("authorization.out_of_scope", n=n, tool=tool_name,
+                             reason=sg.reason, **sg.detail)
+                    self.progress("out_of_scope", n=n, tool=tool_name, reason=sg.reason)
+                    self.store.save(task)
+                    return
+                decision = sg.decision
                 step.risk = decision.risk
                 step.decision = decision.decision
                 step.reason = decision.reason
@@ -1746,7 +1788,7 @@ class AgentRuntime:
             # eventual confirmação, dentro de rollback_transaction.
             result = sim.rollback_transaction(
                 step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
-                wd=tctx.working_directory, task=task, confirm=self.confirm,
+                wd=tctx.working_directory, task=task, confirm=self.confirm, scope=self._scope,
                 persist=lambda: self.store.save(task),
                 target_lock=lambda: effect_lock(effect_lock_dir(self.config), step.tool or "",
                                                 step.args or {}, tctx))

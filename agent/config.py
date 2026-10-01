@@ -195,6 +195,16 @@ class AgentConfig:
         return self.state_root / "checkpoints"
 
     @property
+    def authorization_dir(self) -> Path:
+        return self.state_root / "authorization"
+
+    @property
+    def authorization_key_path(self) -> Path:
+        # Chave HMAC por instalação para assinar AuthorizationScope (L3). Fora do
+        # JSON da task, 0600, criada à primeira utilização por authorization.scope_key.
+        return self.authorization_dir / "scope.key"
+
+    @property
     def documents_dir(self) -> Path:
         return self.state_root / "documents"
 

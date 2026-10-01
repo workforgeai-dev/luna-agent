@@ -27,6 +27,23 @@ GRN = lambda s: _c("32", s)
 YEL = lambda s: _c("33", s)
 
 
+def _print_scope(scope) -> None:
+    import datetime as _dt
+    exp = _dt.datetime.fromtimestamp(scope.expires_at).strftime("%Y-%m-%d %H:%M:%S")
+    print(BOLD("AUTHORIZATION SCOPE ") + DIM(f"{scope.scope_id} (fp {scope.fingerprint[:12]})"))
+    if scope.targets:
+        print(DIM("  alvos:  ") + ", ".join(scope.targets)
+              + DIM(" (subdomínios)" if scope.allow_subdomains else ""))
+    if scope.fs_roots:
+        print(DIM("  paths:  ") + ", ".join(scope.fs_roots))
+    if scope.risk_classes:
+        print(DIM("  risco:  ") + ", ".join(sorted(r.value for r in scope.risk_classes)))
+    if scope.capabilities:
+        print(DIM("  caps:   ") + ", ".join(sorted(scope.capabilities)))
+    print(DIM(f"  expira: {exp}"))
+    print(DIM("  nota:   human_only continua a exigir confirmação (o escopo não a anula)"))
+
+
 def _make_confirm(assume_yes: bool):
     """Interativo num TTY; sem TTY (e sem --yes) DIFERE (task fica
     WAITING_CONFIRMATION e sobrevive ao fecho da CLI) — alinhado com task_cli.py.
@@ -611,6 +628,11 @@ def main(argv=None) -> int:
     ap.add_argument("--project", default=None, help="id do projeto (default: nome do diretório)")
     ap.add_argument("--no-rag", action="store_true", help="não consultar o conhecimento central")
     ap.add_argument("--yes", action="store_true", help="aprovar automaticamente (perigoso)")
+    ap.add_argument("--authorize", metavar="SPEC", default=None,
+                    help="L3: autorizar um ESCOPO explícito (acto humano). Gramática "
+                         "'chave=val;chave=val' com chaves targets,paths,risk,caps,ttl,id,subdomains. "
+                         "Ex.: 'targets=127.0.0.1,localhost;risk=EXTERNAL;ttl=1h'. Dentro do escopo a "
+                         "LUNA corre sem confirmações; fora, PARA. Nunca autoriza operações human_only.")
     ap.add_argument("--interaction", type=str.lower, default="",
                     choices=["autonomous", "collaborative", "explanatory"],
                     help="modo de interação (só apresentação/interação; NÃO é autorização "
@@ -654,6 +676,26 @@ def main(argv=None) -> int:
         return 0
 
     if args.resume:
+        # L3: --authorize no resume é um NOVO acto humano soberano — instala um
+        # escopo fresco (religado a esta task, assinado) ANTES de retomar. Isto
+        # NÃO é alargar o escopo original em silêncio: é o humano a autorizar de
+        # novo, tipicamente após um OUT_OF_SCOPE. Sem --authorize, o escopo
+        # original (se existir) é revalidado tal como está, nunca alargado.
+        if args.authorize:
+            from . import authorization
+            t0 = tm.get(args.resume)
+            if not t0:
+                print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
+                return 1
+            try:
+                scope = authorization.build_from_cli(args.authorize, task_id=t0.id, config=config)
+            except authorization.ScopeError as e:
+                print(RED(f"--authorize inválido: {e}"), file=sys.stderr)
+                return 2
+            t0.context["authorization_scope"] = scope.to_dict()
+            t0.context.pop("scope_block", None)
+            tm.store.save(t0)
+            _print_scope(scope)
         task = tm.resume(args.resume, confirm, progress)
         if not task:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
@@ -737,7 +779,7 @@ def main(argv=None) -> int:
     # auto-submete BACKGROUND JOB (job_id + status + progress + artifact) e o
     # chat continua utilizável. --sync força execução inline.
     if (surface == "content" and plan.exec_class == "MEDIA"
-            and not getattr(args, "sync", False)):
+            and not getattr(args, "sync", False) and not args.authorize):
         from .jobs import JobManager
         jm = JobManager(config)
         job = jm.submit(request, working_directory=str(wd), project=args.project,
@@ -752,6 +794,19 @@ def main(argv=None) -> int:
                               "surface": getattr(args, "surface", "ai"),
                               "team_mode": team_mode, "team_force": team_force})
     print(BOLD(f"TASK {task.id}"))
+    # L3: escopo autorizado explicitamente pelo humano (--authorize). Construído e
+    # assinado AQUI, religado a esta task; injectado no contexto ANTES de correr. A
+    # preflight de runtime.run valida a assinatura antes de executar fosse o que fosse.
+    if args.authorize:
+        from . import authorization
+        try:
+            scope = authorization.build_from_cli(args.authorize, task_id=task.id, config=config)
+        except authorization.ScopeError as e:
+            print(RED(f"--authorize inválido: {e}"), file=sys.stderr)
+            return 2
+        task.context["authorization_scope"] = scope.to_dict()
+        tm.store.save(task)
+        _print_scope(scope)
     task = tm.run(task, confirm, progress)
     _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
     return 0 if task.status == TaskState.COMPLETED else 1

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import authorization
 from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
@@ -398,6 +399,23 @@ class TeamCoordinator:
                     self.rt.store.save(task)
                     continue
                 decision = self.rt.policy.decide(spec, args, task.autonomy, wd, task=task)
+                # L3: MESMO gate de scope do caminho single-agent. A equipa corre
+                # dentro da mesma task, logo herda o mesmo scope (self.rt._scope) por
+                # construção — monotonicidade garantida, nunca alargada. Fora do
+                # scope: PARA (WAITING_CONFIRMATION), exige nova autorização humana.
+                sg = authorization.scope_gate(self.rt._scope, decision, spec, args, wd, task)
+                if sg.status == authorization.OUT_OF_SCOPE:
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.current_step = n - 1
+                    if isinstance(task.context, dict):
+                        task.context["scope_block"] = {
+                            "code": "OUT_OF_SCOPE", "n": n, "tool": tool_name,
+                            "reason": sg.reason, "team_role": role}
+                    log.emit("authorization.out_of_scope", n=n, tool=tool_name,
+                             reason=sg.reason, team_role=role, **sg.detail)
+                    self.rt.store.save(task)
+                    return history, False, False
+                decision = sg.decision
                 step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
                 log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
                          decision=decision.decision.value, team_role=role)
