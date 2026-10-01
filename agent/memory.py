@@ -209,6 +209,19 @@ class MemoryStore:
         return sorted((p.get("payload", {}) for p in pts),
                       key=lambda pl: pl.get("created_at", 0), reverse=True)
 
+    def list_global(self, *, type: Optional[str] = None, status: str = ACTIVE,
+                    limit: int = 200) -> list[dict]:
+        """Itens scope=GLOBAL de qualquer projeto (o mesmo alcance que search()
+        já dá a GLOBAL). Leitura apenas."""
+        must = [{"key": "scope", "match": {"value": Scope.GLOBAL}}]
+        if status:
+            must.append({"key": "status", "match": {"value": status}})
+        if type:
+            must.append({"key": "type", "match": {"value": type}})
+        pts = self.writer.scroll(self.collection, {"must": must}, limit=limit)
+        return sorted((p.get("payload", {}) for p in pts),
+                      key=lambda pl: pl.get("created_at", 0), reverse=True)
+
     def inspect(self, mem_id: str, *, project_id: str) -> Optional[dict]:
         pts = self.writer.scroll(self.collection, {"must": [
             {"key": "mem_id", "match": {"value": mem_id}},

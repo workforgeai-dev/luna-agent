@@ -348,7 +348,7 @@ def _chat(request: str, config: AgentConfig, project: str = "",
     tools. Pode incluir contexto (RAG/memória) quando existe, mas responde
     directamente quando não é necessário agentic execution (não gasta tokens
     nem ferramentas). Chat interativo continua disponível via `ai chat` (aichat)."""
-    from .context import ContextProvider, fence_untrusted
+    from .context import ContextProvider, default_project_id, fence_untrusted
     from .llm import LLM, LLMError
     from .knowledge import build_knowledge
     from .memory import build_memory_store
@@ -384,6 +384,13 @@ def _chat(request: str, config: AgentConfig, project: str = "",
                              + fence_untrusted(ctx["knowledge_block"]))
         except Exception:  # noqa: BLE001 - contexto nunca bloqueia o chat
             ctx_block = ""
+    # L1: preferências de apresentação como contexto (só leitura, sem LLM extra)
+    from . import preferences
+    try:
+        ctx_block += preferences.context_block(preferences.presentation_preferences(
+            build_memory_store(config), project or default_project_id(working_directory or Path.cwd())))
+    except Exception:  # noqa: BLE001 - contexto nunca bloqueia o chat
+        pass
     try:
         out = llm.complete([{"role": "system", "content": system},
                             {"role": "user", "content": request + ctx_block}],

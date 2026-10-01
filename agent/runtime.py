@@ -761,6 +761,18 @@ class AgentRuntime:
         # recuperada, achado da M15; a M17 estende o MESMO orçamento ao
         # executor, nunca um segundo cálculo de contexto).
         self._knowledge = ctx["knowledge_block"]
+        # L1: preferências de apresentação (memória PREFERENCE) como CONTEXTO do
+        # executor, onde nasce o texto final. Só leitura; não toca no plano nem
+        # em policy/verificação. Falha da memória não derruba a task.
+        from . import preferences
+        try:
+            prefs = preferences.presentation_preferences(self.memory_store, project_id)
+        except Exception as e:  # noqa: BLE001 - contexto nunca derruba a task
+            prefs = []
+            log.emit("context.preferences_failed", error=f"{type(e).__name__}: {e}"[:160])
+        if prefs:
+            log.emit("context.preferences", ids=[p.get("mem_id", "") for p in prefs])
+        self._preferences = preferences.context_block(prefs)
         self._decompose(task, log)
         log.emit("task.planned", steps=task.plan)
         # X2: a complexidade REAL já decidida (assess_complexity, guardada em
@@ -2190,11 +2202,12 @@ class AgentRuntime:
         """Conhecimento recuperado (MEMÓRIA/DOCUMENTO/RAG), fenced, para injectar no
         prompt do executor. Vazio se nada foi recuperado."""
         kb = getattr(self, "_knowledge", "") or ""
+        prefs = getattr(self, "_preferences", "") or ""   # L1, já fenced
         if not kb.strip():
-            return ""
+            return prefs
         from .context import fence_untrusted
         return ("\n\nConhecimento do projeto (MEMÓRIA/RAG/DOCUMENTOS — referência de "
-                f"apoio com precedência sobre suposições):\n{fence_untrusted(kb)}")
+                f"apoio com precedência sobre suposições):\n{fence_untrusted(kb)}") + prefs
 
     def _self_review(self, task: Task, log: EventLog) -> None:
         """QUALITY CONTROL (missão §12): PLAN → EXECUTE → VALIDATE → REVIEW.
