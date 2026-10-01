@@ -76,6 +76,24 @@ def presentation_preferences(store, project_id: str) -> list[dict]:
     return out
 
 
+def interaction_mode(store, project_id: str) -> str:
+    """L2: modo de interação por omissão, da preferência explícita mais recente
+    ("modo de interação: X"); "" se não houver. Mesmo filtro de confiança e
+    estado. É só default de apresentação: nunca autoridade."""
+    from .interaction import from_preference
+    if store is None:
+        return ""
+    rows = list(store.list(project_id, type=TYPE, status=ACTIVE))
+    if hasattr(store, "list_global"):
+        rows += store.list_global(type=TYPE, status=ACTIVE)
+    for pl in sorted(rows, key=lambda p: p.get("updated_at") or p.get("created_at") or 0,
+                     reverse=True):
+        mode = from_preference(pl.get("content", "")) if _usable(pl) else ""
+        if mode:
+            return mode
+    return ""
+
+
 def context_block(prefs: list[dict]) -> str:
     """Bloco para o prompt. Vazio sem preferências: o prompt fica igual ao de antes."""
     if not prefs:

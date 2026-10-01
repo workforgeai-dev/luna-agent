@@ -271,6 +271,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--context", metavar="NOME", help="escolher o modelo dentro de um contexto (ex.: vision, security, coding)")
     ap.add_argument("--pick", action="store_true", help="abrir o selector interactivo de contexto/modelo (opt-in)")
     ap.add_argument("--list-models", action="store_true", help="listar o catálogo (instalado/não instalado) e sair")
+    ap.add_argument("--interaction", type=str.lower, default="",
+                    choices=["autonomous", "collaborative", "explanatory"],
+                    help="modo de interação só desta sessão (apresentação; NÃO é autorização)")
     return ap
 
 
@@ -325,12 +328,17 @@ def main(argv=None) -> int:
 
     overrides = override_env_for(selection)
     session_env = {**os.environ, **overrides}
+    if args.interaction:
+        # L2: escolha explícita da sessão; não grava preferência nenhuma
+        session_env["AI_INTERACTION"] = args.interaction
     request_text = args.request
 
     if request_text:
         return _dispatch(request_text, session_env)
 
     _print_selected(selection, overrides)
+    if args.interaction:
+        print(f"  interação: {args.interaction} (só nesta sessão; não é autorização)")
     return _session_loop(session_env)
 
 

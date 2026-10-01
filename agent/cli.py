@@ -120,13 +120,14 @@ def _activity(tool: str) -> str:
     return "A executar..."
 
 
-def _make_progress(verbose: bool, verbose_team: bool = False):
+def _make_progress(verbose: bool, verbose_team: bool = False, mode: str = ""):
     """Por omissão (X4): progress proporcional à complexidade REAL (evento
     `planned`), sem papéis internos nem output bruto de tools. LIGHT/MODERATE
     agrupam passos consecutivos da mesma natureza numa linha; COMPLEX mostra
     cada passo real (sem total inventado: o executor não tem de casar 1:1 com
     o plano). Falhas aparecem sempre, com o erro. --verbose/--verbose-team
-    mantêm o detalhe técnico de sempre."""
+    mantêm o detalhe técnico de sempre. L2 `mode` (agent/interaction.py) só
+    muda o que se MOSTRA dos mesmos eventos; sem modo, igual a X4."""
     st = {"complexity": "", "tool": "", "activity": ""}
 
     def progress(event: str, **f):
@@ -153,7 +154,15 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
             plan = f.get("plan", [])
             if not verbose:
                 plan = [_READINESS_MARK.sub("", s) for s in plan]
-            _x2_briefing(plan, st["complexity"])
+            if mode == "AUTONOMOUS" and st["complexity"] in ("LIGHT", "MODERATE", "COMPLEX"):
+                # menos interacção voluntária: sem briefing, só a dimensão real
+                if st["complexity"] == "COMPLEX":
+                    print(BOLD(f"Tarefa complexa: {len(plan)} passos."))
+                    print()
+            elif mode in ("COLLABORATIVE", "EXPLANATORY") and st["complexity"] != "COMPLEX":
+                _x2_briefing(plan, "")            # o plano REAL completo, sem pausa
+            else:
+                _x2_briefing(plan, st["complexity"])
         elif event == "rag":
             if verbose:
                 m = f.get("meta", {})
@@ -170,6 +179,11 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
             if verbose or (verbose_team and f.get("team_role")):
                 papel = f"[{f['team_role']}] " if f.get("team_role") else ""
                 print(DIM(f"  · {papel}passo {f['n']} {f['tool']} [{f['risk']}/{f['decision']}] {f.get('thought','')}"))
+            elif mode == "EXPLANATORY" or (mode == "COLLABORATIVE" and (
+                    f.get("risk") != "READ_ONLY" or f.get("decision") != "ALLOW")):
+                # o que a POLICY já decidiu para este passo (nunca o `thought`
+                # do modelo); informativo: a confirmação, se houver, é a normal
+                print(DIM(f"→ a seguir: {f['tool']} · risco {f['risk']} · policy {f['decision']}"))
         elif event == "result":
             # resultados de papéis de equipa continuam condicionados a
             # --verbose-team (a UX por omissão da equipa é a checklist simples,
@@ -187,7 +201,7 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
             # efeito em disco não é ruído: diz-se sempre QUAL (resumo da tool,
             # determinístico, ex. "escrito a.txt (9 bytes)"), em qualquer nível
             efeito = f.get("summary", "") if st["tool"] in MUTATING_TOOLS else ""
-            if st["complexity"] == "COMPLEX":
+            if st["complexity"] == "COMPLEX" or mode == "EXPLANATORY":
                 print(f"  {mark} passo {f['n']} · {DIM(efeito or act.rstrip('.').lower())}")
             else:
                 if act != st["activity"]:
@@ -280,7 +294,40 @@ def _headline(task: Task) -> str:
             "CANCELLED": "Cancelado."}.get(status, "")
 
 
-def _render_final(task: Task, *, verbose: bool = False, config=None):
+def _explain(task: Task) -> None:
+    """L2 EXPLANATORY: o estado da task explicado a partir do que o runtime e a
+    verificação REGISTARAM (status, validação, executive, lacunas). Nunca o
+    texto/raciocínio do modelo nem o `thought` dos passos; sem LLM."""
+    from .executive import attention_reason, plan_progress
+    from .knowledge import redact_secrets
+    from .validation import proof_note
+    from .verification import completion_gaps
+    val = task.validation or {}
+    v = val.get("verdict", "")
+    st = task.context.get("executive", {}) if isinstance(task.context, dict) else {}
+    p = plan_progress(task)
+    print(BOLD("\nExplicação") + DIM(" (do estado registado; sem raciocínio do modelo)"))
+    print(f"  Execução: {p['steps_done']}/{p['steps_total']} passos"
+          + (f", {p['steps_failed_unrecovered']} por recuperar" if p["steps_failed_unrecovered"] else "")
+          + ".")
+    if v:
+        print(f"  Verificação: {v}{proof_note(v, val.get('checks', []))}. "
+              "Executar não é verificar: só as verificações contam como prova.")
+    else:
+        print("  Verificação: nenhuma.")
+    if task.result:
+        print("  Resultado: " + ("confirmado pela verificação." if _headline(task) == "Concluído e verificado."
+                                 else "reportado pelo modelo; não é prova."))
+    if st.get("completion_state"):
+        print(f"  Conclusão: {st['completion_state']}")
+    for g in completion_gaps(task)[:5]:
+        print(f"  Lacuna {g['gap_class']}: {redact_secrets(g['text'])} ({redact_secrets(g['reason'])})")
+    attention = attention_reason(task)
+    if attention:
+        print(f"  Atenção humana: {attention}")
+
+
+def _render_final(task: Task, *, verbose: bool = False, config=None, mode: str = ""):
     print()
     status = task.status.value
     v = (task.validation or {}).get("verdict", "")
@@ -330,6 +377,8 @@ def _render_final(task: Task, *, verbose: bool = False, config=None):
         print(RED("\nErros:"))
         for e in task.errors[:5]:
             print(f"  {e}")
+    if mode == "EXPLANATORY":
+        _explain(task)
     if verbose:
         _render_executive(task, config)
 
@@ -402,15 +451,16 @@ def _chat(request: str, config: AgentConfig, project: str = "",
     return 0
 
 
-def _maybe_clarify(request: str, forced: str = "") -> str:
+def _maybe_clarify(request: str, forced: str = "", mode: str = "") -> str:
     """X1 — Material Ambiguity Clarification (intake). Quando o objetivo é
     materialmente ambíguo e há perguntas em aberto conhecidas, faz UMA pergunta
     objetiva antes de executar e incorpora a resposta no pedido. Só com TTY
     (stdin+stdout): sem TTY devolve o pedido inalterado, preservando o
     comportamento autónomo de `ai`, scripts, pipes e jobs. Não é autoridade de
     segurança (a PolicyEngine continua a decidir risco) nem cria memória; a
-    resposta fica só no pedido desta task."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    resposta fica só no pedido desta task. L2 AUTONOMOUS não faz a pergunta
+    (a questão continua registada e aparece em "Em aberto")."""
+    if mode == "AUTONOMOUS" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return request
     from .executive import clarifying_question, intake_signals
     r = route(request, forced=(forced or "").upper())
@@ -441,7 +491,7 @@ def _do_resume(task_id: str, tm, confirm, progress, args, config, label: str = "
     if not task:
         print(RED(f"task {task_id} não encontrada"), file=sys.stderr)
         return 1
-    _render_final(task, verbose=args.verbose, config=config)
+    _render_final(task, verbose=args.verbose, config=config, mode=getattr(args, "interaction_mode", ""))
     return 0 if task.status == TaskState.COMPLETED else 1
 
 
@@ -561,6 +611,11 @@ def main(argv=None) -> int:
     ap.add_argument("--project", default=None, help="id do projeto (default: nome do diretório)")
     ap.add_argument("--no-rag", action="store_true", help="não consultar o conhecimento central")
     ap.add_argument("--yes", action="store_true", help="aprovar automaticamente (perigoso)")
+    ap.add_argument("--interaction", type=str.lower, default="",
+                    choices=["autonomous", "collaborative", "explanatory"],
+                    help="modo de interação (só apresentação/interação; NÃO é autorização "
+                         "nem --autonomy/--yes). Também AI_INTERACTION ou a preferência "
+                         "'modo de interação: X'")
     ap.add_argument("--verbose", "-v", action="store_true")
     args = ap.parse_args(argv)
     if args.team and args.single:
@@ -579,7 +634,19 @@ def main(argv=None) -> int:
     config = config.ensure()
     tm = TaskManager(config)
     confirm = _make_confirm(args.yes)
-    progress = _make_progress(args.verbose, args.verbose_team)
+
+    def _pref_mode():
+        from . import preferences
+        from .context import default_project_id
+        from .memory import build_memory_store
+        cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+        return preferences.interaction_mode(build_memory_store(config),
+                                            args.project or default_project_id(cwd))
+    # L2: modo de interação = apresentação; fica na CLI, nunca entra na Task
+    from .interaction import resolve as _resolve_mode
+    args.interaction_mode, mode_src = _resolve_mode(
+        args.interaction, os.environ.get("AI_INTERACTION", ""), _pref_mode)
+    progress = _make_progress(args.verbose, args.verbose_team, args.interaction_mode)
 
     if args.list:
         for t in tm.list():
@@ -592,7 +659,7 @@ def main(argv=None) -> int:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
             return 1
         print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
-        _render_final(task, verbose=args.verbose, config=config)
+        _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
         return 0 if task.status == TaskState.COMPLETED else 1
 
     request = " ".join(args.request).strip()
@@ -619,7 +686,7 @@ def main(argv=None) -> int:
     # -- X1: clarificação de ambiguidade material no intake (antes de rotear,
     # criar Task ou executar). Retoma (--resume) já tem objetivo; não pergunta.
     if not args.resume:
-        request = _maybe_clarify(request, forced=args.cap or "")
+        request = _maybe_clarify(request, forced=args.cap or "", mode=args.interaction_mode)
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
     # route()/resolve_models()/decide() correm aqui ANTES de existir Task (só
@@ -648,6 +715,8 @@ def main(argv=None) -> int:
                       force_mode=force_mode, text=request, surface=surface)
         print(DIM(f"[exec: {plan.mode} · {plan.placement} · agentes={plan.agents} · "
                   f"{plan.model} · {plan.exec_class}]"))
+        if args.interaction_mode:
+            print(DIM(f"[interação: {args.interaction_mode.lower()} · {mode_src}]"))
     except Exception as e:  # noqa: BLE001 - mesma filosofia de AgentRuntime.run():
         # falha inesperada nunca vira sucesso nem traceback bruto; sem Task para
         # marcar FAILED, regista-se no mesmo formato (EventLog) sob um id fixo
@@ -684,7 +753,7 @@ def main(argv=None) -> int:
                               "team_mode": team_mode, "team_force": team_force})
     print(BOLD(f"TASK {task.id}"))
     task = tm.run(task, confirm, progress)
-    _render_final(task, verbose=args.verbose, config=config)
+    _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
     return 0 if task.status == TaskState.COMPLETED else 1
 
 
