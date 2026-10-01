@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -32,18 +33,18 @@ def _make_confirm(assume_yes: bool):
     Recusar cegamente fazia o executor repetir a ação gated em loop."""
     def confirm(step: Step, decision: PolicyResult) -> bool:
         if assume_yes and not decision.human_only:
-            print(f"  {DIM('--yes: aprovado automaticamente')}")
+            # X4: diz O QUE foi aprovado (args redigidos), não só que houve aprovação
+            print(f"  {DIM(f'--yes: aprovado automaticamente · {step.tool}({_fmt_args(step.args)})')}")
             return True
         if not sys.stdin.isatty():
             raise ConfirmationDeferred()
         print()
-        print(YEL("Confirmação necessária:"))
+        print(YEL("Preciso da tua confirmação para:"))
         # args CRUS e completos: aprova-se o que vai correr, não a versão redigida
-        print(f"  [{decision.risk.value}] {step.tool}("
-              f"{_fmt_args(getattr(step, '_raw_args', step.args), limit=0)})")
-        print(f"  {DIM(decision.reason)}")
+        print(f"  {step.tool}({_fmt_args(getattr(step, '_raw_args', step.args), limit=0)})")
+        print(YEL("Motivo: ") + f"[{decision.risk.value}] {decision.reason}")
         try:
-            ans = input("  Aprovar? [s/N] ").strip().lower()
+            ans = input("  Confirmar? [s/N] ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             raise ConfirmationDeferred()
         return ans in ("s", "sim", "y", "yes")
@@ -96,22 +97,63 @@ def _x2_briefing(plan, complexity: str) -> None:
     print()
 
 
+# X4: rótulos por omissão das rondas de equipa — descrevem o TRABALHO, não o
+# papel interno que o faz (nomes de papéis ficam para --verbose/--verbose-team).
+_TEAM_ROUND_DEFAULT = {"planning": "Plano", "specialists": "Análise",
+                       "critic": "Revisão independente", "deliberation": "Deliberação",
+                       "verification": "Verificação", "synthesis": "Síntese"}
+# marca de prontidão da hierarquia (hierarchy.plan_lines): é para o executor,
+# não para o utilizador — antes de executar, um passo à espera do anterior não
+# está "bloqueado" no sentido que a palavra tem para quem lê.
+_READINESS_MARK = re.compile(r"\s\[(BLOCKED|UNKNOWN)\]$")
+
+
+def _activity(tool: str) -> str:
+    """X4: agrupa tools por natureza, reutilizando as classes que já existem
+    (validation.PROBE_TOOLS, effect_lock.MUTATING_TOOLS). Só apresentação."""
+    from .effect_lock import MUTATING_TOOLS
+    from .validation import PROBE_TOOLS
+    if tool in PROBE_TOOLS:
+        return "A analisar..."
+    if tool in MUTATING_TOOLS:
+        return "A aplicar alterações..."
+    return "A executar..."
+
+
 def _make_progress(verbose: bool, verbose_team: bool = False):
+    """Por omissão (X4): progress proporcional à complexidade REAL (evento
+    `planned`), sem papéis internos nem output bruto de tools. LIGHT/MODERATE
+    agrupam passos consecutivos da mesma natureza numa linha; COMPLEX mostra
+    cada passo real (sem total inventado: o executor não tem de casar 1:1 com
+    o plano). Falhas aparecem sempre, com o erro. --verbose/--verbose-team
+    mantêm o detalhe técnico de sempre."""
+    st = {"complexity": "", "tool": "", "activity": ""}
+
     def progress(event: str, **f):
         if event == "team_assembled":
-            print(BOLD("LUNA is working...") + DIM(f"  (equipa: {', '.join(f.get('roles', []))})"))
+            if verbose or verbose_team:
+                print(BOLD("LUNA is working...") + DIM(f"  (equipa: {', '.join(f.get('roles', []))})"))
+            else:
+                print(BOLD("A trabalhar..."))
             if verbose_team:
                 print(DIM(f"  {f.get('size', 0)} papéis atribuídos"))
         elif event == "team_round":
-            label = _TEAM_ROUND_LABEL.get(f.get("round", ""), f.get("round", ""))
+            detalhe = verbose or verbose_team
+            rotulos = _TEAM_ROUND_LABEL if detalhe else _TEAM_ROUND_DEFAULT
+            label = rotulos.get(f.get("round", ""), f.get("round", ""))
             if f.get("status") == "skipped":
-                print(DIM(f"→ {label} (não aplicável a esta equipa)"))
+                if detalhe:
+                    print(DIM(f"→ {label} (não aplicável a esta equipa)"))
             else:
                 print(GRN("✓ ") + label)
         elif event == "planning":
             print(DIM("A planear..."))
         elif event == "planned":
-            _x2_briefing(f.get("plan", []), f.get("complexity", ""))
+            st["complexity"] = f.get("complexity", "")
+            plan = f.get("plan", [])
+            if not verbose:
+                plan = [_READINESS_MARK.sub("", s) for s in plan]
+            _x2_briefing(plan, st["complexity"])
         elif event == "rag":
             if verbose:
                 m = f.get("meta", {})
@@ -124,19 +166,37 @@ def _make_progress(verbose: bool, verbose_team: bool = False):
                           f"{_s('rag', m.get('rag', {}))} · sel={m.get('n_selected', 0)}"))
                 print(DIM(f"  MODEL {f.get('model','')}"))
         elif event == "step":
+            st["tool"] = f.get("tool", "")
             if verbose or (verbose_team and f.get("team_role")):
                 papel = f"[{f['team_role']}] " if f.get("team_role") else ""
                 print(DIM(f"  · {papel}passo {f['n']} {f['tool']} [{f['risk']}/{f['decision']}] {f.get('thought','')}"))
         elif event == "result":
-            # comportamento pré-M8 inalterado (imprime sempre); só resultados de
-            # papéis de equipa são condicionados a --verbose-team (a UX por
-            # omissão da equipa é a checklist simples, não spam por tool call).
+            # resultados de papéis de equipa continuam condicionados a
+            # --verbose-team (a UX por omissão da equipa é a checklist simples,
+            # não spam por tool call).
             if f.get("team_role") and not (verbose or verbose_team):
                 return
             mark = GRN("✓") if f.get("ok") else RED("✗")
-            print(f"  {mark} passo {f['n']}: {DIM(f.get('summary',''))}")
+            if verbose or verbose_team or not f.get("ok"):
+                # detalhe técnico, ou falha: o erro é informação necessária
+                print(f"  {mark} passo {f['n']}: {DIM(f.get('summary',''))}")
+                st["activity"] = ""
+                return
+            from .effect_lock import MUTATING_TOOLS
+            act = _activity(st["tool"])
+            # efeito em disco não é ruído: diz-se sempre QUAL (resumo da tool,
+            # determinístico, ex. "escrito a.txt (9 bytes)"), em qualquer nível
+            efeito = f.get("summary", "") if st["tool"] in MUTATING_TOOLS else ""
+            if st["complexity"] == "COMPLEX":
+                print(f"  {mark} passo {f['n']} · {DIM(efeito or act.rstrip('.').lower())}")
+            else:
+                if act != st["activity"]:
+                    print(DIM(act))
+                if efeito:
+                    print(f"  {mark} {DIM(efeito)}")
+            st["activity"] = act
         elif event == "validating":
-            print(DIM("A validar..."))
+            print(DIM("A verificar o resultado..."))
     return progress
 
 
@@ -196,6 +256,30 @@ def _render_executive(task: Task, config=None) -> None:
         print(f"  Próximo: {st['next_action']}")
 
 
+def _headline(task: Task) -> str:
+    """X4: frase humana do desfecho, DERIVADA de task.status + veredicto de
+    validação + proof_note — nunca do texto do modelo. Não promove nada:
+    EXECUTED nunca lê como verificado, INCOMPLETE/FAILED nunca como sucesso."""
+    status = task.status.value
+    val = task.validation or {}
+    v = val.get("verdict", "")
+    if status == "COMPLETED":
+        if v == "PASS":
+            from .validation import proof_note
+            if proof_note(v, val.get("checks", [])) == " (conteúdo verificado)":
+                return "Concluído e verificado."
+            return "Concluído; só a existência foi verificada, não o conteúdo."
+        return {"EXECUTED": "Executado, mas não totalmente verificado.",
+                "PARTIAL": "Executado, sem verificações aplicáveis.",
+                "FAIL": "Concluído, mas a validação falhou.",
+                }.get(v, "Concluído, sem validação.")
+    return {"INCOMPLETE": "Incompleto: o objectivo não ficou provado.",
+            "FAILED": "Falhou.",
+            "WAITING_CONFIRMATION": "À espera da tua confirmação.",
+            "PAUSED": "Em pausa.",
+            "CANCELLED": "Cancelado."}.get(status, "")
+
+
 def _render_final(task: Task, *, verbose: bool = False, config=None):
     print()
     status = task.status.value
@@ -205,8 +289,25 @@ def _render_final(task: Task, *, verbose: bool = False, config=None):
     col = GRN if (status == "COMPLETED" and v != "FAIL") else \
         (YEL if status == "COMPLETED" else RED)
     marca = f"● {status}" + (" (validação FAIL)" if v == "FAIL" else "")
-    print(col(marca) + DIM(f"  (task {task.id})"))
+    frase = _headline(task)
+    print(col(marca) + (f"  {frase}" if frase else "") + DIM(f"  (task {task.id})"))
+    if status != "COMPLETED":
+        # X4: o que falta/porquê, a partir do que o RUNTIME guardou (gate de
+        # conclusão, perguntas em aberto, confirmação pendente) — nunca do modelo
+        st = task.context.get("executive", {}) if isinstance(task.context, dict) else {}
+        from .knowledge import redact_secrets
+        if st.get("verification_reason"):
+            print(YEL("Porquê: ") + redact_secrets(st["verification_reason"]))
+        for q in st.get("open_questions", []):
+            print(YEL("Em aberto: ") + redact_secrets(q))
+        pc = task.pending_confirmation or {}
+        if pc:
+            print(YEL("Pendente: ") + f"{pc.get('tool', '')} [{pc.get('risk', '')}] "
+                  + DIM(pc.get("reason", "")))
     if task.result:
+        if status != "COMPLETED":
+            # o texto do modelo não é prova: fora de COMPLETED fica rotulado
+            print(BOLD("\nResultado reportado (não confirmado):"))
         print(task.result)
     if task.artifacts:
         from .knowledge import redact_secrets
@@ -322,16 +423,26 @@ def _maybe_clarify(request: str, forced: str = "") -> str:
     return f"{request}\n\n[clarificação do utilizador] {answer}"
 
 
-def _do_resume(task_id: str, tm, confirm, progress, args, config) -> int:
+def _do_resume(task_id: str, tm, confirm, progress, args, config, label: str = "") -> int:
     """Entrega ao MESMO mecanismo de resume de --resume (tm.resume). Não há
     caminho de execução paralelo: a continuidade só resolve um TASK_ID."""
+    # X4: o utilizador vê o trabalho a retomar; o id técnico fica em --verbose
+    # (e continua no rodapé de _render_final).
+    print(BOLD("A retomar o trabalho anterior") + (f": {label}" if label else "...")
+          + (DIM(f"  [task {task_id}]") if args.verbose else ""))
     task = tm.resume(task_id, confirm, progress)
     if not task:
         print(RED(f"task {task_id} não encontrada"), file=sys.stderr)
         return 1
-    print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
     _render_final(task, verbose=args.verbose, config=config)
     return 0 if task.status == TaskState.COMPLETED else 1
+
+
+def _task_label(t) -> str:
+    # o pedido original pode trazer um segredo colado; o resume X3 imprime-o sem interação
+    from .knowledge import redact_secrets
+    # redige ANTES de truncar: um token cortado ao meio já não casa com o padrão
+    return f"{t.project} · {redact_secrets(t.title) if t.title else redact_secrets(t.request)[:50]}"
 
 
 def _ask_which_task(cands):
@@ -344,7 +455,7 @@ def _ask_which_task(cands):
     print()
     print("Encontrei mais do que um trabalho para retomar:")
     for i, t in enumerate(shown, 1):
-        print(f"  {i}. {t.project} · {t.title or t.request[:50]}  " + DIM(f"[{t.id}]"))
+        print(f"  {i}. {_task_label(t)}  " + DIM(f"[{t.id}]"))
     try:
         answer = input("> qual queres retomar? (número ou nome) ").strip()
     except (EOFError, KeyboardInterrupt):
@@ -372,15 +483,18 @@ def _maybe_resume_by_reference(request, tm, confirm, progress, args, config):
     if not cands:
         return None                                  # CASO 3: sem candidata -> fluxo normal
     if len(cands) == 1:
-        return _do_resume(cands[0].id, tm, confirm, progress, args, config)  # CASO 1
+        return _do_resume(cands[0].id, tm, confirm, progress, args, config,
+                          label=_task_label(cands[0]))                   # CASO 1
     # várias: o projeto do cwd é sinal forte, mas "mesmo projeto" != "mesma Task".
     narrowed = [t for t in cands if t.project == cwd_project]
     if len(narrowed) == 1:
-        return _do_resume(narrowed[0].id, tm, confirm, progress, args, config)  # CASO 1 (cwd)
+        return _do_resume(narrowed[0].id, tm, confirm, progress, args, config,
+                          label=_task_label(narrowed[0]))                # CASO 1 (cwd)
     chosen = _ask_which_task(narrowed or cands)      # CASO 2: uma pergunta
     if chosen is None:
         return None
-    return _do_resume(chosen.id, tm, confirm, progress, args, config)
+    return _do_resume(chosen.id, tm, confirm, progress, args, config,
+                      label=_task_label(chosen))
 
 
 def main(argv=None) -> int:
