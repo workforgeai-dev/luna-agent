@@ -71,6 +71,13 @@ class AgentConfig:
     # por omissão: são chamadas LLM locais (Ollama) e RAM/VRAM partilhadas
     # (UM790/placement), não há benefício em disparar dezenas em simultâneo.
     team_parallel_workers: int = int(os.environ.get("AI_TEAM_PARALLEL", "3"))
+    # L5: delegação de folhas da hierarquia M28 a subtarefas paralelas da MESMA
+    # task (agent/delegation.py). Opt-in: desligada, uma task hierárquica segue
+    # byte-a-byte pelo _execute de sempre. `delegation_worker_gb` é a memória
+    # que se reserva por worker ao limitar a concorrência (heurística: o modelo
+    # já está residente e é partilhado; cada worker acrescenta KV cache/contexto).
+    delegation_enabled: bool = field(default_factory=lambda: os.environ.get("AI_DELEGATION", "0") == "1")
+    delegation_worker_gb: float = float(os.environ.get("AI_DELEGATION_WORKER_GB", "2"))
     # rede: por omissão o agente é offline-forçado (não consultivo). Só sai para
     # o endpoint LLM local. Tools EXTERNAL são sempre gated por policy.
     allow_external: bool = field(default_factory=lambda: os.environ.get("AI_ALLOW_EXTERNAL", "0") == "1")

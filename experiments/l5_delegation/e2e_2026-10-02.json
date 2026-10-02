@@ -1,0 +1,1421 @@
+{
+ "base": "/tmp/l5-e2e-npebrhvw",
+ "results": {
+  "proxy": "http://127.0.0.1:42103/v1/chat/completions",
+  "installed": [
+   "bge-m3:latest",
+   "cy4k:latest",
+   "devstral-small-2:24b",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest",
+   "qwen3-coder:30b",
+   "qwen3-vl:30b-a3b",
+   "qwen3-vl:8b",
+   "qwen3.5:4b",
+   "qwen3.6:35b-a3b",
+   "qwen3.8:27b",
+   "qwen3:4b"
+  ],
+  "preserved_residents": [
+   "bge-m3:latest",
+   "qwen3.6:35b-a3b"
+  ],
+  "A_paralelo": {
+   "status": "COMPLETED",
+   "result_prefix": "delegação: 2 subtarefas COMPLETED=2\n- sub-t1 [COMPLETED, verificada] Escrever alfa.txt | reportado: Ficheiros alfa.txt e beta.txt criados com as palavras 'alfa'",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "t1",
+     "t2"
+    ]
+   },
+   "subtasks": {
+    "sub-t1": {
+     "node_id": "t1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-t2": {
+     "node_id": "t2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t2"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t2",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-t1",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-t2",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "COMPLETED": 2
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 7
+   },
+   "proxy_calls_total": 7,
+   "probe_calls_by_subtask": {
+    "sub-t2": 3,
+    "sub-t1": 3
+   },
+   "steps": [
+    {
+     "node": "t1",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "t2",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "t1",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "t2",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 7
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 13.2,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "alfa.txt",
+    "beta.txt"
+   ],
+   "windows_overlap": true,
+   "alfa_txt": "alfa",
+   "beta_txt": "beta"
+  },
+  "B_dependencia": {
+   "status": "COMPLETED",
+   "result_prefix": "delegação: 3 subtarefas COMPLETED=3\n- sub-n1 [COMPLETED, verificada] Escrever base1.txt | reportado: sub-n1 concluída\n- sub-n2 [COMPLETED, verificada] Escrever ",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "n1",
+     "n2"
+    ]
+   },
+   "subtasks": {
+    "sub-n1": {
+     "node_id": "n1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-n2": {
+     "node_id": "n2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-n3": {
+     "node_id": "n3",
+     "relation": "DEPENDENCY",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-n1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-n2"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-n3"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-n1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-n2",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-n1",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-n2",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-n3",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 1,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-n3",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "COMPLETED": 3
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 7
+   },
+   "proxy_calls_total": 7,
+   "probe_calls_by_subtask": {
+    "sub-n2": 2,
+    "sub-n1": 2,
+    "sub-n3": 2
+   },
+   "steps": [
+    {
+     "node": "n2",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "n1",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "n3",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 7
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 2.6,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "base1.txt",
+    "base2.txt",
+    "final.txt"
+   ],
+   "n3_started_after_deps": true
+  },
+  "C_falha_fallback": {
+   "status": "INCOMPLETE",
+   "result_prefix": "delegação: 2 subtarefas COMPLETED=2\n- sub-s1 [COMPLETED, verificada] Rever vulnerabilidades em app.py | reportado: sub-s1 concluída\n- sub-s2 [COMPLETED, verific",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "s1",
+     "s2"
+    ]
+   },
+   "subtasks": {
+    "sub-s1": {
+     "node_id": "s1",
+     "relation": "PARALLEL",
+     "capability": "SECURITY",
+     "slot": "security",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+    },
+    "sub-s2": {
+     "node_id": "s2",
+     "relation": "SPECIALIST",
+     "capability": "CODING",
+     "slot": "coding",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-s1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-s2"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-s1",
+     "slot": "security",
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-s2",
+     "slot": "coding",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-s1",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-s2",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "COMPLETED": 2
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "security",
+     "failed_model": "cy4k:latest",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "cy4k:latest",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "security",
+     "failed_model": "cy4k:latest",
+     "error_kind": "server",
+     "selected_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "result": "SELECTED"
+    }
+   ],
+   "placement": [
+    {
+     "model": "cy4k:latest",
+     "outcome": "SELECTED"
+    },
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": "delegation",
+     "slot": "coding",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 2,
+    "cy4k": 1,
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 3
+   },
+   "proxy_calls_total": 6,
+   "probe_calls_by_subtask": {
+    "sub-s1": 2,
+    "sub-s2": 2
+   },
+   "steps": [
+    {
+     "node": "s2",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "s1",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 6
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 16.2,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "relatorio_sec.txt",
+    "util.py"
+   ]
+  },
+  "D_scope": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "delegação: 2 subtarefas OUT_OF_SCOPE=1, PENDING=1\n- sub-t1 [OUT_OF_SCOPE, não verificada] Escrever alfa.txt | paragem: out_of_scope\n- sub-t2 [PENDING, não verif",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "t1",
+     "t2"
+    ]
+   },
+   "subtasks": {
+    "sub-t1": {
+     "node_id": "t1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "OUT_OF_SCOPE",
+     "stop": "out_of_scope",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-t2": {
+     "node_id": "t2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "PENDING",
+     "stop": "parent_WAITING_CONFIRMATION",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t2"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t2",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.failed",
+     "subtask": "sub-t1",
+     "status": "OUT_OF_SCOPE",
+     "stop": "out_of_scope"
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "OUT_OF_SCOPE": 1,
+      "PENDING": 1
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 3
+   },
+   "proxy_calls_total": 3,
+   "probe_calls_by_subtask": {
+    "sub-t1": 1,
+    "sub-t2": 1
+   },
+   "steps": [
+    {
+     "node": "t2",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "code": null,
+     "tool": "run",
+     "subtask": "sub-t1"
+    }
+   ],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 3
+   },
+   "validation": {
+    "verdict": null
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 2.0,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "beta.txt"
+   ]
+  },
+  "E_budget_partilhado": {
+   "status": "INCOMPLETE",
+   "result_prefix": "delegação: 3 subtarefas INCOMPLETE=3\n- sub-t1 [INCOMPLETE, não verificada] Escrever alfa.txt | paragem: budget_exhausted\n- sub-t2 [INCOMPLETE, não verificada] E",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "t1",
+     "t2",
+     "t3"
+    ]
+   },
+   "subtasks": {
+    "sub-t1": {
+     "node_id": "t1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-t2": {
+     "node_id": "t2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-t3": {
+     "node_id": "t3",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t2"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t3"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t2",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t3",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.failed",
+     "subtask": "sub-t1",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted"
+    },
+    {
+     "event": "delegation.failed",
+     "subtask": "sub-t2",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted"
+    },
+    {
+     "event": "delegation.failed",
+     "subtask": "sub-t3",
+     "status": "INCOMPLETE",
+     "stop": "budget_exhausted"
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "INCOMPLETE": 3
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 4
+   },
+   "proxy_calls_total": 4,
+   "probe_calls_by_subtask": {
+    "sub-t1": 1,
+    "sub-t2": 1,
+    "sub-t3": 1
+   },
+   "steps": [
+    {
+     "node": "t1",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "t2",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "t3",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [
+    {
+     "dimension": "llm_calls",
+     "consumed": 4,
+     "limit": 4,
+     "subtask": "sub-t1"
+    }
+   ],
+   "budget": {
+    "limits": {
+     "llm_calls": 4
+    },
+    "consumed_llm_calls": 4
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 1.6,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "alfa.txt",
+    "beta.txt",
+    "gama.txt"
+   ]
+  },
+  "F_human_only_yes": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "delegação: 2 subtarefas PENDING=1, WAITING_CONFIRMATION=1\n- sub-t1 [WAITING_CONFIRMATION, não verificada] Escrever alfa.txt | paragem: confirmation\n- sub-t2 [PE",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "t1",
+     "t2"
+    ]
+   },
+   "subtasks": {
+    "sub-t1": {
+     "node_id": "t1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "WAITING_CONFIRMATION",
+     "stop": "confirmation",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-t2": {
+     "node_id": "t2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "PENDING",
+     "stop": "parent_WAITING_CONFIRMATION",
+     "verified": false,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-t2"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-t2",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 2,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "WAITING_CONFIRMATION": 1,
+      "PENDING": 1
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 3
+   },
+   "proxy_calls_total": 3,
+   "probe_calls_by_subtask": {
+    "sub-t1": 1,
+    "sub-t2": 1
+   },
+   "steps": [
+    {
+     "node": "t2",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 3
+   },
+   "validation": {
+    "verdict": null
+   },
+   "confirm_requests": [
+    {
+     "tool": "run",
+     "decision": "CONFIRM",
+     "human_only": true
+    }
+   ],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 1.6,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "beta.txt"
+   ]
+  },
+  "G_sigkill_resume": {
+   "killed_state": {
+    "child_alive_at_kill": true,
+    "child_stderr_tail": "",
+    "status": "RUNNING",
+    "subtasks": {
+     "sub-t1": "RUNNING",
+     "sub-t2": "COMPLETED"
+    },
+    "consumed_llm_calls": 4,
+    "child_proxy_calls_total": 4,
+    "steps": [
+     [
+      "t1",
+      "run",
+      "RUNNING"
+     ],
+     [
+      "t2",
+      "write_file",
+      "DONE"
+     ]
+    ]
+   },
+   "after_resume": {
+    "status": "INCOMPLETE",
+    "result_prefix": "delegação: 2 subtarefas COMPLETED=1, UNKNOWN=1\n- sub-t1 [UNKNOWN, não verificada] Escrever alfa.txt | paragem: worker_lost\n- sub-t2 [COMPLETED, verificada] Escr",
+    "decision": {
+     "delegate": true,
+     "reason": "independent_branches",
+     "parallel": [
+      "t1",
+      "t2"
+     ]
+    },
+    "subtasks": {
+     "sub-t1": {
+      "node_id": "t1",
+      "relation": "PARALLEL",
+      "capability": "GENERAL",
+      "slot": "planning",
+      "status": "UNKNOWN",
+      "stop": "worker_lost",
+      "verified": false,
+      "attempts": 1,
+      "model": "qwen3.6:35b-a3b"
+     },
+     "sub-t2": {
+      "node_id": "t2",
+      "relation": "PARALLEL",
+      "capability": "GENERAL",
+      "slot": "planning",
+      "status": "COMPLETED",
+      "stop": "",
+      "verified": true,
+      "attempts": 1,
+      "model": "qwen3.6:35b-a3b"
+     }
+    },
+    "delegation_events": [
+     {
+      "event": "delegation.created",
+      "subtask": "sub-t1"
+     },
+     {
+      "event": "delegation.created",
+      "subtask": "sub-t2"
+     },
+     {
+      "event": "delegation.started",
+      "subtask": "sub-t1",
+      "slot": "planning",
+      "model": "qwen3.6:35b-a3b",
+      "concurrency": 2,
+      "limited_by": "workers"
+     },
+     {
+      "event": "delegation.started",
+      "subtask": "sub-t2",
+      "slot": "planning",
+      "model": "qwen3.6:35b-a3b",
+      "concurrency": 2,
+      "limited_by": "workers"
+     },
+     {
+      "event": "delegation.unknown",
+      "subtask": "sub-t1",
+      "reason": "worker_lost"
+     },
+     {
+      "event": "delegation.aggregated",
+      "counts": {
+       "UNKNOWN": 1,
+       "COMPLETED": 1
+      },
+      "conflicts": []
+     }
+    ],
+    "delegation_event_names_ok": true,
+    "open_conflicts": [],
+    "aggregate_keys": [
+     "conflicts",
+     "counts",
+     "evidence",
+     "executed",
+     "gaps",
+     "parent_task_id",
+     "reported",
+     "verification"
+    ],
+    "fallback_events": [],
+    "placement": [
+     {
+      "model": "qwen3.6:35b-a3b",
+      "outcome": "SELECTED"
+     },
+     {
+      "model": "qwen3.6:35b-a3b",
+      "outcome": "SELECTED"
+     }
+    ],
+    "proxy_calls_by_model": {},
+    "proxy_calls_total": 0,
+    "probe_calls_by_subtask": {},
+    "steps": [
+     {
+      "node": "t1",
+      "tool": "run",
+      "status": "FAILED"
+     },
+     {
+      "node": "t2",
+      "tool": "write_file",
+      "status": "DONE"
+     }
+    ],
+    "out_of_scope": [],
+    "budget_exhausted": [],
+    "budget": {
+     "limits": {
+      "llm_calls": 30
+     },
+     "consumed_llm_calls": 4
+    },
+    "validation": {
+     "verdict": "FAIL"
+    },
+    "confirm_requests": [],
+    "log_has_request_text": false,
+    "log_has_fake_key": false,
+    "state_has_fake_key": false,
+    "wall_s": 0.4,
+    "marca_txt_lines": 1,
+    "scope_unchanged": true,
+    "consumed_not_renewed": true
+   }
+  },
+  "H_conflito": {
+   "status": "INCOMPLETE",
+   "result_prefix": "delegação: 5 subtarefas COMPLETED=5\n- sub-a [COMPLETED, verificada] Avaliar o servidor pela via A | reportado: o servidor está seguro\n- sub-b [COMPLETED, verifi",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "x",
+     "y"
+    ]
+   },
+   "subtasks": {
+    "sub-a": {
+     "node_id": "a",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-b": {
+     "node_id": "b",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-c": {
+     "node_id": "c",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-x": {
+     "node_id": "x",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-y": {
+     "node_id": "y",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model": "qwen3.6:35b-a3b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-a"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-b"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-c"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-x"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-y"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-a",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-x",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-y",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 3,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-a",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-x",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-y",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-b",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 1,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-b",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-c",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 1,
+     "limited_by": "ready"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-c",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.conflict",
+     "subtasks": [
+      "sub-a",
+      "sub-b",
+      "sub-c"
+     ]
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "COMPLETED": 5
+     },
+     "conflicts": [
+      "dc-1"
+     ]
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [
+    {
+     "status": "OPEN",
+     "resolution": "",
+     "positions": 2,
+     "subtasks": [
+      "sub-a",
+      "sub-b",
+      "sub-c"
+     ]
+    }
+   ],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 11
+   },
+   "proxy_calls_total": 11,
+   "probe_calls_by_subtask": {
+    "sub-x": 2,
+    "sub-a": 2,
+    "sub-y": 2,
+    "sub-b": 2,
+    "sub-c": 2
+   },
+   "steps": [
+    {
+     "node": "x",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "y",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "a",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "b",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "c",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 11
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 2.2,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "a.txt",
+    "alfa.txt",
+    "b.txt",
+    "beta.txt",
+    "c.txt"
+   ]
+  },
+  "unloaded_at_end": [
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest"
+  ]
+ }
+}

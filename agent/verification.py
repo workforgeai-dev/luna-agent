@@ -1733,6 +1733,11 @@ def _conflito_por_resolver(task) -> str:
     conflitos = (ctx.get("team") or {}).get("conflicts") or []
     if any(isinstance(c, dict) and c.get("status") == "OPEN" for c in conflitos):
         return "conflito de equipa por resolver (OPEN)"
+    # L5: posições divergentes entre subtarefas delegadas ficam por resolver;
+    # nenhuma é escolhida automaticamente e a maioria não decide
+    from . import delegation as _dlg
+    if _dlg.open_conflicts(task):
+        return "conflito entre subtarefas delegadas por resolver (OPEN)"
     pedido = getattr(task, "request", "") or ""
     claim = epistemic.find_claim(task, subject=pedido) if pedido.strip() else None
     if claim and claim.get("status") == "CONFLICTING":
@@ -2032,6 +2037,12 @@ def gate_completion(task) -> Optional[dict]:
     abertas = _folhas_por_concluir(task)
     if abertas:
         bloqueios.append(("UNCERTAIN", abertas))
+    # L5: subtarefa obrigatória sem COMPLETED verificado. O acordo entre
+    # subtarefas não substitui a evidência de cada uma
+    from . import delegation as _dlg
+    lacuna = _dlg.completion_gap(task)
+    if lacuna:
+        bloqueios.append(("UNCERTAIN", lacuna))
     derivado = _derivado_sem_prova(task)
     if derivado:
         bloqueios.append(("UNCERTAIN", derivado))

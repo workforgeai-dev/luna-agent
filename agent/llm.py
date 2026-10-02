@@ -56,6 +56,7 @@ class LLM:
     # consumida: `_admitted` sob o lock fecha a corrida entre papéis paralelos
     # da equipa (check-then-call).
     budget_gate = None
+    budget_commit = None    # L5: persiste a admissão fora do _admit_lock, antes do HTTP
     _admit_lock = threading.Lock()
     _admitted = 0
 
@@ -277,6 +278,8 @@ class LLM:
                     if self.budget_gate is not None:
                         self.budget_gate(task)    # levanta LLMError(budget_exhausted)
                     self._admitted += 1
+                if self.budget_commit is not None:
+                    self.budget_commit()
                 try:
                     out = self.complete(messages, task=task, **kw)
                 except LLMError as e:

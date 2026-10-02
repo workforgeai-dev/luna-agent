@@ -2475,3 +2475,68 @@ INVARIANTES:
 - forced_cap (`test_broker.py::test_runtime_uses_forced_cap_from_context`): falha idêntica em
   019ee1a limpo (`git archive`) e no HEAD L4.5 (`hf.co/fdtn-a...` ≠ `cy4k:latest`): ambiental
   (memória real), pré-existente, não corrigido.
+
+## L5 — Dynamic Delegation (2026-10-02)
+
+- Âmbito: folhas independentes da hierarquia M28 correm como subtarefas da MESMA task
+  (`agent/delegation.py` puro; execução em `TeamCoordinator.run_delegated`, reutiliza o
+  team.py). Sem TaskManager, scheduler, ledger ou autoridade nova. Opt-in: `AI_DELEGATION=1`
+  (`delegation_enabled`, default off); desligada, a task segue byte-a-byte pelo `_execute`.
+  Estado em `task.context["delegation"]`, gravado pelo mesmo `store.save`.
+- Decisão (`dlg.decide`): determinística, sem LLM; exige ≥2 folhas seguras em
+  `hier.parallel_candidates`. Memória/RAG/preferências/texto do modelo não entram; procedimento
+  de skill nunca delega. Relações PARALLEL / DEPENDENCY / SPECIALIST (capability ≠ pai).
+- INVARIANTE (scope): o filho deriva o scope do pai (mesmo fingerprint); fora dele →
+  OUT_OF_SCOPE com a semântica L3 (pai WAITING_CONFIRMATION + `scope_block` com
+  `delegation`); as outras subtarefas ficam PENDING `parent_WAITING_CONFIRMATION`, suspensas e
+  não mortas. Nunca se pede scope novo.
+- INVARIANTE (budget): um só budget cumulativo, partilhado (`"budget": "SHARED"` no filho);
+  concorrência limitada por `concurrency_limit` (workers, prontas, memória livre a
+  `delegation_worker_gb` por worker, budget restante; nunca <1 com trabalho pronto).
+  Esgotado → subtarefa INCOMPLETE `budget_exhausted`, pai INCOMPLETE.
+- INVARIANTE (persistência do budget, achado do E2E G): na L4.5 só a thread do run gravava a
+  admissão; as subtarefas chamam o LLM nas threads dos workers e um SIGKILL perdia a chamada em
+  voo (filho 4 pedidos, estado 3). Correcção: `LLM.budget_commit` corre DEPOIS do `_admit_lock`
+  e ANTES do HTTP; com delegação activa, `runtime._budget_commit` faz `fold` + `store.save`
+  sob o lock do ledger da equipa. Ordem de locks sempre ledger → admit (o replan e a failure
+  intelligence já chamam o LLM com o ledger; pedi-lo dentro do admit invertia → deadlock).
+  test_92 falha sem a correcção.
+- INVARIANTE (placement/fallback): cada subtarefa passa pelo placement L4.2 do seu slot
+  (`_place_subtask`); rejeitado nunca é chamado, sem candidato → BLOCKED sem chamada. O modelo
+  vai para o slot via `runtime._apply_subtask_placement`, que não repõe um modelo já falhado
+  na task (L4.4 sticky). O `_fallback_gate` serializa no `_ledger_lock` (reentrante). O
+  team.py não toca em `fallback_gate`/`_overrides` (test_37 da L4.4 é estático).
+- INVARIANTE (verificação/conclusão): consenso ≠ prova. `completion_gap` bloqueia o gate se
+  uma subtarefa obrigatória não está COMPLETED verificada; `open_conflicts` bloqueia com
+  conflito OPEN (sem maioria, sem escolha automática). A agregação separa reported (excerto 500
+  + hash), executed, evidence, verification, gaps e conflicts; é resumo, não veredicto.
+- INVARIANTE (worker loss/resume): RUNNING encontrado no resume → UNKNOWN `worker_lost`,
+  nunca DONE nem rerun; UNKNOWN continua UNKNOWN em resumes seguintes. FAILED não volta a
+  correr. Cancel não deixa órfãos (espera os futures).
+- Telemetria: só `delegation.created/started/completed/failed/cancelled/unknown/conflict/
+  aggregated`, com ids, slot, modelo, status e contagens; sem pedido, respostas ou segredos.
+  completed/failed emitidos na agregação.
+- Limitações: sem subtarefas opcionais reais; sem rehearse M18 nem multimodal nas subtarefas;
+  failure intelligence/replan serializam sob o lock; o override de modelo é por slot e
+  partilhado (subtarefas do mesmo slot usam o modelo vigente: placement mais recente ou
+  fallback sticky da task, nunca um rejeitado/falhado, mas o `placement.model` gravado na
+  subtarefa pode não ser o último usado); `depends_on` da subtarefa é informativo (a prontidão
+  vem de `hier.ready_set`); com dois OUT_OF_SCOPE na mesma vaga o `scope_block` mostra o
+  último; `delegation_worker_gb` heurístico; sem estagnação por subtarefa; subtarefa sem
+  artefacto nunca verifica; retomar de WAITING_CONFIRMATION recomeça a subtarefa
+  (attempts+1); pausa a meio devolve a PENDING; o F pode acabar com a outra subtarefa
+  COMPLETED ou PENDING conforme o timing.
+- E2E: `PYTHONPATH=. .venv/bin/python experiments/l5_delegation/run_e2e.py < /dev/null`
+  (`L5_ONLY=F,G` repete e funde). Pelo `TaskManager.run` (sem `on_artifact` nada verifica),
+  proxy de falhas 127.0.0.1, AI_STATE/HOME em /tmp, chave FAKE, residentes preservados.
+  Evidência: experiments/l5_delegation/e2e_2026-10-02.json. A: 2 paralelas sobrepostas,
+  COMPLETED, 7 pedidos = 7. B: n3 depois de n1+n2, COMPLETED. C: cy4k 500 → Foundation-Sec
+  Instruct (L4.4), s2 continua; pai INCOMPLETE pelo gate. D: OUT_OF_SCOPE, scope inalterado.
+  E: `llm_calls=4` partilhado, 3× INCOMPLETE budget_exhausted, 4 = 4. F: `--yes` + `cat
+  ~/.ssh` (sem scope; com ele o L3 bloqueia primeiro) → WAITING_CONFIRMATION human_only. G:
+  SIGKILL real com t1 em `sleep 120`; resume: t1 UNKNOWN, marca.txt 1 linha, 0 pedidos, 4 = 4.
+  H: conflito OPEN (2 posições), pai INCOMPLETE.
+- Testes: tests/test_l5_delegation.py (47: decisão, tipos, concorrência, telemetria, scope,
+  budget, placement, consenso, falhas, worker loss, resume, cancelamento, segurança). Suite:
+  4442 passed / 25 skipped / 1 deselected (forced_cap, mesma falha ambiental da L4.5).
+- Fecho: L5 CLOSED (23/23). Não avançar para L6 sem pedido explícito.

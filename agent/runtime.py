@@ -113,6 +113,7 @@ class AgentRuntime:
         self._budget = None
         self._budget_tracker = None
         self._placement_inputs = None   # L4.3: entradas do placement L4.2 (re-avaliação pós-replan)
+        self._ledger_lock = None        # L5: lock do ledger da equipa durante a delegação
         self.llm = LLM(config)
         self.local_registry = build_registry()
         # missão §3/§16/§17: tools de media (probe/convert/transcribe) — registo
@@ -241,13 +242,24 @@ class AgentRuntime:
             # L4.4: toda a troca de modelo depois de uma falha passa por
             # _fallback_gate (classificação, budget, placement, registo)
             self._broker_plan = _plan            # missão M8: team.py lê o mesmo Plan do broker
-            self.llm.fallback_gate = (lambda slot, model, err:
-                                      self._fallback_gate(task, log, slot, model, err))
+            def _gate(slot, model, err):
+                # L5: subtarefas em paralelo mexem no mesmo override/estado,
+                # por isso o gate serializa no lock do ledger (reentrante).
+                if self._ledger_lock is None:
+                    return self._fallback_gate(task, log, slot, model, err)
+                with self._ledger_lock:
+                    return self._fallback_gate(task, log, slot, model, err)
+            self.llm.fallback_gate = _gate
             self.llm.fallback_failed = lambda model: self._failed_earlier(task, model)
             # L4.5: admissão L4.1 antes de cada chamada LLM da task
             _run_thread = threading.get_ident()
+            # L5: com delegação activa, a admissão de QUALQUER thread (subtarefas
+            # nos workers) persiste via budget_commit, sob o lock do ledger e fora
+            # do _admit_lock (ordem ledger -> admit, sem inversão)
             self.llm.budget_gate = lambda slot: self._budget_admit(
-                task, log, slot, persist=threading.get_ident() == _run_thread)
+                task, log, slot,
+                persist=self._ledger_lock is None and threading.get_ident() == _run_thread)
+            self.llm.budget_commit = lambda: self._budget_commit(task)
             self._resource_place(task, log, _plan)
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
@@ -461,7 +473,20 @@ class AgentRuntime:
                         linhas = _hier.plan_lines(task, world=self._world_model())
                         if linhas:
                             task.plan = linhas
-                    self._execute(task, log)
+                    # L5: delegação só numa task que ainda não executou nada (o
+                    # modo nunca muda a meio) e por decisão estrutural, sem LLM;
+                    # retomada de uma task delegada volta sempre ao coordenador
+                    from . import delegation as _dlg
+                    if not _dlg.active(task) and not task.steps:
+                        _dec = _dlg.decide(task, config=self.config, world=self._world_model())
+                        if _dec["delegate"]:
+                            _dlg.ensure(task, decision=_dec,
+                                        scope_fingerprint=getattr(self._scope, "fingerprint", "") or "")
+                    if _dlg.active(task):
+                        from .team import TeamCoordinator
+                        TeamCoordinator(self, log).run_delegated(task, log)
+                    else:
+                        self._execute(task, log)
             except LLMError as e:
                 # L4.4: o budget esgotou entre tentativas de fallback (o gate já
                 # marcou _budget_exhausted). Mesmo caminho terminal da L4.1
@@ -488,7 +513,10 @@ class AgentRuntime:
                 # o planeador acabou de falhar o contrato 3x seguidas, invocá-lo
                 # de novo em self-review só gastaria uma chamada LLM sem via de
                 # sucesso. O estado terminal fica com chão em INCOMPLETE (abaixo).
-                if not giveup and not budget_stop:
+                # L5: numa task delegada a reparação é das subtarefas (L4.3/L4.4);
+                # uma ronda single-agent por cima correria fora da árvore
+                from . import delegation as _dlg
+                if not giveup and not budget_stop and not _dlg.active(task):
                     try:
                         self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
                     except LLMError as e:
@@ -562,7 +590,7 @@ class AgentRuntime:
                      traceback=redact_secrets(traceback.format_exc())[:4000])
         finally:
             self.llm.fallback_gate = self.llm.fallback_failed = None   # L4.4: são desta task
-            self.llm.budget_gate = None                                 # L4.5
+            self.llm.budget_gate = self.llm.budget_commit = None        # L4.5/L5
             if manager:
                 manager.shutdown_all()       # sem processos órfãos
             task.updated_at = time.time()
@@ -793,6 +821,12 @@ class AgentRuntime:
         failed = (task.context.get("fallback") or {}).get("failed") or {}
         return _placement_norm(model) in {_placement_norm(m) for m in failed}
 
+    def _apply_subtask_placement(self, task: Task, slot: str, model: str) -> None:
+        """L5: põe no slot o modelo que o placement L4.2 escolheu para a subtarefa,
+        salvo se já falhou nesta task (o fallback L4.4 trocou-o e não volta atrás)."""
+        if model and not self._failed_earlier(task, model):
+            self.llm._overrides[slot] = model
+
     def _budget_view(self, task: Task) -> Optional[dict]:
         if self._budget_tracker is None:
             return None
@@ -824,6 +858,16 @@ class AgentRuntime:
             log.emit("budget.exhausted", slot=slot, **detail)
         raise LLMError(f"budget esgotado: {detail['dimension']} "
                        f"({detail['consumed']}/{detail['limit']})", kind="budget_exhausted")
+
+    def _budget_commit(self, task: Task) -> None:
+        """L5: com delegação activa, grava o consumo já com a chamada admitida
+        (o LLM contou-a em _admitted) antes de ela sair: um SIGKILL a meio de
+        uma subtarefa nunca a devolve ao budget no resume."""
+        if self._budget_tracker is None or self._ledger_lock is None:
+            return
+        with self._ledger_lock:
+            self._budget_tracker.fold(task, self.llm)
+            self.store.save(task)
 
     def _fallback_gate(self, task: Task, log: EventLog, slot: str, model: str,
                        err: Optional[LLMError]) -> str:
@@ -2847,13 +2891,18 @@ class AgentRuntime:
         st = hier.state_if_any(task)
         claims = list(epistemic.state(task)["claims"]) if isinstance(task.context, dict) else []
         ok_refs = {s.n for s in task.steps if s.ok is True}
+        # L5: folhas de subtarefas delegadas já foram verificadas pela SUA
+        # evidência; re-verificá-las com a evidência da task inteira dava a uma
+        # folha o artefacto de outra
+        from . import delegation as _dlg
+        geridos = _dlg.managed_nodes(task)
         # um nó executado só fica VERIFICADO com evidência real (artefacto
         # registado ou claim em FACT/EVIDENCE_SUPPORTED). A ausência de
         # evidência deixa-o DONE-não-verificado, e isso BLOQUEIA quem dele
         # depende: é aqui que o falso pronto morre.
         for nid in st.get("order", []):
             no = st["nodes"][nid]
-            if no["type"] != "TASK" or no["status"] in ("DONE", "FAILED", "OBSOLETE"):
+            if no["type"] != "TASK" or no["status"] in ("DONE", "FAILED", "OBSOLETE") or nid in geridos:
                 continue
             # B2: só fecha a folha que tem pelo menos um passo SEU bem
             # sucedido. Folha sem passos, ou só com passos falhados, fica

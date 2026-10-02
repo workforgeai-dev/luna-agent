@@ -249,7 +249,17 @@ class TeamCoordinator:
         # quando papéis independentes correm em paralelo (missão M9 Fase 4) —
         # a chamada LENTA (next_action/spec.run) fica FORA do lock, só a
         # reserva/confirmação/gravação do passo fica dentro.
-        self._lock = threading.Lock()
+        # L5: reentrante, porque uma subtarefa delegada corre a failure
+        # intelligence/replan sob este lock e o replan pode passar pelo
+        # gate de fallback, que o runtime serializa neste mesmo lock.
+        self._lock = threading.RLock()
+        # L5: sinal de controlo (cancel/pause) visto por uma subtarefa; o
+        # `control()` pode consumi-lo, por isso fica guardado para as outras.
+        self._stop_signal: Optional[str] = None
+        # L5: scope-filho assinado por subtarefa (derivado do pai, nunca mais
+        # largo) e ck de verificação de reparação M19 por subtarefa (memória).
+        self._child_scopes: dict = {}
+        self._repair_cks: dict = {}
         # missão M36.3a: o que o ledger PERSISTIDO já contém quando a equipa
         # arranca. Vazio numa task nova; numa retoma traz DONE/FAILED/BLOCKED/
         # SKIPPED e o veredicto dos passos em voo já reconciliados. Preenchido
@@ -850,3 +860,524 @@ class TeamCoordinator:
                 return
         self._round_verifier(task, log)
         self._round_synthesizer(task, log)
+
+    # -- L5: delegação dinâmica (subtarefas sobre a hierarquia M28) ------------
+    # A delegação é capacidade de execução do runtime, não autoridade: cada
+    # subtarefa é uma folha da hierarquia JÁ existente, corre o MESMO loop de
+    # ferramentas de `_run_role` (next_action -> validate_action -> policy ->
+    # scope -> ToolSpec/sandbox -> effect_lock -> write-ahead) contra o MESMO
+    # Task.steps, o MESMO budget cumulativo e o MESMO scope do pai. Nada aqui
+    # alarga scope, renova budget, aprova human_only nem declara conclusão: o
+    # fecho da task continua no gate de `verification.py`.
+    def _headroom(self, task: Task) -> str:
+        """Dimensão que impede um passo NOVO, contando os que já estão em voo
+        (RUNNING do write-ahead de outras subtarefas). Vazio = há margem."""
+        rt = self.rt
+        if len(task.steps) >= rt.config.max_steps:
+            return "max_steps"
+        tr = rt._budget_tracker
+        if tr is None:
+            return ""
+        from . import budget as _budget_mod
+        lim = tr.budget.limits()
+        if lim.get("steps") is not None and len(task.steps) >= lim["steps"]:
+            return "steps"
+        if lim.get("tool_executions") is not None:
+            em_voo = sum(1 for s in task.steps if s.status == StepStatus.RUNNING)
+            if _budget_mod._tool_executions(task) + em_voo >= lim["tool_executions"]:
+                return "tool_executions"
+        return ""
+
+    def _budget_steps_remaining(self, task: Task) -> int:
+        rt = self.rt
+        rest = [rt.config.max_steps - len(task.steps)]
+        tr = rt._budget_tracker
+        if tr is not None:
+            from . import budget as _budget_mod
+            lim = tr.budget.limits()
+            if lim.get("steps") is not None:
+                rest.append(lim["steps"] - len(task.steps))
+            if lim.get("tool_executions") is not None:
+                em_voo = sum(1 for s in task.steps if s.status == StepStatus.RUNNING)
+                rest.append(lim["tool_executions"] - _budget_mod._tool_executions(task) - em_voo)
+        return max(0, min(rest))
+
+    def _place_subtask(self, task: Task, log, sub: dict, cache: dict) -> dict:
+        """L4.2 obrigatória: o modelo de uma subtarefa vem SEMPRE do placement
+        (`_place_slot`, a mesma via do início/replan/fallback), nunca do pai nem
+        do texto do modelo. Slot da task: a decisão já tomada em run(). Outro
+        slot (subtarefa especialista): placement novo com sinais de AGORA e os
+        modelos falhados nesta task excluídos. Cache por slot e por vaga."""
+        import dataclasses
+        from .runtime import _llm_task_for
+        rt = self.rt
+        slot = _llm_task_for(sub["capability"])
+        if slot in cache:
+            return cache[slot]
+        task_slot = _llm_task_for(rt._exec_route.intent)
+        if rt._placement_inputs is None or rt._broker_plan is None:
+            dec = {"outcome": "UNAVAILABLE", "model": "", "reason": "placement L4.2 inactivo"}
+        elif slot == task_slot:
+            rp = task.context.get("resource_placement") or {}
+            dec = {"outcome": rp.get("outcome", "UNAVAILABLE"), "model": rp.get("model", ""),
+                   "reason": str(rp.get("reason", ""))[:300]}
+        else:
+            cfg_slot = "general" if slot == "planning" else slot
+            failed = (task.context.get("fallback") or {}).get("failed") or {}
+            plan = dataclasses.replace(rt._broker_plan, model=rt._placement_inputs[cfg_slot])
+            d = rt._place_slot(task, plan, cfg_slot,
+                               {m: f"failed_this_task ({k})" for m, k in failed.items()})
+            rec = d.to_dict()
+            rec["trigger"], rec["slot"] = "delegation", slot
+            log.emit("resource.placement_decided", **rec)
+            dec = {"outcome": d.outcome, "model": d.model, "reason": d.reason[:300]}
+        dec["slot"] = slot
+        cache[slot] = dec
+        return dec
+
+    def _sub_stop(self, sub: dict, status: str, stop: str = "") -> None:
+        from . import delegation as dlg
+        dlg.set_status(sub, status, stop=stop)
+
+    def _run_subtask(self, task: Task, log, sub: dict, history: list[dict]) -> None:
+        """Uma subtarefa: o loop de `_run_role` sobre a SUA folha. O estado
+        final fica em `sub["status"]`; nunca COMPLETED sem a folha DONE e
+        verificada por evidência (artefacto próprio), e nunca DONE por o
+        worker ter desaparecido (isso é UNKNOWN, no resume)."""
+        from . import delegation as dlg
+        from . import failure_intelligence as fi
+        from . import hierarchy as hier
+        from . import simulation as sim
+        from . import execution_controller as execctl
+        from .llm import LLMError
+        rt = self.rt
+        sid, nid, slot = sub["subtask_id"], sub["node_id"], sub["slot"]
+        placed = sub["placement"].get("model", "")
+        request = f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] {task.request}"
+        wd = Path(task.working_directory).resolve()
+        tctx = ToolContext(wd, rt.config.tool_timeout, run_mark=task.id)
+        planner_violations = 0
+        max_planner_violations = fi.planner_violation_limit(rt.config)
+        repair = None
+        actions = 0
+        try:
+            while actions < _ROLE_STEP_BUDGET:
+                with self._lock:
+                    sig = self._stop_signal or rt.control(task.id)
+                    if sig in ("cancel", "pause"):
+                        self._stop_signal = sig
+                        if sig == "cancel":
+                            self._sub_stop(sub, "CANCELLED", "cancelled")
+                        else:
+                            self._sub_stop(sub, "PENDING", "paused")
+                        return
+                    if task.status != TaskState.RUNNING:
+                        self._sub_stop(sub, "PENDING", f"parent_{task.status.value}")
+                        return
+                    if task.context.get("_budget_exhausted"):
+                        self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
+                        return
+                    if rt._budget_tracker is not None:
+                        _bdim = rt._budget_tracker.fold_and_check(task, rt.llm)
+                        if _bdim is not None:
+                            detail = rt._budget_tracker.exhaustion_detail(task, rt.llm, _bdim)
+                            task.context["_budget_exhausted"] = detail
+                            log.emit("budget.exhausted", subtask=sid, **detail)
+                            rt.store.save(task)
+                            self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
+                            return
+                    falta = self._headroom(task)
+                    if falta:
+                        self._sub_stop(sub, "INCOMPLETE", f"budget:{falta}")
+                        return
+                    no = hier.get(task, nid)
+                    if no is None or no["status"] in ("FAILED", "OBSOLETE"):
+                        self._sub_stop(sub, (no or {}).get("status", "OBSOLETE"), "node_closed")
+                        return
+                    rt._apply_subtask_placement(task, slot, placed)
+                if repair is not None:
+                    action, repair = repair, None
+                else:
+                    kw = {"task_type": slot} if slot != "planning" else {}
+                    knowledge = rt._executor_context()
+                    if knowledge:
+                        kw["knowledge"] = knowledge
+                    action = next_action(rt.llm, request, [sub["objective"]], rt.registry,
+                                         history, **kw)
+                violation = validate_action(action)
+                if violation is not None:
+                    planner_violations += 1
+                    with self._lock:
+                        fi.record_planner_violation(task, kind=violation["kind"],
+                                                    reason=violation["reason"], after_steps=len(task.steps))
+                        rt.store.save(task)
+                    log.emit("planner.contract_violated", kind=violation["kind"],
+                             reason=violation["reason"][:200], subtask=sid,
+                             consecutive=planner_violations)
+                    history.append({"n": len(task.steps), "tool": "(planner)", "args": {}, "ok": False,
+                                    "summary": f"acção inválida ({violation['kind']}): "
+                                               f"{violation['reason']}"[:300]})
+                    if planner_violations >= max_planner_violations:
+                        with self._lock:
+                            self._sub_stop(sub, "INCOMPLETE", "planner_contract")
+                        return
+                    continue
+                planner_violations = 0
+                with self._lock:
+                    fi.clear_planner_violations(task)
+                if action.get("done"):
+                    with self._lock:
+                        # o texto do modelo é REPORTADO, nunca prova: só um
+                        # artefacto desta subtarefa verifica a folha
+                        dlg.record_reported(sub, action.get("result", ""))
+                        v = hier.verify_node(task, nid, evidence=list(sub["evidence"]),
+                                             verifier="delegation")
+                        sub["verified"] = bool(v.get("verified"))
+                        sub["verification"] = str(v.get("reason", ""))[:300]
+                        st_h = hier.state_if_any(task)
+                        if st_h.get("active") == nid:
+                            st_h["active"] = ""
+                        for fecho in hier.close_parents(task):
+                            log.emit("hierarchy.parent_closed", node=fecho["node_id"],
+                                     closed=fecho["closed"], reason=fecho["reason"][:160])
+                        self._sub_stop(sub, "COMPLETED" if sub["verified"] else "INCOMPLETE",
+                                       "" if sub["verified"] else "unverified")
+                        rt.store.save(task)
+                    return
+                actions += 1
+                tool_name = action.get("tool", "")
+                args = action.get("args", {}) or {}
+                safe_args = rt._safe_args(args)
+                spec = rt.registry.get(tool_name)
+                with self._lock:
+                    n = len(task.steps) + 1
+                    step = Step(n=n, description=f"[{sid}] {action.get('thought', '')[:180]}",
+                                tool=tool_name, args=safe_args)
+                    step.node_id = nid
+                    step._raw_args = args
+                    step.args_sha = rt._args_sha(args)
+                    if spec is None:
+                        step.status, step.ok = StepStatus.FAILED, False
+                        step.error = f"tool desconhecida: {tool_name}"
+                        task.steps.append(step)
+                        history.append(rt._hist(step))
+                        rt.store.save(task)
+                        continue
+                    decision = rt.policy.decide(spec, args, task.autonomy, wd, task=task)
+                    # scope-filho: derivado do pai, nunca mais largo (L3 monotónico)
+                    sg = authorization.scope_gate(self._child_scopes.get(sid) or rt._scope,
+                                                  decision, spec, args, wd, task)
+                    if sg.status == authorization.OUT_OF_SCOPE:
+                        task.status = TaskState.WAITING_CONFIRMATION
+                        task.current_step = n - 1
+                        task.context["scope_block"] = {
+                            "code": "OUT_OF_SCOPE", "n": n, "tool": tool_name,
+                            "reason": sg.reason, "delegation": sid}
+                        log.emit("authorization.out_of_scope",
+                                 **{**sg.detail, "n": n, "tool": tool_name,
+                                    "reason": sg.reason, "subtask": sid})
+                        self._sub_stop(sub, "OUT_OF_SCOPE", "out_of_scope")
+                        rt.store.save(task)
+                        return
+                    decision = sg.decision
+                    step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
+                    log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
+                             decision=decision.decision.value, subtask=sid)
+                    rt.progress("step", n=n, tool=tool_name, risk=decision.risk.value,
+                                decision=decision.decision.value, thought=step.description,
+                                subtask=sid)
+                    if decision.decision == Decision.DENY:
+                        step.status, step.ok = StepStatus.BLOCKED, False
+                        step.error = "negado pela policy: " + decision.reason
+                        task.steps.append(step); history.append(rt._hist(step)); rt.store.save(task)
+                        continue
+                    if decision.decision == Decision.CONFIRM:
+                        # MESMA semântica de `_run_role`: uma confirmação de cada
+                        # vez; sem TTY fica WAITING_CONFIRMATION e sobrevive
+                        task.status = TaskState.WAITING_CONFIRMATION
+                        task.pending_confirmation = {
+                            "n": n, "tool": tool_name, "args": safe_args, "risk": decision.risk.value,
+                            "reason": decision.reason, "args_sha": step.args_sha,
+                            "fingerprint": rt._confirm_fingerprint(wd, tool_name, safe_args)}
+                        rt.store.save(task)
+                        try:
+                            approved = rt.confirm(step, decision)
+                        except ConfirmationDeferred:
+                            task.current_step = n - 1
+                            log.emit("task.confirmation_deferred", n=n, tool=tool_name, subtask=sid)
+                            self._sub_stop(sub, "WAITING_CONFIRMATION", "confirmation")
+                            rt.store.save(task)
+                            return
+                        task.pending_confirmation = None
+                        task.status = TaskState.RUNNING
+                        if not approved:
+                            step.status, step.ok = StepStatus.SKIPPED, False
+                            step.error = "não confirmado pelo utilizador"
+                            task.steps.append(step); history.append(rt._hist(step)); rt.store.save(task)
+                            continue
+                with effect_lock(effect_lock_dir(rt.config), tool_name, args, tctx):
+                    with self._lock:
+                        falta = self._headroom(task)
+                        if falta:
+                            self._sub_stop(sub, "INCOMPLETE", f"budget:{falta}")
+                            return
+                        n = step.n = len(task.steps) + 1
+                        txn_cls = sim.classify_transaction(spec, args, tctx)
+                        if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):
+                            step.transaction = sim.prepare_transaction(
+                                step, sim.SimulationResult(operation=tool_name), txn_cls,
+                                spec=spec, args=args, ctx=tctx)
+                        step.status = StepStatus.RUNNING
+                        step.started_at = time.time()
+                        task.steps.append(step)
+                        rt.store.save(task)
+                    try:
+                        ok, out, err = spec.run(args, tctx)
+                    except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba a subtarefa
+                        ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                    with self._lock:
+                        step.finished_at = time.time()
+                        step.ok = ok
+                        step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
+                        step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                        for ev in tctx.take_structured():
+                            if ev.get("kind") == "process_result":
+                                step.exit_code = ev.get("returncode")
+                        if step.transaction:
+                            sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
+                            verification = step.transaction.get("verification") or {}
+                            if ok and not verification.get("ok", True):
+                                log.emit("transaction.verification_failed", n=n, tool=tool_name,
+                                         detail=redact_secrets(str(verification.get("detail", "")))[:200])
+                        if not ok:
+                            if err.strip():
+                                task.record_error("tool", redact_secrets(f"{tool_name}: {err[:200]}"), step=n)
+                            log.emit("tool.failed", n=n, tool=tool_name, subtask=sid,
+                                     error=redact_secrets((err or out)[:300]))
+                        else:
+                            log.emit("tool.executed", n=n, tool=tool_name, bytes=len(out), subtask=sid)
+                            if tool_name == "write_file" and out:
+                                path = args.get("path") or ""
+                                safe_path = redact_secrets(path)
+                                task.artifacts.append(safe_path)
+                                if rt.on_artifact and path:
+                                    try:
+                                        aid = rt.on_artifact(path, task)
+                                        if aid:
+                                            task.artifact_ids.append(aid)
+                                            sub["evidence"].append(aid)
+                                            log.emit("artifact.created", artifact_id=aid, path=safe_path)
+                                    except Exception as e:  # noqa: BLE001 - registo de artefacto nunca derruba a task
+                                        log.emit("artifact.failed", path=path, error=str(e)[:200])
+                        task.current_step = len(task.steps)
+                        history.append(rt._hist(step))
+                        sub["executed"].append(n)
+                        execctl.record_step_outcome(task, step)
+                        rt._hierarchy_track(task, step, log)
+                        # a reparação M19 e a sua verificação são DESTA subtarefa:
+                        # repõe-se o ck dela antes de resolver e consome-se o que a
+                        # failure intelligence decidir, sem passar a outra
+                        fst = fi.state(task)
+                        fst["pending_repair_verify_ck"] = self._repair_cks.pop(sid, None)
+                        fi.resolve_pending_repair_verification(task, step)
+                        if not ok:
+                            hier.state(task)["active"] = nid
+                            rt._on_step_failure(task, step, spec=spec, tctx=tctx, log=log)
+                            hier.state(task)["active"] = ""
+                            repair = fi.consume_pending_repair_action(task)
+                            self._repair_cks[sid] = fst.get("pending_repair_verify_ck")
+                            fst["pending_repair_verify_ck"] = None
+                            if task.status == TaskState.PLANNING:
+                                task.status = TaskState.RUNNING
+                        rt.store.save(task)
+                        summary = execctl.record_checkpoint(task)
+                        log.emit("execution.checkpoint", **summary)
+                        no = hier.get(task, nid)
+                        if no is None or no["status"] in ("FAILED", "OBSOLETE"):
+                            self._sub_stop(sub, (no or {}).get("status", "OBSOLETE"),
+                                           "node_failed" if no and no["status"] == "FAILED" else "node_obsolete")
+                            return
+                rt.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120], subtask=sid)
+            with self._lock:
+                self._sub_stop(sub, "INCOMPLETE", "action_budget")
+        except LLMError as e:
+            with self._lock:
+                if e.kind == "budget_exhausted":
+                    self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
+                else:
+                    # fallback L4.4 esgotado (ou erro não recuperável): a folha
+                    # falha visivelmente; as outras subtarefas continuam
+                    self._sub_stop(sub, "FAILED", f"llm:{e.kind}")
+                    hier.mark_failed(task, nid, reason=f"LLM indisponível ({e.kind})")
+                    log.emit("hierarchy.node_failed", node=nid, reason=f"llm:{e.kind}")
+                    for fecho in hier.close_parents(task):
+                        log.emit("hierarchy.parent_closed", node=fecho["node_id"],
+                                 closed=fecho["closed"], reason=fecho["reason"][:160])
+                rt.store.save(task)
+
+    def run_delegated(self, task: Task, log) -> None:
+        """L5: executa as folhas da hierarquia como subtarefas, em vagas.
+        Concorrência limitada por workers, memória e budget; uma falha não mata
+        as outras; dependentes só avançam com a dependência DONE e verificada
+        (`hierarchy._dep_completion`). Sem scheduler novo: um ThreadPoolExecutor
+        por vaga, como `_round_workers`. O resultado é um resumo agregado; a
+        conclusão é do gate de verificação, nunca deste coordenador."""
+        from . import delegation as dlg
+        from . import hierarchy as hier
+        from .resources import read_local_resources
+        rt = self.rt
+        route = rt._exec_route
+        caps = list(getattr(route, "capabilities", []) or [])
+        task.status = TaskState.RUNNING
+        tctx = ToolContext(Path(task.working_directory).resolve(), rt.config.tool_timeout)
+        rt._reconcile_inflight(task, tctx, log)
+        self._history_base = rt._rebuild_history(task)
+        d = dlg.state_if_any(task)
+        # resume: um worker que desapareceu a meio NUNCA é DONE nem volta a
+        # correr às cegas; fica UNKNOWN e a folha também (bloqueia dependentes)
+        for sub in d["subtasks"].values():
+            if sub["status"] == "RUNNING":
+                dlg.set_status(sub, "UNKNOWN", stop="worker_lost")
+                no = hier.get(task, sub["node_id"])
+                if no is not None and no["status"] not in ("DONE", "FAILED", "OBSOLETE"):
+                    no["status"] = "UNKNOWN"
+                    no["reason"] = "subtarefa perdida (worker loss): efeito desconhecido"
+                log.emit("delegation.unknown", subtask=sub["subtask_id"], node=sub["node_id"],
+                         reason="worker_lost")
+            elif sub["status"] == "WAITING_CONFIRMATION":
+                dlg.set_status(sub, "PENDING", stop="")
+        if hier.state_if_any(task):
+            hier.state(task)["active"] = ""
+        rt.store.save(task)
+        # o fallback L4.4 actualiza o override partilhado do LLM e o estado da
+        # task: o runtime serializa-o no lock do ledger (reentrante para a
+        # failure intelligence que já o detém). A admissão L4.5 persiste via budget_commit.
+        rt._ledger_lock = self._lock
+        fp = getattr(rt._scope, "fingerprint", "") if rt._scope is not None else ""
+        try:
+            while True:
+                with self._lock:
+                    sig = self._stop_signal or rt.control(task.id)
+                    if sig in ("cancel", "pause"):
+                        self._stop_signal = sig
+                        break
+                    if task.status != TaskState.RUNNING or task.context.get("_budget_exhausted"):
+                        break
+                    if rt._budget_tracker is not None:
+                        _bdim = rt._budget_tracker.fold_and_check(task, rt.llm)
+                        if _bdim is not None:
+                            detail = rt._budget_tracker.exhaustion_detail(task, rt.llm, _bdim)
+                            task.context["_budget_exhausted"] = detail
+                            log.emit("budget.exhausted", delegation=True, **detail)
+                            break
+                    for sub in dlg.sync(task, route_intent=route.intent, route_caps=caps,
+                                        scope_fingerprint=fp):
+                        log.emit("delegation.created", subtask=sub["subtask_id"], node=sub["node_id"],
+                                 relation=sub["relation"], capability=sub["capability"],
+                                 depends_on=sub["depends_on"])
+                    prontos_ids = {r["node_id"] for r in hier.ready_set(task, world=rt._world_model())}
+                    prontas, refs_usados = [], set()
+                    for sid in d["order"]:
+                        sub = d["subtasks"][sid]
+                        if sub["status"] != "PENDING" or sub["node_id"] not in prontos_ids:
+                            continue
+                        refs = hier._mutable_refs(task, hier.get(task, sub["node_id"]))
+                        if refs & refs_usados:
+                            continue          # recurso mutável partilhado: vaga seguinte
+                        refs_usados |= refs
+                        prontas.append(sub)
+                    if not prontas:
+                        break
+                    if len(task.steps) >= rt.config.max_steps:
+                        break
+                    cc = dlg.concurrency_limit(
+                        rt.config, read_local_resources(working_directory=task.working_directory),
+                        ready=len(prontas), budget_remaining=self._budget_steps_remaining(task))
+                    vaga, cache = [], {}
+                    for sub in prontas[:cc["limit"]]:
+                        sid = sub["subtask_id"]
+                        dec = self._place_subtask(task, log, sub, cache)
+                        sub["placement"], sub["slot"] = dict(dec), dec["slot"]
+                        if dec["outcome"] != "SELECTED" or not dec["model"]:
+                            # modelo rejeitado pela L4.2 não é chamado
+                            dlg.set_status(sub, "BLOCKED", stop="placement_unavailable")
+                            log.emit("delegation.failed", subtask=sid, node=sub["node_id"],
+                                     status="BLOCKED", stop="placement_unavailable")
+                            continue
+                        child = rt._scope.derive(child_task_id=f"{task.id}/{sid}",
+                                                 key=authorization.scope_key(rt.config)) \
+                            if rt._scope is not None else None
+                        self._child_scopes[sid] = child
+                        if child is not None:
+                            sub["scope"] = {"scope_id": child.scope_id,
+                                            "fingerprint": child.fingerprint,
+                                            "parent_fingerprint": fp}
+                        dlg.set_status(sub, "RUNNING")
+                        sub["attempts"] += 1
+                        hier.mark_running(task, sub["node_id"])
+                        hier.state(task)["active"] = ""
+                        log.emit("delegation.started", subtask=sid, node=sub["node_id"],
+                                 slot=sub["slot"], model=dec["model"], concurrency=cc["limit"],
+                                 limited_by=cc["by"])
+                        vaga.append(sub)
+                    rt.store.save(task)
+                if not vaga:
+                    continue          # só BLOCKED nesta vaga: recalcular prontas
+                with ThreadPoolExecutor(max_workers=len(vaga)) as pool:
+                    futs = {}
+                    for sub in vaga:
+                        meus = {st.n for st in task.steps if st.node_id == sub["node_id"]}
+                        hist = [h for h in self._history_base if h.get("n") in meus]
+                        futs[pool.submit(self._run_subtask, task, log, sub, hist)] = sub
+                    for fut in as_completed(futs):
+                        sub = futs[fut]
+                        try:
+                            fut.result()
+                        except Exception as e:  # noqa: BLE001 - falha de infraestrutura nunca finge sucesso
+                            with self._lock:
+                                dlg.set_status(sub, "FAILED", stop=f"infra:{type(e).__name__}")
+                                hier.mark_failed(task, sub["node_id"],
+                                                 reason=f"falha de infraestrutura: {type(e).__name__}")
+                                hier.close_parents(task)
+                with self._lock:
+                    for sub in vaga:
+                        st = sub["status"]
+                        ev = {"COMPLETED": "delegation.completed", "CANCELLED": "delegation.cancelled",
+                              "PENDING": None, "WAITING_CONFIRMATION": None}.get(st, "delegation.failed")
+                        if ev:
+                            log.emit(ev, subtask=sub["subtask_id"], node=sub["node_id"], status=st,
+                                     verified=sub["verified"], stop=sub["stop"],
+                                     steps=len(sub["executed"]))
+                    rt.store.save(task)
+                    if all(s["status"] == "PENDING" for s in vaga):
+                        break         # nenhuma subtarefa avançou: parar, nunca girar em vazio
+        finally:
+            rt._ledger_lock = None
+        with self._lock:
+            if task.context.get("_budget_exhausted") or len(task.steps) >= rt.config.max_steps:
+                stop = "budget_exhausted" if task.context.get("_budget_exhausted") else "max_steps"
+                for sub in d["subtasks"].values():
+                    if sub["status"] == "PENDING":
+                        dlg.set_status(sub, "INCOMPLETE", stop=stop)
+            for c in dlg.detect_conflicts(task):
+                log.emit("delegation.conflict", conflict_id=c["conflict_id"],
+                         entity_ref=c["entity_ref"], subtasks=c["subtasks"])
+            agg = dlg.aggregate(task)
+            log.emit("delegation.aggregated", counts=agg["counts"], gaps=len(agg["gaps"]),
+                     conflicts=agg["conflicts"])
+            task.result = dlg.summary_text(task)
+            if self._stop_signal == "cancel":
+                for sub in d["subtasks"].values():
+                    if sub["status"] == "PENDING":
+                        dlg.set_status(sub, "CANCELLED", stop="cancelled")
+                        log.emit("delegation.cancelled", subtask=sub["subtask_id"],
+                                 node=sub["node_id"], status="CANCELLED", stop="cancelled")
+                task.status = TaskState.CANCELLED
+                log.emit("task.cancelled", after_steps=len(task.steps))
+                rt.progress("cancelled")
+            elif self._stop_signal == "pause" and task.status == TaskState.RUNNING:
+                task.status = TaskState.PAUSED
+                task.current_step = len(task.steps)
+                log.emit("task.paused", after_steps=len(task.steps))
+                rt.progress("paused")
+            rt.store.save(task)
