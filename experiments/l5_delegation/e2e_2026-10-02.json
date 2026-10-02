@@ -1,7 +1,7 @@
 {
- "base": "/tmp/l5-e2e-npebrhvw",
+ "base": "/tmp/l5-e2e-dokv1_uc",
  "results": {
-  "proxy": "http://127.0.0.1:42103/v1/chat/completions",
+  "proxy": "http://127.0.0.1:38309/v1/chat/completions",
   "installed": [
    "bge-m3:latest",
    "cy4k:latest",
@@ -377,6 +377,22 @@
      "stop": "",
      "verified": true,
      "attempts": 1,
+     "model_attempts": [
+      {
+       "attempt": 1,
+       "slot": "security",
+       "placement_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+       "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+       "outcome": "RESPONDED"
+      },
+      {
+       "attempt": 2,
+       "slot": "security",
+       "placement_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+       "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+       "outcome": "RESPONDED"
+      }
+     ],
      "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
     },
     "sub-s2": {
@@ -388,6 +404,22 @@
      "stop": "",
      "verified": true,
      "attempts": 1,
+     "model_attempts": [
+      {
+       "attempt": 1,
+       "slot": "coding",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "RESPONDED"
+      },
+      {
+       "attempt": 2,
+       "slot": "coding",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "RESPONDED"
+      }
+     ],
      "model": "qwen3.6:35b-a3b"
     }
    },
@@ -483,9 +515,9 @@
     }
    ],
    "proxy_calls_by_model": {
-    "qwen3.6:35b-a3b": 2,
     "cy4k": 1,
-    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 3
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 3,
+    "qwen3.6:35b-a3b": 2
    },
    "proxy_calls_total": 6,
    "probe_calls_by_subtask": {
@@ -494,12 +526,12 @@
    },
    "steps": [
     {
-     "node": "s2",
+     "node": "s1",
      "tool": "write_file",
      "status": "DONE"
     },
     {
-     "node": "s1",
+     "node": "s2",
      "tool": "write_file",
      "status": "DONE"
     }
@@ -519,7 +551,7 @@
    "log_has_request_text": false,
    "log_has_fake_key": false,
    "state_has_fake_key": false,
-   "wall_s": 16.2,
+   "wall_s": 17.6,
    "scope_unchanged": true,
    "budget_limits_unchanged": true,
    "issued_eq_consumed": true,
@@ -994,18 +1026,45 @@
      "sub-t1": "RUNNING",
      "sub-t2": "COMPLETED"
     },
+    "model_attempts": {
+     "sub-t1": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "RESPONDED"
+      }
+     ],
+     "sub-t2": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "RESPONDED"
+      },
+      {
+       "attempt": 2,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "RESPONDED"
+      }
+     ]
+    },
     "consumed_llm_calls": 4,
     "child_proxy_calls_total": 4,
     "steps": [
      [
-      "t1",
-      "run",
-      "RUNNING"
-     ],
-     [
       "t2",
       "write_file",
       "DONE"
+     ],
+     [
+      "t1",
+      "run",
+      "RUNNING"
      ]
     ]
    },
@@ -1030,6 +1089,15 @@
       "stop": "worker_lost",
       "verified": false,
       "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "planning",
+        "placement_model": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "outcome": "RESPONDED"
+       }
+      ],
       "model": "qwen3.6:35b-a3b"
      },
      "sub-t2": {
@@ -1041,6 +1109,22 @@
       "stop": "",
       "verified": true,
       "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "planning",
+        "placement_model": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "outcome": "RESPONDED"
+       },
+       {
+        "attempt": 2,
+        "slot": "planning",
+        "placement_model": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "outcome": "RESPONDED"
+       }
+      ],
       "model": "qwen3.6:35b-a3b"
      }
     },
@@ -1111,14 +1195,14 @@
     "probe_calls_by_subtask": {},
     "steps": [
      {
-      "node": "t1",
-      "tool": "run",
-      "status": "FAILED"
-     },
-     {
       "node": "t2",
       "tool": "write_file",
       "status": "DONE"
+     },
+     {
+      "node": "t1",
+      "tool": "run",
+      "status": "FAILED"
      }
     ],
     "out_of_scope": [],
@@ -1415,7 +1499,219 @@
    ]
   },
   "unloaded_at_end": [
-   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest"
-  ]
+   "qwen3:4b"
+  ],
+  "C2_fallback_na_subtarefa": {
+   "status": "COMPLETED",
+   "result_prefix": "delegação: 2 subtarefas COMPLETED=2\n- sub-s1 [COMPLETED, verificada] Rever vulnerabilidades em app.py | reportado: sub-s1 concluída\n- sub-s2 [COMPLETED, verific",
+   "decision": {
+    "delegate": true,
+    "reason": "independent_branches",
+    "parallel": [
+     "s1",
+     "s2"
+    ]
+   },
+   "subtasks": {
+    "sub-s1": {
+     "node_id": "s1",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model_attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3.6:35b-a3b",
+       "outcome": "FAILED",
+       "kind": "server",
+       "status": 500
+      },
+      {
+       "attempt": 2,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3:4b",
+       "outcome": "RESPONDED"
+      },
+      {
+       "attempt": 3,
+       "slot": "planning",
+       "placement_model": "qwen3.6:35b-a3b",
+       "model": "qwen3:4b",
+       "outcome": "RESPONDED"
+      }
+     ],
+     "model": "qwen3.6:35b-a3b"
+    },
+    "sub-s2": {
+     "node_id": "s2",
+     "relation": "PARALLEL",
+     "capability": "GENERAL",
+     "slot": "planning",
+     "status": "COMPLETED",
+     "stop": "",
+     "verified": true,
+     "attempts": 1,
+     "model_attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "placement_model": "qwen3:4b",
+       "model": "qwen3:4b",
+       "outcome": "RESPONDED"
+      },
+      {
+       "attempt": 2,
+       "slot": "planning",
+       "placement_model": "qwen3:4b",
+       "model": "qwen3:4b",
+       "outcome": "RESPONDED"
+      }
+     ],
+     "model": "qwen3:4b"
+    }
+   },
+   "delegation_events": [
+    {
+     "event": "delegation.created",
+     "subtask": "sub-s1"
+    },
+    {
+     "event": "delegation.created",
+     "subtask": "sub-s2"
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-s1",
+     "slot": "planning",
+     "model": "qwen3.6:35b-a3b",
+     "concurrency": 1,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-s1",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.started",
+     "subtask": "sub-s2",
+     "slot": "planning",
+     "model": "qwen3:4b",
+     "concurrency": 1,
+     "limited_by": "workers"
+    },
+    {
+     "event": "delegation.completed",
+     "subtask": "sub-s2",
+     "status": "COMPLETED",
+     "stop": ""
+    },
+    {
+     "event": "delegation.aggregated",
+     "counts": {
+      "COMPLETED": 2
+     },
+     "conflicts": []
+    }
+   ],
+   "delegation_event_names_ok": true,
+   "open_conflicts": [],
+   "aggregate_keys": [
+    "conflicts",
+    "counts",
+    "evidence",
+    "executed",
+    "gaps",
+    "parent_task_id",
+    "reported",
+    "verification"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED"
+    }
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 2,
+    "qwen3:4b": 4
+   },
+   "proxy_calls_total": 6,
+   "probe_calls_by_subtask": {
+    "sub-s1": 2,
+    "sub-s2": 2
+   },
+   "steps": [
+    {
+     "node": "s1",
+     "tool": "write_file",
+     "status": "DONE"
+    },
+    {
+     "node": "s2",
+     "tool": "write_file",
+     "status": "DONE"
+    }
+   ],
+   "out_of_scope": [],
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 6
+   },
+   "validation": {
+    "verdict": "PASS"
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "state_has_fake_key": false,
+   "wall_s": 16.7,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "files": [
+    "relatorio_sec.txt",
+    "util.py"
+   ]
+  }
  }
 }

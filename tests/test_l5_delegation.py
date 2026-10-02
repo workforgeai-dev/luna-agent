@@ -731,5 +731,178 @@ class Seguranca(_L5):
             dlg.ensure(t, decision={"delegate": True})
 
 
+
+# ---------------------------------------------------------------------------
+# Proveniência do modelo por subtarefa: placement → modelo realmente chamado →
+# desfecho, por tentativa. Observabilidade, nunca autoridade.
+# ---------------------------------------------------------------------------
+class ProvenienciaModelo(_L5):
+    def setUp(self):
+        super().setUp()
+        self.cfg.team_parallel_workers = 1          # ordem determinística: t1, depois t2
+
+    def hist(self, t, sid):
+        return [(a["placement_model"], a["model"], a["outcome"])
+                for a in self.subs(t)[sid].get("model_attempts", [])]
+
+    def chamados(self, t):
+        return sorted(a["model"] for s in self.subs(t).values()
+                      for a in s.get("model_attempts", []))
+
+    def test_120_execucao_normal_placement_igual_ao_chamado(self):
+        script = _Sub({"sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]})
+        out = self._run(self._task(), script)
+        self.assertEqual(out.status, TaskState.COMPLETED, out.result)
+        for sid in ("sub-t1", "sub-t2"):
+            ats = self.subs(out)[sid]["model_attempts"]
+            self.assertEqual(self.hist(out, sid), [(GEN, GEN, "RESPONDED")] * script.calls.count(sid))
+            self.assertEqual([a["attempt"] for a in ats], list(range(1, len(ats) + 1)))
+        self.assertEqual(self.chamados(out), sorted(self.attempts))
+
+    def test_121_fallback_a_falhado_e_b_chamado_por_ordem(self):
+        from test_l4_4_fallback import GEN_S
+        self.falhas = {GEN: "server"}
+        out = self._run(self._task(), _Sub({"sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]}))
+        self.assertEqual(out.status, TaskState.COMPLETED, out.result)
+        ats = self.subs(out)["sub-t1"]["model_attempts"]
+        self.assertEqual((ats[0]["attempt"], ats[0]["model"], ats[0]["outcome"], ats[0]["kind"]),
+                         (1, GEN, "FAILED", "server"))
+        self.assertEqual((ats[1]["attempt"], ats[1]["placement_model"], ats[1]["model"], ats[1]["outcome"]),
+                         (2, GEN, GEN_S, "RESPONDED"))
+        # a lacuna do L5: o placement da subtarefa diz A, o modelo chamado foi B
+        self.assertEqual(self.subs(out)["sub-t1"]["placement"]["model"], GEN)
+        self.assertEqual(set(self.hist(out, "sub-t1")[1:]), {(GEN, GEN_S, "RESPONDED")})
+        self.assertEqual({m for _, m, _ in self.hist(out, "sub-t2")}, {GEN_S})
+        self.assertEqual(self.chamados(out), sorted(self.attempts))
+        self.assertEqual(self.attempts.count(GEN), 1)
+
+    def test_122_fallback_e_replan_tudo_reconstruivel(self):
+        from test_l4_4_fallback import GEN_S
+        from agent.adaptive_planner import material_replans
+        self.falhas = {GEN: "server"}
+        t = self._task(budget="llm_calls=40;replans=3")
+        out = self._run(t, _Sub({"sub-t1": [MISSING, MISSING, MISSING], "sub-t2": [W("beta.txt")]}))
+        self.assertGreaterEqual(len(material_replans(out.context.get("planning") or {})), 1)
+        self.assertEqual(self.chamados(out), sorted(self.attempts))
+        todos = [a for s in self.subs(out).values() for a in s["model_attempts"]]
+        self.assertIn((GEN, "FAILED"), [(a["model"], a["outcome"]) for a in todos])
+        self.assertIn(GEN_S, [a["model"] for a in todos if a["outcome"] == "RESPONDED"])
+        # A sub tornada OBSOLETE pelo replan guarda a sua história A→B.
+        t1 = self.subs(out)["sub-t1"]
+        self.assertEqual(t1["status"], "OBSOLETE")
+        self.assertEqual([(a["model"], a["outcome"]) for a in t1["model_attempts"]],
+                         [(GEN, "FAILED"), (GEN_S, "RESPONDED")])
+
+    def test_123_fallback_interrompido_e_resume_preserva_historia(self):
+        from test_l4_4_fallback import GEN_S
+        self.falhas = {GEN: "server"}
+        t = self._task(budget="llm_calls=30")
+        rt = self.rt
+        script = _Sub({"sub-t1": [W("alfa.txt"), W("alfa2.txt")], "sub-t2": [W("beta.txt")]},
+                      before={"sub-t1": lambda k: self.kill(rt, t.id) if k == 2 else None})
+        morto = self.crash(t, script)
+        antes = self.subs(morto)["sub-t1"]["model_attempts"]
+        self.assertEqual([(a["model"], a["outcome"]) for a in antes],
+                         [(GEN, "FAILED"), (GEN_S, "RESPONDED")])
+        out, _ = self.resume(t.id, script)
+        out2, _ = self.resume(out.id, script)
+        self.assertEqual(self.subs(out)["sub-t1"]["model_attempts"], antes)
+        self.assertEqual(self.subs(out2)["sub-t1"]["model_attempts"], antes)
+        self.assertEqual(self.subs(out2)["sub-t1"]["status"], "UNKNOWN")
+
+    def test_124_worker_perdido_a_meio_da_chamada_fica_unknown(self):
+        t = self._task(budget="llm_calls=30")
+        rt, orig, n = self.rt, self._complete, []
+
+        def complete(llm, messages, task="general", *a, **k):
+            if messages and messages[0].get("content") == MARK:
+                n.append(1)
+                if len(n) == 2:                 # 2.ª chamada de t1, já admitida, sem resposta
+                    self.kill(rt, t.id)
+            return orig(llm, messages, task, *a, **k)
+        self._complete = complete
+        script = _Sub({"sub-t1": [W("alfa.txt"), W("alfa2.txt")], "sub-t2": [W("beta.txt")]})
+        morto = self.crash(t, script)
+        self.assertEqual(self.hist(morto, "sub-t1"), [(GEN, GEN, "RESPONDED"), (GEN, GEN, "IN_FLIGHT")])
+        self._complete = orig
+        out, _ = self.resume(t.id, script)
+        out2, _ = self.resume(out.id, script)
+        for o in (out, out2):
+            self.assertEqual(self.hist(o, "sub-t1"), [(GEN, GEN, "RESPONDED"), (GEN, GEN, "UNKNOWN")])
+            self.assertEqual(self.subs(o)["sub-t1"]["status"], "UNKNOWN")
+        self.assertFalse((self.ws / "alfa2.txt").exists())
+
+    def test_125_rejeitado_pelo_placement_nunca_e_modelo_chamado(self):
+        from test_l4_4_fallback import SEC, SEC_I
+        import agent.world as world_mod
+        self.gb = 15.0
+        world_mod.reset_cache()
+        self.arvore = ESPECIALISTA
+        out = self._run(self._task(SEC_PEDIDO), _Sub({"sub-s1": [W("r.md")], "sub-s2": [W("util.py")]}))
+        rej = [r["id"] for e in self.ev(out, "resource.placement_decided")
+               for r in e.get("rejected", [])]
+        self.assertIn(SEC, rej)                                                 # candidato rejeitado
+        s1 = self.hist(out, "sub-s1")
+        self.assertTrue(s1)
+        self.assertNotIn(SEC, [m for _, m, _ in s1] + [p for p, _, _ in s1])
+        self.assertIn(SEC_I, [m for _, m, _ in s1])
+        self.assertEqual(self.attempts.count(SEC), 0)                           # HTTP a A = 0
+
+    def test_126_bloqueada_pelo_placement_sem_tentativas(self):
+        from test_l4_4_fallback import SEC, SEC_I, SEC_R
+        self.arvore = ESPECIALISTA
+        out = self._run(self._task(SEC_PEDIDO), _Sub({"sub-s1": [W("r.md")], "sub-s2": [W("util.py")]}),
+                        installed=[SEC, SEC_I + ":latest", SEC_R + ":latest"])
+        self.assertEqual(self.subs(out)["sub-s2"]["status"], "BLOCKED")
+        self.assertEqual(self.subs(out)["sub-s2"]["model_attempts"], [])
+
+    def test_127_proveniencia_nao_e_autoridade(self):
+        def corre(observar):
+            self.attempts.clear()
+            for f in ("a.txt", "b.txt"):
+                (self.ws / f).unlink(missing_ok=True)
+            t = self._task(budget="llm_calls=30", scope=SCOPE.format(ws=self.ws))
+            script = _Sub({"sub-t1": [W("a.txt")], "sub-t2": [W("b.txt")]})
+            if observar:
+                out = self._run(t, script)
+            else:
+                with mock.patch("agent.team.TeamCoordinator._model_observer",
+                                lambda self_, task, sub: None):
+                    out = self._run(t, script)
+            fb = out.context.get("fallback") or {}
+            return out, (list(self.attempts), out.status, self.st(out),
+                         {s: v["verified"] for s, v in self.subs(out).items()},
+                         self.consumed(out), self.limits(out), sorted(fb.get("failed") or {}),
+                         [(s["placement"]["model"], s["slot"]) for s in self.subs(out).values()])
+        self.falhas = {GEN: "server"}
+        out, com = corre(True)
+        _, sem = corre(False)
+        self.assertEqual(com, sem)
+        self.assertTrue(any(self.subs(out)[s]["model_attempts"] for s in ("sub-t1", "sub-t2")))
+        # estado adulterado: diz que A respondeu e que o placement foi cy4k; nada muda
+        t = self.rt.store.load(out.id)
+        for s in self.subs(t).values():
+            s["model_attempts"] = [{"attempt": 1, "slot": "planning", "placement_model": "cy4k:latest",
+                                    "model": GEN, "outcome": "RESPONDED"}]
+            s["status"] = "PENDING"
+        t.status = TaskState.PAUSED
+        self.rt.store.save(t)
+        self.attempts.clear()
+        lim, scope = self.limits(t), self.scope_json(t)
+        res, _ = self.resume(t.id, _Sub({}))
+        self.assertNotIn(GEN, self.attempts)                     # A continua excluído (L4.4)
+        self.assertNotIn("cy4k:latest", self.attempts)
+        self.assertEqual((self.limits(res), self.scope_json(res)), (lim, scope))
+        self.assertTrue(all(not v["verified"] or v["evidence"] for v in self.subs(res).values()))
+
+    def test_128_campo_so_escrito_pelo_observador(self):
+        raiz = Path(__file__).resolve().parent.parent / "agent"
+        usos = {p.name for p in raiz.rglob("*.py") if "model_attempts" in p.read_text()}
+        self.assertEqual(usos, {"delegation.py", "team.py"})
+        team = (raiz / "team.py").read_text()
+        corpo = team.split("def _model_observer", 1)[1].split("\n    def ", 1)[0]
+        self.assertEqual(team.count("model_attempts"), corpo.count("model_attempts"))
+
+
 if __name__ == "__main__":
     unittest.main()

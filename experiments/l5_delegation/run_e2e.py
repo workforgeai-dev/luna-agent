@@ -186,8 +186,9 @@ class Sub:
     """next_action das subtarefas: uma chamada REAL ao modelo do slot (budget,
     placement e fallback reais) e depois a proposta do cenário para essa
     subtarefa; real=True passa ao planner real quando a lista acaba."""
-    def __init__(self, por_sid, real=False):
+    def __init__(self, por_sid, real=False, arm=None):
         self.por, self.real = {k: list(v) for k, v in por_sid.items()}, real
+        self.arm = dict(arm or {})       # {sid: rules}: arma o proxy na 1.ª chamada dessa sid
         self.calls, self.models, self.windows = [], {}, {}
         self.lock = threading.Lock()
 
@@ -199,6 +200,9 @@ class Sub:
             self.calls.append(sid)
             seq = self.por.get(sid, [])
             act = seq.pop(0) if seq else None
+            rules = self.arm.pop(sid, None)
+        if rules:
+            FAULTS.reset(rules)
         if act is None and self.real:
             out = REAL_NEXT(llm, request, plan_, registry, history,
                             knowledge=knowledge, task_type=task_type)
@@ -265,7 +269,8 @@ def summary(cfg, task, probe, asked, wall, calls):
         "result_prefix": (task.result or "")[:160],
         "decision": {k: d.get("decision", {}).get(k) for k in ("delegate", "reason", "parallel")},
         "subtasks": {sid: {**{k: s.get(k) for k in ("node_id", "relation", "capability", "slot",
-                                                     "status", "stop", "verified", "attempts")},
+                                                     "status", "stop", "verified", "attempts",
+                                                     "model_attempts")},
                            "model": (s.get("placement") or {}).get("model")}
                      for sid, s in (d.get("subtasks") or {}).items()},
         "delegation_events": [{k: e.get(k) for k in ("event", "subtask", "status", "stop", "slot",
@@ -312,12 +317,12 @@ def make_task(cfg, ws, request, budget, scope):
 
 
 def scenario(name, arvore, por_sid, *, rules=None, first_of=(), real=False, request=PEDIDO,
-             budget="llm_calls=40", scope=SCOPE, yes=False, workers=3):
+             budget="llm_calls=40", scope=SCOPE, yes=False, workers=3, arm=None):
     cfg, ws = setup(name, workers)
     fix_tree(arvore)
     FAULTS.reset(rules, first_of)
     c0 = Counter(FAULTS.calls)
-    probe = Sub(por_sid, real)
+    probe = Sub(por_sid, real, arm)
     team_mod.next_action = probe
     asked = []
     t = make_task(cfg, ws, request, budget, scope)
@@ -395,6 +400,16 @@ if want("C"):
                                 first_of=SEC, request=SEC_PEDIDO)
     results["C_falha_fallback"] = s
 
+if want("C2"):
+    # C2: proveniência do modelo por tentativa. No C o fallback dá-se no planner
+    # da task, antes da delegação; aqui o proxy só passa a devolver 500 ao modelo
+    # do slot quando a s1 arranca, pelo que A FAILED -> B RESPONDED fica nos
+    # model_attempts da subtarefa (workers=1: ordem determinística)
+    _, _, pr, out, s = scenario("C2", ESPECIALISTA, {"sub-s1": [W("relatorio_sec.txt")],
+                                                     "sub-s2": [W("util.py", "def soma(a, b):\n    return a + b\n")]},
+                                arm={"sub-s1": {"qwen3.6:35b-a3b": "500"}}, workers=1)
+    results["C2_fallback_na_subtarefa"] = s
+
 if want("D"):
     # D: t1 propõe um alvo fora do scope -> OUT_OF_SCOPE e pára; t2 conclui
     _, _, _, _, results["D_scope"] = scenario(
@@ -439,6 +454,7 @@ if want("G"):
               "child_stderr_tail": child.stderr.read().decode()[-300:] if not alive else "",
               "status": killed.status.value,
               "subtasks": {sid: s["status"] for sid, s in (kd.get("subtasks") or {}).items()},
+              "model_attempts": {sid: s.get("model_attempts") for sid, s in (kd.get("subtasks") or {}).items()},
               "consumed_llm_calls": bud.TaskBudget.from_dict(killed.context["budget"]).consumed_llm_calls,
               "child_proxy_calls_total": sum(child_calls.values()),
               "steps": [(s.node_id, s.tool, getattr(s.status, "value", s.status)) for s in killed.steps],

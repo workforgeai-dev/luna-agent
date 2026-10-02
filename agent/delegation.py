@@ -148,7 +148,7 @@ def sync(task, *, route_intent: str, route_caps: list, scope_fingerprint: str = 
                "capability": cap, "slot": "", "scope": {"parent_fingerprint": scope_fingerprint},
                "budget": "SHARED", "placement": {}, "status": "PENDING",
                "reported": {}, "executed": [], "evidence": [], "verified": False,
-               "verification": "", "stop": "", "attempts": 0,
+               "verification": "", "stop": "", "attempts": 0, "model_attempts": [],
                "created_at": agora, "updated_at": agora}
         d["subtasks"][sid] = sub
         d["order"].append(sid)
@@ -163,6 +163,14 @@ def set_status(sub: dict, status: str, *, stop: str = "", now: Optional[float] =
     if stop:
         sub["stop"] = stop[:200]
     sub["updated_at"] = time.time() if now is None else now
+
+
+def close_inflight(sub: dict) -> None:
+    """Chamada LLM admitida sem desfecho registado (worker perdido ou excepção
+    fora do LLMError): UNKNOWN, nunca RESPONDED. Tasks antigas não têm o campo."""
+    for a in sub.get("model_attempts", []):
+        if a["outcome"] == "IN_FLIGHT":
+            a["outcome"] = "UNKNOWN"
 
 
 def record_reported(sub: dict, text: str) -> None:

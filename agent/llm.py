@@ -59,6 +59,7 @@ class LLM:
     budget_commit = None    # L5: persiste a admissão fora do _admit_lock, antes do HTTP
     _admit_lock = threading.Lock()
     _admitted = 0
+    _call_observer = threading.local()
 
     def __init__(self, config: AgentConfig):
         self.config = config
@@ -79,6 +80,9 @@ class LLM:
         # L4.4: gate de fallback do runtime (None = _placement_gate, sem sinais)
         self.fallback_gate = None
         self.fallback_failed = None
+        # L5: observador de chamadas DESTA thread (proveniência do modelo por
+        # subtarefa). Só metadados; nunca escolhe modelo nem toca no budget.
+        self._call_observer = threading.local()
 
     def reset_telemetry(self) -> None:
         self._telemetry = []
@@ -95,6 +99,19 @@ class LLM:
                 if isinstance(v, int):
                     rec[k] = v
         self._telemetry.append(rec)
+        self._observe(task, model, "RESPONDED" if ok else "FAILED")
+
+    def set_call_observer(self, obs) -> None:
+        """L5: `obs(slot, model, outcome, err)` recebe, nesta thread, IN_FLIGHT
+        (admitida, antes do HTTP), o modelo do pedido com RESPONDED/FAILED e o
+        kind da falha. None desliga."""
+        self._call_observer.obs = obs
+
+    def _observe(self, task: str, model: str, outcome: str,
+                 err: Optional["LLMError"] = None) -> None:
+        obs = getattr(self._call_observer, "obs", None)
+        if obs is not None:
+            obs(task, model, outcome, err)
 
     def telemetry_summary(self) -> dict:
         """Agrega os registos da task corrente para um único evento. Tokens só
@@ -278,11 +295,13 @@ class LLM:
                     if self.budget_gate is not None:
                         self.budget_gate(task)    # levanta LLMError(budget_exhausted)
                     self._admitted += 1
+                self._observe(task, self.model_for(task), "IN_FLIGHT")
                 if self.budget_commit is not None:
                     self.budget_commit()
                 try:
                     out = self.complete(messages, task=task, **kw)
                 except LLMError as e:
+                    self._observe(task, "", "FAILED", e)
                     if e.kind not in RECOVERABLE_KINDS:
                         raise
                     model = gate(task, model, e)

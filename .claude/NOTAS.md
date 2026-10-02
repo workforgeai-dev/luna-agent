@@ -2519,8 +2519,8 @@ INVARIANTES:
 - Limitações: sem subtarefas opcionais reais; sem rehearse M18 nem multimodal nas subtarefas;
   failure intelligence/replan serializam sob o lock; o override de modelo é por slot e
   partilhado (subtarefas do mesmo slot usam o modelo vigente: placement mais recente ou
-  fallback sticky da task, nunca um rejeitado/falhado, mas o `placement.model` gravado na
-  subtarefa pode não ser o último usado); `depends_on` da subtarefa é informativo (a prontidão
+  fallback sticky da task, nunca um rejeitado/falhado; o `placement.model` gravado na
+  subtarefa pode não ser o último usado: o modelo real está em `model_attempts`, ver abaixo); `depends_on` da subtarefa é informativo (a prontidão
   vem de `hier.ready_set`); com dois OUT_OF_SCOPE na mesma vaga o `scope_block` mostra o
   último; `delegation_worker_gb` heurístico; sem estagnação por subtarefa; subtarefa sem
   artefacto nunca verifica; retomar de WAITING_CONFIRMATION recomeça a subtarefa
@@ -2540,3 +2540,31 @@ INVARIANTES:
   budget, placement, consenso, falhas, worker loss, resume, cancelamento, segurança). Suite:
   4442 passed / 25 skipped / 1 deselected (forced_cap, mesma falha ambiental da L4.5).
 - Fecho: L5 CLOSED (23/23). Não avançar para L6 sem pedido explícito.
+
+### L5 · proveniência do modelo por tentativa (2026-10-02, sem novo milestone)
+- `sub["model_attempts"]`: lista só de acréscimo, por subtarefa, `{attempt, slot,
+  placement_model, model, outcome, kind?, status?}`. `model` é o do corpo HTTP (o que
+  `_record` recebe), `placement_model` é o `sub["placement"]["model"]` vigente no início da
+  chamada. Outcome: IN_FLIGHT → RESPONDED | FAILED (com kind/status do LLMError) | UNKNOWN.
+  «RESPONDED» e não «EXECUTED», para não se confundir com veredicto de verificação.
+- Mecanismo: observador `threading.local` no LLM (`set_call_observer`/`_observe`), que só
+  `TeamCoordinator._run_subtask` instala, via `_model_observer`, e que é limpo no `finally`.
+  O IN_FLIGHT sai depois da admissão L4.5 e antes do `budget_commit`, fora do `_admit_lock`.
+  RESPONDED/FAILED saem em `_record`, e FAILED com err no `except LLMError` de
+  `complete_resilient`. Escreve sob `self._lock` (o RLock da equipa).
+- Invariante: o observador NÃO faz save próprio. Um save extra antes do HTTP alargava a
+  corrida pré-existente do fallback entre subtarefas paralelas do mesmo slot e o test_82
+  falhava. O IN_FLIGHT vai no save do `budget_commit`, a falha no save do gate L4.4.
+- IN_FLIGHT sem desfecho → UNKNOWN (`delegation.close_inflight`), no `finally` de
+  `_run_subtask` e no resume de `run_delegated`. UNKNOWN nunca passa a RESPONDED. Replan não
+  apaga nada (subs OBSOLETE mantêm a história). Tasks antigas sem o campo: `get`/`setdefault`.
+- Observabilidade, nunca autoridade: só delegation.py e team.py (`_model_observer`) referem
+  `model_attempts` (test_128). Adulterar o campo não muda modelo, budget nem scope (test_127).
+- Limitação: sem budget L4.1 não há save antes do HTTP, por isso um SIGKILL a meio da chamada
+  pode deixar o IN_FLIGHT por gravar (ausente, nunca falso). Chamadas ao nível da task (o
+  `make_plan` antes da delegação, crítico, síntese) não entram em `model_attempts`. No E2E C o
+  500 do cy4k é do planner da task, não da s1.
+- Testes: `ProvenienciaModelo` (test_120..128) em tests/test_l5_delegation.py. E2E: o C2
+  arma o 500 do proxy só quando a s1 arranca (`arm=`). s1 com placement qwen3.6 tem as
+  tentativas 1 qwen3.6 FAILED server/500 e 2-3 qwen3:4b RESPONDED; 6 pedidos = 6 consumidos.
+  O G (SIGKILL + resume) mantém a história da t1 tal e qual.

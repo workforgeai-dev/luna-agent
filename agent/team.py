@@ -935,6 +935,28 @@ class TeamCoordinator:
         cache[slot] = dec
         return dec
 
+    def _model_observer(self, task: Task, sub: dict):
+        """Proveniência factual do modelo por tentativa (observabilidade, nunca
+        autoridade): cada chamada LLM desta thread fica em `sub["model_attempts"]`
+        com o placement vigente da subtarefa e o modelo que foi no pedido. Sem
+        save próprio (alargava a corrida do fallback entre subtarefas): o
+        IN_FLIGHT vai no save do budget_commit antes do HTTP, a falha no do
+        gate L4.4. Um worker perdido deixa-o UNKNOWN."""
+        def obs(slot, model, outcome, err):
+            with self._lock:
+                hist = sub.setdefault("model_attempts", [])
+                if outcome == "IN_FLIGHT":
+                    hist.append({"attempt": len(hist) + 1, "slot": slot,
+                                 "placement_model": sub["placement"].get("model", ""),
+                                 "model": model, "outcome": outcome})
+                    return
+                rec = hist[-1]
+                rec["model"] = model or rec["model"]
+                rec["outcome"] = outcome
+                if err is not None:
+                    rec["kind"], rec["status"] = err.kind, err.status
+        return obs
+
     def _sub_stop(self, sub: dict, status: str, stop: str = "") -> None:
         from . import delegation as dlg
         dlg.set_status(sub, status, stop=stop)
@@ -960,6 +982,7 @@ class TeamCoordinator:
         max_planner_violations = fi.planner_violation_limit(rt.config)
         repair = None
         actions = 0
+        rt.llm.set_call_observer(self._model_observer(task, sub))
         try:
             while actions < _ROLE_STEP_BUDGET:
                 with self._lock:
@@ -1214,6 +1237,10 @@ class TeamCoordinator:
                         log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                                  closed=fecho["closed"], reason=fecho["reason"][:160])
                 rt.store.save(task)
+        finally:
+            rt.llm.set_call_observer(None)
+            with self._lock:
+                dlg.close_inflight(sub)
 
     def run_delegated(self, task: Task, log) -> None:
         """L5: executa as folhas da hierarquia como subtarefas, em vagas.
@@ -1236,6 +1263,7 @@ class TeamCoordinator:
         # resume: um worker que desapareceu a meio NUNCA é DONE nem volta a
         # correr às cegas; fica UNKNOWN e a folha também (bloqueia dependentes)
         for sub in d["subtasks"].values():
+            dlg.close_inflight(sub)
             if sub["status"] == "RUNNING":
                 dlg.set_status(sub, "UNKNOWN", stop="worker_lost")
                 no = hier.get(task, sub["node_id"])
