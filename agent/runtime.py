@@ -53,6 +53,12 @@ _HISTORY_TERMINAIS = (StepStatus.DONE, StepStatus.FAILED, StepStatus.BLOCKED, St
 # parâmetro global novo — é o limite desta reconstrução, aqui declarado.
 _HISTORY_MAX_NAO_DONE = 5
 
+# L4.4: nº máximo de modelos DISTINTOS que podem falhar numa task antes de o
+# fallback desistir com NO_FALLBACK_PROGRESS (backend a falhar em bloco, não um
+# modelo). Cada modelo falhado fica excluído, logo nenhum se repete; o tecto
+# corta só a cadeia longa entre slots/capabilities.
+_MAX_FALLBACK_FAILURES = 4
+
 # confirm(step, policy_result) -> True (aprovar) | False (recusar)
 ConfirmFn = Callable[[Step, PolicyResult], bool]
 # progress(event, **fields) para a CLI mostrar em tempo real
@@ -227,8 +233,13 @@ class AgentRuntime:
             self._placement_inputs = {"general": general_m, "security": security_m,
                                       "coding": coding_m, "installed": _inst,
                                       "broker_model": _plan.model}
-            self._resource_place(task, log, _plan)
+            # L4.4: toda a troca de modelo depois de uma falha passa por
+            # _fallback_gate (classificação, budget, placement, registo)
             self._broker_plan = _plan            # missão M8: team.py lê o mesmo Plan do broker
+            self.llm.fallback_gate = (lambda slot, model, err:
+                                      self._fallback_gate(task, log, slot, model, err))
+            self.llm.fallback_failed = lambda model: self._failed_earlier(task, model)
+            self._resource_place(task, log, _plan)
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
             task.context["exec_plan"] = _plan.to_dict()
@@ -417,21 +428,31 @@ class AgentRuntime:
             # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
             # o caminho single-agent abaixo (else) fica byte-a-byte inalterado,
             # sem risco de regressão para quem nunca activa team_mode.
-            if task.context.get("team_mode"):
-                from .team import TeamCoordinator
-                TeamCoordinator(self, log).run(task, log)
-            else:
-                from . import hierarchy as _hier
-                if not task.plan:
-                    self._plan(task, log)
-                elif (st_h := _hier.state_if_any(task)) and "plan_map" not in st_h:
-                    # B2: task hierárquica persistida antes do mapa linha->nó.
-                    # O plano volta a ser derivado da hierarquia, com o mapa;
-                    # sem isto nenhum passo retomado era atribuível
-                    linhas = _hier.plan_lines(task, world=self._world_model())
-                    if linhas:
-                        task.plan = linhas
-                self._execute(task, log)
+            try:
+                if task.context.get("team_mode"):
+                    from .team import TeamCoordinator
+                    TeamCoordinator(self, log).run(task, log)
+                else:
+                    from . import hierarchy as _hier
+                    if not task.plan:
+                        self._plan(task, log)
+                    elif (st_h := _hier.state_if_any(task)) and "plan_map" not in st_h:
+                        # B2: task hierárquica persistida antes do mapa linha->nó.
+                        # O plano volta a ser derivado da hierarquia, com o mapa;
+                        # sem isto nenhum passo retomado era atribuível
+                        linhas = _hier.plan_lines(task, world=self._world_model())
+                        if linhas:
+                            task.plan = linhas
+                    self._execute(task, log)
+            except LLMError as e:
+                # L4.4: o budget esgotou entre tentativas de fallback (o gate já
+                # marcou _budget_exhausted). Mesmo caminho terminal da L4.1
+                # abaixo: chão INCOMPLETE, nunca FAILED, sem ronda de reparação.
+                if e.kind != "budget_exhausted":
+                    raise
+                detail = task.context["_budget_exhausted"]
+                task.result = (f"budget esgotado: {detail['dimension']} "
+                               f"({detail['consumed']}/{detail['limit']})")
             # não valida nem conclui se ficou suspensa/à espera/cancelada
             giveup = (task.context.pop("_planner_giveup", None)
                       if isinstance(task.context, dict) else None)
@@ -510,6 +531,7 @@ class AgentRuntime:
                      unexpected=True,
                      traceback=redact_secrets(traceback.format_exc())[:4000])
         finally:
+            self.llm.fallback_gate = self.llm.fallback_failed = None   # L4.4: são desta task
             if manager:
                 manager.shutdown_all()       # sem processos órfãos
             task.updated_at = time.time()
@@ -674,33 +696,18 @@ class AgentRuntime:
         trigger="replan" e sinais observados AGORA (snapshot, residentes, budget
         restante), a partir do modelo do broker e nunca do modelo anterior. O
         modelo anterior fica em `previous_model`, só observabilidade. Placement
-        não é autoridade: não toca em policy, scope, budget nem human_only."""
-        from . import budget as _budget_mod
-        from .catalog import _SLOT_ENV_DEFAULT
+        não é autoridade: não toca em policy, scope, budget nem human_only.
+        L4.4: os modelos que já falharam nesta task (task.context["fallback"])
+        ficam excluídos aqui também (início, resume, replan). Os outros slots
+        são re-seleccionados só quando forem usados (LLM.fallback_failed)."""
         _inp = self._placement_inputs
         general_m, security_m, coding_m = _inp["general"], _inp["security"], _inp["coding"]
-        _inst = _inp["installed"]
-        from .broker import requirement_class_for, resource_aware_placement
-        from .catalog import _SLOT_CAP, resident_for_placement
         _slot = _llm_task_for(self._exec_route.intent)
         _cfg_slot = "general" if _slot == "planning" else _slot
-        _model_explicit = (os.environ.get(f"AI_MODEL_{_cfg_slot.upper()}") is not None
-                           or getattr(self.config, f"model_{_cfg_slot}", "") != _SLOT_ENV_DEFAULT[_cfg_slot])
-        _snap = None
-        if requirement_class_for(_plan) != "LOW":
-            from . import world as _world
-            _snap = _world.snapshot(self.config)
-        _budget_rem = None
-        if self._budget_tracker is not None:
-            _live = self._budget_tracker.live(task, self.llm)
-            _budget_rem = {d: lim - _live[d] for d, lim in self._budget.limits().items()
-                           if lim is not None and _live[d] != _budget_mod.UNAVAILABLE}
-        _resource_decision = resource_aware_placement(
-            _plan, _snap, config=self.config, model_explicit=_model_explicit,
-            capability=_SLOT_CAP[_cfg_slot], installed=_inst or None,
-            resident=resident_for_placement(self.config) if _inst else None,
-            budget_remaining=_budget_rem,
-            required_ctx=int(os.environ.get("AI_NUM_CTX", "8192")))
+        _failed = (task.context.get("fallback") or {}).get("failed") or {}
+        _resource_decision = self._place_slot(
+            task, _plan, _cfg_slot,
+            {m: f"failed_this_task ({k})" for m, k in _failed.items()})
         _rec = _resource_decision.to_dict()
         _prev = (task.context.get("resource_placement") or {}).get("model")
         if _prev:
@@ -720,6 +727,137 @@ class AgentRuntime:
             self.llm.set_model_overrides({"planning": general_m, "security": security_m,
                                           "coding": coding_m, _slot: _resource_decision.model})
             _plan.model = _resource_decision.model
+
+    def _place_slot(self, task: Task, _plan, cfg_slot: str, exclude: dict):
+        """Sinais observados AGORA (snapshot, instalados, residentes, budget
+        restante, pin do operador) + resource_aware_placement para um slot.
+        Única via de selecção de modelo: placement inicial, pós-replan (L4.3)
+        e fallback (L4.4)."""
+        from . import budget as _budget_mod
+        from .broker import requirement_class_for, resource_aware_placement
+        from .catalog import _SLOT_CAP, _SLOT_ENV_DEFAULT, resident_for_placement
+        _inst = self._placement_inputs["installed"]
+        _model_explicit = (os.environ.get(f"AI_MODEL_{cfg_slot.upper()}") is not None
+                           or getattr(self.config, f"model_{cfg_slot}", "") != _SLOT_ENV_DEFAULT[cfg_slot])
+        _snap = None
+        if requirement_class_for(_plan) != "LOW":
+            from . import world as _world
+            _snap = _world.snapshot(self.config)
+        _budget_rem = None
+        if self._budget_tracker is not None:
+            _live = self._budget_tracker.live(task, self.llm)
+            _budget_rem = {d: lim - _live[d] for d, lim in self._budget.limits().items()
+                           if lim is not None and _live[d] != _budget_mod.UNAVAILABLE}
+        return resource_aware_placement(
+            _plan, _snap, config=self.config, model_explicit=_model_explicit,
+            capability=_SLOT_CAP[cfg_slot], installed=_inst or None,
+            resident=resident_for_placement(self.config) if _inst else None,
+            budget_remaining=_budget_rem,
+            required_ctx=int(os.environ.get("AI_NUM_CTX", "8192")),
+            exclude=exclude or None)
+
+    @staticmethod
+    def _failed_earlier(task: Task, model: str) -> bool:
+        from .broker import _placement_norm
+        failed = (task.context.get("fallback") or {}).get("failed") or {}
+        return _placement_norm(model) in {_placement_norm(m) for m in failed}
+
+    def _budget_view(self, task: Task) -> Optional[dict]:
+        if self._budget_tracker is None:
+            return None
+        live = self._budget_tracker.live(task, self.llm)
+        return {d: [live[d], lim] for d, lim in self._budget.limits().items() if lim is not None}
+
+    def _fallback_gate(self, task: Task, log: EventLog, slot: str, model: str,
+                       err: Optional[LLMError]) -> str:
+        """L4.4 RESILIENT FALLBACK. Chamado por LLM.complete_resilient depois de
+        uma falha RECUPERÁVEL (err: missing/server/timeout; a classificação é a
+        de LLM.complete, sem LLM nenhum) ou ANTES de chamar um slot cujo modelo
+        já falhou nesta task (err=None: outro slot com o mesmo modelo, resume,
+        replan; o modelo falhado não é chamado outra vez). Devolve o próximo modelo ou levanta LLMError:
+          no_fallback_progress   _MAX_FALLBACK_FAILURES modelos distintos falharam
+          budget_exhausted       o budget L4.1 esgotou (a falha já contou em
+                                 llm_calls): nenhuma tentativa nova
+          no_fallback_available  o placement não tem candidato válido
+        O candidato vem SEMPRE do placement L4.2 (_place_slot), com os modelos
+        falhados e os rejeitados pelo placement em vigor excluídos: um modelo
+        rejeitado (memória, contexto, pin, não instalado, budget elapsed) ou
+        falhado nunca volta, logo A->B->A e a mesma tentativa repetida são
+        impossíveis. Fallback não é autoridade: só muda o modelo de chat do
+        slot; a ação que esse modelo propuser passa pelo MESMO validate ->
+        rehearse -> policy -> scope -> budget -> ToolSpec/sandbox de qualquer
+        outra, e verificação/conclusão continuam independentes. Não gasta
+        material_replans nem chama o planner. Estado em task.context["fallback"],
+        persistido a cada decisão (resume/worker loss não repõem nada)."""
+        st = task.context.setdefault("fallback", {"failed": {}, "attempts": []})
+        if err is not None:
+            st["failed"][model] = err.kind
+        base = {"task_id": task.id, "step": task.current_step, "attempt": len(st["attempts"]) + 1,
+                "slot": slot, "failed_model": model,
+                "error_kind": err.kind if err is not None else "failed_earlier"}
+        log.emit("fallback.considered", **base, budget=self._budget_view(task))
+        for a in st["attempts"]:
+            if err is not None and a.get("selected") == model and a["result"] == "SELECTED":
+                a["result"] = "FAILED"
+                log.emit("fallback.failed", **base, result="FAILED",
+                         selected_at_attempt=a["attempt"])
+
+        def _stop(result: str, reason: str, kind: str):
+            st["attempts"].append({"attempt": base["attempt"], "step": base["step"], "slot": slot,
+                                   "failed_model": model, "error_kind": base["error_kind"],
+                                   "selected": None, "result": result, "reason": reason[:300]})
+            st["outcome"] = result
+            log.emit("fallback.exhausted", **base, result=result, reason=reason[:300],
+                     budget=self._budget_view(task))
+            self.store.save(task)
+            raise LLMError(f"{result}: {reason}", kind=kind) from err
+
+        if len(st["failed"]) >= _MAX_FALLBACK_FAILURES:
+            _stop("NO_FALLBACK_PROGRESS",
+                  f"{len(st['failed'])} modelos distintos falharam nesta task "
+                  f"(tecto {_MAX_FALLBACK_FAILURES})", "no_fallback_progress")
+        if err is not None and self._budget_tracker is not None:
+            dim = self._budget_tracker.fold_and_check(task, self.llm)
+            if dim is not None:
+                detail = self._budget_tracker.exhaustion_detail(task, self.llm, dim)
+                task.context["_budget_exhausted"] = detail
+                log.emit("budget.exhausted", **detail)
+                _stop("BUDGET_EXHAUSTED", f"budget '{dim}' esgotado "
+                      f"({detail['consumed']}/{detail['limit']})", "budget_exhausted")
+        task_slot = _llm_task_for(self._exec_route.intent)
+        cfg_slot = "general" if slot == "planning" else slot
+        exclude = {m: f"failed_this_task ({k})" for m, k in st["failed"].items()}
+        if slot == task_slot:
+            for r in (task.context.get("resource_placement") or {}).get("rejected") or []:
+                why = r["reason"]
+                exclude.setdefault(r["id"], why if why.startswith(("rejected_by_placement", "failed_this_task"))
+                                   else f"rejected_by_placement ({why})")
+        import dataclasses
+        base_model = (self._placement_inputs["broker_model"] if slot == task_slot
+                      else self._placement_inputs[cfg_slot])
+        d = self._place_slot(task, dataclasses.replace(self._broker_plan, model=base_model),
+                             cfg_slot, exclude)
+        for r in d.rejected:
+            log.emit("fallback.rejected", **base, candidate=r["id"], reason=r["reason"],
+                     policy_fingerprint=d.policy_fingerprint)
+        if d.outcome != "SELECTED":
+            _stop("NO_FALLBACK_AVAILABLE", d.reason, "no_fallback_available")
+        st["attempts"].append({"attempt": base["attempt"], "step": base["step"], "slot": slot,
+                               "failed_model": model, "error_kind": base["error_kind"],
+                               "selected": d.model, "candidates": d.candidates,
+                               "rejected": d.rejected, "policy_version": d.policy_version,
+                               "policy_fingerprint": d.policy_fingerprint, "result": "SELECTED"})
+        if slot == task_slot:
+            rec = d.to_dict()
+            rec.update(previous_model=model, trigger="fallback")
+            task.context["resource_placement"] = rec
+        self.llm._overrides[slot] = d.model
+        log.emit("fallback.selected", **base, selected_model=d.model, result="SELECTED",
+                 reason=d.reason[:300], candidates=d.candidates,
+                 policy_version=d.policy_version, policy_fingerprint=d.policy_fingerprint,
+                 budget=self._budget_view(task))
+        self.store.save(task)
+        return d.model
 
     def _plan(self, task: Task, log: EventLog, *, replan_block: str = "") -> None:
         task.status = TaskState.PLANNING

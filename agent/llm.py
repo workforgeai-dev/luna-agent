@@ -35,6 +35,10 @@ class LLMError(RuntimeError):
         self.status = status
 
 
+# L4.4: as únicas falhas de modelo que o fallback trata. Tudo o resto (endpoint
+# em baixo, pedido recusado, resposta inválida) é relançado sem trocar.
+RECOVERABLE_KINDS = ("missing", "server", "timeout")
+
 # Slot de task -> capability do catálogo, para a cadeia de fallback LOCAL de
 # complete_resilient(). Um slot sem capability conhecida não tem cadeia (só o
 # modelo configurado): um task-type novo mantém EXACTAMENTE o comportamento de
@@ -61,6 +65,9 @@ class LLM:
         # Só metadados (task, from, to); torna o fallback VISÍVEL na telemetria,
         # nunca silencioso — mesma disciplina do fallback de VISION.
         self._fallbacks: list[dict] = []
+        # L4.4: gate de fallback do runtime (None = _placement_gate, sem sinais)
+        self.fallback_gate = None
+        self.fallback_failed = None
 
     def reset_telemetry(self) -> None:
         self._telemetry = []
@@ -190,59 +197,85 @@ class LLM:
         content = _re.sub(r"<think>.*\Z", "", content, flags=_re.S)
         return content
 
-    def _fallback_chain(self, task: str) -> list[str]:
-        """Modelos LOCAIS da MESMA capability, o configurado à cabeça. Cadeia de
-        um só elemento (= sem fallback) quando o slot não mapeia capability
-        conhecida, para preservar o comportamento de complete()."""
-        head = self.model_for(task)
-        cap = _TASK_CAPABILITY.get(task)
-        if not cap:
-            return [head]
-        from .catalog import ModelCatalog, _norm
-        resto = [n for n in ModelCatalog().names_for(cap) if _norm(n) != _norm(head)]
-        return [head, *resto]
+    def _placement_gate(self):
+        """Gate de fallback por omissão (LLM usado FORA do runtime): o próximo
+        modelo vem do placement L4.2 sem sinais (memória/instalados/residentes
+        desconhecidos não restringem), com os modelos que já falharam NESTA
+        chamada excluídos. Mesma função de selecção que o runtime usa; aqui não
+        há task, budget nem estado persistido. O runtime instala o seu próprio
+        gate (AgentRuntime._fallback_gate) com sinais frescos e budget."""
+        failed: dict[str, str] = {}
+
+        def gate(task: str, model: str, err: "LLMError") -> str:
+            failed[model] = f"failed_this_task ({err.kind})"
+            cap = _TASK_CAPABILITY.get(task)
+            if not cap:
+                raise LLMError(f"NO_FALLBACK_AVAILABLE: slot '{task}' sem capability "
+                               f"conhecida ({err})", kind="no_fallback_available") from err
+            from .broker import Plan, resource_aware_placement
+            d = resource_aware_placement(
+                Plan(mode="FAST", model=next(iter(failed)),       # a cabeça: 1ª a falhar
+                     placement="LOCAL", agents=1, capabilities=[cap]),
+                None, capability=cap, exclude=failed)
+            if d.outcome != "SELECTED":
+                raise LLMError(f"NO_FALLBACK_AVAILABLE: {d.reason}",
+                               kind="no_fallback_available") from err
+            return d.model
+        return gate
 
     def complete_resilient(self, messages: list[dict], task: str = "general",
                            **kw) -> str:
-        """Como complete(), mas cai para o próximo modelo LOCAL da MESMA
-        capability quando o escolhido falha de forma TRANSITÓRIA (missing/
-        server/timeout: modelo não carregado, 5xx a subir para VRAM, timeout
-        de leitura). Endpoint em baixo (unreachable), pedido recusado (rejected)
-        ou resposta inválida falham já — não há por que trocar, e mascará-los
-        esconderia o problema real. Mesmo critério de troca do fallback de
-        VISION (mediatools._read_image), aqui para o caminho planner/executor;
-        nunca sai da capability nem da máquina local. A troca fica registada em
-        self._fallbacks (telemetria), nunca silenciosa.
+        """Como complete(), mas numa falha RECUPERÁVEL do modelo (missing/
+        server/timeout: modelo não carregado, 5xx a subir para VRAM, timeout de
+        leitura) pede o próximo modelo ao gate de fallback. Endpoint em baixo
+        (unreachable), pedido recusado (rejected) ou resposta inválida falham já
+        — não há por que trocar, e mascará-los esconderia o problema real.
 
-        Diferença deliberada face a VISION: este caminho NÃO pré-consulta o
-        Ollama (installed_for_routing) para saltar candidatos não instalados.
-        next_action() corre a cada passo do loop e uma chamada HTTP por passo
-        seria uma regressão de custo real; um candidato do catálogo que não foi
-        `ollama pull` devolve 404 -> kind="missing" -> a cadeia avança na mesma,
-        só com um round-trip barato extra na já-rara via de fallback. VISION
-        pré-filtra porque corre uma vez por leitura de imagem, não em loop.
+        L4.4: este método já NÃO escolhe modelos. A selecção é sempre do
+        placement L4.2 (resource_aware_placement), via `self.fallback_gate`
+        (instalado pelo runtime: classifica, verifica o budget, exclui os
+        modelos que falharam ou que o placement rejeitou, regista, persiste) ou,
+        fora do runtime, via _placement_gate(). O gate devolve o modelo seguinte
+        ou levanta LLMError (no_fallback_available/no_fallback_progress/
+        budget_exhausted); como os modelos falhados ficam excluídos, a mesma
+        tentativa nunca se repete e A->B->A é impossível.
 
-        A selecção do modelo passa por self._overrides[task] (o mesmo canal que
-        o runtime já usa), por isso complete() é chamado com a assinatura
-        habitual — os stubs de teste que substituem `.complete` continuam a
-        funcionar sem alteração."""
-        cadeia = self._fallback_chain(task)
+        Com o gate do runtime, um slot cujo modelo já falhou nesta task
+        (`self.fallback_failed`, lido do estado persistido) é re-seleccionado
+        ANTES da chamada: o modelo falhado nunca é chamado de novo, noutro slot,
+        depois de um resume ou de um replan.
+
+        Gate do runtime: a troca é STICKY (o override fica no modelo escolhido
+        para o resto da task; voltar ao falhado em cada passo seria repetir a
+        mesma tentativa). Gate local: o override anterior é restaurado no fim.
+        A troca fica registada em self._fallbacks (telemetria), nunca silenciosa."""
+        gate = getattr(self, "fallback_gate", None)
+        local = gate is None
+        if local:
+            gate = self._placement_gate()
         tinha_override = task in self._overrides
         override_guardado = self._overrides.get(task)
+        head = model = self.model_for(task)
         try:
-            for model in cadeia:
+            ja_falhou = getattr(self, "fallback_failed", None)
+            if not local and ja_falhou is not None and ja_falhou(model):
+                model = gate(task, model, None)
                 self._overrides[task] = model
+            while True:
                 try:
                     out = self.complete(messages, task=task, **kw)
                 except LLMError as e:
-                    if e.kind in ("missing", "server", "timeout") and model != cadeia[-1]:
-                        continue
-                    raise
-                if model != cadeia[0]:
-                    self._fallbacks.append({"task": task, "from": cadeia[0], "to": model})
+                    if e.kind not in RECOVERABLE_KINDS:
+                        raise
+                    model = gate(task, model, e)
+                    self._overrides[task] = model
+                    continue
+                if model != head:
+                    self._fallbacks.append({"task": task, "from": head, "to": model})
                 return out
         finally:
-            if tinha_override:
-                self._overrides[task] = override_guardado
-            else:
-                self._overrides.pop(task, None)
+            if local:
+                if tinha_override:
+                    self._overrides[task] = override_guardado
+                else:
+                    self._overrides.pop(task, None)

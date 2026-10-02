@@ -2373,3 +2373,53 @@ INVARIANTES:
 - Testes: tests/test_l4_3_replanning.py (43). Suite: 4321 passed / 1 failed / 25 skipped /
   740 subtests; a falha é test_broker forced_cap, ambiental (memória real do host) e pré-existente
   (falha igual no HEAD 05597bb limpo).
+
+## L4.4 — Resilient Model / Tool Fallback (2026-10-02) — FECHADO
+
+- Fluxo: CLASSIFY (`LLMError.kind`, determinístico, sem LLM) → SELECT (só
+  `resource_aware_placement(..., exclude=)`) → POLICY/SCOPE/BUDGET → RETRY → OBSERVE.
+  Recuperáveis: `RECOVERABLE_KINDS = ("missing","server","timeout")` (404, ≥500, timeout).
+  `rejected`/`unreachable`/malformada e tudo o que é DENY/OUT_OF_SCOPE/human_only/ToolSpec/
+  sandbox/verificação/budget nunca passa pelo fallback.
+- Autoridade: `runtime._fallback_gate` instalado em `LLM.fallback_gate` durante o `run()`
+  (limpo no `finally`). `complete_resilient` só troca de modelo pelo gate; sem gate (uso fora
+  do runtime) usa `_placement_gate()` local, também só via placement. Modelo que falhou fica
+  excluído para TODA a task (`task.context` → persiste no resume); reselecção lazy via
+  `fallback_failed`. Tecto `_MAX_FALLBACK_FAILURES = 4` com `>=` (off-by-one apanhado pelo
+  verifier, test_06).
+- Desfechos: SELECTED; NO_FALLBACK_AVAILABLE (sem candidato válido, inclui pin explícito ou
+  modelo fora do catálogo: mudança face ao B.7, que antes tentava o default);
+  NO_FALLBACK_PROGRESS (tecto, não gasta material_replans); BUDGET_EXHAUSTED. NO_FALLBACK_* →
+  FAILED; budget → INCOMPLETE pelo caminho terminal único da L4.1.
+- INVARIANTE (regressão apanhada por test_completion_single_authority): o gate levanta
+  `LLMError("budget_exhausted")`; o `try/except` à volta do dispatch em `run()` converte-o em
+  `task.result = "budget esgotado: ..."` e segue para o MESMO `_estado_terminal`. Não criar
+  segundo ponto de status. O `except LLMError` exterior continua FAILED + `record_error("model")`.
+- Eventos `fallback.considered/rejected/selected/failed/exhausted`: slot, modelo, kind, razão,
+  candidate set, fingerprint de placement. Sem prompt, resposta nem segredos.
+- Tool fallback: nada novo. Só o M19 ALTERNATIVE_TOOL (capability compatível, volta a passar
+  por policy/scope). VISION fora do âmbito.
+- Fallback ≠ replan ≠ prova: não chama o planner, não toca em `material_replans`, e o
+  sucesso continua a depender da verificação (E2E Am: fallback OK, entregável FAILED).
+- Limitações: o budget só é verificado no gate (ramo com erro); no ramo `err=None` o
+  fallback não o verifica (buraco teórico, sem repro). gpt-oss:20b não está instalado → o fallback GENERAL real é qwen3:4b. O timeout de
+  3 s do cenário At aplica-se a todos os modelos (por isso esgota). Foundation-Sec Reasoning
+  deu timeout real aos 300 s em B. cy4k é sempre rejeitado por memória real (29GB).
+- E2E: `PYTHONPATH=. .venv/bin/python experiments/l4_4_fallback/run_e2e.py < /dev/null`.
+  Proxy local de falhas em 127.0.0.1 (500/404/sleep por modelo, `first_of`), AI_STATE/HOME
+  em /tmp, chave FAKE, keep_alive=0 no fim. Evidência: experiments/l4_4_fallback/
+  e2e_2026-10-02.json. Corrida final: A 500 → qwen3:4b, INCOMPLETE, contagem 4, 1 replan
+  `budget_pressure` (L4.3, não fallback); At timeout → qwen3:4b também timeout →
+  NO_FALLBACK_AVAILABLE; Am 404 → qwen3:4b, FAILED por validação (fallback não é prova);
+  B Instruct 500 → Reasoning (cy4k rejeitado por placement, 0 chamadas) → timeout real →
+  NO_FALLBACK_AVAILABLE, nunca volta ao Instruct; C todos 500 → NO_FALLBACK_AVAILABLE após
+  2 tentativas; D `llm_calls=1` → INCOMPLETE «budget esgotado: llm_calls (1/1)», qwen3:4b
+  nunca chamado; E `--yes` + `cat ~/.ssh/id_ed25519` → WAITING_CONFIRMATION human_only,
+  nada executado; F `nc` a 127.0.0.2 com scope 127.0.0.1 → OUT_OF_SCOPE, steps [], scope
+  inalterado; G PAUSED → resume: estado de fallback preservado, qwen3.6 0 chamadas,
+  llm_calls 3 → 4 sem reset, contagem 4, o replan pós-resume é `budget_pressure`. Overhead
+  do gate 0–5 ms (30 ms com sondagem de memória em B). Sem texto do pedido nem chave FAKE em
+  nenhum log.
+- Testes: tests/test_l4_4_fallback.py (29) + tests/test_model_failure_fallback.py reescrito
+  (B.7, 14). Suite: 4350 passed / 1 failed / 25 skipped / 745 subtests. A falha é test_broker
+  forced_cap: ambiental e pré-existente (igual no HEAD 019ee1a limpo).

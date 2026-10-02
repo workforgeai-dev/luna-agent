@@ -246,7 +246,8 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
                              installed: Optional[list[str]] = None,
                              resident: Optional[dict] = None,
                              budget_remaining: Optional[dict] = None,
-                             required_ctx: Optional[int] = None) -> PlacementDecision:
+                             required_ctx: Optional[int] = None,
+                             exclude: Optional[dict] = None) -> PlacementDecision:
     """L4.2 ACTIVE: escolhe o modelo do slot LLM da task entre candidatos REAIS
     da MESMA capability, por restrições factuais. Função PURA: todo o I/O
     (WorldSnapshot, /api/tags, /api/ps, budget) é feito pelo chamador e passa
@@ -276,10 +277,16 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
     Nenhum válido: outcome UNAVAILABLE, hard_blocked=True e o modelo do broker
     é mantido (fallback determinístico de sempre). A falha não é escondida: o
     evento fica registado e a execução falha visivelmente se o modelo não
-    servir (M19/complete_resilient). Fallback completo é L4.4.
+    servir; a recuperação é do fallback L4.4 (runtime._fallback_gate).
 
     Modelo do broker fora do catálogo: atributos desconhecidos, nunca
-    inventados; mantido com fits=None (UNKNOWN), sem alternativas."""
+    inventados; mantido com fits=None (UNKNOWN), sem alternativas.
+
+    L4.4: `exclude` ({modelo: razão}) é o conjunto de candidatos que o
+    FALLBACK já viu falhar nesta task ou que um placement anterior rejeitou;
+    são rejeitados com essa razão ANTES de qualquer outro filtro, por isso um
+    modelo excluído nunca volta a ser escolhido (nem como broker). Estado, não
+    regra: fica nos sinais e fora da fingerprint."""
     from .catalog import ModelCatalog
     req_class = requirement_class_for(plan)
     reserve_gb = float(getattr(config, "resource_headroom_reserve_gb", 4.0)) if config is not None else 4.0
@@ -301,6 +308,7 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
     have = {_placement_norm(n) for n in installed} if installed else None
     res = {_placement_norm(n): float(g) for n, g in resident.items()} if resident is not None else None
     remaining_elapsed = (budget_remaining or {}).get("elapsed_seconds")
+    excl = {_placement_norm(k): v for k, v in (exclude or {}).items()}
     signals = {
         "memory_available_gb": None if available_gb is None else round(float(available_gb), 2),
         "reserve_gb": reserve_gb,
@@ -314,6 +322,8 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
                    "non_discriminating": [d for d in _NON_DISCRIMINATING_BUDGET
                                           if d in (budget_remaining or {})]},
     }
+    if excl:
+        signals["excluded"] = sorted(excl)
 
     def _done(model, *, fits, outcome, reason, candidates, rejected, tie=None, entries=()):
         return PlacementDecision(
@@ -325,6 +335,11 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
                 capability=cap, broker_model=broker_model, explicit=bool(model_explicit),
                 reserve_gb=reserve_gb, required_ctx=required_ctx, entries=list(entries)))
 
+    if entry is None and _placement_norm(broker_model) in excl:
+        why = excl[_placement_norm(broker_model)]
+        return _done(broker_model, fits=None, outcome="UNAVAILABLE", candidates=[broker_model],
+                     rejected=[{"id": broker_model, "reason": why}],
+                     reason=f"modelo do broker fora do catálogo e excluído ({why}): sem alternativas")
     if entry is None:
         return _done(broker_model, fits=None, outcome="SELECTED", candidates=[broker_model],
                      rejected=[],
@@ -357,6 +372,8 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
 
     def _reject_reason(m) -> Optional[str]:
         rid = _placement_norm(m["id"])
+        if rid in excl:
+            return excl[rid]
         if model_explicit and m is not entry:
             return "pinned_by_operator"
         if have is not None and rid not in have:

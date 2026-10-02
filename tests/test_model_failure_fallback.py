@@ -12,6 +12,13 @@ troca só em falha transitória (missing/server/timeout), nunca em unreachable/
 rejected/invalid, nunca sai da capability nem da máquina local, e a troca fica
 visível em telemetria (self._fallbacks). Estes testes travam a lógica de controlo
 e a resolução da cadeia contra o catálogo real.
+
+L4.4 (2026-10-02): a cadeia fixa (_fallback_chain) deixou de existir. O próximo
+modelo vem sempre de um gate que consulta o placement L4.2 com os falhados
+excluídos (LLM._placement_gate fora do runtime, AgentRuntime._fallback_gate
+dentro). Sem candidato: LLMError kind="no_fallback_available", com o último
+erro real em __cause__. Aqui o gate local é substituído por uma cadeia fake para
+travar o controlo; CadeiaContraCatalogo exercita o gate real contra o catálogo.
 """
 import os
 import types
@@ -25,13 +32,29 @@ from agent.llm import LLM, LLMError  # noqa: E402
 
 
 def _llm_com_cadeia(cadeia: list[str]) -> LLM:
-    """LLM real, sem config/catálogo: cadeia de fallback fixada e um `complete`
-    que responde conforme o modelo pedido (lido de self._overrides via model_for)."""
+    """LLM real, sem catálogo: cadeia[0] configurado em todos os slots, gate local
+    que devolve o primeiro da cadeia ainda não falhado (como o placement com
+    exclude) e um `complete` que responde conforme o modelo pedido."""
     llm = LLM.__new__(LLM)
     llm._overrides = {}
     llm._telemetry = []
     llm._fallbacks = []
-    llm._fallback_chain = lambda task: list(cadeia)
+    llm.fallback_gate = None
+    llm.config = types.SimpleNamespace(**{f"model_{s}": cadeia[0] for s in (
+        "general", "planner", "coding", "vision", "security", "heavy")})
+
+    def fabrica():
+        falhados: set[str] = set()
+
+        def gate(task, model, err):
+            falhados.add(model)
+            for m in cadeia:
+                if m not in falhados:
+                    return m
+            raise LLMError("NO_FALLBACK_AVAILABLE: cadeia esgotada",
+                           kind="no_fallback_available") from err
+        return gate
+    llm._placement_gate = fabrica
     return llm
 
 
@@ -91,7 +114,7 @@ class ControloDoFallback(unittest.TestCase):
                 self.assertEqual(chamados, ["primary"])   # não tentou o seguinte
                 self.assertEqual(llm._fallbacks, [])
 
-    def test_cadeia_esgotada_relanca_ultimo_erro(self):
+    def test_cadeia_esgotada_no_fallback_available_com_ultimo_erro(self):
         llm = _llm_com_cadeia(["primary", "secondary"])
         chamados = self._instala_complete(llm, {
             "primary": LLMError("t1", kind="server"),
@@ -99,7 +122,8 @@ class ControloDoFallback(unittest.TestCase):
         })
         with self.assertRaises(LLMError) as cm:
             llm.complete_resilient([{"role": "user", "content": "x"}], task="planning")
-        self.assertEqual(cm.exception.kind, "timeout")   # o último, não mascarado
+        self.assertEqual(cm.exception.kind, "no_fallback_available")
+        self.assertEqual(cm.exception.__cause__.kind, "timeout")   # o último, não mascarado
         self.assertEqual(chamados, ["primary", "secondary"])
         self.assertEqual(llm._fallbacks, [])             # nenhuma troca teve sucesso
 
@@ -111,11 +135,12 @@ class ControloDoFallback(unittest.TestCase):
         self.assertEqual(llm._fallbacks, [])
 
     def test_cadeia_de_um_nao_faz_fallback(self):
-        # slot sem capability conhecida -> cadeia de um -> transitório falha já.
+        # sem alternativa -> transitório falha já, sem repetir o mesmo modelo.
         llm = _llm_com_cadeia(["so-este"])
         chamados = self._instala_complete(llm, {"so-este": LLMError("t", kind="server")})
-        with self.assertRaises(LLMError):
+        with self.assertRaises(LLMError) as cm:
             llm.complete_resilient([{"role": "user", "content": "x"}], task="whatever")
+        self.assertEqual(cm.exception.kind, "no_fallback_available")
         self.assertEqual(chamados, ["so-este"])
 
     def test_override_restaurado_quando_nao_existia(self):
@@ -127,14 +152,15 @@ class ControloDoFallback(unittest.TestCase):
     def test_override_previo_restaurado(self):
         llm = _llm_com_cadeia(["primary", "secondary"])
         llm._overrides["planning"] = "modelo-do-operador"
-        self._instala_complete(llm, {"primary": LLMError("t", kind="server"), "secondary": "OK"})
+        self._instala_complete(llm, {"modelo-do-operador": LLMError("t", kind="server"),
+                                     "primary": "OK"})
         llm.complete_resilient([{"role": "user", "content": "x"}], task="planning")
         self.assertEqual(llm._overrides["planning"], "modelo-do-operador")
 
     def test_override_restaurado_mesmo_em_erro(self):
         llm = _llm_com_cadeia(["primary"])
         llm._overrides["planning"] = "op"
-        self._instala_complete(llm, {"primary": LLMError("t", kind="unreachable")})
+        self._instala_complete(llm, {"op": LLMError("t", kind="unreachable")})
         with self.assertRaises(LLMError):
             llm.complete_resilient([{"role": "user", "content": "x"}], task="planning")
         self.assertEqual(llm._overrides["planning"], "op")
@@ -147,7 +173,8 @@ class ControloDoFallback(unittest.TestCase):
 
 
 class CadeiaContraCatalogo(unittest.TestCase):
-    """_fallback_chain resolve a cadeia real do catálogo, com o configurado à cabeça."""
+    """LLM._placement_gate (fora do runtime): o próximo modelo vem do placement
+    L4.2 contra o catálogo real, com os falhados excluídos."""
 
     def _llm(self, **models) -> LLM:
         llm = LLM.__new__(LLM)
@@ -160,22 +187,36 @@ class CadeiaContraCatalogo(unittest.TestCase):
         return llm
 
     def test_general_tem_secondary_como_fallback(self):
-        cadeia = self._llm()._fallback_chain("planning")
-        self.assertEqual(cadeia[0], "qwen3.6:35b-a3b")
-        self.assertIn("gpt-oss:20b", cadeia)            # SECONDARY real do catálogo
-        self.assertGreater(len(cadeia), 1)
+        gate = self._llm()._placement_gate()
+        nxt = gate("planning", "qwen3.6:35b-a3b", LLMError("t", kind="server"))
+        # alternativa real do catálogo GENERAL (ordem: residente > cold_ttft > catálogo)
+        self.assertIn(nxt, ("gpt-oss:20b", "qwen3:4b"))
 
-    def test_head_nunca_duplica(self):
-        cadeia = self._llm()._fallback_chain("planning")
-        self.assertEqual(len(cadeia), len(set(cadeia)))
+    def test_falhado_nunca_volta(self):
+        gate = self._llm()._placement_gate()
+        vistos = ["qwen3.6:35b-a3b"]
+        try:
+            while True:
+                vistos.append(gate("planning", vistos[-1], LLMError("t", kind="server")))
+        except LLMError as e:
+            self.assertEqual(e.kind, "no_fallback_available")
+        self.assertEqual(len(vistos), len(set(vistos)))     # A->B->A impossível
+        self.assertGreater(len(vistos), 1)
 
-    def test_slot_sem_capability_e_cadeia_de_um(self):
-        cadeia = self._llm()._fallback_chain("slot-inexistente")
-        self.assertEqual(cadeia, ["qwen3.6:35b-a3b"])   # cai no model_general por model_for
+    def test_slot_sem_capability_sem_fallback(self):
+        gate = self._llm()._placement_gate()
+        with self.assertRaises(LLMError) as cm:
+            gate("slot-inexistente", "qwen3.6:35b-a3b", LLMError("t", kind="server"))
+        self.assertEqual(cm.exception.kind, "no_fallback_available")
 
-    def test_operador_a_cabeca_mesmo_fora_do_catalogo(self):
-        cadeia = self._llm(model_general="modelo-pinado")._fallback_chain("general")
-        self.assertEqual(cadeia[0], "modelo-pinado")
+    def test_fora_do_catalogo_sem_fallback(self):
+        # pin do operador fora do catálogo: o placement não tem alternativa que
+        # o operador tenha autorizado -> NO_FALLBACK_AVAILABLE (antes da L4.4 a
+        # cadeia caía para o catálogo à revelia do pin).
+        gate = self._llm(model_general="modelo-pinado")._placement_gate()
+        with self.assertRaises(LLMError) as cm:
+            gate("general", "modelo-pinado", LLMError("t", kind="server"))
+        self.assertEqual(cm.exception.kind, "no_fallback_available")
 
 
 if __name__ == "__main__":

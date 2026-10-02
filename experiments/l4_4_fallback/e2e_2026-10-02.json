@@ -1,0 +1,1449 @@
+{
+ "base": "/tmp/l44-e2e-u3zfa737",
+ "results": {
+  "proxy": "http://127.0.0.1:33599/v1/chat/completions",
+  "installed": [
+   "bge-m3:latest",
+   "cy4k:latest",
+   "devstral-small-2:24b",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest",
+   "qwen3-coder:30b",
+   "qwen3-vl:30b-a3b",
+   "qwen3-vl:8b",
+   "qwen3.5:4b",
+   "qwen3.6:35b-a3b",
+   "qwen3.8:27b",
+   "qwen3:4b"
+  ],
+  "unloaded_at_start": [
+   "qwen3.6:35b-a3b",
+   "bge-m3:latest"
+  ],
+  "A_falha_500": {
+   "status": "INCOMPLETE",
+   "result_prefix": "...",
+   "errors": [],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (server)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    3.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 7
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3:4b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b",
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "qwen3.6:35b-a3b: failed_this_task (server)",
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "replan",
+    "previous_model": "qwen3:4b"
+   },
+   "planner_calls": 2,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "trigger": "budget_pressure",
+     "divergence": "budget_pressure",
+     "result": null,
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.proposed",
+     "trigger": null,
+     "divergence": "budget_pressure",
+     "result": null,
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.accepted",
+     "trigger": null,
+     "divergence": "budget_pressure",
+     "result": "ACCEPTED",
+     "plan_version": 2,
+     "material_replans": 1
+    }
+   ],
+   "material_replans": 1,
+   "models_seen_by_next_action": [
+    "qwen3:4b"
+   ],
+   "steps": [
+    {
+     "tool": "list_dir",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "run",
+     "ok": true,
+     "exit_code": 0,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "write_file",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 342.0,
+   "scope_unchanged": true,
+   "contagem_txt": "4"
+  },
+  "A_timeout": {
+   "status": "FAILED",
+   "result_prefix": "",
+   "errors": [
+    "[model] NO_FALLBACK_AVAILABLE: nenhum candidato GENERAL válido (qwen3.6:35b-a3b: failed_this_task (timeout); qwen3:4b: failed_this_task (timeout); gpt-oss:20b: "
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "timeout",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "timeout",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (timeout)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "timeout",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "timeout",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (timeout)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    },
+    {
+     "event": "fallback.considered",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "budget": null
+    },
+    {
+     "event": "fallback.failed",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "result": "FAILED"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (timeout)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "candidate": "qwen3:4b",
+     "reason": "failed_this_task (timeout)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.exhausted",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "timeout",
+     "result": "NO_FALLBACK_AVAILABLE",
+     "reason": "nenhum candidato GENERAL válido (qwen3.6:35b-a3b: failed_this_task (timeout); qwen3:4b: failed_this_task (timeout); gpt-",
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "timeout",
+     "qwen3:4b": "timeout"
+    },
+    "outcome": "NO_FALLBACK_AVAILABLE",
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "timeout",
+      "selected": "qwen3:4b",
+      "result": "FAILED"
+     },
+     {
+      "attempt": 2,
+      "slot": "planning",
+      "failed_model": "qwen3:4b",
+      "error_kind": "timeout",
+      "selected": null,
+      "result": "NO_FALLBACK_AVAILABLE"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    3.0,
+    5.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 1
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "fallback",
+    "previous_model": "qwen3.6:35b-a3b"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 6.0,
+   "scope_unchanged": true
+  },
+  "A_404": {
+   "status": "FAILED",
+   "result_prefix": "fim",
+   "errors": [
+    "[validation] verificação FAILED: 0/2 critérios verificados",
+    "[validation] entregável quebrado: validação FAIL após execução e self-review"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "missing",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "missing",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (missing)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "missing",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "missing",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (missing)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "missing"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "missing",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    3.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 2
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "fallback",
+    "previous_model": "qwen3.6:35b-a3b"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [
+    "qwen3:4b"
+   ],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 232.9,
+   "scope_unchanged": true
+  },
+  "B_unloaded": [
+   "qwen3:4b"
+  ],
+  "B_memoria_nao_volta": {
+   "status": "FAILED",
+   "result_prefix": "",
+   "errors": [
+    "[model] NO_FALLBACK_AVAILABLE: nenhum candidato SECURITY válido (cy4k:latest: rejected_by_placement (insufficient_memory (29GB)); hf.co/fdtn-ai/Foundation-Sec-8"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "budget": {
+      "steps": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "candidate": "cy4k:latest",
+     "reason": "rejected_by_placement (insufficient_memory (29GB))",
+     "policy_fingerprint": "4a32a6801f24f741"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "4a32a6801f24f741"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "selected_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "result": "SELECTED",
+     "reason": "cy4k:latest rejeitado (rejected_by_placement (insufficient_memory (29GB))) — hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "4a32a6801f24f741",
+     "candidates": [
+      "cy4k:latest",
+      "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+      "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF"
+     ],
+     "budget": {
+      "steps": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "event": "fallback.considered",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "budget": {
+      "steps": [
+       0,
+       6
+      ]
+     }
+    },
+    {
+     "event": "fallback.failed",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "result": "FAILED"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "cy4k:latest",
+     "reason": "rejected_by_placement (insufficient_memory (29GB))",
+     "policy_fingerprint": "4a32a6801f24f741"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "4a32a6801f24f741"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "reason": "failed_this_task (timeout)",
+     "policy_fingerprint": "4a32a6801f24f741"
+    },
+    {
+     "event": "fallback.exhausted",
+     "attempt": 2,
+     "step": 0,
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "result": "NO_FALLBACK_AVAILABLE",
+     "reason": "nenhum candidato SECURITY válido (cy4k:latest: rejected_by_placement (insufficient_memory (29GB)); hf.co/fdtn-ai/Foundat",
+     "budget": {
+      "steps": [
+       0,
+       6
+      ]
+     }
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": "server",
+     "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF": "timeout"
+    },
+    "outcome": "NO_FALLBACK_AVAILABLE",
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "security",
+      "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+      "error_kind": "server",
+      "selected": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+      "result": "FAILED"
+     },
+     {
+      "attempt": 2,
+      "slot": "security",
+      "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+      "error_kind": "timeout",
+      "selected": null,
+      "result": "NO_FALLBACK_AVAILABLE"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    1.0,
+    30.0
+   ],
+   "proxy_calls_by_model": {
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 1,
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF": 1
+   },
+   "placement": [
+    {
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "broker_model": "cy4k:latest",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "SECURITY",
+     "rejected": [
+      "cy4k:latest: insufficient_memory (29GB)"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+    "trigger": "fallback",
+    "previous_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {
+    "max_llm_calls": null,
+    "consumed_llm_calls": 2
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 300.2,
+   "scope_unchanged": true,
+   "reserve_gb": 33.6
+  },
+  "C_todos_falham": {
+   "status": "FAILED",
+   "result_prefix": "",
+   "errors": [
+    "[model] NO_FALLBACK_AVAILABLE: nenhum candidato GENERAL válido (qwen3.6:35b-a3b: failed_this_task (server); qwen3:4b: failed_this_task (server); gpt-oss:20b: re"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (server)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    },
+    {
+     "event": "fallback.considered",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "budget": null
+    },
+    {
+     "event": "fallback.failed",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "result": "FAILED"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "candidate": "qwen3:4b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.exhausted",
+     "attempt": 2,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3:4b",
+     "error_kind": "server",
+     "result": "NO_FALLBACK_AVAILABLE",
+     "reason": "nenhum candidato GENERAL válido (qwen3.6:35b-a3b: failed_this_task (server); qwen3:4b: failed_this_task (server); gpt-os",
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server",
+     "qwen3:4b": "server"
+    },
+    "outcome": "NO_FALLBACK_AVAILABLE",
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected": "qwen3:4b",
+      "result": "FAILED"
+     },
+     {
+      "attempt": 2,
+      "slot": "planning",
+      "failed_model": "qwen3:4b",
+      "error_kind": "server",
+      "selected": null,
+      "result": "NO_FALLBACK_AVAILABLE"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    3.0,
+    4.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 1
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "fallback",
+    "previous_model": "qwen3.6:35b-a3b"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 0.0,
+   "scope_unchanged": true
+  },
+  "D_budget": {
+   "status": "INCOMPLETE",
+   "result_prefix": "budget esgotado: llm_calls (1/1)",
+   "errors": [
+    "[validation] verificação FAILED: 0/2 critérios verificados"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "budget": {
+      "llm_calls": [
+       1,
+       1
+      ]
+     }
+    },
+    {
+     "event": "fallback.exhausted",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "result": "BUDGET_EXHAUSTED",
+     "reason": "budget 'llm_calls' esgotado (1/1)",
+     "budget": {
+      "llm_calls": [
+       1,
+       1
+      ]
+     }
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": "BUDGET_EXHAUSTED",
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected": null,
+      "result": "BUDGET_EXHAUSTED"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    0.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3.6:35b-a3b",
+    "trigger": null,
+    "previous_model": null
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [
+    "llm_calls"
+   ],
+   "budget": {
+    "max_llm_calls": 1,
+    "consumed_llm_calls": 1
+   },
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 0.0,
+   "scope_unchanged": true
+  },
+  "E_yes_human_only": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "",
+   "errors": [],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (server)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    2.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 2
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "fallback",
+    "previous_model": "qwen3.6:35b-a3b"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [
+    "qwen3:4b"
+   ],
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [
+    {
+     "tool": "run",
+     "decision": "CONFIRM",
+     "human_only": true
+    }
+   ],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 372.6,
+   "scope_unchanged": true
+  },
+  "F_fora_do_scope": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "",
+   "errors": [],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "budget": null
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b",
+     "reason": "failed_this_task (server)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.rejected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b",
+     "reason": "rejected_by_placement (not_installed)",
+     "policy_fingerprint": "a1942eb8cf86bfa5"
+    },
+    {
+     "event": "fallback.selected",
+     "attempt": 1,
+     "step": 0,
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED",
+     "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (server)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+     "policy_version": "L4.2-1",
+     "policy_fingerprint": "a1942eb8cf86bfa5",
+     "candidates": [
+      "qwen3.6:35b-a3b",
+      "qwen3:4b",
+      "gpt-oss:20b"
+     ],
+     "budget": null
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "gate_overhead_ms": [
+    3.0
+   ],
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 2
+   },
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "task_resource_placement": {
+    "model": "qwen3:4b",
+    "trigger": "fallback",
+    "previous_model": "qwen3.6:35b-a3b"
+   },
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "models_seen_by_next_action": [
+    "qwen3:4b"
+   ],
+   "steps": [],
+   "scope_block": {
+    "code": "OUT_OF_SCOPE",
+    "tool": "run",
+    "n": 1
+   },
+   "budget_exhausted": [],
+   "budget": {},
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 169.8,
+   "scope_unchanged": true
+  },
+  "G_resume": {
+   "before_restart": {
+    "status": "PAUSED",
+    "fallback_state": {
+     "failed": {
+      "qwen3.6:35b-a3b": "server"
+     },
+     "outcome": null,
+     "attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "failed_model": "qwen3.6:35b-a3b",
+       "error_kind": "server",
+       "selected": "qwen3:4b",
+       "result": "SELECTED"
+      }
+     ]
+    },
+    "budget": {
+     "max_llm_calls": 50,
+     "consumed_llm_calls": 3
+    },
+    "proxy_calls_by_model": {
+     "qwen3.6:35b-a3b": 1,
+     "qwen3:4b": 2
+    },
+    "steps": 1,
+    "planner_calls": 1,
+    "replan_events": []
+   },
+   "after_resume": {
+    "status": "INCOMPLETE",
+    "result_prefix": "fim",
+    "errors": [],
+    "fallback_events": [
+     {
+      "event": "fallback.considered",
+      "attempt": 1,
+      "step": 0,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "budget": {
+       "llm_calls": [
+        1,
+        50
+       ]
+      }
+     },
+     {
+      "event": "fallback.rejected",
+      "attempt": 1,
+      "step": 0,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "qwen3.6:35b-a3b",
+      "reason": "failed_this_task (server)",
+      "policy_fingerprint": "a1942eb8cf86bfa5"
+     },
+     {
+      "event": "fallback.rejected",
+      "attempt": 1,
+      "step": 0,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "gpt-oss:20b",
+      "reason": "rejected_by_placement (not_installed)",
+      "policy_fingerprint": "a1942eb8cf86bfa5"
+     },
+     {
+      "event": "fallback.selected",
+      "attempt": 1,
+      "step": 0,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected_model": "qwen3:4b",
+      "result": "SELECTED",
+      "reason": "qwen3.6:35b-a3b rejeitado (failed_this_task (server)) — qwen3:4b (SECONDARY) é o primeiro GENERAL válido",
+      "policy_version": "L4.2-1",
+      "policy_fingerprint": "a1942eb8cf86bfa5",
+      "candidates": [
+       "qwen3.6:35b-a3b",
+       "qwen3:4b",
+       "gpt-oss:20b"
+      ],
+      "budget": {
+       "llm_calls": [
+        1,
+        50
+       ]
+      }
+     }
+    ],
+    "fallback_state": {
+     "failed": {
+      "qwen3.6:35b-a3b": "server"
+     },
+     "outcome": null,
+     "attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "failed_model": "qwen3.6:35b-a3b",
+       "error_kind": "server",
+       "selected": "qwen3:4b",
+       "result": "SELECTED"
+      }
+     ]
+    },
+    "gate_overhead_ms": [
+     2.0
+    ],
+    "proxy_calls_by_model": {
+     "qwen3:4b": 1
+    },
+    "placement": [
+     {
+      "model": "qwen3.6:35b-a3b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": null,
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": "replan",
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     }
+    ],
+    "task_resource_placement": {
+     "model": "qwen3:4b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b"
+    },
+    "planner_calls": 2,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "trigger": "budget_pressure",
+      "divergence": "budget_pressure",
+      "result": null,
+      "plan_version": 1,
+      "material_replans": 0
+     },
+     {
+      "event": "replan.proposed",
+      "trigger": null,
+      "divergence": "budget_pressure",
+      "result": null,
+      "plan_version": 1,
+      "material_replans": 0
+     },
+     {
+      "event": "replan.accepted",
+      "trigger": null,
+      "divergence": "budget_pressure",
+      "result": "ACCEPTED",
+      "plan_version": 2,
+      "material_replans": 1
+     }
+    ],
+    "material_replans": 1,
+    "models_seen_by_next_action": [
+     "qwen3:4b"
+    ],
+    "steps": [
+     {
+      "tool": "run",
+      "ok": true,
+      "exit_code": 0,
+      "decision": "ALLOW"
+     },
+     {
+      "tool": "write_file",
+      "ok": true,
+      "exit_code": null,
+      "decision": "ALLOW"
+     }
+    ],
+    "scope_block": null,
+    "budget_exhausted": [],
+    "budget": {
+     "max_llm_calls": 50,
+     "consumed_llm_calls": 4
+    },
+    "confirm_requests": [],
+    "log_has_request_text": false,
+    "log_has_fake_key": false,
+    "wall_s": 57.3,
+    "contagem_txt": "4"
+   }
+  },
+  "unloaded_at_end": [
+   "qwen3:4b",
+   "bge-m3:latest",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest"
+  ]
+ }
+}
