@@ -59,12 +59,14 @@ class TestOrdering(_Base):
             log.append("replace")
             return _real_replace(src, dst)
 
+        self.store._key()          # L6: a chave do selo cria-se (e fsync) fora da medição
         with mock.patch.object(persistence.os, "fsync", side_effect=fsync), \
              mock.patch.object(persistence.os, "replace", side_effect=replace):
             self.store.save(self.task)
 
         kinds = [e if isinstance(e, str) else e[0] for e in log]
-        self.assertEqual(kinds, ["fsync_file", "replace", "fsync_dir"])
+        # L6: o último replace é a cabeça de revisão, escrita DEPOIS do rename durável
+        self.assertEqual(kinds, ["fsync_file", "replace", "fsync_dir", "replace"])
         final = self.dir / f"{self.task.id}.json"
         self.assertEqual(log[0][1], final.stat().st_size)   # flush antes do fsync
         self.assertTrue(self.store.dir_durable)
@@ -185,8 +187,10 @@ class TestLoadUnchanged(_Base):
         self.task.title = "título ç"
         self.store.save(self.task)
         raw = (self.dir / f"{self.task.id}.json").read_text()
+        sel = json.loads(raw).pop("checkpoint")        # L6: selo ao lado do mesmo conteúdo
+        self.assertEqual(sel["revision"], 1)
         self.assertEqual(raw, json.dumps({"schema": persistence.SCHEMA_VERSION,
-                                          "task": self.task.to_dict()},
+                                          "task": self.task.to_dict(), "checkpoint": sel},
                                          ensure_ascii=False, indent=2))
         self.assertEqual(self.store.load(self.task.id).to_dict(), self.task.to_dict())
         self.assertEqual(self.store.list_ids(), [self.task.id])

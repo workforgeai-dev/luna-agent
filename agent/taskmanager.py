@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import checkpoint as ckpt
 from .artifacts import ArtifactStatus, ArtifactStore, validate_artifact
 from .config import AgentConfig
 from .context import default_project_id
@@ -97,29 +98,29 @@ class TaskManager:
     def get(self, task_id: str) -> Optional[Task]:
         if not is_valid_task_id(task_id):            # id malicioso nunca compõe caminho
             return None
-        t = self.store.load(task_id)
+        t, verdict = self.store.load_checked(task_id)
         if t is not None:
             return t
-        ap = self.archive_dir / f"{task_id}.json"    # também procura no arquivo
-        if ap.is_file():
-            import json
-            try:
-                return Task.from_dict(json.loads(ap.read_text())["task"])
-            except (ValueError, OSError, KeyError, TypeError):
-                return None
-        return None
+        if verdict not in (ckpt.MISSING,):           # L6: rejeitado ≠ inexistente, e fica registado
+            EventLog(self.config.logs_dir, task_id).emit("checkpoint.rejected", verdict=verdict)
+            return None
+        # arquivo: mesma prova que o ativo (selo + identidade + cabeça); sem prova não se aceita
+        ap = self.archive_dir / f"{task_id}.json"
+        t, verdict = self.store.load_checked(task_id, path=ap)
+        if t is None and verdict != ckpt.MISSING:
+            EventLog(self.config.logs_dir, task_id).emit("checkpoint.rejected", verdict=verdict,
+                                                          on="archive")
+        return t
 
     def list(self, *, project: Optional[str] = None, status: Optional[str] = None,
              include_archived: bool = False) -> list[Task]:
         tasks = [self.store.load(tid) for tid in self.store.list_ids()]
         tasks = [t for t in tasks if t is not None]
         if include_archived:
-            import json
             for ap in self.archive_dir.glob("*.json"):
-                try:
-                    tasks.append(Task.from_dict(json.loads(ap.read_text())["task"]))
-                except (ValueError, OSError, KeyError):
-                    pass
+                t = self.store.load_checked(ap.stem, path=ap)[0] if is_valid_task_id(ap.stem) else None
+                if t is not None:
+                    tasks.append(t)
         if project:
             tasks = [t for t in tasks if t.project == project]
         if status:
@@ -257,6 +258,13 @@ class TaskManager:
                 log.emit("artifact.failed", artifact_id=aid, verdict=v["verdict"])
 
     def resume(self, task_id: str, confirm: ConfirmFn, progress: Optional[ProgressFn] = None) -> Optional[Task]:
+        if is_valid_task_id(task_id):
+            _, verdict = self.store.load_checked(task_id)
+            if verdict not in ckpt.ACCEPTED and verdict != ckpt.MISSING:
+                # sem prova do estado não se retoma nem se reescreve: UNKNOWN, nunca "continua"
+                EventLog(self.config.logs_dir, task_id).emit("checkpoint.rejected", verdict=verdict,
+                                                              on="resume")
+                raise ckpt.CheckpointRejected(task_id, verdict)
         task = self.get(task_id)
         if task is None:
             return None
@@ -287,6 +295,9 @@ class TaskManager:
         # veria um RUNNING que o reconcile vai fechar logo a seguir.
         self.clear_control(task.id)
         log.emit("task.resumed", from_status=task.status.value)
+        ckpt.ledger_add(task.context, {"at": time.time(), "event": "resume",
+                                       "from_status": task.status.value,
+                                       "revision": self.store.revision(task.id)})
         task.status = TaskState.RUNNING
         self.store.save(task)
         return self.run(task, confirm, progress, revalidate=True)

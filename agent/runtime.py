@@ -3069,6 +3069,10 @@ class AgentRuntime:
             log.emit("recovery.inflight_step", n=step.n, tool=step.tool,
                      effect=veredicto["effect"], verified_by=veredicto["verified_by"],
                      detail=veredicto["detail"][:200])
+            from . import checkpoint as ckpt            # L6: ledger de recovery por missão
+            ckpt.ledger_add(task.context, {"at": time.time(), "event": "reconciled",
+                                           "n": step.n, "tool": step.tool,
+                                           "effect": veredicto["effect"]})
             self.store.save(task)
         # M36.4: uma compensação interrompida (write-ahead em RUNNING) fecha-se
         # pela observação do alvo, nunca pela intenção, e nunca se repete.

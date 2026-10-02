@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from .config import AgentConfig
+from .checkpoint import CheckpointRejected
 from .contracts import Autonomy, Step, TaskState
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
@@ -140,7 +141,11 @@ def main(argv) -> int:
         print(DIM(f"corre com: ai task resume {t.id}"))
         return 0
     if args.cmd == "resume":
-        t = tm.resume(args.id, _make_confirm(args.yes), _make_progress(args.verbose))
+        try:
+            t = tm.resume(args.id, _make_confirm(args.yes), _make_progress(args.verbose))
+        except CheckpointRejected as e:
+            print(RED(str(e)), file=sys.stderr)
+            return 1
         if not t: print(RED("task não encontrada"), file=sys.stderr); return 1
         # M35: `!= FAILED` dava 0 a uma task INCOMPLETE — verificação que nunca
         # provou o objectivo a sair como sucesso num `ai task resume X && deploy`.

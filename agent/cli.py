@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from .config import AgentConfig
+from .checkpoint import CheckpointRejected
 from .contracts import Autonomy, Step, Task, TaskState
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
@@ -553,7 +554,11 @@ def _do_resume(task_id: str, tm, confirm, progress, args, config, label: str = "
     # (e continua no rodapé de _render_final).
     print(BOLD("A retomar o trabalho anterior") + (f": {label}" if label else "...")
           + (DIM(f"  [task {task_id}]") if args.verbose else ""))
-    task = tm.resume(task_id, confirm, progress)
+    try:
+        task = tm.resume(task_id, confirm, progress)
+    except CheckpointRejected as e:
+        print(RED(str(e)), file=sys.stderr)
+        return 1
     if not task:
         print(RED(f"task {task_id} não encontrada"), file=sys.stderr)
         return 1
@@ -776,7 +781,11 @@ def main(argv=None) -> int:
             t0.context.pop("budget_block", None)
             tm.store.save(t0)
             _print_budget(b)
-        task = tm.resume(args.resume, confirm, progress)
+        try:
+            task = tm.resume(args.resume, confirm, progress)
+        except CheckpointRejected as e:
+            print(RED(str(e)), file=sys.stderr)
+            return 1
         if not task:
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
             return 1

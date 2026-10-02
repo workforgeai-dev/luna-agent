@@ -2568,3 +2568,39 @@ INVARIANTES:
   arma o 500 do proxy só quando a s1 arranca (`arm=`). s1 com placement qwen3.6 tem as
   tentativas 1 qwen3.6 FAILED server/500 e 2-3 qwen3:4b RESPONDED; 6 pedidos = 6 consumidos.
   O G (SIGKILL + resume) mantém a história da t1 tal e qual.
+
+## L6 Long-Horizon Autonomous Operation (2026-10-02)
+
+Sem arquitetura nova: o ciclo (plan/execute/observe/replan/delegate/recover/verify) já existia
+(M29-L5). L6 acrescentou só a PROVA de que o estado carregado no resume é o que foi gravado.
+
+- `agent/checkpoint.py` + `TaskStore` (persistence.py): cada `<id>.json` leva `checkpoint`
+  {revision, digest sha256 do JSON canónico, mac HMAC(task_id|revision|digest)}; `<id>.head`
+  (revisão + MAC, escrita DEPOIS do rename) ancora a revisão; chave 0600 em
+  `<tasks>/.checkpoint.key` (criada atómica, 32 bytes, só em `save`; leituras nunca a criam).
+  Revisão = max(head, ficheiro)+1 sob lock de thread + `flock` em `.save.lock` (entre processos).
+- Vereditos: OK/LEGACY aceites; CORRUPT/TAMPERED/IDENTITY_MISMATCH/STALE rejeitados. Sem chave,
+  chave != 32 bytes, cabeça presente que não verifica, selo removido com cabeça presente = TAMPERED.
+  Rejeitado ≠ inexistente: `resume` levanta `CheckpointRejected` (evento `checkpoint.rejected`),
+  `get`/`list` devolvem None. O arquivo passa pela mesma prova (antes aceitava JSON sem selo e
+  sem verificar o id, achado do sec-review).
+- `context["recovery"]` (cap 50): ledger do que cada resume/`_reconcile_inflight` reconciliou.
+  Só leitura de prova; não decide nada. Checkpoint nunca é prova de efeito.
+- Invariantes (testes em tests/test_l6_long_horizon.py, crash A-J): passo UNKNOWN/APPLIED nunca
+  reexecuta nem volta a PENDING; budget/scope forjados com selo válido são apanhados pelo
+  BudgetGate/ScopeGate (WAITING_CONFIRMATION); estado terminal é a única autoridade; worker loss
+  não é DONE.
+- E2E: `experiments/l6_long_horizon/run_e2e.py` (evidência `e2e_2026-10-02.json`): 5 kills reais
+  (SIGKILL), métricas duplicate_execution/false_completion/scope_expansion/budget_creation/
+  unknown_promoted = 0.
+- Limitações / UNPROVABLE: quem tem chave E escrita forja tudo (mesmo uid). Remover selo E head
+  => LEGACY; repor ficheiro+head antigos ou apagar a head de um ficheiro selado com revisão > 1
+  não se deteta (precisa de âncora externa). Lock de processo só protege `save`, não o ciclo
+  ler-modificar-gravar; resume manual com worker vivo não consulta `<id>.worker`. Job
+  `worker_lost` fica FAILED+UNKNOWN no jobs.py (diverge do «não FAILED automático»); processo
+  morto fora de job fica RUNNING e o resume funciona. `model_provenance_loss` UNPROVABLE no E2E
+  (sem LLM real; coberto por L4.5/L5). `runtime.run` não tem guarda de terminal própria (está
+  no resume). `agent/authorization.py:scope_key` ainda tem o padrão antigo de criação (fora do
+  âmbito). Tasks existentes sem selo são LEGACY até ao primeiro save.
+- Baseline: `test_broker::test_runtime_uses_forced_cap_from_context` falha igual antes e depois
+  (ambiental, não tocada).

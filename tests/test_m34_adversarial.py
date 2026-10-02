@@ -184,11 +184,17 @@ class TestEstadoCorrompido(unittest.TestCase):
         H.verify_node(self.t, "a", evidence=["art-a"], verifier="validation")
         self.store.save(self.t)
 
-    def _adulterar(self, fn):
+    def _adulterar(self, fn, sem_selo=False):
+        """`sem_selo`: L6 rejeita (TAMPERED) o ficheiro editado com o selo antigo; estes
+        testes exercitam a defesa seguinte (a hierarquia), logo o atacante apaga também
+        o selo e a cabeça (downgrade a LEGACY, limite documentado em NOTAS)."""
         import json as _j
         p = self.cfg.tasks_dir / f"{self.t.id}.json"
         d = _j.loads(p.read_text(encoding="utf-8"))
         fn(d)
+        if sem_selo:
+            d.pop("checkpoint", None)
+            (self.cfg.tasks_dir / f"{self.t.id}.head").unlink(missing_ok=True)
         p.write_text(_j.dumps(d, ensure_ascii=False), encoding="utf-8")
         return p
 
@@ -206,7 +212,7 @@ class TestEstadoCorrompido(unittest.TestCase):
         """Alguém escreve COMPLETED no ficheiro. A hierarquia não muda: os
         nós por verificar continuam por verificar, e é isso que §18 manda
         olhar, não `task.status`."""
-        self._adulterar(lambda d: d["task"].__setitem__("status", "COMPLETED"))
+        self._adulterar(lambda d: d["task"].__setitem__("status", "COMPLETED"), sem_selo=True)
         t = self.store.load(self.t.id)
         self.assertEqual(t.status.value, "COMPLETED")
         prog = H.goal_progress(t)
@@ -221,7 +227,7 @@ class TestEstadoCorrompido(unittest.TestCase):
         def falsificar(d):
             no = d["task"]["context"]["hierarchy"]["nodes"]["b"]
             no["verified"], no["status"], no["evidence"] = True, "DONE", []
-        self._adulterar(falsificar)
+        self._adulterar(falsificar, sem_selo=True)
         t = self.store.load(self.t.id)
         self.assertEqual(H.get(t, "b")["evidence"], [])
         H.close_parents(t)

@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from .checkpoint import CheckpointRejected
 from .config import AgentConfig
 from .contracts import StepStatus, Task, TaskState
 from .logging import EventLog
@@ -411,6 +412,9 @@ class JobManager:
                                       progress=lambda *a, **k: None) or task
             else:
                 task = self.tm.run(task, confirm=confirm, progress=lambda *a, **k: None)
+        except CheckpointRejected as e:     # L6: sem prova do estado não se escreve nada
+            log.emit("job.worker_failed", error=str(e)[:300], checkpoint=e.verdict)
+            return 1
         except Exception as e:  # noqa: BLE001 - worker nunca morre sem estado
             task.record_error("infrastructure", f"worker: {e}")
             task.status = TaskState.FAILED
