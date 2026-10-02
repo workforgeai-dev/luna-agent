@@ -89,6 +89,21 @@ def installed_models(config, timeout: float = 4.0) -> list[str]:
         return []
 
 
+def resident_models(config, timeout: float = 2.0) -> "dict | None":
+    """Modelos RESIDENTES no Ollama local agora (`/api/ps`) -> {nome: GiB}.
+    L4.2: um modelo residente não precisa de memória nova nem paga arranque a
+    frio, e o Ollama liberta residentes ociosos para carregar outro (medido
+    2026-10-02: experiments/l4_2_placement/eviction_2026-10-02.txt). None = sem
+    leitura (nunca inventa que nada está carregado)."""
+    base = config.llm_endpoint.split("/v1/")[0]
+    try:
+        d = _http(f"{base}/api/ps", timeout=timeout)
+        return {m.get("name", ""): float(m.get("size", 0) or 0) / 1024 ** 3
+                for m in d.get("models", [])}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def run_checks(config, fix: bool = False) -> list[Check]:
     """fix=True aplica as reparações seguras marcadas fix_fn abaixo (MCP,
     TASKS) — o mesmo --fix cobre as duas, não há um segundo flag por check."""

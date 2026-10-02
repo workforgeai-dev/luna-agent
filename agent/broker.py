@@ -173,16 +173,35 @@ def decide(route: Route, *, general: str, security: str, coding: str = "",
 # Model (I/O sempre no chamador, nunca aqui).
 # ---------------------------------------------------------------------------
 _STATUS_TIERS = ("PRIMARY", "SECONDARY", "SPECIALIST")
+# L4.2: versão da POLÍTICA de placement (muda quando os critérios mudam). A
+# fingerprint por decisão junta a esta versão a configuração e os atributos
+# estáticos do catálogo usados, para auditar "que regra escolheu isto".
+PLACEMENT_POLICY_VERSION = "L4.2-1"
+# dimensões do budget L4.1 que NÃO distinguem candidatos: o nº de passos,
+# chamadas LLM, replans e tool executions não depende do modelo, e o custo em
+# tokens por modelo não está medido (nunca inventado). Só elapsed_seconds tem
+# um custo por candidato medido (cold_ttft_s no catálogo).
+_NON_DISCRIMINATING_BUDGET = ("steps", "llm_calls", "tokens", "replans", "tool_executions")
 
 
 @dataclass
 class PlacementDecision:
-    model: str                    # modelo final (pode ter sido rebaixado por falta de headroom)
+    model: str                    # modelo final, o que o runtime APLICA ao slot do LLM (L4.2: ACTIVE)
     requirement_class: str        # LOW | MODERATE | HIGH (agent/resources.py::REQUIREMENT_CLASS)
-    fits: Optional[bool]          # None = UNKNOWN (sem leitura de recursos ou modelo fora do catálogo)
-    hard_blocked: bool            # True = falta memória conhecida e nenhum alternativo da mesma capability cabe
-    downgraded: bool              # True = modelo trocado por um mais leve da MESMA capability (soft preference)
+    fits: Optional[bool]          # memória do modelo final: None = UNKNOWN (sem leitura ou fora do catálogo)
+    hard_blocked: bool            # True = nenhum candidato válido (outcome UNAVAILABLE)
+    downgraded: bool              # True = modelo final != modelo do broker (mesma capability)
     reason: str = ""
+    mode: str = "ACTIVE"          # L4.2: a decisão é consumida pelo runtime (já não SHADOW)
+    outcome: str = "SELECTED"     # SELECTED | UNAVAILABLE
+    capability: str = ""          # capability do slot LLM (nunca a capability da rota)
+    broker_model: str = ""        # modelo que o broker/catálogo tinha escolhido
+    candidates: list = field(default_factory=list)   # ids avaliados, por ordem de preferência
+    rejected: list = field(default_factory=list)     # [{"id", "reason"}] (só ids e números)
+    signals: dict = field(default_factory=dict)      # sinais observados (sem prompts/respostas)
+    tie: dict = field(default_factory=dict)          # empate dentro do tier e como foi resolvido
+    policy_version: str = PLACEMENT_POLICY_VERSION
+    policy_fingerprint: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -201,48 +220,66 @@ def requirement_class_for(plan: Plan) -> str:
     return "LOW"
 
 
-def _lighter_alternative(models: list[dict], capability: str, *, exclude_id: str,
-                         max_memory_gb: float) -> Optional[dict]:
-    """Réplica LOCAL da ordem PRIMARY->SECONDARY->SPECIALIST de
-    ModelCatalog.for_capability() (que devolve só o MELHOR, nunca uma
-    lista) — precisamos de iterar candidatos até encontrar um que caiba,
-    nunca o primeiro cego. EXPERIMENTAL fica de fora por omissão, mesma
-    postura conservadora do catálogo ('nunca por acidente')."""
-    cap = capability.upper()
-    for tier in _STATUS_TIERS:
-        for m in models:
-            if m["id"] == exclude_id or m["status"] != tier:
-                continue
-            if cap not in [c.upper() for c in m["capabilities"]]:
-                continue
-            mem = m.get("memory_gb")
-            if mem is not None and mem <= max_memory_gb:
-                return m
-    return None
+def _placement_norm(name: str) -> str:
+    return name[:-len(":latest")] if name.endswith(":latest") else name
+
+
+def _placement_fingerprint(*, capability: str, broker_model: str, explicit: bool,
+                           reserve_gb: float, required_ctx: Optional[int],
+                           entries: list[dict]) -> str:
+    """Identifica a REGRA (versão + configuração + atributos estáticos do
+    catálogo), nunca o estado observado: mesma fingerprint + mesmos sinais =
+    mesma decisão."""
+    import hashlib
+    import json
+    static = [{k: m.get(k) for k in ("id", "status", "capabilities", "memory_gb",
+                                     "context_tokens", "cold_ttft_s")} for m in entries]
+    blob = json.dumps({"v": PLACEMENT_POLICY_VERSION, "cap": capability, "broker": broker_model,
+                       "explicit": explicit, "reserve_gb": reserve_gb,
+                       "required_ctx": required_ctx, "entries": static},
+                      sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
 def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
-                             model_explicit: bool = False) -> PlacementDecision:
-    """Extensão PURA sobre um Plan já decidido — recebe o WorldSnapshot já
-    observado pelo chamador (nunca observa de novo aqui: um único ponto de
-    leitura por decisão, o mesmo TTL de agent/world.py::snapshot()).
+                             model_explicit: bool = False, capability: Optional[str] = None,
+                             installed: Optional[list[str]] = None,
+                             resident: Optional[dict] = None,
+                             budget_remaining: Optional[dict] = None,
+                             required_ctx: Optional[int] = None) -> PlacementDecision:
+    """L4.2 ACTIVE: escolhe o modelo do slot LLM da task entre candidatos REAIS
+    da MESMA capability, por restrições factuais. Função PURA: todo o I/O
+    (WorldSnapshot, /api/tags, /api/ps, budget) é feito pelo chamador e passa
+    aqui como dados; sem LLM, sem memória/RAG/preferências/histórico (nenhum
+    é fonte factual de capacidade; ver test_m21_security Test03).
 
-    HARD CONSTRAINT: memória mínima conhecida insuficiente para o modelo
-    escolhido. Só troca entre modelos da MESMA capability (plan.capabilities)
-    — nunca muda de capability, nunca escolhe outro placement, nunca usa
-    headroom como razão para ignorar uma capability em falta (o inverso
-    disso nunca acontece aqui: esta função não decide capability).
+    Placement NÃO é autoridade de segurança: escolhe só entre modelos de chat
+    da mesma capability. Nunca vê nem altera a política de ações, o scope L3,
+    human_only, risk, ferramentas ou limites de budget.
 
-    model_explicit=True (operador pinou o modelo via --model/ENV, ver
-    agent/catalog.py::model_overrides_from_catalog()): NUNCA troca
-    silenciosamente — hard_blocked=True com o modelo original intacto; o
-    chamador decide (falhar claramente ou avançar com aviso), nunca move
-    trabalho para um modelo diferente do que o operador pediu.
+    Candidatos: o modelo do broker primeiro (escolha do catálogo/operador),
+    depois as entradas PRIMARY > SECONDARY > SPECIALIST da capability
+    (EXPERIMENTAL/RETIRED nunca). Dentro do mesmo tier: residente primeiro,
+    depois menor cold_ttft_s medido (medido antes de desconhecido), depois a
+    ordem do catálogo. Ganha o PRIMEIRO candidato que passa todos os filtros:
+      not_installed       instalado no Ollama (só quando a lista é conhecida)
+      context_insufficient context_tokens < num_ctx pedido (só se ambos conhecidos)
+      insufficient_memory memory_gb > MemAvailable + residentes recuperáveis
+                          - reserva (residente = 0 GB novos; sem leitura = não avalia)
+      elapsed_budget_insufficient  não residente e cold_ttft_s > elapsed restante
+                          (só com residência conhecida e limite declarado)
+      pinned_by_operator  operador pinou o slot: nenhum outro candidato
+    Assim, com budget folgado ganha o candidato de tier mais alto (mais capaz)
+    e com budget curto cai para o que cabe no tempo restante, sem nunca mexer
+    no budget.
 
-    Sem leitura fiável de recursos (snapshot sem MachineState.resources,
-    resources.available=False, ou modelo fora do catálogo): fits=None
-    (UNKNOWN) — decisão original do broker mantida intacta, NUNCA tratado
-    como "cabe" nem "não cabe" (nunca inventar escassez nem abundância)."""
+    Nenhum válido: outcome UNAVAILABLE, hard_blocked=True e o modelo do broker
+    é mantido (fallback determinístico de sempre). A falha não é escondida: o
+    evento fica registado e a execução falha visivelmente se o modelo não
+    servir (M19/complete_resilient). Fallback completo é L4.4.
+
+    Modelo do broker fora do catálogo: atributos desconhecidos, nunca
+    inventados; mantido com fits=None (UNKNOWN), sem alternativas."""
     from .catalog import ModelCatalog
     req_class = requirement_class_for(plan)
     reserve_gb = float(getattr(config, "resource_headroom_reserve_gb", 4.0)) if config is not None else 4.0
@@ -252,42 +289,122 @@ def resource_aware_placement(plan: Plan, snap, *, catalog=None, config=None,
     available_gb = getattr(resources, "memory_available_gb", None) if resources is not None else None
 
     cat = catalog or ModelCatalog()
-    entry = next((m for m in cat.models if m["id"] == plan.model), None)
-    needed_gb = entry.get("memory_gb") if entry else None
+    broker_model = plan.model
+    entry = next((m for m in cat.models if m["id"] == broker_model), None)
+    if capability is None:
+        declared = [c.upper() for c in entry["capabilities"]] if entry else []
+        capability = next((c.upper() for c in plan.capabilities if c.upper() in declared),
+                          declared[0] if declared else
+                          (plan.capabilities[0].upper() if plan.capabilities else "GENERAL"))
+    cap = capability.upper()
 
-    if available_gb is None or needed_gb is None:
+    have = {_placement_norm(n) for n in installed} if installed else None
+    res = {_placement_norm(n): float(g) for n, g in resident.items()} if resident is not None else None
+    remaining_elapsed = (budget_remaining or {}).get("elapsed_seconds")
+    signals = {
+        "memory_available_gb": None if available_gb is None else round(float(available_gb), 2),
+        "reserve_gb": reserve_gb,
+        "installed_known": have is not None,
+        "resident_known": res is not None,
+        "resident": sorted(res) if res is not None else None,
+        "reclaimable_gb": round(sum(res.values()), 2) if res else 0.0,
+        "required_ctx": required_ctx,
+        "model_explicit": bool(model_explicit),
+        "budget": {"elapsed_seconds_remaining": remaining_elapsed,
+                   "non_discriminating": [d for d in _NON_DISCRIMINATING_BUDGET
+                                          if d in (budget_remaining or {})]},
+    }
+
+    def _done(model, *, fits, outcome, reason, candidates, rejected, tie=None, entries=()):
         return PlacementDecision(
-            model=plan.model, requirement_class=req_class, fits=None,
-            hard_blocked=False, downgraded=False,
-            reason="sem leitura fiável de recursos ou modelo fora do catálogo — UNKNOWN, decisão original mantida")
+            model=model, requirement_class=req_class, fits=fits,
+            hard_blocked=(outcome == "UNAVAILABLE"), downgraded=(model != broker_model),
+            reason=reason, outcome=outcome, capability=cap, broker_model=broker_model,
+            candidates=candidates, rejected=rejected, signals=signals, tie=tie or {},
+            policy_fingerprint=_placement_fingerprint(
+                capability=cap, broker_model=broker_model, explicit=bool(model_explicit),
+                reserve_gb=reserve_gb, required_ctx=required_ctx, entries=list(entries)))
 
-    fits = (available_gb - reserve_gb) >= needed_gb
-    if fits:
-        return PlacementDecision(
-            model=plan.model, requirement_class=req_class, fits=True,
-            hard_blocked=False, downgraded=False,
-            reason=f"headroom suficiente ({available_gb:.1f}GB - {reserve_gb:.1f}GB reserva >= {needed_gb}GB)")
+    if entry is None:
+        return _done(broker_model, fits=None, outcome="SELECTED", candidates=[broker_model],
+                     rejected=[],
+                     reason="modelo do broker fora do catálogo: atributos desconhecidos, "
+                            "UNKNOWN, decisão original mantida")
 
-    if model_explicit:
-        return PlacementDecision(
-            model=plan.model, requirement_class=req_class, fits=False,
-            hard_blocked=True, downgraded=False,
-            reason=f"modelo pinado explicitamente ({plan.model}) não cabe no headroom actual — nunca trocado silenciosamente")
+    # candidatos: broker primeiro; depois a capability por tier com desempate factual
+    def _rank(m):
+        rid = _placement_norm(m["id"])
+        resident_first = 0 if (res is not None and rid in res) else 1
+        ttft = m.get("cold_ttft_s")
+        return (resident_first, 0 if ttft is not None else 1, ttft or 0.0)
 
-    max_gb = available_gb - reserve_gb
-    for cap in plan.capabilities:
-        alt = _lighter_alternative(cat.models, cap, exclude_id=plan.model, max_memory_gb=max_gb)
-        if alt is not None:
-            return PlacementDecision(
-                model=alt["id"], requirement_class=req_class, fits=True,
-                hard_blocked=False, downgraded=True,
-                reason=(f"{plan.model} não cabia ({needed_gb}GB > headroom disponível) — "
-                       f"rebaixado para {alt['id']} ({alt['memory_gb']}GB) na mesma capability {cap}"))
+    pool = []
+    for tier in _STATUS_TIERS:
+        tier_models = [m for m in cat.models if m["status"] == tier and m["id"] != broker_model
+                       and cap in [c.upper() for c in m["capabilities"]]]
+        pool.extend(sorted(tier_models, key=_rank))     # sort estável: ordem do catálogo no empate
+    ordered = [entry] + pool
 
-    return PlacementDecision(
-        model=plan.model, requirement_class=req_class, fits=False,
-        hard_blocked=True, downgraded=False,
-        reason=f"{plan.model} não cabe no headroom actual ({needed_gb}GB necessários) e nenhum alternativo da mesma capability cabe")
+    def _memory_fits(m) -> Optional[bool]:
+        mem = m.get("memory_gb")
+        if available_gb is None or mem is None:
+            return None
+        rid = _placement_norm(m["id"])
+        if res is not None and rid in res:
+            return True                                  # já residente: 0 GB novos
+        reclaim = sum(res.values()) if res else 0.0      # o Ollama liberta residentes ociosos
+        return (available_gb + reclaim - reserve_gb) >= mem
+
+    def _reject_reason(m) -> Optional[str]:
+        rid = _placement_norm(m["id"])
+        if model_explicit and m is not entry:
+            return "pinned_by_operator"
+        if have is not None and rid not in have:
+            return "not_installed"
+        ctx = m.get("context_tokens")
+        if required_ctx is not None and ctx is not None and ctx < required_ctx:
+            return f"context_insufficient ({ctx} < {required_ctx})"
+        if _memory_fits(m) is False:
+            return f"insufficient_memory ({m.get('memory_gb')}GB)"
+        if m is not entry and available_gb is not None and m.get("memory_gb") is None:
+            return "memory_unknown"                      # alternativa nunca escolhida às cegas
+        ttft = m.get("cold_ttft_s")
+        if (remaining_elapsed is not None and res is not None and rid not in res
+                and ttft is not None and remaining_elapsed < ttft):
+            return f"elapsed_budget_insufficient (cold {ttft}s > {remaining_elapsed:.1f}s restantes)"
+        return None
+
+    candidates, rejected, valid = [], [], []
+    for m in ordered:
+        candidates.append(m["id"])
+        why = _reject_reason(m)
+        if why is None:
+            valid.append(m)
+        else:
+            rejected.append({"id": m["id"], "reason": why})
+
+    if not valid:
+        return _done(broker_model, fits=_memory_fits(entry), outcome="UNAVAILABLE",
+                     candidates=candidates, rejected=rejected, entries=ordered,
+                     reason=(f"nenhum candidato {cap} válido "
+                             f"({'; '.join(r['id'] + ': ' + r['reason'] for r in rejected)}) "
+                             f"— {broker_model} mantido, falha visível na execução"))
+
+    chosen = valid[0]
+    tie = {}
+    if chosen is not entry:
+        same_tier = [m["id"] for m in valid if m["status"] == chosen["status"] and m is not entry]
+        if len(same_tier) > 1:
+            tie = {"tier": chosen["status"], "between": same_tier,
+                   "broken_by": "resident > cold_ttft_s medido > ordem do catálogo"}
+    if chosen is entry:
+        reason = f"{broker_model} (escolha do broker) válido para {cap}"
+    else:
+        reason = (f"{broker_model} rejeitado ({rejected[0]['reason']}) — "
+                  f"{chosen['id']} ({chosen['status']}) é o primeiro {cap} válido")
+    return _done(chosen["id"], fits=_memory_fits(chosen), outcome="SELECTED",
+                 candidates=candidates, rejected=rejected, tie=tie, entries=ordered,
+                 reason=reason)
 
 
 def migration_gate(task, *, destination: str = "") -> dict:

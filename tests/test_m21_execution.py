@@ -50,16 +50,18 @@ class TestResourceAwareRuntimeIntegration(unittest.TestCase):
         world_mod.reset_cache()
         self.addCleanup(world_mod.reset_cache)
 
-    def test_fast_trivial_task_skips_resource_aware_placement(self):
-        """Brief M21: 'never add seconds of overhead to trivial tasks' — uma
-        pergunta simples (FAST/LOW) nunca paga o custo de computar/registar
-        uma decisão de placement (o World Model já é observado hoje por
-        establish_goal()/capability_providers(), pré-existente à M21; o
-        ponto novo desta missão é nunca ADICIONAR trabalho de placement a
-        isso quando a task é trivial)."""
+    def test_fast_trivial_task_never_observes_world_for_placement(self):
+        """Brief M21: 'never add seconds of overhead to trivial tasks'. L4.2:
+        o placement passa a ser ACTIVE em todas as tasks, mas uma pergunta
+        simples (FAST/LOW) continua sem pagar o sweep do World Model para o
+        placement: a memória fica UNKNOWN e nunca rejeita candidatos."""
         with tempfile.TemporaryDirectory() as td:
             done = _run("qual é a capital de Portugal?", td=td)
-        self.assertNotIn("resource_placement", done.context)
+        dec = done.context["resource_placement"]
+        self.assertEqual(dec["mode"], "ACTIVE")
+        self.assertEqual(dec["requirement_class"], "LOW")
+        self.assertIsNone(dec["signals"]["memory_available_gb"])
+        self.assertIsNone(dec["fits"])
 
     def test_deep_task_observes_world_model_and_records_decision(self):
         with tempfile.TemporaryDirectory() as td:
@@ -80,16 +82,17 @@ class TestResourceAwareRuntimeIntegration(unittest.TestCase):
         dec = done.context["resource_placement"]
         self.assertFalse(dec["fits"])
 
-    def test_resource_decision_never_silently_swaps_executing_model(self):
-        """Decisão de design desta missão (achado ao ligar ao runtime real):
-        a troca automática do modelo em execução por leitura de memória ao
-        vivo introduziria não-determinismo numa pipeline hoje inteiramente
-        determinista — resource_aware_placement() continua a poder ser
-        chamada directamente para calcular a troca (ver test_broker.py),
-        mas o runtime só REGISTA a decisão, nunca aplica silenciosamente."""
+    def test_no_valid_candidate_is_explicit_unavailable_never_invented_swap(self):
+        """L4.2 ACTIVE (substitui o antigo 'never silently swaps' da M21, que
+        era a semântica SHADOW): com 1GB nenhum modelo SECURITY cabe, por isso
+        o resultado é UNAVAILABLE explícito (evento + contexto) e o modelo do
+        broker fica, sem troca inventada nem mudança de capability."""
         with tempfile.TemporaryDirectory() as td:
             done = _run("audita este projecto em segurança e corrige o sqli",
                        td=td, low_headroom=True)
+        dec = done.context["resource_placement"]
+        self.assertEqual(dec["outcome"], "UNAVAILABLE")
+        self.assertTrue(dec["hard_blocked"])
         self.assertEqual(done.model, "cy4k:latest")
         self.assertEqual(done.context["exec_plan"]["model"], "cy4k:latest")
 

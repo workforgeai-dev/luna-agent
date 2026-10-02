@@ -1,6 +1,6 @@
 {
- "version": 4,
- "updated": "2026-09-28",
+ "version": 5,
+ "updated": "2026-10-02",
  "notes": [
   "Fonte \u00fanica do broker para sele\u00e7\u00e3o por capability (agent/catalog.py).",
   "Env/AgentConfig expl\u00edcitos t\u00eam SEMPRE preced\u00eancia sobre este cat\u00e1logo.",
@@ -43,7 +43,9 @@
    ],
    "use": "modelo geral da plataforma: reasoning, coding, data, docs, ops",
    "status": "PRIMARY",
-   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 12.1,
+   "context_tokens": 262144
   },
   {
    "id": "cy4k:latest",
@@ -62,7 +64,9 @@
    ],
    "use": "seguran\u00e7a: triagem, an\u00e1lise de log/payload. Arranque a frio caro (15s) \u2014 manter quente em sess\u00f5es de seguran\u00e7a",
    "status": "PRIMARY",
-   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 10.8,
+   "context_tokens": 262144
   },
   {
    "id": "qwen3-vl:8b",
@@ -397,7 +401,9 @@
    ],
    "use": "alternativa de coding; N\u00c3O promovido: o geral passou os mesmos testes ao mesmo custo e serve tamb\u00e9m planner (um modelo quente em vez de dois)",
    "status": "SECONDARY",
-   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 9.8,
+   "context_tokens": 262144
   },
   {
    "id": "qwen3:4b",
@@ -415,7 +421,9 @@
    ],
    "use": "fallback leve para m\u00e1quina carregada ou chat trivial",
    "status": "SECONDARY",
-   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434)"
+   "source": "BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 2.7,
+   "context_tokens": 262144
   },
   {
    "id": "espeak-ng",
@@ -535,7 +543,9 @@
    ],
    "use": "candidato forte a co-primary/triagem r\u00e1pida: especialista Cisco em CTI (benchmarks publicados CTI-MCQA/CTI-RCM), Apache-2.0, GGUF oficial do publisher (fdtn-ai). Mantido SECONDARY at\u00e9 valida\u00e7\u00e3o em mais casos antes de substituir cy4k como PRIMARY",
    "status": "SECONDARY",
-   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u2014 Model Refresh 2026"
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u2014 Model Refresh 2026 \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 5.7,
+   "context_tokens": 131072
   },
   {
    "id": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
@@ -553,7 +563,9 @@
    ],
    "use": "especialista para casos que beneficiem de rasto de racioc\u00ednio expl\u00edcito; para triagem r\u00e1pida preferir a variante Instruct",
    "status": "SPECIALIST",
-   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u2014 Model Refresh 2026"
+   "source": "BENCH 2026-09-19 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) \u2014 Model Refresh 2026 \u00b7 fonte cold_ttft_s/context_tokens: experiments/l4_2_placement/cold_ttft_2026-10-02.txt (L4.2, Ollama /api/show + TTFT 1 token num_ctx 8192 sem resid\u00eancia)",
+   "cold_ttft_s": 5.9,
+   "context_tokens": 131072
   },
   {
    "id": "hf.co/bartowski/WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-GGUF",

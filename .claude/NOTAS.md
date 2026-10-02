@@ -2260,3 +2260,41 @@ INVARIANTES:
   E2E no runtime real: esgotamento->INCOMPLETE, nenhuma ação nova depois, resume
   sem reset, novo ato humano alarga preservando consumo, adulteração não executa).
   Compat: M29/M36/M37/L1/L2/L3 preservados; suite completa sem regressões.
+
+## L4.2 — Active Resource-Aware Placement (2026-10-02) — FECHADO
+
+- `broker.resource_aware_placement()` passou de SHADOW a ACTIVE (`PLACEMENT_POLICY_VERSION
+  = "L4.2-1"`). Escolhe o modelo REAL do slot LLM da task (planning/security/coding) entre
+  candidatos do catálogo da MESMA capability do slot (`catalog._SLOT_CAP`), nunca da rota.
+  Ordem: modelo do broker, depois PRIMARY>SECONDARY>SPECIALIST; dentro do tier: residente >
+  `cold_ttft_s` medido menor > ordem do catálogo (empate registado em `tie`).
+- Rejeições por ordem: `pinned_by_operator` (AI_MODEL_*/config explícito, os 3 slots) ·
+  `not_installed` · `context_insufficient` (AI_NUM_CTX vs `context_tokens`) ·
+  `insufficient_memory` (MemAvailable + residentes − reserva; residente custa 0 GB) ·
+  `memory_unknown` (alternativa sem memory_gb nunca escolhida às cegas) ·
+  `elapsed_budget_insufficient` (só com budget elapsed declarado E residência conhecida E
+  ttft medido). Sem válido: `UNAVAILABLE`, mantém o modelo do broker (falha visível, nunca
+  troca inventada). Desconhecido nunca vira restrição.
+- Runtime (`run()`): aplica via `llm.set_model_overrides` DEPOIS de scope (L3) e budget
+  (L4.1) carregados; só lê `BudgetTracker.live()`. Grava `task.context["resource_placement"]`
+  + `resource.placement_decided` (candidatos, rejeitados+razão, sinais, fingerprint; nunca
+  prompt/plan.reason). Resume reavalia do estado AGORA (`previous_model`), sem renovar
+  budget. Team herda pelo mesmo `rt.llm` (zero placement próprio).
+- Placement NÃO é autoridade: não vê Policy/scope/human_only/risk/tools/limites. Provado em
+  testes de runtime e no E2E D2 com sinais reais.
+- Invariante M21 mantido: tasks LOW não observam o World Model (memória UNKNOWN). `/api/ps`
+  (~0.3 ms, localhost) lê-se sempre que o Ollama responde. Função pura ~55 µs p50. Zero
+  chamadas LLM extra.
+- Defeitos do shadow corrigidos (divergências testadas): recomendava não instalado
+  (gpt-oss:20b); cruzava capability via rota; ignorava residentes recuperáveis. Equivalência
+  shadow/active provada em >500 casos do domínio legado (cópia congelada no teste).
+- Evidência: catálogo v5 com `cold_ttft_s`/`context_tokens` medidos
+  (experiments/l4_2_placement/cold_ttft_2026-10-02.txt); eviction do Ollama medida
+  (eviction_2026-10-02.txt); E2E A-D real (e2e_2026-10-02.json) + D2
+  (authority_d2_2026-10-02.json).
+- Limitações conhecidas: `memory_gb` do catálogo é conservador (cy4k residente 19.8 GiB a
+  num_ctx 8192 vs 29 no catálogo); contexto não discrimina hoje (todos ≥131072 > 8192);
+  `--deep` do CLI não chega ao `decide()` do runtime (pré-existente, fora de âmbito);
+  crítica/síntese da team usam sempre o slot planning; cadeia de fallback de
+  `complete_resilient` pode usar modelo rejeitado por memória (dívida L4.4).
+- Testes: tests/test_l4_2_placement.py (27). Suite: 4279 passed / 25 skipped / 740 subtests.

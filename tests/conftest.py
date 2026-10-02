@@ -10,5 +10,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _no_real_installed_models():
-    with mock.patch("agent.catalog.installed_for_routing", return_value=[]):
+    # L4.2: residentes no Ollama (/api/ps) idem — None = desconhecido.
+    with mock.patch("agent.catalog.installed_for_routing", return_value=[]), \
+         mock.patch("agent.catalog.resident_for_placement", return_value=None):
         yield

@@ -1,0 +1,14 @@
+qwen3.6:35b-a3b {'cold_ttft_s': 12.1, 'warm_ttft_s': 0.05}
+qwen3:4b {'cold_ttft_s': 2.7, 'warm_ttft_s': 0.02}
+cy4k:latest {'cold_ttft_s': 10.8, 'warm_ttft_s': 0.33}
+hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest {'cold_ttft_s': 5.7, 'warm_ttft_s': 0.04}
+hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest {'cold_ttft_s': 5.9, 'warm_ttft_s': 0.05}
+qwen3-coder:30b {'cold_ttft_s': 9.8, 'warm_ttft_s': 0.02}
+{"qwen3.6:35b-a3b": {"cold_ttft_s": 12.1, "warm_ttft_s": 0.05}, "qwen3:4b": {"cold_ttft_s": 2.7, "warm_ttft_s": 0.02}, "cy4k:latest": {"cold_ttft_s": 10.8, "warm_ttft_s": 0.33}, "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest": {"cold_ttft_s": 5.7, "warm_ttft_s": 0.04}, "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest": {"cold_ttft_s": 5.9, "warm_ttft_s": 0.05}, "qwen3-coder:30b": {"cold_ttft_s": 9.8, "warm_ttft_s": 0.02}}
+# context_length (Ollama /api/show model_info *.context_length), 2026-10-02
+qwen3.6:35b-a3b [262144]
+qwen3:4b [262144]
+cy4k:latest [262144]
+hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest [131072]
+hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest [131072]
+qwen3-coder:30b [262144]

@@ -146,6 +146,13 @@ def installed_for_routing(config) -> list[str]:
     return installed_models(config, timeout=2)
 
 
+def resident_for_placement(config) -> Optional[dict]:
+    """Modelos residentes no Ollama ({nome: GiB}) para o placement L4.2; None
+    se o Ollama não responder (= desconhecido, nunca 'nada carregado')."""
+    from .doctor import resident_models
+    return resident_models(config, timeout=2)
+
+
 def model_overrides_from_catalog(config, installed: Optional[list[str]] = None) -> dict[str, str]:
     """Modelos do catálogo que podem sobrepor os defaults do AgentConfig.
     ENV/Config explícitos têm SEMPRE precedência (o catálogo é default, não ordem).
