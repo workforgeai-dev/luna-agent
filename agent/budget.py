@@ -346,7 +346,10 @@ class BudgetTracker:
 
     def _run_llm(self, llm) -> tuple:
         tel = llm.telemetry_summary() if llm is not None else {}
-        return int(tel.get("calls", 0) or 0), int(tel.get("total_tokens", 0) or 0)
+        # L4.5: uma chamada ADMITIDA (LLM.complete_resilient) já conta, mesmo
+        # ainda em voo ou sem registo de telemetria
+        calls = max(int(tel.get("calls", 0) or 0), int(getattr(llm, "_admitted", 0) or 0))
+        return calls, int(tel.get("total_tokens", 0) or 0)
 
     def live(self, task, llm, now: Optional[float] = None) -> dict:
         """Consumo cumulativo atual nas 6 dimensões. `tokens` é UNAVAILABLE se o
@@ -380,17 +383,18 @@ class BudgetTracker:
                 return dim
         return None
 
-    def fold(self, task, llm, now: Optional[float] = None) -> TaskBudget:
+    def fold(self, task, llm, now: Optional[float] = None, pending: int = 0) -> TaskBudget:
         """Dobra o consumo real no ledger assinado e persiste em
         task.context['budget']. A vista `consumed` (todas as 6 dimensões,
         incl. derivadas) é informativa para observabilidade/telemetria — NÃO é
-        assinada e é sempre re-derivada no load, nunca é fonte de autoridade."""
+        assinada e é sempre re-derivada no load, nunca é fonte de autoridade.
+        L4.5: `pending` = chamadas já admitidas e ainda não contadas pelo LLM."""
         rc, rt = self._run_llm(llm)
         measured = self._base_tokens_measured or rt > 0
         self.budget = self.budget.folded(
             self._key,
             consumed_elapsed=self._live_elapsed(now),
-            consumed_llm_calls=self._base_llm_calls + rc,
+            consumed_llm_calls=self._base_llm_calls + rc + pending,
             consumed_tokens=self._base_tokens + rt,
             tokens_measured=measured)
         if isinstance(task.context, dict):

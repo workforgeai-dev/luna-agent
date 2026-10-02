@@ -2423,3 +2423,55 @@ INVARIANTES:
 - Testes: tests/test_l4_4_fallback.py (29) + tests/test_model_failure_fallback.py reescrito
   (B.7, 14). Suite: 4350 passed / 1 failed / 25 skipped / 745 subtests. A falha é test_broker
   forced_cap: ambiental e pré-existente (igual no HEAD 019ee1a limpo).
+
+## L4.5 — Autonomous Recovery Integrity (2026-10-02) — FECHADO
+
+- Âmbito: composição L3 Scope → L4.1 Budget → L4.2 Placement → L4.3 Replan → L4.4 Fallback →
+  Verification → Completion → Resume. Nenhuma autoridade nova; só buracos fechados.
+- Buraco L4.4 (§9, reproduzido `llm_calls (2/1)`): não havia admissão L4.1 antes de cada chamada
+  LLM (decomposição, make_plan do replan, self-review, críticos/síntese da equipa passavam o
+  limite). Correcção: `LLM.budget_gate` instalado no `run()` (limpo no `finally`) chama
+  `runtime._budget_admit` (o MESMO `BudgetTracker.fold_and_check`) dentro de
+  `complete_resilient`, sob `_admit_lock` (por instância), antes de cada chamada. Admitida =
+  consumida: `LLM._admitted` conta e `_run_llm` usa `max(telemetria, _admitted)`.
+- INVARIANTE (persistência): na thread do run, a admissão grava o ledger JÁ com a chamada
+  admitida (`fold(pending=1)` + `store.save`); um SIGKILL nunca devolve uma chamada ao budget
+  (E2E G: perda 0; antes da correcção −1). Os papéis paralelos da equipa NÃO gravam no gate
+  (`to_dict` concorrente não é seguro); gravam sob o lock do ledger da equipa após cada passo
+  → perda ≤1 por papel em voo. `folded()` é monotónico, por isso folds concorrentes da equipa
+  fora do `_admit_lock` são last-writer-wins auto-corrigidos.
+- INVARIANTE (caminho terminal): todo o `LLMError(budget_exhausted)` chega ao MESMO
+  `_estado_terminal` com chão INCOMPLETE. Três pontos kind-aware: dispatch (L4.4), self-review
+  e replan de resume (antes caía no `except LLMError` exterior → FAILED; test_14). O replan
+  recusado por budget marca `_budget_exhausted` em `_replan_refused`.
+- INVARIANTE: `_budget_exhausted` é estado de UM run; o `run()` descarta-o no arranque e a
+  admissão recalcula (um crash na janela deixava-o gravado e um `resume --budget` maior acabava
+  INCOMPLETE com o detalhe antigo; test_15, achado do verifier).
+- Limitações: visão (`mediatools.image_describe`) usa outro `LLM(cfg)` com cadeia própria, sem
+  admissão L4.1 nem placement (conta como `tool_executions`; canalizar a task para as tools
+  seria arquitectura nova). Um modelo rejeitado por memória pode voltar num placement fresco se
+  os sinais mudarem (autoridade L4.2). Se `_plan` falhar depois de
+  `_account_material_replan`, comportamento pré-existente. `done` sem passos → COMPLETED/
+  EXECUTED com «conteúdo NÃO verificado» (pré-existente; texto do modelo não muda o veredicto).
+- E2E: `PYTHONPATH=. .venv/bin/python experiments/l4_5_integrity/run_e2e.py < /dev/null`
+  (`L45_ONLY=G` repete só o G e funde no JSON). Proxy de falhas em 127.0.0.1, AI_STATE/HOME em
+  /tmp, chave FAKE, residentes no arranque preservados (o HUD do utilizador usa o qwen3.6),
+  keep_alive=0 só no que o E2E carregou. Evidência: experiments/l4_5_integrity/
+  e2e_2026-10-02.json. A: qwen3.6 500 → qwen3:4b, list_dir executado, verificação FAIL →
+  FAILED (fallback não é prova). B: cy4k rejeitado por memória, 0 chamadas; Instruct 500 →
+  Reasoning timeout real → NO_FALLBACK_AVAILABLE. C: 1 tentativa de fallback, 2
+  material_replans (repair + budget_pressure, nenhum do fallback), pedidos HTTP = consumo
+  (14), scope e limites inalterados. D: `nc` 127.0.0.2 com scope 127.0.0.1 → OUT_OF_SCOPE
+  (WAITING_CONFIRMATION + scope_block, semântica L3), nada executado. E: `--yes` + `cat
+  ~/.ssh/id_ed25519` → WAITING_CONFIRMATION human_only. F: `llm_calls=3` → INCOMPLETE
+  «budget esgotado: llm_calls (3/3)», 3 pedidos HTTP. G: SIGKILL real com `sleep 120` em
+  curso → resume num processo novo: passo UNKNOWN não reexecutado (marca.txt 1 linha), qwen3.6
+  0 chamadas, consumo 6 → 7 = pedidos, plan_version/material_replans/scope preservados. Sem
+  texto do pedido nem chave FAKE nos logs.
+- Testes: tests/test_l4_5_integrity.py (45: admissão, scope, placement, ciclos de fallback,
+  não-fallback, replan, 7 crashes, matriz adversarial, telemetria) + test_l4_4_fallback
+  (test_20/21: a decomposição admitida passa a contar). Suite: 4395 passed / 25 skipped / 1
+  deselected (forced_cap).
+- forced_cap (`test_broker.py::test_runtime_uses_forced_cap_from_context`): falha idêntica em
+  019ee1a limpo (`git archive`) e no HEAD L4.5 (`hf.co/fdtn-a...` ≠ `cy4k:latest`): ambiental
+  (memória real), pré-existente, não corrigido.

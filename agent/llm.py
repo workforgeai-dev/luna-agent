@@ -15,6 +15,7 @@ import re as _re
 
 import json
 import os
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -50,8 +51,17 @@ _TASK_CAPABILITY = {
 
 
 class LLM:
+    # L4.5: admissão do budget L4.1 antes de CADA chamada (instalada pelo
+    # runtime; None = sem budget). Uma chamada admitida conta já como
+    # consumida: `_admitted` sob o lock fecha a corrida entre papéis paralelos
+    # da equipa (check-then-call).
+    budget_gate = None
+    _admit_lock = threading.Lock()
+    _admitted = 0
+
     def __init__(self, config: AgentConfig):
         self.config = config
+        self._admit_lock = threading.Lock()   # L4.5: por instância, nunca entre tasks
         self._overrides: dict[str, str] = {}
         # Telemetria por task (achado da auditoria §21.5). A instância do LLM é
         # partilhada entre `run()`s; o runtime chama reset_telemetry() no início
@@ -72,6 +82,7 @@ class LLM:
     def reset_telemetry(self) -> None:
         self._telemetry = []
         self._fallbacks = []
+        self._admitted = 0
 
     def _record(self, task: str, model: str, t0: float, *, ok: bool,
                 usage: Optional[dict]) -> None:
@@ -262,6 +273,10 @@ class LLM:
                 model = gate(task, model, None)
                 self._overrides[task] = model
             while True:
+                with self._admit_lock:
+                    if self.budget_gate is not None:
+                        self.budget_gate(task)    # levanta LLMError(budget_exhausted)
+                    self._admitted += 1
                 try:
                     out = self.complete(messages, task=task, **kw)
                 except LLMError as e:

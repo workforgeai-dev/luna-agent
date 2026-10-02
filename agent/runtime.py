@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 import traceback
 from contextlib import ExitStack
@@ -187,6 +188,10 @@ class AgentRuntime:
             self._budget = _budget_load.budget
             self._budget_tracker = _budget_mod.BudgetTracker(self._budget, self.config)
             log.emit("budget.active", **self._budget.audit_fields())
+        # L4.5: `_budget_exhausted` é estado de UM run (um crash pode deixá-lo
+        # persistido). Nunca se confia nele entre runs: a admissão recalcula e
+        # volta a esgotar se o consumo cumulativo o justificar
+        task.context.pop("_budget_exhausted", None)
         manager = None
         try:
             # modelo por capability (broker): fio no slot `model` da task p/
@@ -239,6 +244,10 @@ class AgentRuntime:
             self.llm.fallback_gate = (lambda slot, model, err:
                                       self._fallback_gate(task, log, slot, model, err))
             self.llm.fallback_failed = lambda model: self._failed_earlier(task, model)
+            # L4.5: admissão L4.1 antes de cada chamada LLM da task
+            _run_thread = threading.get_ident()
+            self.llm.budget_gate = lambda slot: self._budget_admit(
+                task, log, slot, persist=threading.get_ident() == _run_thread)
             self._resource_place(task, log, _plan)
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
@@ -420,15 +429,24 @@ class AgentRuntime:
                     if stale_reasons else "run() invocado com decisão de planeamento pré-existente"
                 # L4.3: só estado obsoleto OBSERVADO (revalidate_before_resume) é
                 # divergência; um restart sem evidência não revê o plano nem chama o LLM
-                self._replan(task, log, trigger="resume", reason=reason,
-                             divergence="state_stale" if stale_reasons else "",
-                             observation={"stale_reasons": len(stale_reasons)} if stale_reasons else None)
+                try:
+                    self._replan(task, log, trigger="resume", reason=reason,
+                                 divergence="state_stale" if stale_reasons else "",
+                                 observation={"stale_reasons": len(stale_reasons)} if stale_reasons else None)
+                except LLMError as e:
+                    # L4.5: o budget pode esgotar no plano do resume (o pré-check do
+                    # replan passou, a admissão de uma chamada seguinte não). Mesmo
+                    # caminho terminal abaixo: não executa, chão INCOMPLETE, nunca FAILED
+                    if e.kind != "budget_exhausted":
+                        raise
             self.store.save(task)
             # missão M8: team_mode delega a UM Coordinator (agent/team.py) que
             # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
             # o caminho single-agent abaixo (else) fica byte-a-byte inalterado,
             # sem risco de regressão para quem nunca activa team_mode.
             try:
+                if task.context.get("_budget_exhausted"):
+                    raise LLMError("budget esgotado", kind="budget_exhausted")   # L4.5: no resume
                 if task.context.get("team_mode"):
                     from .team import TeamCoordinator
                     TeamCoordinator(self, log).run(task, log)
@@ -471,7 +489,19 @@ class AgentRuntime:
                 # de novo em self-review só gastaria uma chamada LLM sem via de
                 # sucesso. O estado terminal fica com chão em INCOMPLETE (abaixo).
                 if not giveup and not budget_stop:
-                    self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
+                    try:
+                        self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
+                    except LLMError as e:
+                        if e.kind != "budget_exhausted":
+                            raise
+                    # L4.5: o budget pode esgotar na ronda de reparação; mesmo
+                    # caminho terminal (chão INCOMPLETE), nunca FAILED nem um
+                    # `_budget_exhausted` deixado persistido para o próximo run
+                    budget_stop = (task.context.pop("_budget_exhausted", None)
+                                   if isinstance(task.context, dict) else None)
+                    if budget_stop:
+                        task.result = (f"budget esgotado: {budget_stop['dimension']} "
+                                       f"({budget_stop['consumed']}/{budget_stop['limit']})")
                 # FALSO SUCESSO nunca: entregável provadamente quebrado (código escrito
                 # não compila / testes falham) → FAILED, não COMPLETED com FAIL
                 # documentado. Steps-sonda falhados em tasks de análise não contam
@@ -532,6 +562,7 @@ class AgentRuntime:
                      traceback=redact_secrets(traceback.format_exc())[:4000])
         finally:
             self.llm.fallback_gate = self.llm.fallback_failed = None   # L4.4: são desta task
+            self.llm.budget_gate = None                                 # L4.5
             if manager:
                 manager.shutdown_all()       # sem processos órfãos
             task.updated_at = time.time()
@@ -767,6 +798,32 @@ class AgentRuntime:
             return None
         live = self._budget_tracker.live(task, self.llm)
         return {d: [live[d], lim] for d, lim in self._budget.limits().items() if lim is not None}
+
+    def _budget_admit(self, task: Task, log: EventLog, slot: str, persist: bool = True) -> None:
+        """L4.5: admissão L4.1 antes de CADA chamada LLM da task (planner,
+        decomposição, replan, executor, papéis da equipa, crítico, síntese).
+        Mesmo tracker, mesmo `_budget_exhausted`, mesmo caminho terminal
+        INCOMPLETE: esgotado, a chamada não sai e levanta
+        LLMError(budget_exhausted), que run() converte. Sem budget, nada."""
+        if self._budget_tracker is None:
+            return
+        detail = task.context.get("_budget_exhausted")
+        if detail is None:
+            dim = self._budget_tracker.fold_and_check(task, self.llm)
+            if dim is None:
+                # consumo persistido antes da chamada, JÁ com ela (pending=1; o LLM
+                # conta-a ao sair do gate): um SIGKILL nunca a devolve ao budget.
+                # Só na thread do run: os papéis paralelos da equipa gravam sob o
+                # lock do ledger da equipa, após cada passo
+                if persist:
+                    self._budget_tracker.fold(task, self.llm, pending=1)
+                    self.store.save(task)
+                return
+            detail = self._budget_tracker.exhaustion_detail(task, self.llm, dim)
+            task.context["_budget_exhausted"] = detail
+            log.emit("budget.exhausted", slot=slot, **detail)
+        raise LLMError(f"budget esgotado: {detail['dimension']} "
+                       f"({detail['consumed']}/{detail['limit']})", kind="budget_exhausted")
 
     def _fallback_gate(self, task: Task, log: EventLog, slot: str, model: str,
                        err: Optional[LLMError]) -> str:
@@ -2254,6 +2311,14 @@ class AgentRuntime:
                     detail = self._budget_tracker.exhaustion_detail(task, self.llm, "replans")
                     task.context["_budget_exhausted"] = detail
                     log.emit("budget.exhausted", **detail)
+        # L4.5: sem budget para a chamada ao planner, o replan nem começa; senão
+        # contava `material_replans` e avançava a versão sem plano novo
+        if not exhausted and self._budget_tracker is not None:
+            exhausted = self._budget_tracker.fold_and_check(task, self.llm)
+            if exhausted and not task.context.get("_budget_exhausted"):
+                detail = self._budget_tracker.exhaustion_detail(task, self.llm, exhausted)
+                task.context["_budget_exhausted"] = detail
+                log.emit("budget.exhausted", **detail)
         if not exhausted:
             return None
         log.emit("execution.replan", trigger=trigger, replanned=False, material=False,

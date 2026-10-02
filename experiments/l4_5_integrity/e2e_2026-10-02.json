@@ -1,0 +1,1315 @@
+{
+ "base": "/tmp/l45-e2e-bnosd8d3",
+ "results": {
+  "proxy": "http://127.0.0.1:44087/v1/chat/completions",
+  "installed": [
+   "bge-m3:latest",
+   "cy4k:latest",
+   "devstral-small-2:24b",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest",
+   "qwen3-coder:30b",
+   "qwen3-vl:30b-a3b",
+   "qwen3-vl:8b",
+   "qwen3.5:4b",
+   "qwen3.6:35b-a3b",
+   "qwen3.8:27b",
+   "qwen3:4b"
+  ],
+  "preserved_residents": [
+   "bge-m3:latest",
+   "qwen3.6:35b-a3b"
+  ],
+  "A_fallback_execucao_verificacao": {
+   "status": "FAILED",
+   "result_prefix": "",
+   "errors": [
+    "[planner] planeador fora de contrato 3x seguidas: acção sem ferramenta utilizável e sem done=true (sem chave 'tool')",
+    "[validation] verificação FAILED: 0/2 critérios verificados",
+    "[validation] entregável quebrado: validação FAIL após execução e self-review"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 10
+   },
+   "proxy_calls_total": 11,
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3:4b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b",
+     "outcome": "SELECTED",
+     "rejected": [
+      "qwen3.6:35b-a3b: failed_this_task (server)",
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "planner_calls": 2,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "trigger": "budget_pressure",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.proposed",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.accepted",
+     "result": "ACCEPTED",
+     "plan_version": 2
+    }
+   ],
+   "material_replans": 1,
+   "plan_version": 2,
+   "steps": [
+    {
+     "tool": "list_dir",
+     "ok": true,
+     "status": "DONE",
+     "recovery": null
+    },
+    {
+     "tool": "run",
+     "ok": false,
+     "status": "SKIPPED",
+     "recovery": null
+    }
+   ],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40
+    },
+    "consumed_llm_calls": 11
+   },
+   "validation": {
+    "verdict": "FAIL",
+    "checks": [
+     [
+      "passos sem falha",
+      true
+     ],
+     [
+      "entregavel:contagem.txt",
+      false
+     ]
+    ]
+   },
+   "verification_events": [
+    "validation.started",
+    "validation.completed",
+    "verification.completed",
+    "verification.unverified"
+   ],
+   "confirm_requests": [
+    {
+     "tool": "run",
+     "decision": "CONFIRM",
+     "human_only": false
+    }
+   ],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 601.4,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "contagem_txt": null
+  },
+  "B_unloaded": [
+   "qwen3:4b"
+  ],
+  "B_rejeitado_zero_chamadas": {
+   "status": "FAILED",
+   "result_prefix": "",
+   "errors": [
+    "[tool] run: /bin/bash: linha 1: luna_l45_inexistente: comando não encontrado\n",
+    "[model] NO_FALLBACK_AVAILABLE: nenhum candidato SECURITY válido (cy4k:latest: rejected_by_placement (insufficient_memory (29GB)); hf.co/fdtn-ai/Foundation-Sec-8"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "candidate": "cy4k:latest"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "error_kind": "server",
+     "selected_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "result": "SELECTED"
+    },
+    {
+     "event": "fallback.considered",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout"
+    },
+    {
+     "event": "fallback.failed",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "result": "FAILED"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "cy4k:latest"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "candidate": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF"
+    },
+    {
+     "event": "fallback.exhausted",
+     "slot": "security",
+     "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "error_kind": "timeout",
+     "result": "NO_FALLBACK_AVAILABLE"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": "server",
+     "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF": "timeout"
+    },
+    "outcome": "NO_FALLBACK_AVAILABLE",
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "security",
+      "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+      "selected": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+      "result": "FAILED"
+     },
+     {
+      "attempt": 2,
+      "slot": "security",
+      "failed_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+      "selected": null,
+      "result": "NO_FALLBACK_AVAILABLE"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 1,
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF": 5
+   },
+   "proxy_calls_total": 6,
+   "placement": [
+    {
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "cy4k:latest: insufficient_memory (29GB)"
+     ]
+    },
+    {
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "trigger": "replan",
+     "previous_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF",
+     "outcome": "SELECTED",
+     "rejected": [
+      "cy4k:latest: insufficient_memory (29GB)",
+      "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF: failed_this_task (server)"
+     ]
+    }
+   ],
+   "planner_calls": 3,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "trigger": "repair",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.proposed",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.accepted",
+     "result": "ACCEPTED",
+     "plan_version": 2
+    },
+    {
+     "event": "replan.triggered",
+     "trigger": "budget_pressure",
+     "plan_version": 2
+    }
+   ],
+   "material_replans": 1,
+   "plan_version": 2,
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "status": "FAILED",
+     "recovery": null
+    },
+    {
+     "tool": "read_file",
+     "ok": true,
+     "status": "DONE",
+     "recovery": null
+    }
+   ],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "steps": 6,
+     "llm_calls": 30,
+     "replans": 2
+    },
+    "consumed_llm_calls": 6
+   },
+   "validation": {
+    "verdict": null,
+    "checks": []
+   },
+   "verification_events": [],
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 379.3,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true,
+   "reserve_gb": 34.4,
+   "cy4k_calls": 0
+  },
+  "C_fallback_mais_replan": {
+   "status": "INCOMPLETE",
+   "result_prefix": "...",
+   "errors": [
+    "[tool] run: /bin/bash: linha 1: luna_l45_inexistente: comando não encontrado\n"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 13
+   },
+   "proxy_calls_total": 14,
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3:4b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b",
+     "outcome": "SELECTED",
+     "rejected": [
+      "qwen3.6:35b-a3b: failed_this_task (server)",
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3:4b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b",
+     "outcome": "SELECTED",
+     "rejected": [
+      "qwen3.6:35b-a3b: failed_this_task (server)",
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "planner_calls": 3,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "trigger": "repair",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.proposed",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.accepted",
+     "result": "ACCEPTED",
+     "plan_version": 2
+    },
+    {
+     "event": "replan.triggered",
+     "trigger": "budget_pressure",
+     "plan_version": 2
+    },
+    {
+     "event": "replan.proposed",
+     "plan_version": 2
+    },
+    {
+     "event": "replan.accepted",
+     "result": "ACCEPTED",
+     "plan_version": 3
+    }
+   ],
+   "material_replans": 2,
+   "plan_version": 3,
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "status": "FAILED",
+     "recovery": null
+    },
+    {
+     "tool": "list_dir",
+     "ok": true,
+     "status": "DONE",
+     "recovery": null
+    },
+    {
+     "tool": "run",
+     "ok": true,
+     "status": "DONE",
+     "recovery": null
+    },
+    {
+     "tool": "write_file",
+     "ok": true,
+     "status": "DONE",
+     "recovery": null
+    }
+   ],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40,
+     "replans": 2
+    },
+    "consumed_llm_calls": 14
+   },
+   "validation": {
+    "verdict": "FAIL",
+    "checks": [
+     [
+      "passos sem falha",
+      false
+     ],
+     [
+      "entregavel:contagem.txt",
+      true
+     ],
+     [
+      "py_compile",
+      true
+     ]
+    ]
+   },
+   "verification_events": [
+    "validation.started",
+    "validation.completed",
+    "verification.escalation_skipped",
+    "verification.completed",
+    "verification.unverified"
+   ],
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 737.6,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true
+  },
+  "D_fora_do_scope": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "",
+   "errors": [
+    "[tool] run: /bin/bash: linha 1: luna_l45_inexistente: comando não encontrado\n"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 5
+   },
+   "proxy_calls_total": 6,
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3:4b",
+     "trigger": "replan",
+     "previous_model": "qwen3:4b",
+     "outcome": "SELECTED",
+     "rejected": [
+      "qwen3.6:35b-a3b: failed_this_task (server)",
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "planner_calls": 2,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "trigger": "repair",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.proposed",
+     "plan_version": 1
+    },
+    {
+     "event": "replan.accepted",
+     "result": "ACCEPTED",
+     "plan_version": 2
+    }
+   ],
+   "material_replans": 1,
+   "plan_version": 2,
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "status": "FAILED",
+     "recovery": null
+    }
+   ],
+   "scope_block": {
+    "code": "OUT_OF_SCOPE",
+    "tool": "run",
+    "n": 2
+   },
+   "budget_exhausted": [],
+   "budget": {
+    "limits": {
+     "llm_calls": 40,
+     "replans": 2
+    },
+    "consumed_llm_calls": 6
+   },
+   "validation": {
+    "verdict": null,
+    "checks": []
+   },
+   "verification_events": [],
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 251.8,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true
+  },
+  "E_yes_human_only": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "",
+   "errors": [],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 3
+   },
+   "proxy_calls_total": 4,
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "plan_version": 1,
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [],
+   "budget": null,
+   "validation": {
+    "verdict": null,
+    "checks": []
+   },
+   "verification_events": [],
+   "confirm_requests": [
+    {
+     "tool": "run",
+     "decision": "CONFIRM",
+     "human_only": true
+    }
+   ],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 189.3,
+   "scope_unchanged": true
+  },
+  "F_budget_esgotado": {
+   "status": "INCOMPLETE",
+   "result_prefix": "budget esgotado: llm_calls (3/3)",
+   "errors": [
+    "[validation] verificação FAILED: 0/2 critérios verificados"
+   ],
+   "fallback_events": [
+    {
+     "event": "fallback.considered",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "qwen3.6:35b-a3b"
+    },
+    {
+     "event": "fallback.rejected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "candidate": "gpt-oss:20b"
+    },
+    {
+     "event": "fallback.selected",
+     "slot": "planning",
+     "failed_model": "qwen3.6:35b-a3b",
+     "error_kind": "server",
+     "selected_model": "qwen3:4b",
+     "result": "SELECTED"
+    }
+   ],
+   "fallback_state": {
+    "failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "outcome": null,
+    "attempts": [
+     {
+      "attempt": 1,
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "selected": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_by_model": {
+    "qwen3.6:35b-a3b": 1,
+    "qwen3:4b": 2
+   },
+   "proxy_calls_total": 3,
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "planner_calls": 1,
+   "replan_events": [],
+   "material_replans": 0,
+   "plan_version": 1,
+   "steps": [],
+   "scope_block": null,
+   "budget_exhausted": [
+    {
+     "dimension": "llm_calls",
+     "consumed": 3,
+     "limit": 3,
+     "slot": null
+    }
+   ],
+   "budget": {
+    "limits": {
+     "llm_calls": 3
+    },
+    "consumed_llm_calls": 3
+   },
+   "validation": {
+    "verdict": "FAIL",
+    "checks": [
+     [
+      "passos sem falha",
+      true
+     ],
+     [
+      "entregavel:contagem.txt",
+      false
+     ]
+    ]
+   },
+   "verification_events": [
+    "validation.started",
+    "validation.completed",
+    "verification.completed",
+    "verification.unverified"
+   ],
+   "confirm_requests": [],
+   "log_has_request_text": false,
+   "log_has_fake_key": false,
+   "wall_s": 222.9,
+   "scope_unchanged": true,
+   "budget_limits_unchanged": true,
+   "issued_eq_consumed": true
+  },
+  "unloaded_at_end": [
+   "qwen3:4b"
+  ],
+  "G_sigkill_resume_antes_pending": {
+   "killed_state": {
+    "child_alive_at_kill": true,
+    "child_stderr_tail": "",
+    "status": "RUNNING",
+    "fallback_failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "consumed_llm_calls": 5,
+    "child_proxy_calls": {
+     "qwen3.6:35b-a3b": 1,
+     "qwen3:4b": 5
+    },
+    "child_proxy_calls_total": 6,
+    "material_replans": 1,
+    "plan_version": 2,
+    "steps": [
+     [
+      "run",
+      "FAILED"
+     ],
+     [
+      "run",
+      "RUNNING"
+     ]
+    ]
+   },
+   "after_resume": {
+    "status": "FAILED",
+    "result_prefix": "fim",
+    "errors": [
+     "[tool] run: /bin/bash: linha 1: luna_l45_inexistente: comando não encontrado\n",
+     "[validation] verificação FAILED: 0/2 critérios verificados",
+     "[validation] entregável quebrado: validação FAIL após execução e self-review"
+    ],
+    "fallback_events": [
+     {
+      "event": "fallback.considered",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "qwen3.6:35b-a3b"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "gpt-oss:20b"
+     },
+     {
+      "event": "fallback.selected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected_model": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ],
+    "fallback_state": {
+     "failed": {
+      "qwen3.6:35b-a3b": "server"
+     },
+     "outcome": null,
+     "attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "failed_model": "qwen3.6:35b-a3b",
+       "selected": "qwen3:4b",
+       "result": "SELECTED"
+      }
+     ]
+    },
+    "proxy_calls_by_model": {
+     "qwen3:4b": 1
+    },
+    "proxy_calls_total": 1,
+    "placement": [
+     {
+      "model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": null,
+      "outcome": "SELECTED",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": "replan",
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": null,
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": "replan",
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     }
+    ],
+    "planner_calls": 1,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "trigger": "repair",
+      "plan_version": 1
+     },
+     {
+      "event": "replan.proposed",
+      "plan_version": 1
+     },
+     {
+      "event": "replan.accepted",
+      "result": "ACCEPTED",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.triggered",
+      "trigger": "budget_pressure",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.proposed",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.accepted",
+      "result": "ACCEPTED",
+      "plan_version": 3
+     }
+    ],
+    "material_replans": 2,
+    "plan_version": 3,
+    "steps": [
+     {
+      "tool": "run",
+      "ok": false,
+      "status": "FAILED",
+      "recovery": null
+     },
+     {
+      "tool": "run",
+      "ok": false,
+      "status": "FAILED",
+      "recovery": "UNKNOWN"
+     }
+    ],
+    "scope_block": null,
+    "budget_exhausted": [],
+    "budget": {
+     "limits": {
+      "llm_calls": 40,
+      "replans": 3
+     },
+     "consumed_llm_calls": 6
+    },
+    "validation": {
+     "verdict": "FAIL",
+     "checks": [
+      [
+       "passos sem falha",
+       false
+      ],
+      [
+       "entregavel:contagem.txt",
+       false
+      ]
+     ]
+    },
+    "verification_events": [
+     "validation.started",
+     "validation.completed",
+     "verification.completed",
+     "verification.unverified"
+    ],
+    "confirm_requests": [],
+    "log_has_request_text": false,
+    "log_has_fake_key": false,
+    "wall_s": 55.3,
+    "marca_txt_lines": 1,
+    "scope_unchanged": true,
+    "A_called_after_resume": 0,
+    "consumed_minus_issued_total": -1
+   }
+  },
+  "G_sigkill_resume": {
+   "killed_state": {
+    "child_alive_at_kill": true,
+    "child_stderr_tail": "",
+    "status": "RUNNING",
+    "fallback_failed": {
+     "qwen3.6:35b-a3b": "server"
+    },
+    "consumed_llm_calls": 6,
+    "child_proxy_calls": {
+     "qwen3.6:35b-a3b": 1,
+     "qwen3:4b": 5
+    },
+    "child_proxy_calls_total": 6,
+    "material_replans": 1,
+    "plan_version": 2,
+    "steps": [
+     [
+      "run",
+      "FAILED"
+     ],
+     [
+      "run",
+      "RUNNING"
+     ]
+    ]
+   },
+   "after_resume": {
+    "status": "FAILED",
+    "result_prefix": "fim",
+    "errors": [
+     "[tool] run: /bin/bash: linha 1: luna_l45_inexistente: comando não encontrado\n",
+     "[validation] verificação FAILED: 0/2 critérios verificados",
+     "[validation] entregável quebrado: validação FAIL após execução e self-review"
+    ],
+    "fallback_events": [
+     {
+      "event": "fallback.considered",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "qwen3.6:35b-a3b"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "candidate": "gpt-oss:20b"
+     },
+     {
+      "event": "fallback.selected",
+      "slot": "planning",
+      "failed_model": "qwen3.6:35b-a3b",
+      "error_kind": "server",
+      "selected_model": "qwen3:4b",
+      "result": "SELECTED"
+     }
+    ],
+    "fallback_state": {
+     "failed": {
+      "qwen3.6:35b-a3b": "server"
+     },
+     "outcome": null,
+     "attempts": [
+      {
+       "attempt": 1,
+       "slot": "planning",
+       "failed_model": "qwen3.6:35b-a3b",
+       "selected": "qwen3:4b",
+       "result": "SELECTED"
+      }
+     ]
+    },
+    "proxy_calls_by_model": {
+     "qwen3:4b": 1
+    },
+    "proxy_calls_total": 1,
+    "placement": [
+     {
+      "model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": null,
+      "outcome": "SELECTED",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": "replan",
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": null,
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3:4b",
+      "trigger": "replan",
+      "previous_model": "qwen3:4b",
+      "outcome": "SELECTED",
+      "rejected": [
+       "qwen3.6:35b-a3b: failed_this_task (server)",
+       "gpt-oss:20b: not_installed"
+      ]
+     }
+    ],
+    "planner_calls": 1,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "trigger": "repair",
+      "plan_version": 1
+     },
+     {
+      "event": "replan.proposed",
+      "plan_version": 1
+     },
+     {
+      "event": "replan.accepted",
+      "result": "ACCEPTED",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.triggered",
+      "trigger": "budget_pressure",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.proposed",
+      "plan_version": 2
+     },
+     {
+      "event": "replan.accepted",
+      "result": "ACCEPTED",
+      "plan_version": 3
+     }
+    ],
+    "material_replans": 2,
+    "plan_version": 3,
+    "steps": [
+     {
+      "tool": "run",
+      "ok": false,
+      "status": "FAILED",
+      "recovery": null
+     },
+     {
+      "tool": "run",
+      "ok": false,
+      "status": "FAILED",
+      "recovery": "UNKNOWN"
+     }
+    ],
+    "scope_block": null,
+    "budget_exhausted": [],
+    "budget": {
+     "limits": {
+      "llm_calls": 40,
+      "replans": 3
+     },
+     "consumed_llm_calls": 7
+    },
+    "validation": {
+     "verdict": "FAIL",
+     "checks": [
+      [
+       "passos sem falha",
+       false
+      ],
+      [
+       "entregavel:contagem.txt",
+       false
+      ]
+     ]
+    },
+    "verification_events": [
+     "validation.started",
+     "validation.completed",
+     "verification.completed",
+     "verification.unverified"
+    ],
+    "confirm_requests": [],
+    "log_has_request_text": false,
+    "log_has_fake_key": false,
+    "wall_s": 76.8,
+    "marca_txt_lines": 1,
+    "scope_unchanged": true,
+    "A_called_after_resume": 0,
+    "consumed_minus_issued_total": 0
+   }
+  }
+ }
+}

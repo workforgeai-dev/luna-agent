@@ -327,20 +327,22 @@ class Selection(_Base):
 # ---------------------------------------------------------------------------
 class Budget(_Base):
     def test_20_tentativa_consome_e_esgota_em_incomplete(self):
+        # L4.5: a chamada de decomposição (falha hermética, sem _record) também
+        # foi admitida e conta: 1 + SEC + SEC_I
         self.falhas = {SEC: "server", SEC_I: "server"}
-        out = self._run(self._task(SEGURANCA, budget="llm_calls=2"), _Script([OK]))
+        out = self._run(self._task(SEGURANCA, budget="llm_calls=3"), _Script([OK]))
         self.assertEqual(out.status, TaskState.INCOMPLETE)
-        self.assertIn("budget esgotado: llm_calls (2/2)", out.result)
+        self.assertIn("budget esgotado: llm_calls (3/3)", out.result)
         self.assertEqual(self.attempts, [SEC, SEC_I])         # SEC_R nunca tentado
         (ex,) = self._events(out, "fallback.exhausted")
         self.assertEqual(ex["result"], "BUDGET_EXHAUSTED")
-        self.assertEqual(ex["budget"]["llm_calls"], [2, 2])
+        self.assertEqual(ex["budget"]["llm_calls"], [3, 3])
         self.assertEqual(len(self._events(out, "budget.exhausted")), 1)
-        self.assertEqual(bud.TaskBudget.from_dict(out.context["budget"]).consumed_llm_calls, 2)
+        self.assertEqual(bud.TaskBudget.from_dict(out.context["budget"]).consumed_llm_calls, 3)
 
     def test_21_budget_esgotado_nao_tenta_outro_modelo(self):
         self.falhas = {GEN: "server"}
-        out = self._run(self._task(budget="llm_calls=1"), _Script([OK]))
+        out = self._run(self._task(budget="llm_calls=2"), _Script([OK]))   # L4.5: +decomposição
         self.assertEqual(out.status, TaskState.INCOMPLETE)
         self.assertEqual(self.attempts, [GEN])
         self.assertEqual(self._events(out, "fallback.selected"), [])
