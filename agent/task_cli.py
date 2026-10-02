@@ -22,7 +22,7 @@ from .checkpoint import CheckpointRejected
 from .contracts import Autonomy, Step, TaskState
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
-from .taskmanager import TaskManager
+from .taskmanager import TaskBusy, TaskManager
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -143,7 +143,7 @@ def main(argv) -> int:
     if args.cmd == "resume":
         try:
             t = tm.resume(args.id, _make_confirm(args.yes), _make_progress(args.verbose))
-        except CheckpointRejected as e:
+        except (CheckpointRejected, TaskBusy) as e:
             print(RED(str(e)), file=sys.stderr)
             return 1
         if not t: print(RED("task não encontrada"), file=sys.stderr); return 1

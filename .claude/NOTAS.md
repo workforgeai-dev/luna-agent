@@ -2604,3 +2604,75 @@ Sem arquitetura nova: o ciclo (plan/execute/observe/replan/delegate/recover/veri
   âmbito). Tasks existentes sem selo são LEGACY até ao primeiro save.
 - Baseline: `test_broker::test_runtime_uses_forced_cap_from_context` falha igual antes e depois
   (ambiental, não tocada).
+
+### L6 hardening (auditoria desta sessão sobre 951301d, 2026-10-02)
+
+Auditoria INSPECT→TEST→FIX→ADVERSARIAL→E2E sobre o L6 da outra sessão. Sem redesenho:
+8 correcções mínimas compatíveis com M29-L5, cada uma com teste que falhava antes
+(`tests/test_l6_hardening.py`, 13 testes, sem sleeps como sincronização).
+
+- **Execução única por task em toda a máquina** (defeito mais grave: dois `resume` da
+  mesma task em terminais distintos, ou job + resume manual, executavam AMBOS;
+  `duplicate_execution != 0` fora de `jobs`). `TaskManager._exclusive`: `flock
+  LOCK_EX|LOCK_NB` em `<tasks>/<id>.run.lock` (0600, `O_NOFOLLOW|O_NONBLOCK`) à volta de
+  `run`/`resume`; o perdedor levanta `TaskBusy` SEM escrever nada; o kernel liberta o lock
+  se o processo morrer (sem PID, nunca fica preso); reentrante só na mesma instância E mesma
+  thread (`_held` chaveado por `(task_id, thread_ident)`: outra thread da mesma instância é
+  outro executor). Nunca fazer unlink do `.run.lock` (quebraria a exclusão).
+  `run(task)` relê o estado sob o lock: se o status gravado já mudou (outro executor
+  correu-a entre o `get` e o `run`), `TaskBusy` em vez de executar por cima.
+  CLIs (`ai task resume`, `ai --resume`, `ai agent`) e `jobs.run_worker` saem com 1 e
+  mensagem (`job.worker_failed busy=True`), sem traceback. Provado in-process (threads) e
+  inter-processos (subprocessos sincronizados por flock, SIGKILL ao detentor liberta).
+- **Cabeça durável**: `<id>.head` passou a mkstemp→fsync→replace→fsync(dir) como o json
+  (antes era `write_text`: perdida numa falha de energia, um checkpoint antigo reposto
+  voltava a OK). Falha de fsync na cabeça propaga, sem `.tmp`; ficheiro à frente da cabeça
+  (crash entre os dois renames) é OK e a revisão seguinte continua monótona.
+- **Ordem de leitura**: `load_checked` lê a cabeça ANTES do json. Um save concorrente a
+  meio da leitura só pode deixar o json à frente (OK), nunca atrás: antes dava STALE falso
+  (`list` a emitir `checkpoint.rejected` durante qualquer `task list` concorrente com um
+  worker; `resume` a dar CheckpointRejected em vez de TaskBusy). Replay continua STALE.
+- **JSON profundo = CORRUPT, nunca crash**: `RecursionError` apanhada no `loads`, no
+  `verify` (digest canónico) e no `from_dict` (~50k níveis passam no loads e rebentam
+  depois; reproduzido pelo sec-review). `verify` com payload malformado também é CORRUPT.
+- **`TaskManager.list()` regista o que omite**: `checkpoint.rejected` com `on="list"`
+  (excepto MISSING). Antes omitia em silêncio.
+- **E2E real novo** `experiments/l6_long_horizon/run_e2e_delegation.py` (evidência
+  `e2e_delegation_2026-10-02.json`; mesmo harness do L5: proxy local de falhas à frente do
+  Ollama, HOME/AI_STATE isolados em /tmp, chave falsa `FAKE-L6-KEY`, sem rede externa):
+  - DEL: fallback real na s1 (cy4k 500 → Foundation-Sec-8B RESPONDED), SIGKILL com s2 em
+    voo, checkpoint OK antes (rev 16) e depois (rev 23), resume rc 0, s1 preservada
+    (started 1, model_attempts iguais), s2 UNKNOWN worker_lost sem rerun, `marca.txt` 1
+    linha, INCOMPLETE, scope/budget inalterados (consumed 5→5).
+  - REPLAN: planner real (`replan.triggered tool_unavailable` + `replan.accepted`,
+    plan_version 2, material_replans 1) antes de SIGKILL classe C após `echo 3`; resume rc
+    0, OK rev 11→20, passo 3 UNKNOWN não repetido, efeitos [2,3,4,5], plan_version/replans
+    preservados, INCOMPLETE.
+  - Métricas (ambos): duplicate_execution, false_completion_after_recovery,
+    scope_expansion_after_recovery, budget_creation_after_recovery,
+    unknown_promoted_without_evidence, model_provenance_loss, duplicated_subtask_execution,
+    replan_state_loss = 0. Log sem texto do pedido nem chave.
+  - Lição (verifier): `L6_ONLY=REPLAN` sobrescreve o JSON de evidência só com esse cenário;
+    a evidência entregue vem de uma corrida SEM filtro (ambos os cenários no ficheiro).
+    `kill_when` espera a condição e dorme 1 s antes do SIGKILL: suposição de timing, mas
+    com folga de 120 s (o passo com efeito faz `sleep 120` depois de escrever a marca).
+- **Limitações que ficam (documentadas, não corrigidas)**: F8 `context` com chaves int+str
+  → TypeError no `json.dumps(sort_keys)` do digest (laboratório; o modelo não produz isso
+  via tools); chave `.checkpoint.key` ≠ 32 bytes → ValueError ruidoso no save; `archive()`
+  não exige estado terminal e deixa `.head` órfão (também após delete); `head` com
+  `revision: true` + MAC válido é aceite como OK (bool é int, inofensivo); resume manual
+  com worker vivo não consulta `<id>.worker` (o `.run.lock` já impede a duplicação, que era
+  o risco real); `_ID_RE` com `$` aceita `"abc\n"` (compõe `abc\n.json` → MISSING, não
+  executa; sem traversal); `list_ids` não filtra nomes inválidos (`a.b.json` em tasks_dir
+  faz `list` rebentar com ValueError, pré-L6, só o dono escreve lá); `pause`/`cancel`/
+  reconcile `worker_lost` gravam sem o `.run.lock` (lost update possível, pré-L6, nunca
+  promove UNKNOWN). Apagar `.head` → cabeça 0 → qualquer checkpoint selado antigo é OK:
+  UNPROVABLE sem âncora externa (já na secção L6). Anti-replay não é fronteira contra quem
+  escreve em tasks_dir (mesmo uid); `/home` é 0700, sem vector cross-user.
+- Baseline: `test_broker::test_runtime_uses_forced_cap_from_context` falha igual antes e
+  depois (ambiental, deselect na suite, não tocada). Suite completa verde fora disso.
+- Resíduos: `tests/luna-sbox-3jau9u1h/` (fixture órfã de test_run_sandbox, 2026-10-01)
+  removido; `.claude/test-cmd` (untracked, origem desconhecida) não tocado. Um
+  `tests/luna-l44-*` órfão apareceu uma vez durante uma suite concorrente da outra sessão;
+  3 corridas isoladas não deixam nada; não reproduzido.
+- Runbook operacional: `docs/LUNA-L6-CHECKPOINTS.md`.

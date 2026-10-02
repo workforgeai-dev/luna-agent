@@ -10,8 +10,11 @@ a lógica de execução). stdlib-only.
 """
 from __future__ import annotations
 
+import fcntl
 import os
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -33,10 +36,20 @@ def _title_from(request: str) -> str:
     return (line[:60] + "…") if len(line) > 60 else line
 
 
+class TaskBusy(RuntimeError):
+    """L6: outro processo já executa esta task. Nunca se duplica a execução: quem
+    chega depois sai sem tocar no estado (que pertence a quem a está a correr)."""
+
+    def __init__(self, task_id: str, why: str = "já está a ser executada por outro processo"):
+        super().__init__(f"task {task_id} {why}")
+        self.task_id = task_id
+
+
 class TaskManager:
     def __init__(self, config: AgentConfig):
         self.config = config.ensure()
         self.store = TaskStore(config.tasks_dir)
+        self._held: set[tuple[str, int]] = set()   # (task, thread) com o lock de execução já tido
         self.workspaces = WorkspaceManager(config.projects_dir)
         self.control_dir = config.state_root / "control"
         self.control_dir.mkdir(parents=True, exist_ok=True)
@@ -114,8 +127,14 @@ class TaskManager:
 
     def list(self, *, project: Optional[str] = None, status: Optional[str] = None,
              include_archived: bool = False) -> list[Task]:
-        tasks = [self.store.load(tid) for tid in self.store.list_ids()]
-        tasks = [t for t in tasks if t is not None]
+        tasks = []
+        for tid in self.store.list_ids():
+            t, verdict = self.store.load_checked(tid)
+            if t is not None:
+                tasks.append(t)
+            elif verdict != ckpt.MISSING:            # L6: omitida da lista, nunca em silêncio
+                EventLog(self.config.logs_dir, tid).emit("checkpoint.rejected", verdict=verdict,
+                                                         on="list")
         if include_archived:
             for ap in self.archive_dir.glob("*.json"):
                 t = self.store.load_checked(ap.stem, path=ap)[0] if is_valid_task_id(ap.stem) else None
@@ -143,8 +162,46 @@ class TaskManager:
         return out
 
     # -- execução (mesmo caminho para `ai agent` e para resume) -----------
+    @contextmanager
+    def _exclusive(self, task_id: str):
+        """L6: uma execução por task em toda a máquina. `flock` em `<id>.run.lock`
+        (o kernel liberta-o se o processo morrer: nunca fica preso, nunca precisa
+        de PID); reentrante só na mesma instância E na mesma thread (resume -> run):
+        outra thread da mesma instância é outro executor, trava como outro processo."""
+        me = (task_id, threading.get_ident())
+        if me in self._held:
+            yield
+            return
+        # O_NONBLOCK: um FIFO plantado no lugar do lock não bloqueia o open para sempre
+        fd = os.open(self.store.dir / f"{valid_task_id(task_id)}.run.lock",
+                     os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise TaskBusy(task_id) from None
+        except OSError:                      # ENOLCK etc.: sem lock não se executa, sem fd a vazar
+            os.close(fd)
+            raise
+        self._held.add(me)
+        try:
+            yield
+        finally:
+            self._held.discard(me)
+            os.close(fd)
+
     def run(self, task: Task, confirm: ConfirmFn, progress: Optional[ProgressFn] = None,
             *, revalidate: bool = False) -> Task:
+        with self._exclusive(task.id):
+            # o objecto veio de uma leitura ANTERIOR ao lock: se entretanto outro
+            # executor a correu (estado gravado mudou), executar por cima duplicaria
+            cur = self.store.load(task.id)
+            if cur is not None and cur.status != task.status:
+                raise TaskBusy(task.id, f"mudou para {cur.status.value} desde a leitura; relê antes de correr")
+            return self._run(task, confirm, progress, revalidate=revalidate)
+
+    def _run(self, task: Task, confirm: ConfirmFn, progress: Optional[ProgressFn] = None,
+             *, revalidate: bool = False) -> Task:
         self.clear_control(task.id)
         store = self.artifact_store(task.project)
 
@@ -258,13 +315,20 @@ class TaskManager:
                 log.emit("artifact.failed", artifact_id=aid, verdict=v["verdict"])
 
     def resume(self, task_id: str, confirm: ConfirmFn, progress: Optional[ProgressFn] = None) -> Optional[Task]:
-        if is_valid_task_id(task_id):
-            _, verdict = self.store.load_checked(task_id)
-            if verdict not in ckpt.ACCEPTED and verdict != ckpt.MISSING:
-                # sem prova do estado não se retoma nem se reescreve: UNKNOWN, nunca "continua"
-                EventLog(self.config.logs_dir, task_id).emit("checkpoint.rejected", verdict=verdict,
-                                                              on="resume")
-                raise ckpt.CheckpointRejected(task_id, verdict)
+        if not is_valid_task_id(task_id):
+            return None
+        _, verdict = self.store.load_checked(task_id)
+        if verdict not in ckpt.ACCEPTED and verdict != ckpt.MISSING:
+            # sem prova do estado não se retoma nem se reescreve: UNKNOWN, nunca "continua"
+            EventLog(self.config.logs_dir, task_id).emit("checkpoint.rejected", verdict=verdict,
+                                                          on="resume")
+            raise ckpt.CheckpointRejected(task_id, verdict)
+        # L6: o lock cobre a leitura do estado E a execução: dois resumes do mesmo
+        # checkpoint nunca correm os dois (o segundo sai com TaskBusy, sem escrever).
+        with self._exclusive(task_id):
+            return self._resume(task_id, confirm, progress)
+
+    def _resume(self, task_id: str, confirm: ConfirmFn, progress: Optional[ProgressFn]) -> Optional[Task]:
         task = self.get(task_id)
         if task is None:
             return None

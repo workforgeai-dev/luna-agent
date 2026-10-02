@@ -65,8 +65,11 @@ class TestOrdering(_Base):
             self.store.save(self.task)
 
         kinds = [e if isinstance(e, str) else e[0] for e in log]
-        # L6: o último replace é a cabeça de revisão, escrita DEPOIS do rename durável
-        self.assertEqual(kinds, ["fsync_file", "replace", "fsync_dir", "replace"])
+        # L6: a cabeça de revisão escreve-se DEPOIS do rename durável, com a mesma
+        # disciplina (fsync do tmp -> replace -> fsync do directório): uma cabeça
+        # perdida numa falha de energia desligava o anti-replay até ao save seguinte
+        self.assertEqual(kinds, ["fsync_file", "replace", "fsync_dir",
+                                 "fsync_file", "replace", "fsync_dir"])
         final = self.dir / f"{self.task.id}.json"
         self.assertEqual(log[0][1], final.stat().st_size)   # flush antes do fsync
         self.assertTrue(self.store.dir_durable)

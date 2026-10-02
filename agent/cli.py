@@ -15,7 +15,7 @@ from .contracts import Autonomy, Step, Task, TaskState
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
 from .routing import CAPABILITIES, route, wants_chat
-from .taskmanager import TaskManager
+from .taskmanager import TaskBusy, TaskManager
 
 # cores (só se TTY)
 _TTY = sys.stdout.isatty()
@@ -556,7 +556,7 @@ def _do_resume(task_id: str, tm, confirm, progress, args, config, label: str = "
           + (DIM(f"  [task {task_id}]") if args.verbose else ""))
     try:
         task = tm.resume(task_id, confirm, progress)
-    except CheckpointRejected as e:
+    except (CheckpointRejected, TaskBusy) as e:
         print(RED(str(e)), file=sys.stderr)
         return 1
     if not task:
@@ -783,7 +783,7 @@ def main(argv=None) -> int:
             _print_budget(b)
         try:
             task = tm.resume(args.resume, confirm, progress)
-        except CheckpointRejected as e:
+        except (CheckpointRejected, TaskBusy) as e:
             print(RED(str(e)), file=sys.stderr)
             return 1
         if not task:

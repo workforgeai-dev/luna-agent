@@ -121,9 +121,16 @@ class TaskStore:
             # mais antigo (reposto) não
             ht = self._head_path(task.id)
             hfd, tmph = tempfile.mkstemp(dir=str(self.dir), suffix=".tmp")
-            with os.fdopen(hfd, "w") as fh:
-                fh.write(json.dumps({"revision": rev, "mac": cp.head_mac(key, task.id, rev)}))
-            os.replace(tmph, ht)
+            try:
+                with os.fdopen(hfd, "w") as fh:
+                    fh.write(json.dumps({"revision": rev, "mac": cp.head_mac(key, task.id, rev)}))
+                    fh.flush()
+                    os.fsync(fh.fileno())     # cabeça perdida = anti-replay desligado até ao save seguinte
+                os.replace(tmph, ht)
+            finally:
+                if os.path.exists(tmph):
+                    os.unlink(tmph)
+            self._fsync_dir()
 
     def _fsync_dir(self) -> None:
         dfd = os.open(str(self.dir), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -146,17 +153,20 @@ class TaskStore:
         p = path or self._path(task_id)
         if not p.exists():
             return None, cp.MISSING
+        # A cabeça lê-se ANTES do ficheiro: `save` escreve-a depois do rename, logo um
+        # save concorrente só pode deixar o ficheiro à frente da cabeça lida (OK),
+        # nunca atrás (falso STALE). Um ficheiro reposto continua com rev < cabeça.
+        key = self._key(create=False)
+        head = self._head_revision(task_id, key)
         try:
             payload = json.loads(p.read_text())
-        except (ValueError, OSError):
-            return None, cp.CORRUPT
-        key = self._key(create=False)
-        verdict = cp.verify(key, task_id, payload, self._head_revision(task_id, key))
-        if verdict not in cp.ACCEPTED:
-            return None, verdict
-        try:
+            # JSON absurdamente profundo é CORRUPT, não crash: pode passar no loads e
+            # rebentar só no digest (json.dumps canónico) ou no from_dict
+            verdict = cp.verify(key, task_id, payload, head)
+            if verdict not in cp.ACCEPTED:
+                return None, verdict
             return Task.from_dict(payload["task"]), verdict
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OSError, RecursionError):
             return None, cp.CORRUPT
 
     def revision(self, task_id: str) -> int:

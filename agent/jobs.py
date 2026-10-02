@@ -45,7 +45,7 @@ from .checkpoint import CheckpointRejected
 from .config import AgentConfig
 from .contracts import StepStatus, Task, TaskState
 from .logging import EventLog
-from .taskmanager import TaskManager
+from .taskmanager import TaskBusy, TaskManager
 
 JOB_STATUSES = ("QUEUED", "PLANNING", "RUNNING", "WAITING_CONFIRMATION",
                 "PAUSED", "VALIDATING", "COMPLETED", "FAILED", "CANCELLED")
@@ -414,6 +414,9 @@ class JobManager:
                 task = self.tm.run(task, confirm=confirm, progress=lambda *a, **k: None)
         except CheckpointRejected as e:     # L6: sem prova do estado não se escreve nada
             log.emit("job.worker_failed", error=str(e)[:300], checkpoint=e.verdict)
+            return 1
+        except TaskBusy as e:               # L6: outro processo corre-a; o estado é dele, não se toca
+            log.emit("job.worker_failed", error=str(e)[:300], busy=True)
             return 1
         except Exception as e:  # noqa: BLE001 - worker nunca morre sem estado
             task.record_error("infrastructure", f"worker: {e}")

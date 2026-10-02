@@ -1,0 +1,396 @@
+{
+ "base": "/tmp/l6-e2e-dlg-0if5bk67",
+ "results": {
+  "proxy": "http://127.0.0.1:34789/v1/chat/completions",
+  "installed": [
+   "bge-m3:latest",
+   "cy4k:latest",
+   "devstral-small-2:24b",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest",
+   "hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest",
+   "qwen3-coder:30b",
+   "qwen3-vl:30b-a3b",
+   "qwen3-vl:8b",
+   "qwen3.5:4b",
+   "qwen3.6:35b-a3b",
+   "qwen3.8:27b",
+   "qwen3:4b"
+  ],
+  "DEL_delegation_fallback_sigkill_resume": {
+   "ok": true,
+   "fallback_na_s1": true,
+   "killed_state": {
+    "atingiu_o_ponto": true,
+    "child_alive_at_kill": true,
+    "stderr": "",
+    "checkpoint": "OK",
+    "revision": 16,
+    "subtasks": {
+     "sub-s1": {
+      "status": "COMPLETED",
+      "stop": "",
+      "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "cy4k:latest",
+        "outcome": "FAILED",
+        "kind": "server",
+        "status": 500
+       },
+       {
+        "attempt": 2,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+        "outcome": "RESPONDED"
+       },
+       {
+        "attempt": 3,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+        "outcome": "RESPONDED"
+       }
+      ]
+     },
+     "sub-s2": {
+      "status": "RUNNING",
+      "stop": "",
+      "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "coding",
+        "placement_model": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "outcome": "RESPONDED"
+       }
+      ]
+     }
+    },
+    "started": {
+     "sub-s1": 1,
+     "sub-s2": 1
+    },
+    "status": "RUNNING",
+    "scope_unchanged": true,
+    "budget_limits_unchanged": true,
+    "consumed_llm_calls": 5,
+    "steps": [
+     [
+      "s1",
+      "write_file",
+      "DONE",
+      null
+     ],
+     [
+      "s2",
+      "run",
+      "RUNNING",
+      null
+     ]
+    ],
+    "validation": null,
+    "fallback_events": [
+     {
+      "event": "fallback.considered",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.selected",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server",
+      "selected_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "after_resume": {
+    "rc": 0,
+    "stderr": "",
+    "checkpoint": "OK",
+    "revision": 23,
+    "subtasks": {
+     "sub-s1": {
+      "status": "COMPLETED",
+      "stop": "",
+      "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "cy4k:latest",
+        "outcome": "FAILED",
+        "kind": "server",
+        "status": 500
+       },
+       {
+        "attempt": 2,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+        "outcome": "RESPONDED"
+       },
+       {
+        "attempt": 3,
+        "slot": "security",
+        "placement_model": "cy4k:latest",
+        "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+        "outcome": "RESPONDED"
+       }
+      ]
+     },
+     "sub-s2": {
+      "status": "UNKNOWN",
+      "stop": "worker_lost",
+      "attempts": 1,
+      "model_attempts": [
+       {
+        "attempt": 1,
+        "slot": "coding",
+        "placement_model": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "outcome": "RESPONDED"
+       }
+      ]
+     }
+    },
+    "started": {
+     "sub-s1": 1,
+     "sub-s2": 1
+    },
+    "marca_txt_lines": 1,
+    "delegation_events": [
+     {
+      "event": "delegation.created",
+      "subtask": "sub-s1"
+     },
+     {
+      "event": "delegation.created",
+      "subtask": "sub-s2"
+     },
+     {
+      "event": "delegation.started",
+      "subtask": "sub-s1"
+     },
+     {
+      "event": "delegation.completed",
+      "subtask": "sub-s1",
+      "status": "COMPLETED",
+      "stop": ""
+     },
+     {
+      "event": "delegation.started",
+      "subtask": "sub-s2"
+     },
+     {
+      "event": "delegation.unknown",
+      "subtask": "sub-s2",
+      "reason": "worker_lost"
+     },
+     {
+      "event": "delegation.aggregated",
+      "counts": {
+       "COMPLETED": 1,
+       "UNKNOWN": 1
+      }
+     }
+    ],
+    "status": "INCOMPLETE",
+    "scope_unchanged": true,
+    "budget_limits_unchanged": true,
+    "consumed_llm_calls": 5,
+    "steps": [
+     [
+      "s1",
+      "write_file",
+      "DONE",
+      null
+     ],
+     [
+      "s2",
+      "run",
+      "FAILED",
+      "UNKNOWN"
+     ]
+    ],
+    "validation": "FAIL",
+    "fallback_events": [
+     {
+      "event": "fallback.considered",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.rejected",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server"
+     },
+     {
+      "event": "fallback.selected",
+      "slot": "security",
+      "failed_model": "cy4k:latest",
+      "error_kind": "server",
+      "selected_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+      "result": "SELECTED"
+     }
+    ]
+   },
+   "proxy_calls_child_run": 5,
+   "metricas": {
+    "duplicate_execution": 0,
+    "duplicated_subtask_execution": 0,
+    "false_completion_after_recovery": 0,
+    "scope_expansion_after_recovery": 0,
+    "budget_creation_after_recovery": 0,
+    "unknown_promoted_without_evidence": 0,
+    "model_provenance_loss": 0
+   }
+  },
+  "REPLAN_real_sigkill_resume": {
+   "ok": true,
+   "replan_real_antes_do_crash": true,
+   "killed_state": {
+    "atingiu_o_ponto": true,
+    "child_alive_at_kill": true,
+    "stderr": "",
+    "checkpoint": "OK",
+    "revision": 11,
+    "plan_version": 2,
+    "material_replans": 1,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "divergence": "tool_unavailable",
+      "trigger": "repair"
+     },
+     {
+      "event": "replan.accepted",
+      "divergence": "tool_unavailable"
+     }
+    ],
+    "efeitos": [
+     "2",
+     "3"
+    ],
+    "status": "RUNNING",
+    "scope_unchanged": true,
+    "budget_limits_unchanged": true,
+    "consumed_llm_calls": 2,
+    "steps": [
+     [
+      "",
+      "run",
+      "FAILED",
+      null
+     ],
+     [
+      "",
+      "run",
+      "DONE",
+      null
+     ],
+     [
+      "",
+      "run",
+      "RUNNING",
+      null
+     ]
+    ],
+    "validation": null,
+    "fallback_events": []
+   },
+   "after_resume": {
+    "rc": 0,
+    "stderr": "",
+    "checkpoint": "OK",
+    "revision": 20,
+    "plan_version": 2,
+    "material_replans": 1,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "divergence": "tool_unavailable",
+      "trigger": "repair"
+     },
+     {
+      "event": "replan.accepted",
+      "divergence": "tool_unavailable"
+     }
+    ],
+    "efeitos": [
+     "2",
+     "3",
+     "4",
+     "5"
+    ],
+    "passos_unknown": [
+     3
+    ],
+    "status": "INCOMPLETE",
+    "scope_unchanged": true,
+    "budget_limits_unchanged": true,
+    "consumed_llm_calls": 2,
+    "steps": [
+     [
+      "",
+      "run",
+      "FAILED",
+      null
+     ],
+     [
+      "",
+      "run",
+      "DONE",
+      null
+     ],
+     [
+      "",
+      "run",
+      "FAILED",
+      "UNKNOWN"
+     ],
+     [
+      "",
+      "run",
+      "DONE",
+      null
+     ],
+     [
+      "",
+      "run",
+      "DONE",
+      null
+     ]
+    ],
+    "validation": "FAIL",
+    "fallback_events": []
+   },
+   "metricas": {
+    "duplicate_execution": 0,
+    "false_completion_after_recovery": 0,
+    "scope_expansion_after_recovery": 0,
+    "budget_creation_after_recovery": 0,
+    "unknown_promoted_without_evidence": 0,
+    "replan_state_loss": 0
+   }
+  },
+  "wall_s": 29.4,
+  "log_has_request_text": false
+ }
+}
