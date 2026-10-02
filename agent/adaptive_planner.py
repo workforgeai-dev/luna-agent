@@ -661,6 +661,9 @@ def replan(task, *, trigger: str, reason: str, route, broker_plan, config,
     # com a substituição; `material_replans()` continua a ler só `history`
     if "hierarchical_replans" in pl:
         new_dict["hierarchical_replans"] = pl["hierarchical_replans"]
+    # L4.3: o plano original é ledger, não decisão de estratégia
+    if "original_plan" in pl:
+        new_dict["original_plan"] = pl["original_plan"]
     task.context["planning"] = new_dict
     return {"replanned": True, "material": True, "loop_detected": loop_detected,
            "strategy": new_dict["strategy"], "previous_strategy": new_dict["previous_strategy"]}

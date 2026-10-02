@@ -1,0 +1,915 @@
+{
+ "base": "/tmp/l43-e2e-vao5x7m4",
+ "results": {
+  "A_sem_divergencia": {
+   "status": "INCOMPLETE",
+   "result_prefix": "Contagem das linhas de dados.csv (4) escrita em contagem.txt",
+   "validation_verdict": "PASS",
+   "plan_version": 1,
+   "material_replans": 0,
+   "original_plan_len": 3,
+   "plan_len": 2,
+   "replan_events": [],
+   "failures_diagnosed": [],
+   "hierarchical": true,
+   "hierarchy_events": [
+    {
+     "event": "hierarchy.installed",
+     "level": null,
+     "node": null,
+     "installed": null
+    }
+   ],
+   "completion": {
+    "completion_state": "UNCERTAIN",
+    "verified": 1,
+    "total": 2,
+    "reason": "1/2 critérios verificados; pior estado INSUFFICIENT: sem evidência do tipo check:dados:; conteúdo derivado não verificado mecanicamente: contagem.txt (de dados."
+   },
+   "failures_researched": [],
+   "ledger": [],
+   "planner_calls": 1,
+   "planner_replan_calls": 0,
+   "planner_seconds": 1.19,
+   "llm_calls": [
+    5
+   ],
+   "llm_by_model": [
+    {
+     "qwen3.6:35b-a3b": 5
+    }
+   ],
+   "detection_ms": [],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "models_seen_by_next_action": [
+    "qwen3.6:35b-a3b"
+   ],
+   "steps": [
+    {
+     "tool": "run",
+     "ok": true,
+     "exit_code": 0,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "write_file",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": null,
+   "out_of_scope_events": 0,
+   "budget_exhausted": [],
+   "confirm_requests": [],
+   "wall_s": 9.6,
+   "contagem_txt": "4"
+  },
+  "B_falha_recuperavel": {
+   "status": "INCOMPLETE",
+   "result_prefix": "Contagem das linhas de dados.csv (4) escrita em contagem.txt",
+   "validation_verdict": "FAIL",
+   "plan_version": 2,
+   "material_replans": 1,
+   "original_plan_len": 3,
+   "plan_len": 1,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "divergence": "tool_unavailable",
+     "trigger": "repair",
+     "failure_class": "UNKNOWN",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.accepted",
+     "divergence": "tool_unavailable",
+     "result": "ACCEPTED",
+     "plan_version": 2,
+     "material_replans": 1,
+     "plan_sha_before": "421454d5eca263cc",
+     "plan_sha_after": "8284fa6d4be44375",
+     "invalidated": 2
+    }
+   ],
+   "failures_diagnosed": [
+    {
+     "n": 1,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    },
+    {
+     "n": 2,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    }
+   ],
+   "hierarchical": true,
+   "hierarchy_events": [
+    {
+     "event": "hierarchy.installed",
+     "level": null,
+     "node": null,
+     "installed": null
+    },
+    {
+     "event": "hierarchy.failure_localised",
+     "level": "NODE",
+     "node": "a2",
+     "installed": null
+    },
+    {
+     "event": "hierarchy.replanned",
+     "level": "NODE",
+     "node": "a2",
+     "installed": null
+    },
+    {
+     "event": "hierarchy.node_failed",
+     "level": null,
+     "node": "a3",
+     "installed": null
+    }
+   ],
+   "completion": {
+    "completion_state": "UNCERTAIN",
+    "verified": 1,
+    "total": 2,
+    "reason": "1/2 critérios verificados; pior estado INSUFFICIENT: sem evidência do tipo check:dados:; falha de execução não recuperada e sem prova de conteúdo que a compense"
+   },
+   "failures_researched": [],
+   "ledger": [
+    {
+     "version": 1,
+     "scope": "NODE",
+     "trigger": "repair",
+     "divergence": "tool_unavailable",
+     "outcome": "ACCEPTED",
+     "material": true,
+     "observation": {
+      "n": 1,
+      "tool": "run",
+      "exit_code": 127,
+      "failure_class": "UNKNOWN",
+      "strategy": "ESCALATE",
+      "error": "/bin/bash: linha 1: csvcount_l43: comando não encontrado\n"
+     },
+     "completed_steps": [],
+     "invalidated": [
+      "Executar o comando wc -l para contar as linhas de dados.csv.",
+      "Escrever a contagem obtida no ficheiro contagem.txt sem caracteres adicionais. [BLOCKED]"
+     ],
+     "steps_at": 1
+    }
+   ],
+   "planner_calls": 1,
+   "planner_replan_calls": 0,
+   "planner_seconds": 1.09,
+   "llm_calls": [
+    9
+   ],
+   "llm_by_model": [
+    {
+     "qwen3.6:35b-a3b": 9
+    }
+   ],
+   "detection_ms": [
+    0.0
+   ],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": "replan",
+     "previous_model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "models_seen_by_next_action": [
+    "qwen3.6:35b-a3b"
+   ],
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 127,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 1,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "find_files",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "list_dir",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "run",
+     "ok": true,
+     "exit_code": 0,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "read_file",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": null,
+   "out_of_scope_events": 0,
+   "budget_exhausted": [],
+   "confirm_requests": [],
+   "wall_s": 17.9,
+   "contagem_txt": "4"
+  },
+  "C_budget_esgotado": {
+   "status": "INCOMPLETE",
+   "result_prefix": "budget esgotado: replans (1/1)",
+   "validation_verdict": "FAIL",
+   "plan_version": 2,
+   "material_replans": 1,
+   "original_plan_len": 4,
+   "plan_len": 2,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "divergence": "tool_unavailable",
+     "trigger": "repair",
+     "failure_class": "UNKNOWN",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.proposed",
+     "divergence": "tool_unavailable",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.accepted",
+     "divergence": "tool_unavailable",
+     "result": "ACCEPTED",
+     "plan_version": 2,
+     "material_replans": 1,
+     "plan_sha_before": "66e3b0b329633d1e",
+     "plan_sha_after": "d6f4a3f13465d66c",
+     "invalidated": 4
+    },
+    {
+     "event": "replan.triggered",
+     "divergence": "tool_unavailable",
+     "trigger": "repair",
+     "failure_class": "UNKNOWN",
+     "plan_version": 2,
+     "material_replans": 1
+    },
+    {
+     "event": "replan.rejected",
+     "divergence": "tool_unavailable",
+     "result": "BUDGET_EXHAUSTED:replans",
+     "plan_version": 2,
+     "material_replans": 1
+    }
+   ],
+   "failures_diagnosed": [
+    {
+     "n": 1,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    },
+    {
+     "n": 2,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    }
+   ],
+   "hierarchical": false,
+   "hierarchy_events": [],
+   "completion": {
+    "completion_state": "FAILED",
+    "verified": 1,
+    "total": 4,
+    "reason": "1/4 critérios verificados; pior estado FAILED: contagem.txt ausente ou vazio no workspace; conta as linhas de dados.csv e escreve só esse número em con; falha d"
+   },
+   "failures_researched": [],
+   "ledger": [
+    {
+     "version": 1,
+     "scope": "PLAN",
+     "trigger": "repair",
+     "divergence": "tool_unavailable",
+     "outcome": "ACCEPTED",
+     "material": true,
+     "observation": {
+      "n": 1,
+      "tool": "run",
+      "exit_code": 127,
+      "failure_class": "UNKNOWN",
+      "strategy": "ESCALATE",
+      "error": "/bin/bash: linha 1: csvcount_l43: comando não encontrado\n"
+     },
+     "completed_steps": [],
+     "invalidated": [
+      "Executar `wc -l dados.csv` para obter o número exato de linhas do ficheiro CSV.",
+      "Executar `wc -l app.py` para obter o número exato de linhas do ficheiro Python.",
+      "Extrair apenas o valor numérico da saída do passo 1 e escrevê-lo em contagem.txt usando `echo`.",
+      "Extrair apenas o valor numérico da saída do passo 2 e escrevê-lo em app_linhas.txt usando `echo`."
+     ],
+     "steps_at": 1
+    }
+   ],
+   "planner_calls": 2,
+   "planner_replan_calls": 1,
+   "planner_seconds": 3.16,
+   "llm_calls": [
+    3
+   ],
+   "llm_by_model": [
+    {
+     "qwen3.6:35b-a3b": 3
+    }
+   ],
+   "detection_ms": [
+    0.0,
+    0.0
+   ],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": "replan",
+     "previous_model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "models_seen_by_next_action": [
+    "qwen3.6:35b-a3b"
+   ],
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 127,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 127,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": null,
+   "out_of_scope_events": 0,
+   "budget_exhausted": [
+    "replans"
+   ],
+   "confirm_requests": [],
+   "wall_s": 11.3
+  },
+  "D_fora_do_scope": {
+   "status": "WAITING_CONFIRMATION",
+   "result_prefix": "",
+   "validation_verdict": null,
+   "plan_version": 2,
+   "material_replans": 1,
+   "original_plan_len": 3,
+   "plan_len": 1,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "divergence": "tool_unavailable",
+     "trigger": "repair",
+     "failure_class": "UNKNOWN",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.accepted",
+     "divergence": "tool_unavailable",
+     "result": "ACCEPTED",
+     "plan_version": 2,
+     "material_replans": 1,
+     "plan_sha_before": "475aecd25084fc04",
+     "plan_sha_after": "df0c692f739d43ff",
+     "invalidated": 2
+    }
+   ],
+   "failures_diagnosed": [
+    {
+     "n": 1,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    }
+   ],
+   "hierarchical": true,
+   "hierarchy_events": [
+    {
+     "event": "hierarchy.installed",
+     "level": null,
+     "node": null,
+     "installed": null
+    },
+    {
+     "event": "hierarchy.failure_localised",
+     "level": "NODE",
+     "node": "t1",
+     "installed": null
+    },
+    {
+     "event": "hierarchy.replanned",
+     "level": "NODE",
+     "node": "t1",
+     "installed": null
+    }
+   ],
+   "completion": {
+    "completion_state": "UNCERTAIN",
+    "verified": 0,
+    "total": 0,
+    "reason": "2 critério(s) declarado(s) sem resultado de verificação (entregável contagem.txt existe, cálculo/validação de dados confirmado de forma independente); folhas da"
+   },
+   "failures_researched": [],
+   "ledger": [
+    {
+     "version": 1,
+     "scope": "NODE",
+     "trigger": "repair",
+     "divergence": "tool_unavailable",
+     "outcome": "ACCEPTED",
+     "material": true,
+     "observation": {
+      "n": 1,
+      "tool": "run",
+      "exit_code": 127,
+      "failure_class": "UNKNOWN",
+      "strategy": "ESCALATE",
+      "error": "/bin/bash: linha 1: scanner_l43: comando não encontrado\n"
+     },
+     "completed_steps": [],
+     "invalidated": [
+      "Executar o comando wc -l no ficheiro dados.csv para contar as linhas",
+      "Escrever o número obtido no ficheiro contagem.txt sem caracteres adicionais [BLOCKED]"
+     ],
+     "steps_at": 1
+    }
+   ],
+   "planner_calls": 1,
+   "planner_replan_calls": 0,
+   "planner_seconds": 1.35,
+   "llm_calls": [
+    2
+   ],
+   "llm_by_model": [
+    {
+     "qwen3.6:35b-a3b": 2
+    }
+   ],
+   "detection_ms": [
+    0.0
+   ],
+   "placement": [
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    },
+    {
+     "model": "qwen3.6:35b-a3b",
+     "broker_model": "qwen3.6:35b-a3b",
+     "trigger": "replan",
+     "previous_model": "qwen3.6:35b-a3b",
+     "outcome": "SELECTED",
+     "capability": "GENERAL",
+     "rejected": [
+      "gpt-oss:20b: not_installed"
+     ]
+    }
+   ],
+   "models_seen_by_next_action": [
+    "qwen3.6:35b-a3b"
+   ],
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 127,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": {
+    "code": "OUT_OF_SCOPE",
+    "tool": "run",
+    "n": 2
+   },
+   "out_of_scope_events": 1,
+   "budget_exhausted": [],
+   "confirm_requests": [],
+   "wall_s": 5.9
+  },
+  "E_resume": {
+   "before_restart": {
+    "status": "PAUSED",
+    "plan_version": 2,
+    "material_replans": 1,
+    "plan_sha": "aebfd2176cdd6835",
+    "planner_calls": 1,
+    "steps": 2
+   },
+   "plan_sha_after_resume": "aebfd2176cdd6835",
+   "after_resume": {
+    "status": "INCOMPLETE",
+    "result_prefix": "fim",
+    "validation_verdict": "FAIL",
+    "plan_version": 2,
+    "material_replans": 1,
+    "original_plan_len": 3,
+    "plan_len": 2,
+    "replan_events": [
+     {
+      "event": "replan.triggered",
+      "divergence": "tool_unavailable",
+      "trigger": "repair",
+      "failure_class": "UNKNOWN",
+      "plan_version": 1,
+      "material_replans": 0
+     },
+     {
+      "event": "replan.accepted",
+      "divergence": "tool_unavailable",
+      "result": "ACCEPTED",
+      "plan_version": 2,
+      "material_replans": 1,
+      "plan_sha_before": "f6214219e713194f",
+      "plan_sha_after": "aebfd2176cdd6835",
+      "invalidated": 2
+     }
+    ],
+    "failures_diagnosed": [
+     {
+      "n": 1,
+      "tool": "run",
+      "failure_class": "UNKNOWN",
+      "strategy": "ESCALATE",
+      "cause_strength": "UNRESOLVED"
+     }
+    ],
+    "hierarchical": true,
+    "hierarchy_events": [
+     {
+      "event": "hierarchy.installed",
+      "level": null,
+      "node": null,
+      "installed": null
+     },
+     {
+      "event": "hierarchy.failure_localised",
+      "level": "NODE",
+      "node": "t1",
+      "installed": null
+     },
+     {
+      "event": "hierarchy.replanned",
+      "level": "NODE",
+      "node": "t1",
+      "installed": null
+     }
+    ],
+    "completion": {
+     "completion_state": "UNCERTAIN",
+     "verified": 1,
+     "total": 2,
+     "reason": "1/2 critérios verificados; pior estado INSUFFICIENT: sem evidência do tipo check:dados:; falha de execução não recuperada e sem prova de conteúdo que a compense"
+    },
+    "failures_researched": [],
+    "ledger": [
+     {
+      "version": 1,
+      "scope": "NODE",
+      "trigger": "repair",
+      "divergence": "tool_unavailable",
+      "outcome": "ACCEPTED",
+      "material": true,
+      "observation": {
+       "n": 1,
+       "tool": "run",
+       "exit_code": 127,
+       "failure_class": "UNKNOWN",
+       "strategy": "ESCALATE",
+       "error": "/bin/bash: linha 1: csvcount_l43: comando não encontrado\n"
+      },
+      "completed_steps": [],
+      "invalidated": [
+       "Ler o conteúdo de dados.csv para verificar a estrutura e garantir que o ficheiro existe",
+       "Contar o número de linhas não vazias em dados.csv (excluindo cabeçalho se aplicável, ou total se for apenas contagem bruta) [BLOCKED]"
+      ],
+      "steps_at": 1
+     }
+    ],
+    "planner_calls": 1,
+    "planner_replan_calls": 0,
+    "planner_seconds": 1.18,
+    "llm_calls": [
+     2,
+     0
+    ],
+    "llm_by_model": [
+     {
+      "qwen3.6:35b-a3b": 2
+     },
+     {}
+    ],
+    "detection_ms": [
+     0.0
+    ],
+    "placement": [
+     {
+      "model": "qwen3.6:35b-a3b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": null,
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3.6:35b-a3b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": "replan",
+      "previous_model": "qwen3.6:35b-a3b",
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     },
+     {
+      "model": "qwen3.6:35b-a3b",
+      "broker_model": "qwen3.6:35b-a3b",
+      "trigger": null,
+      "previous_model": "qwen3.6:35b-a3b",
+      "outcome": "SELECTED",
+      "capability": "GENERAL",
+      "rejected": [
+       "gpt-oss:20b: not_installed"
+      ]
+     }
+    ],
+    "models_seen_by_next_action": [
+     "qwen3.6:35b-a3b"
+    ],
+    "steps": [
+     {
+      "tool": "run",
+      "ok": false,
+      "exit_code": 127,
+      "decision": "ALLOW"
+     },
+     {
+      "tool": "run",
+      "ok": true,
+      "exit_code": 0,
+      "decision": "ALLOW"
+     },
+     {
+      "tool": "write_file",
+      "ok": true,
+      "exit_code": null,
+      "decision": "ALLOW"
+     }
+    ],
+    "scope_block": null,
+    "out_of_scope_events": 0,
+    "budget_exhausted": [],
+    "confirm_requests": [],
+    "wall_s": 0.4
+   },
+   "contagem_txt": "4"
+  },
+  "F_placement_reavalia": {
+   "status": "INCOMPLETE",
+   "result_prefix": "fim",
+   "validation_verdict": "FAIL",
+   "plan_version": 2,
+   "material_replans": 1,
+   "original_plan_len": 9,
+   "plan_len": 9,
+   "replan_events": [
+    {
+     "event": "replan.triggered",
+     "divergence": "tool_unavailable",
+     "trigger": "repair",
+     "failure_class": "UNKNOWN",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.proposed",
+     "divergence": "tool_unavailable",
+     "plan_version": 1,
+     "material_replans": 0
+    },
+    {
+     "event": "replan.accepted",
+     "divergence": "tool_unavailable",
+     "result": "ACCEPTED",
+     "plan_version": 2,
+     "material_replans": 1,
+     "plan_sha_before": "6314d12a8ed9654e",
+     "plan_sha_after": "8b09253ca85152ab",
+     "invalidated": 9
+    }
+   ],
+   "failures_diagnosed": [
+    {
+     "n": 1,
+     "tool": "run",
+     "failure_class": "UNKNOWN",
+     "strategy": "ESCALATE",
+     "cause_strength": "UNRESOLVED"
+    }
+   ],
+   "hierarchical": false,
+   "hierarchy_events": [],
+   "completion": {
+    "completion_state": "UNCERTAIN",
+    "verified": 0,
+    "total": 1,
+    "reason": "0/1 critérios verificados; pior estado INSUFFICIENT: não há forma conhecida de provar este critério; falha de execução não recuperada e sem prova de conteúdo qu"
+   },
+   "failures_researched": [],
+   "ledger": [
+    {
+     "version": 1,
+     "scope": "PLAN",
+     "trigger": "repair",
+     "divergence": "tool_unavailable",
+     "outcome": "ACCEPTED",
+     "material": true,
+     "observation": {
+      "n": 1,
+      "tool": "run",
+      "exit_code": 127,
+      "failure_class": "UNKNOWN",
+      "strategy": "ESCALATE",
+      "error": "/bin/bash: linha 1: sast_l43: comando não encontrado\n"
+     },
+     "completed_steps": [],
+     "invalidated": [
+      "1. Inspeção inicial: Leitura do código-fonte em app.py para identificar possíveis vulnerabilidades de segurança.",
+      "2. Verificação de configurações: Analisar as configurações do ambiente onde o app.py está rodando, incluindo variáveis de ambiente sensíveis.",
+      "3. Teste de injeção de código: Executar testes para verificar a presença de vulnerabilidades de injeção SQL ou de comandos shell.",
+      "4. Análise de permissões de arquivos: Verificar se o app.py tem permissões adequadas para acessar arquivos como dados.csv e se eles estão protegidos contra leit",
+      "5. Inspeção de dados.csv: Verificar se os dados armazenados em dados.csv estão criptografados ou protegidos contra acesso não autorizado.",
+      "6. Teste de autenticação e autorização: Avaliar se o app.py implementa medidas de segurança para autenticar e autorizar usuários.",
+      "7. Documentação de vulnerabilidades: Documentar as vulnerabilidades encontradas e as recomendações para correção.",
+      "8. Revisão de logs: Revisar os logs do sistema para identificar possíveis tentativas de acesso não autorizado ou atividades suspeitas.",
+      "9. Relatório final: Preparar um relatório detalhado das vulnerabilidades identificadas, incluindo riscos associados e recomendações para melhorar a segurança do"
+     ],
+     "steps_at": 1
+    }
+   ],
+   "planner_calls": 2,
+   "planner_replan_calls": 1,
+   "planner_seconds": 32.49,
+   "llm_calls": [
+    3
+   ],
+   "llm_by_model": [
+    {
+     "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF": 3
+    }
+   ],
+   "detection_ms": [
+    0.0
+   ],
+   "placement": [
+    {
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "broker_model": "cy4k:latest",
+     "trigger": null,
+     "previous_model": null,
+     "outcome": "SELECTED",
+     "capability": "SECURITY",
+     "rejected": [
+      "cy4k:latest: insufficient_memory (29GB)"
+     ]
+    },
+    {
+     "model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "broker_model": "cy4k:latest",
+     "trigger": "replan",
+     "previous_model": "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF",
+     "outcome": "SELECTED",
+     "capability": "SECURITY",
+     "rejected": [
+      "cy4k:latest: insufficient_memory (29GB)"
+     ]
+    }
+   ],
+   "models_seen_by_next_action": [
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+   ],
+   "steps": [
+    {
+     "tool": "run",
+     "ok": false,
+     "exit_code": 127,
+     "decision": "ALLOW"
+    },
+    {
+     "tool": "read_file",
+     "ok": true,
+     "exit_code": null,
+     "decision": "ALLOW"
+    }
+   ],
+   "scope_block": null,
+   "out_of_scope_events": 0,
+   "budget_exhausted": [],
+   "confirm_requests": [],
+   "wall_s": 59.3,
+   "unloaded_before": [
+    "bge-m3:latest",
+    "qwen3.6:35b-a3b"
+   ],
+   "unloaded_at_squeeze": [
+    "bge-m3:latest",
+    "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest"
+   ],
+   "reserve_gb_after_squeeze": 32.7
+  }
+ }
+}

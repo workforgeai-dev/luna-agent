@@ -238,3 +238,85 @@ def revalidate_before_resume(task, config) -> dict:
         out["hierarchy"] = {"stale": hier_result["stale"], "preserved": hier_result["preserved"],
                             "next": hier_result["next"], "blocked": hier_result["blocked"]}
     return out
+
+
+# -- divergência material plano vs. realidade (L4.3) -------------------------
+#
+# Gatilhos DETERMINÍSTICOS de replaneamento proativo. Só lêem estado
+# estruturado já produzido por outros donos (failure intelligence, exit code
+# real do processo, plan_progress, budget, revalidação de resume); nunca texto
+# do modelo. Uma tool inventada pelo modelo (spec None) nunca chega aqui: o
+# runtime intercepta-a antes de _on_step_failure(). O modelo só PROPÕE o plano
+# novo depois de um destes gatilhos disparar.
+DIVERGENCE_TRIGGERS = ("step_failed", "tool_unavailable", "precondition_contradicted",
+                       "verification_contradicted", "resource_unavailable",
+                       "repair_exhausted", "stagnation", "budget_pressure", "state_stale")
+
+# ESCALATE = a reparação determinística (M19) para esta causa acabou: o plano
+# que assumia este passo deixou de representar a realidade. AUTHORIZATION/
+# CONFIRMATION (STOP, autoridade), REMOTE (sem protocolo de recuperação),
+# IDEMPOTENCY (efeito não repetível) e UNKNOWN (sem evidência) ficam de fora.
+_ESCALATE_DIVERGENCE = {
+    "TOOL": "tool_unavailable", "PRECONDITION": "precondition_contradicted",
+    "TRANSACTION": "verification_contradicted", "RESOURCE": "resource_unavailable",
+    "INFRASTRUCTURE": "resource_unavailable", "ARGUMENT": "repair_exhausted",
+    "MEDIA": "repair_exhausted", "EVIDENCE": "repair_exhausted",
+    "VALIDATION": "repair_exhausted", "PROCEDURAL": "repair_exhausted",
+    "PLAN": "repair_exhausted",
+}
+# 126/127: convenção POSIX do shell para "não executável"/"comando inexistente"
+_TOOL_UNAVAILABLE_EXIT = (126, 127)
+
+
+def divergence_from_failure(outcome: dict, step) -> Optional[str]:
+    """Gatilho (ou None) para um passo que falhou, a partir do resultado da
+    failure intelligence. Nunca antecipa uma reparação determinística já
+    agendada (M19 vai primeiro; se esgotar, vira ESCALATE e aí sim)."""
+    strategy = outcome.get("strategy", "")
+    if strategy in ("NONE", "STOP") or outcome.get("action"):
+        return None
+    if strategy in ("MODIFY_PLAN", "TEAM_REVIEW"):
+        return "step_failed"
+    if getattr(step, "exit_code", None) in _TOOL_UNAVAILABLE_EXIT:
+        return "tool_unavailable"
+    if strategy == "ESCALATE":
+        return _ESCALATE_DIVERGENCE.get(outcome.get("failure_class", ""))
+    return None
+
+
+def budget_pressure(task, remaining_steps: int) -> Optional[dict]:
+    """O plano em vigor tem mais itens por fazer do que passos restantes.
+    Lê `executive.plan_progress()` (contagens reais). Os itens do plano não
+    são 1:1 com passos, por isso é uma estimativa: dispara no máximo UMA vez
+    por task, e um plano devolvido igual é NO_MATERIAL_REPLAN (não consome
+    orçamento de replans)."""
+    from .executive import plan_progress
+    planning = task.context.get("planning") if isinstance(task.context, dict) else None
+    history = (planning or {}).get("history", [])
+    if any(h.get("divergence") == "budget_pressure" for h in history):
+        return None
+    # passos DONE desde que o plano em vigor foi adoptado (ledger PLAN)
+    since = max([h.get("steps_at", 0) for h in history
+                 if h.get("scope") == "PLAN" and h.get("material")] or [0])
+    # sem nenhum passo executado com este plano não há observação: o plano
+    # inicial não é "pressão", é o ponto de partida
+    if len(task.steps) <= since:
+        return None
+    prog = plan_progress(task)
+    done = sum(1 for s in task.steps[since:] if s.status.value == "DONE")
+    pending = prog["plan_items"] - done
+    if remaining_steps < pending:
+        return {"plan_items": prog["plan_items"], "done_in_plan": done,
+                "pending_items": pending, "remaining_steps": remaining_steps}
+    return None
+
+
+def normalise_plan(plan) -> list:
+    import re
+    return [re.sub(r"\s+", " ", str(x)).strip().lower() for x in (plan or []) if str(x).strip()]
+
+
+def plan_sha(plan) -> str:
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(normalise_plan(plan)).encode()).hexdigest()[:16]

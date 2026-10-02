@@ -2298,3 +2298,78 @@ INVARIANTES:
   crítica/síntese da team usam sempre o slot planning; cadeia de fallback de
   `complete_resilient` pode usar modelo rejeitado por memória (dívida L4.4).
 - Testes: tests/test_l4_2_placement.py (27). Suite: 4279 passed / 25 skipped / 740 subtests.
+
+## L4.3 — Proactive Replanning (2026-10-02) — FECHADO
+
+- Ciclo: PLAN → EXECUTE → OBSERVE → COMPARE → CONTINUE | REPLAN. Sem segundo planner, sem
+  TaskManager: o replan reusa `_plan()` com um `replan_block` (planner.py) só operacional
+  (divergência, versão, plano em vigor, passos feitos/restantes, budget restante, modelo,
+  scope FIXO, erros redigidos e fenced). REPLAN ≠ escalada de autoridade: cada acção do
+  plano novo volta a passar por rehearse → policy → scope_gate → effect_lock.
+- Gatilhos determinísticos (`execctl.DIVERGENCE_TRIGGERS`), nunca texto do modelo:
+  step_failed (MODIFY_PLAN/TEAM_REVIEW), tool_unavailable (exit 126/127 ou ESCALATE/TOOL),
+  precondition_contradicted, verification_contradicted (TRANSACTION), resource_unavailable
+  (RESOURCE/INFRASTRUCTURE), repair_exhausted (ESCALATE de ARGUMENT/MEDIA/EVIDENCE/
+  VALIDATION/PROCEDURAL/PLAN), stagnation, budget_pressure (no máx. 1×/task), state_stale
+  (só com `_resume_stale_reasons` observados). Reparação M19 agendada → None (vai primeiro).
+  AUTHORIZATION/CONFIRMATION/REMOTE/IDEMPOTENCY/UNKNOWN sem 127 → sem gatilho.
+- Desfechos de `_replan_plan`: ACCEPTED (plan_version+1, consome budget), NO_MATERIAL_REPLAN
+  (mesmo sha, não consome), REJECTED_EMPTY (vazio/fallback do pedido), REJECTED_CYCLE (sha
+  de plano já abandonado), dedupe (mesma divergência+assinatura+versão → noop SEM LLM).
+  Rejeitado/noop repõe o plano e o estado.
+- Budget: contador único `material_replans` (adaptive_planner). `max_replans` de config
+  mantém a semântica FAILED da M36.3c; `--budget replans=N` (L4.1) aplica-se no portão
+  `_replan_refused` via `task.context["_budget_exhausted"]` → INCOMPLETE. `BudgetTracker.check`
+  ignora "replans" (com `>=` parava a task antes de o último replan permitido correr).
+- Divisão `_replan_proactive` vs `_replan`: os gatilhos novos (ESCALATE fora da hierarquia,
+  budget_pressure) entram por `_replan_proactive` para não alterar os caminhos/patches
+  M17/M36.3a de `_replan`.
+- Hierarquia (M28): ESCALATE com divergência numa task hierárquica passa primeiro por
+  `_replan` → `_replan_hierarchical`; só se não replanear é que `_hierarchy_fail_node` mata o
+  nó. Os níveis STEP/NODE/NONE fecham o mesmo ledger (`_replan_ledger`) e a mesma telemetria
+  (`replan.accepted` / `replan.rejected BUDGET_EXHAUSTED` / `replan.noop HIERARCHY_<nível>`).
+  Defeito real apanhado no E2E: antes, ESCALATE hierárquico matava o nó sem replan.
+  INVARIANTE: só há replan M28 com nó alvo (activo ou `next_ready`, a mesma resolução de
+  `_replan_hierarchical`). Fora de qualquer nó (ex.: n1 FAILED, n2 bloqueado) o M28 localiza
+  GOAL e o replan estrutural punha OBSOLETE o registo M34.1 (regressão test_m341 c02, apanhada
+  pela suite). Aí mantém-se M34.1, e a estagnação M17 continua a apanhar loops.
+  `budget_pressure` também só em plano plano: reescrever `task.plan` fora do M28 dessincroniza
+  `plan_map` (passo→nó) — achado do verifier, test_60.
+- Ledger (`planning.history`, entradas material): version, trigger, divergence, reason
+  redigida, observation estruturada, plan_before/after (capados), sha antes/depois,
+  completed_steps, invalidated, steps_at, scope, ts. `original_plan` preservado pelo
+  adaptive_planner. Responde a «porque abandonou o plano?» sem cadeia de raciocínio.
+- Telemetria `replan.triggered/proposed/accepted/rejected/noop` só com campos estruturados.
+  Detecção 0.0–1.0 ms; 1 chamada extra ao planner por replan PLAN, 0 por replan NODE.
+- Placement: `_replace_after_replan` corre `_resource_place(trigger="replan")` a partir do
+  modelo do broker com sinais de agora; `previous_model` no registo; sem autoridade.
+- Resume: plan_version/sha/history/budget persistem; restart sem evidência não chama o
+  planner (E2E E: llm [3, 0], mesmo sha).
+- Fixes fora do L4.3 por defeito concreto reproduzível: (1) L3: TypeError no emit
+  `authorization.out_of_scope` (kwargs duplicados) → `{**sg.detail, ...}` (test_30b);
+  (2) L4.1: budget esgotado com verificação FAILED terminava FAILED → `_estado_terminal(...,
+  budget_stop=)` devolve INCOMPLETE (test_25b, E2E C). É o critério que o `run()` L4.1 já
+  declarava («budget exhausted NUNCA é FAILED») e já aplicava ao FAILED de entregável quebrado;
+  faltava em `_estado_terminal`. Não reabrir: o verifier sugeriu distinguir refutação real, mas
+  isso contradiz o brief L4.1 §5.
+- Testes herméticos: `propose_decomposition` chama o LLM real → patch de `LLM.complete`;
+  hierarquia real via patch de `AgentRuntime._decompose` com `hier.build` + `hier.plan_lines`.
+  Um test_55 antigo era vácuo (patch global de `state_if_any` rebentava em `_plan`).
+  Passo não atribuído (nó activo '') → `_hierarchy_fail_node` é no-op; verificar a chamada.
+- Limitações: replans NODE/STEP decididos pelo M28, sem chamada ao planner; team sem replan
+  (sem delegação dinâmica); ESCALATE hierárquico fora de qualquer nó não replaneia; `complete_resilient` (fallback total de modelo) é L4.4;
+  decomposição hierárquica com LLM real não é determinística (A/B/D/E hierárquicos, C/F
+  planos nesta corrida); o replan NODE do M28 deixa o nó OBSOLETE sem substituto, por isso
+  numa cadeia t1→t2 a 2.ª falha fica sem nó alvo e não toca no budget: o E2E C usa dois
+  entregáveis independentes (2/2 corridas isoladas INCOMPLETE por budget, hierárquica e plana); E2E F sem troca de modelo porque o placement inicial já tinha
+  descido para Foundation-Sec por memória real (troca provada em test_50).
+- E2E: `PYTHONPATH=. python experiments/l4_3_replanning/run_e2e.py` (AI_STATE/HOME em /tmp,
+  chaves FAKE, só 127.0.0.x). Evidência em experiments/l4_3_replanning/e2e_2026-10-02.json.
+  Corrida final: A 0 replans; B NODE aceite, contagem 4; C INCOMPLETE «budget esgotado:
+  replans (1/1)» com replan.rejected BUDGET_EXHAUSTED:replans; D NODE aceite → OUT_OF_SCOPE
+  no passo 2, nada executa, confirm []; E PAUSED v2 → resume com o mesmo plan_sha, sem
+  replan nem planner (llm [2, 0]), contagem 4; F PLAN aceite, placement reavaliado
+  (trigger replan) e mantém Foundation-Sec por memória real (cy4k 29GB rejeitado).
+- Testes: tests/test_l4_3_replanning.py (43). Suite: 4321 passed / 1 failed / 25 skipped /
+  740 subtests; a falha é test_broker forced_cap, ambiental (memória real do host) e pré-existente
+  (falha igual no HEAD 05597bb limpo).

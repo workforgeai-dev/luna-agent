@@ -368,7 +368,10 @@ class BudgetTracker:
         Dimensões sem limite ou UNAVAILABLE nunca esgotam."""
         cur = self.live(task, llm, now)
         for dim, lim in self.budget.limits().items():
-            if lim is None:
+            # L4.3: `replans` conta replans JÁ feitos; com >= aqui, o último replan
+            # permitido parava a task antes de o plano novo correr. É aplicado no
+            # portão do replan (runtime._replan_refused): recusa o replan N+1.
+            if lim is None or dim == "replans":
                 continue
             val = cur[dim]
             if val == UNAVAILABLE:

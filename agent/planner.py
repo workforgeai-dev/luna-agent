@@ -96,6 +96,12 @@ def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
         user += ("\n\nConhecimento recuperado (referência de apoio; pode estar "
                  "desatualizado — os ficheiros do projeto e o pedido do utilizador "
                  f"têm precedência):\n{_FENCE_RULE}{kb[:3000]}")
+    # L4.3: replaneamento proativo. Estado operacional observado (já montado
+    # e com o texto de tools fenced pelo runtime); o pedido e as autorizações
+    # não mudam por causa dele.
+    rb = context.get("replan_block", "")
+    if rb:
+        user += f"\n\n{rb[:3000]}"
     raw = llm.complete_resilient(
         [{"role": "system", "content": PLAN_SYSTEM},
          {"role": "user", "content": user}],
