@@ -61,10 +61,25 @@ class ToolSpec:
                 "idempotent": self.idempotent}
 
 
+def _protected_state_dirs() -> tuple[Path, ...]:
+    from .config import AgentConfig
+    c = AgentConfig()
+    return tuple(p.resolve() for p in (c.tasks_dir, c.checkpoints_dir, c.authorization_dir))
+
+
+def _is_protected(p: Path, protected) -> bool:
+    return any(p == q or q in p.parents for q in protected)
+
+
 @dataclass
 class ToolContext:
     working_directory: Path
     timeout: int = 120
+    # Estado interno da LUNA que NENHUMA tool pode alcançar, mesmo quando o
+    # working_directory é `~/ai`, `~/ai/state` ou um ancestral. A fronteira é
+    # estrutural: ToolContext.resolve rejeita-os e o bwrap sobrepõe-lhes um
+    # ro-bind (ver _sandbox_argv). Por omissão vêm de AI_STATE (AgentConfig).
+    protected: tuple = field(default_factory=lambda: _protected_state_dirs())
     # M26.1: canal ESTRUTURADO de saída, paralelo ao texto de `(ok, out, err)`.
     #
     # As tools de media calculam estrutura real (JSON do ffprobe, segmentos do
@@ -87,6 +102,8 @@ class ToolContext:
         p = (base / path).resolve() if not os.path.isabs(path) else Path(path).resolve()
         if base != p and base not in p.parents:
             raise ToolError(f"caminho fora do projeto: {path}")
+        if _is_protected(p, self.protected):
+            raise ToolError(f"caminho protegido (estado interno): {path}")
         return p
 
     def emit(self, kind: str, **data) -> None:
@@ -568,6 +585,43 @@ def _sandbox_argv(cmd: str, ws: Path) -> Optional[list[str]]:
                                                  "/bin/bash", "-c", cmd])
 
 
+def _protect_flags(ws: Path, protected) -> list[str]:
+    """Se o workspace é ANCESTRAL de estado protegido, o filho de `ws` no caminho
+    até ele fica ro-bind (depois do --bind ws): é ponto de montagem, logo não pode
+    ser renomeado/substituído (`mv state x` dá EBUSY) e tudo por baixo, incluindo
+    dirs protegidos ainda inexistentes, fica read-only."""
+    tops: list[str] = []
+    for q in protected:
+        if ws in q.parents:
+            top = ws / q.relative_to(ws).parts[0]
+            if top.is_dir() and str(top) not in tops:
+                tops.append(str(top))
+    return [f for t in tops for f in ("--ro-bind", t, t)]
+
+
+def _confine(cmd: str, ws: Path, protected) -> tuple[Optional[list[str]], str]:
+    """(argv bwrap | None, motivo de recusa). Ponto único da fronteira de execução:
+    `run` e as sectools passam por aqui. Sem bwrap e sem estado protegido dentro
+    de ws devolve (None, "") = comportamento de fallback anterior."""
+    if _is_protected(ws, protected):
+        return None, f"working_directory dentro de estado protegido: {ws}"
+    for q in protected:
+        if ws in q.parents and not (ws / q.relative_to(ws).parts[0]).is_dir():
+            # nada para ro-bind: o filho poderia ser criado (e forjado) por dentro
+            return None, f"estado protegido ainda inexistente sob {ws}"
+    sbox = _sandbox_argv(cmd, ws)
+    extra = _protect_flags(ws, protected)
+    if sbox is not None:
+        i = sbox.index("--chdir")
+        sbox[i:i] = extra
+        return sbox, ""
+    if extra:
+        # sem bwrap não há fronteira de kernel: ws ancestral de estado protegido
+        # falha fechado em vez de confiar só nos guards textuais
+        return None, "sem sandbox: working_directory contém estado protegido"
+    return None, ""
+
+
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     cmd = args["command"]
     # Bypass fechado (achado da missão LUNA M2): `write_file` recusa conteúdo
@@ -651,7 +705,9 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # LUNA_RUN no ambiente apanha-o no fim do passo e no resume.
     marca = f"{ctx.run_mark or 'luna'}/{uuid.uuid4().hex}"
     ws = ctx.working_directory.resolve()
-    sbox = _sandbox_argv(cmd, ws)
+    sbox, recusa = _confine(cmd, ws, ctx.protected)
+    if recusa:
+        return False, "", recusa
     popen_cmd = sbox if sbox is not None else cmd
     env = {**os.environ, "LUNA_RUN": marca}
     if sbox is not None:
@@ -745,6 +801,8 @@ def _delete(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     p = ctx.resolve(args["path"])
     import shutil
     import stat
+    if any(p in q.parents for q in ctx.protected):
+        return False, "", f"apagar {p} apagaria estado protegido"
     if p == ctx.working_directory.resolve():
         # a raiz não tem parent confinado: comportamento anterior
         try:

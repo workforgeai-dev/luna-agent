@@ -24,6 +24,7 @@ Princípios herdados do core (agent/tools.py) e do precedente mediatools:
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .contracts import RiskLevel
-from .tools import ToolContext, ToolError, ToolSpec
+from .tools import ToolContext, ToolError, ToolSpec, _confine
 
 # tecto de saída por chamada (mesma ordem de grandeza do _run do core)
 _MAX_OUT = 8000
@@ -323,10 +324,23 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
         argv = defn.build(args, ctx)
     except ToolError as e:
         return False, "", str(e)
+    # mesma fronteira de execução do `run`: flags livres (`-oN`, `-o`,
+    # `--output-dir`) não escrevem fora do workspace nem em estado protegido
+    ws = ctx.working_directory.resolve()
+    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected)
+    if recusa:
+        return False, "", recusa
+    if sbox is None and ctx.protected:
+        # sem bwrap não há fronteira de kernel e as sectools aceitam flags livres
+        # (`-oN/caminho`, `--output-dir=...`): não há filtragem textual fiável,
+        # por isso falha fechado
+        return False, "", "sectools exigem sandbox (bwrap) para proteger o estado interno"
     try:
-        r = subprocess.run([binpath, *argv], capture_output=True, text=True,
+        r = subprocess.run(sbox if sbox is not None else [binpath, *argv],
+                           capture_output=True, text=True,
                            timeout=min(ctx.timeout, defn.timeout),
-                           cwd=str(ctx.working_directory))
+                           cwd=str(ctx.working_directory),
+                           env={**os.environ, "TMPDIR": str(ws)} if sbox is not None else None)
     except subprocess.TimeoutExpired:
         return False, "", f"{defn.bin}: timeout ({min(ctx.timeout, defn.timeout)}s)"
     except OSError as e:

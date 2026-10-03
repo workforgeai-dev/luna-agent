@@ -2681,3 +2681,9 @@ Auditoria INSPECT→TEST→FIX→ADVERSARIAL→E2E sobre o L6 da outra sessão. 
 - `agent/authorization.py:scope_key`: criação atómica (mkstemp 0600 + fsync + `os.link`, EEXIST determinístico, nunca substitui), leitura `O_NOFOLLOW|O_NONBLOCK` + S_ISREG + exatamente 32 bytes, pai symlink recusado; tudo o resto falha fechado com `ScopeError`.
 - `worker_lost != FAILED automático` continua decisão L5 em aberto (não alterada).
 - Em aberto, fora de âmbito: sem deny explícito de `state/` no confinamento das tools; só o working_directory limita (ver relatório).
+
+## Boundary working_directory ↔ state (2026-10-03)
+- Protegidos: tasks_dir, checkpoints_dir, authorization_dir (AgentConfig/AI_STATE). `ToolContext.resolve` rejeita; `_confine` (tools.py) é o ponto único de execução para `run` e sectools: bwrap com ro-bind do filho de ws no caminho até ao protegido (rename EBUSY), recusa de wd dentro de protegido, recusa se o filho protegido não existe, recusa sem bwrap com ws ancestral. `_delete` recusa ancestral.
+- Sectools sem bwrap e com protected: falham fechadas (flags livres `-oN/...` não filtráveis).
+- Residuais assumidos: `run` sem bwrap com ws descendente só tem guardas textuais; logs_dir fora de protected; scope.key continua legível pelas tools; `_sandbox_argv(cmd, ws)` mantém 2 args (monkeypatch em test_l2_interaction).
+- Área congelada: não evoluir mais.
