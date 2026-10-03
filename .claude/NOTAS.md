@@ -2676,3 +2676,8 @@ Auditoria INSPECT→TEST→FIX→ADVERSARIAL→E2E sobre o L6 da outra sessão. 
   `tests/luna-l44-*` órfão apareceu uma vez durante uma suite concorrente da outra sessão;
   3 corridas isoladas não deixam nada; não reproduzido.
 - Runbook operacional: `docs/LUNA-L6-CHECKPOINTS.md`.
+
+## Hardening scope_key (2026-10-03, pós-L6, L6 permanece fechado em 951301d)
+- `agent/authorization.py:scope_key`: criação atómica (mkstemp 0600 + fsync + `os.link`, EEXIST determinístico, nunca substitui), leitura `O_NOFOLLOW|O_NONBLOCK` + S_ISREG + exatamente 32 bytes, pai symlink recusado; tudo o resto falha fechado com `ScopeError`.
+- `worker_lost != FAILED automático` continua decisão L5 em aberto (não alterada).
+- Em aberto, fora de âmbito: sem deny explícito de `state/` no confinamento das tools; só o working_directory limita (ver relatório).

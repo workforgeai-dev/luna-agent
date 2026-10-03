@@ -37,6 +37,8 @@ import json
 import os
 import re
 import secrets
+import stat
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field, replace
@@ -418,20 +420,61 @@ def scope_key(config) -> bytes:
     da task. É isto que impede que um JSON de scope editado à mão (ou gerado por
     um modelo) seja aceite sem reassinatura."""
     p = Path(config.authorization_key_path)
-    if p.exists():
-        return p.read_bytes()
+    if p.parent.is_symlink():
+        raise ScopeError("diretório da chave de scope é um symlink: recusado")
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(p.parent, 0o700)
     except OSError:
         pass
-    key = secrets.token_bytes(32)
     try:
-        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:            # corrida: outro processo criou-a
-        return p.read_bytes()
-    with os.fdopen(fd, "wb") as f:
-        f.write(key)
+        return _read_scope_key(p)
+    except FileNotFoundError:
+        pass
+    # criação atómica: temporário 0600 completo e fsync'd, depois link() ao nome final.
+    # link() nunca substitui nem segue um destino existente (EEXIST), por isso dois
+    # processos convergem na mesma chave e ninguém lê uma chave parcial.
+    fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".keytmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(secrets.token_bytes(_SCOPE_KEY_LEN))
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, str(p))
+        except FileExistsError:        # corrida (ou symlink no destino): não substitui
+            pass
+    finally:
+        os.unlink(tmp)
+    dfd = os.open(str(p.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(dfd)
+    except OSError:
+        pass
+    finally:
+        os.close(dfd)
+    return _read_scope_key(p)
+
+
+_SCOPE_KEY_LEN = 32
+
+
+def _read_scope_key(p: Path) -> bytes:
+    """Lê a chave sem seguir symlinks e exige exatamente 32 bytes (fail-closed)."""
+    try:
+        fd = os.open(str(p), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)   # FIFO não bloqueia
+    except OSError as e:
+        if isinstance(e, FileNotFoundError):
+            raise
+        raise ScopeError(f"chave de scope ilegível ou symlink ({p.name}): recusado") from e
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ScopeError(f"chave de scope não é um ficheiro regular ({p.name}): recusado")
+    with os.fdopen(fd, "rb") as f:
+        key = f.read(_SCOPE_KEY_LEN + 1)
+    if len(key) != _SCOPE_KEY_LEN:
+        raise ScopeError(f"chave de scope inválida (tamanho != {_SCOPE_KEY_LEN}): recusado")
     return key
 
 
