@@ -227,5 +227,54 @@ class TestResumeRevalidation(_Base):
         self.assertNotIn("execution.stale_state", evs)
 
 
+class TestResumeWorkingState(_Base):
+    """Regressão (working-state no resume): self._knowledge/_preferences são
+    atributos de instância que SÓ nascem em _plan(). Um resume num processo novo
+    sem replan material não chama _plan() (ver run()/_replan()), e o executor
+    corria cego ao objectivo/critérios/memória/RAG já compilados. _plan() passa
+    a persistir o working-state COM a task e o resume rehidrata-o."""
+
+    def test_plan_persists_executor_working_state(self):
+        t = self.tm.create("escreve um ficheiro", working_directory=str(self.wd), project="alpha")
+        self._script([{"done": True, "result": "ok"}])
+        t = self.tm.run(t, _confirm_yes)
+        est = t.context.get("executive", {})
+        # _plan() escreveu sempre as chaves (vazias com AI_MEMORY/AI_RAG=0, mas
+        # presentes): é o que a rehidratação do resume lê.
+        self.assertIn("executor_knowledge", est)
+        self.assertIn("executor_preferences", est)
+
+    def test_resume_without_material_change_rehydrates_executor_context(self):
+        t = self.tm.create("cria e depois pausa", working_directory=str(self.wd), project="alpha")
+        self._script([{"tool": "write_file", "args": {"path": "saida.txt", "content": "x"}},
+                      {"tool": "write_file", "args": {"path": "outro.txt", "content": "y"}}])
+        calls = {"n": 0}
+
+        def ctrl(tid):
+            calls["n"] += 1
+            return "pause" if calls["n"] >= 2 else None
+        rt = runtime_mod.AgentRuntime(self.cfg, _confirm_yes, control=ctrl)
+        t = rt.run(t)
+        self.assertEqual(t.status, TaskState.PAUSED)
+        # working-state compilado persistido COM a task (em produção vem de
+        # memória/RAG/docs; aqui injecta-se um marcador, com AI_MEMORY/AI_RAG=0)
+        t.context["executive"]["executor_knowledge"] = "MARCADOR-WS-RESUME"
+        self.tm.store.save(t)
+        captured = {}
+
+        def _capture(llm, req, plan, reg, hist, **kw):
+            captured.update(kw)
+            return {"done": True, "result": "revisto"}
+        runtime_mod.next_action = _capture
+        self.tm.resume(t.id, _confirm_yes)
+        evs = [e["event"] for e in self.tm.events(t.id)]
+        # é mesmo o caminho sem replan material (o cenário do bug): nada mudou
+        self.assertNotIn("execution.stale_state", evs)
+        # sem o fix, self._knowledge ficava por inicializar e next_action() era
+        # chamado sem knowledge= (captured vazio); com o fix o executor recebe o
+        # working-state rehidratado e fenced.
+        self.assertIn("MARCADOR-WS-RESUME", captured.get("knowledge", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

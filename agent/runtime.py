@@ -435,6 +435,14 @@ class AgentRuntime:
                 # replaneamento material do meio da execução. team_mode (que
                 # ramo de execução corre, abaixo) NUNCA muda a meio de uma
                 # task já iniciada — só estratégia/skill/profundidade evoluem.
+                # RECONSTRUCT STATE: processo novo a retomar a task. Rehidrata o
+                # working-state compilado do executor (persistido por _plan()).
+                # Sem isto, um resume sem replan material deixava
+                # self._knowledge/_preferences por inicializar e o executor corria
+                # cego; um replan material abaixo recompila e sobrepõe.
+                _est = task.context.get("executive", {}) if isinstance(task.context, dict) else {}
+                self._knowledge = _est.get("executor_knowledge", "") or ""
+                self._preferences = _est.get("executor_preferences", "") or ""
                 stale_reasons = (task.context.pop("_resume_stale_reasons", None)
                                 if isinstance(task.context, dict) else None)
                 reason = ("estado obsoleto detectado ao retomar: " + "; ".join(stale_reasons))[:200] \
@@ -1113,6 +1121,19 @@ class AgentRuntime:
         if prefs:
             log.emit("context.preferences", ids=[p.get("mem_id", "") for p in prefs])
         self._preferences = preferences.context_block(prefs)
+        # RECONSTRUCT STATE (resume): persiste o working-state compilado do
+        # executor COM a task. self._knowledge/_preferences são atributos de
+        # instância que só nascem aqui; um resume num processo novo sem replan
+        # material não volta a chamar _plan() (ver run() e _replan()), e sem isto
+        # o executor corria cego ao objectivo/critérios/memória/RAG já
+        # compilados. É o MESMO conteúdo que _executor_context() já fenced na
+        # injecção — sem LLM, sem nova autoridade, mesma persistência da task
+        # (padrão de context_budget acima). Um replan material a seguir
+        # recompila e sobrepõe.
+        if isinstance(task.context, dict):
+            est = task.context.setdefault("executive", {})
+            est["executor_knowledge"] = self._knowledge
+            est["executor_preferences"] = self._preferences
         # L4.3: um replaneamento proativo revê o plano plano; não introduz uma
         # hierarquia a meio de uma task (a hierarquia tem o seu replan, M28)
         if not replan_block:
