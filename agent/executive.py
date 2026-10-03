@@ -122,6 +122,20 @@ _NEGACAO = re.compile(r"\b(n[ãa]o|nunca|jamais|sem|evita\w*|proib\w*|"
                       r"don'?t|do not|never|avoid|without)\b", re.I)
 _JANELA_DE_CRIACAO = 140
 _JANELA_DE_NEGACAO = 30
+# GARANTIA DE ESTADO. «Garante/assegura que existe X» pede o MESMO resultado que
+# «cria X»: deixar o mundo com X presente. É criação idempotente, não
+# observação, ao contrário de «verifica/confirma que existe X», que só OBSERVA e
+# nunca deve inventar um entregável. A âncora `exist\w*` colada ao verbo é o que
+# separa os dois casos e o que impede o SUBSTANTIVO «garantia» («a garantia do
+# produto está em contrato.pdf») de gerar um falso entregável. «Garante que NÃO
+# existe X» fica de fora por construção: o «não» entre `que` e `existe` quebra a
+# âncora; e um «não» antes do verbo é apanhado pela MESMA guarda `_NEGACAO` que
+# protege qualquer verbo de criação. Só pré-nominal («... que existe X»): a forma
+# pós-nominal («que X existe») é mais rara e mais próxima da precondição, fica de
+# fora para não alargar a ambiguidade. Um falso positivo aqui continua a ser pior
+# do que um falso negativo (ver nota de M35 acima).
+_GARANTE_EXISTENCIA = re.compile(
+    r"\b(?:garant\w*|assegur\w*)\s+(?:que\s+)?(?:j[áa]\s+)?exist\w*", re.I)
 # Quanto se olha para trás à procura do prefixo truncado. Só se procura aqui
 # uma de três respostas — nada, "./", ou outra coisa — e nenhum caminho de
 # fuga precisa de 64 caracteres para se declarar: qualquer prefixo mais longo
@@ -334,10 +348,16 @@ def declared_deliverables(texto: str) -> list[str]:
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
         if m.start() not in convertidos:
             antes = texto[max(0, m.start() - _JANELA_DE_CRIACAO):m.start()]
+            # garantia de estado («garante/assegura que existe X») = criação
+            # idempotente: entra na mesma lista que os verbos de criação e passa
+            # pela MESMA guarda de negação. Usar o match mais próximo do nome dá
+            # a janela mais curta para a negação — nunca retira um entregável que
+            # o verbo de criação já reconhecia (monotónico).
             verbos = list(_VERBO_DE_CRIACAO.finditer(antes))
+            verbos += list(_GARANTE_EXISTENCIA.finditer(antes))
             if not verbos:
                 continue
-            verbo = verbos[-1]                       # o mais próximo do nome
+            verbo = max(verbos, key=lambda v: v.start())  # o mais próximo do nome
             # negado entre o verbo e o ficheiro ("documenta em api.md, mas NÃO
             # alteres auth.py"), ou mesmo antes do verbo ("não escrevas em X")
             if (_NEGACAO.search(antes[verbo.end():])
@@ -672,19 +692,26 @@ _ESTRUTURA_EXIGIDA = (
 # Closeout: TEXTO LITERAL exigido. «saudacao.txt com o texto ola mundo» só
 # produzia o entregável, e um ficheiro com «adeus» dava COMPLETED. Duas formas,
 # ambas estreitas: citação entre aspas depois de «com o texto/conteúdo»,
-# «contendo» (e inglês); ou, sem aspas, só depois de «com o texto», até oito
-# palavras que não comecem por determinante/preposição («com o texto da
+# «contendo» (e inglês); ou, sem aspas, depois de «com o texto/conteúdo», até
+# oito palavras que não comecem por determinante/preposição («com o texto da
 # mensagem» é descrição, não literal) e parem na primeira conjunção ou
 # pontuação. Parar cedo prova MENOS («Olá, mundo» vira «Olá»), o que é sempre
 # melhor do que o anterior (só existência) e nunca refuta trabalho certo.
+# _ADV_EXATO: um advérbio de exactidão opcional entre «com» e «o texto/conteúdo»
+# («com exactamente o conteúdo: OK»). Sem ele, a âncora partia-se e o pedido
+# voltava a só-existência — o falso COMPLETED que esta regra existe para matar.
+# Fica no slot estreito antes da âncora, por isso não alarga a captura do
+# literal nem cria falso positivo (o `_NAO_E_LITERAL` seguinte continua a guarda).
 _NAO_E_LITERAL = (r"(?:do|da|dos|das|de|sobre|que|seguinte|um|uma|o|a|os|as|"
                   r"of|about|the|an|following)")
 _FIM_DE_LITERAL = r"(?:e|ou|and|or|com|with|que|para|then|depois)"
+_ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s+|just\s+)?"
 _TEXTO_LITERAL = (
-    re.compile(r"\b(?:com\s+o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
-               r"with\s+(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
+    re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
+               r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
                r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]", re.I),
-    re.compile(r"\b(?:com\s+o\s+texto|with\s+(?:the\s+)?text)\s*:?\s+"
+    re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|"
+               r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content))\s*:?\s+"
                rf"(?!{_NAO_E_LITERAL}\b)"
                rf"(?P<lit>[^\W_][\w'-]*(?:[ \t]+(?!{_FIM_DE_LITERAL}\b)[^\W_][\w'-]*){{0,7}})"
                rf"(?=[ \t]*(?:$|[.,;:!?\n)]|{_FIM_DE_LITERAL}\b))", re.I),

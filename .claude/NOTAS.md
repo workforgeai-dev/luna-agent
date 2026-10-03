@@ -2687,3 +2687,434 @@ Auditoria INSPECT→TEST→FIX→ADVERSARIAL→E2E sobre o L6 da outra sessão. 
 - Sectools sem bwrap e com protected: falham fechadas (flags livres `-oN/...` não filtráveis).
 - Residuais assumidos: `run` sem bwrap com ws descendente só tem guardas textuais; logs_dir fora de protected; scope.key continua legível pelas tools; `_sandbox_argv(cmd, ws)` mantém 2 args (monkeypatch em test_l2_interaction).
 - Área congelada: não evoluir mais.
+
+## 2026-10-03 — Preservação de dados do UM790 (fase de backup, zero remoções)
+
+Relatório completo: `docs/UM790-LUNA-DATA-PRESERVATION-AUDIT-2026-10-03.md`.
+Backups: `~/backups/um790-preservation-2026-10-03/` (784M), manifest global
+`MANIFEST-GLOBAL.sha256` = `8869e06277756b95789016bfb05bbe9624d678ac71d465361194cb9dbf353736`.
+
+Invariantes estabelecidos:
+
+- O Qdrant remoto **não é réplica do local**. Zero sobreposição de IDs; 478 de 479 hashes de
+  conteúdo de `ai_memory` e 140 de 187 de `ai_skills` existem só no UM790, e o histórico mais
+  recente (até 2026-09-30 22:27) é remoto. O local parou em 2026-09-28 21:43.
+- `kb_hybrid` (25703 pts, dense 1024 + sparse) e `kb` (23621 pts) não existem no laptop.
+- Snapshots das 4 coleções únicas verificados por SHA256 da origem **e por restauro real**
+  (643 / 4148 / 23621 / 25703 pontos, pesquisa densa e sparse funcionais no `kb_hybrid`).
+- Corpus `/opt/ai-stack/KB` arquivado com verificação por ficheiro, 2897/2897.
+- `rag-rerank` do UM790 é **fastembed jina-v2-multilingual** em `:8091`; o `reranker.service`
+  local é bge-reranker via llama-server em `:8192`. Modelo e porta diferentes, logo não é
+  substituto direto de `AgentConfig.rerank_url`.
+- TEI (`:8080`, `:8081`) já não corre; `kb_reindex_qdrant.py` depende dele, portanto
+  **reindexar `kb` no UM790 é hoje impossível**. O construtor do `kb_hybrid` não é legível
+  (vive em `/home/erico`, 0700).
+- Lacuna de backup: `rag-sparse/server.py`, `rag-rerank/server.py` e o venv estão em
+  `/home/erico` e não são legíveis pela chave `luna-media`. Contratos de API caracterizados:
+  sparse `{query}->{indices,values}`, rerank `{query,documents}->{scores}`.
+- Para ler o Qdrant local sem arrancar o `luna-qdrant`, usar cópia do volume mais Qdrant
+  descartável noutra porta. O snapshot só restaura se o ficheiro estiver em `/qdrant/snapshots`.
+
+Veredicto da fase: `READY FOR RAG MIGRATION`. O UM790 não é declarado livre.
+
+## 2026-10-03 — Preservação do RAG sparse/rerank do UM790 (fase 3, sem privilégio)
+
+Relatório: `docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md`.
+Backup: `~/backups/um790-rag-server-2026-10-03/` (1 131 231 786 B, 64 ficheiros, 23 symlinks),
+manifesto `UM790-RAG-SERVER-MANIFEST-2026-10-03.sha256`, agregado dos checksums ordenados
+`02215b29d897e045bbc777991eeeb2c2b0f04ea208d6a082090c778c1f0b7ab2`.
+
+Veredicto: **BLOCKED — PRIVILEGED PRESERVATION REQUIRED**. `/home/erico` é 0700+ACL e a chave
+`id_ed25519` tem passphrase sem agente, logo `server.py` e o venv não foram preservados.
+
+Invariantes descobertos (não dependem de sobreviver a compactação):
+
+- Os dois serviços partilham **um** venv, `/home/erico/rag-rerank/venv`, com entrypoints em
+  diretórios separados (`rag-sparse/server.py`, `rag-rerank/server.py`). Unidades systemd com
+  `Environment=` vazio e sem `EnvironmentFile`: **toda a configuração está hardcoded no código**.
+- Interpretador confirmado pelo header HTTP: `Server: BaseHTTP/0.6 Python/3.12.3`. Servidor é
+  `http.server` da stdlib, sem routing: qualquer GET devolve `200 ok`, `PUT` devolve `501`.
+- Modelos fixados por revisão: `jinaai/jina-reranker-v2-base-multilingual` rev `9cfeff2d…`
+  (ONNX fp32 único, 1 114 040 223 B) e `Qdrant/bm25` rev `22b8d2af…`. Vivem em
+  `/tmp/fastembed_cache` (cache por omissão da fastembed, world-readable), logo **perdem-se num
+  reboot**. Já copiados e verificados 51/51 contra checksums da origem; 2 ficheiros
+  `trees/*.json` são 0600 e ficaram de fora (delta de 7 778 B, confere exatamente).
+- Sparse: `values` são sempre `1.0` e isso é correto, porque `kb_hybrid` tem
+  `sparse_vectors: {"sparse": {"modifier": "idf"}}` e o IDF é calculado pelo Qdrant. Há stemming
+  (`firewalls` == `firewall`) e **stopwords inglesas são removidas, portuguesas não** (fastembed
+  BM25 com `language="english"`, o default), apesar de o corpus ser PT.
+- Rerank: `{"scores":[float]}` na **ordem de entrada**, sem ordenar e sem índices. Scores são
+  logits não normalizados (medido `0.74` / `-2.15` / `-3.53`). 24 docs em ~215 ms, doc de 36 KB
+  em ~650 ms sem erro (truncagem interna). Erros são `500` com o texto cru do KeyError.
+- Trocar o reranker invalida `_MATCH_SCORE_THRESHOLD = 0.0` em `agent/skill_governance.py`: o
+  `bge-reranker-v2-m3` local (`:8192`, endpoint `/rerank`, resposta
+  `{"results":[{"index","relevance_score"}]}`) deu `-0.246`/`-10.95` no mesmo par em que o jina
+  deu `0.74`/`-3.53`. Escala diferente e contrato diferente, precisa de adaptador.
+- O script que indexou `kb_hybrid` não existe em nenhum caminho legível (`/opt/ai-stack` só tem
+  pipeline da coleção densa `kb` via TEI, que já não existe). Presume-se em `/home/erico`.
+
+Próximo passo manual (secção 10 do relatório): correr como `erico` a cópia de `server.py` x2,
+venv intacto em tar, `pip freeze`, `pyvenv.cfg`, versão da fastembed e os 2 `trees/*.json`,
+com checksums calculados na origem. Nada disto foi executado.
+
+## 2026-10-03 — POLÍTICA OPERACIONAL do UM790Pro (vigente até revogação explícita)
+
+O UM790 passa a ser tratado como **sistema externo protegido**. Estado desejado:
+**PRESERVADO + FUNCIONAL + NÃO ALTERADO**. Não está "livre", não se faz wipe, não se remove
+infraestrutura por iniciativa própria.
+
+Regra principal, por ordem:
+1. Tarefa de LUNA que não exija o UM790 → **não contactar o UM790**.
+2. Tarefa que exija informação do UM790 → **read-only por defeito**.
+3. Tarefa que exija alteração → **parar e pedir confirmação explícita antes de executar**.
+4. Tarefa que envolva eliminação de dados → **não executar**.
+
+Permitido sem perguntar (read-only): processos, portas, systemd, configs, logs, disco, coleções
+e consultas Qdrant, snapshots, checksums, ficheiros, versões, diagnóstico de serviços,
+dependências, testar endpoints existentes sem alterar estado, recolher dados para a migração do
+RAG, verificar superfície OSINT, `aichat`, BUZZ/MobSF/ZAP/litellm, inventários e relatórios.
+Também é permitido trabalhar livremente sobre as **cópias** já preservadas na máquina principal
+(`/tmp` e áreas descartáveis) para testar a migração.
+
+Exige confirmação explícita (não executar antes): start/stop/restart, enable/disable, alterar
+config, firewall, SSH, túnel, instalar ou atualizar pacotes, mexer em Python/venv, modelos,
+Qdrant, criar/apagar collections, modificar dados, mover ficheiros, alterar permissões, copiar
+dados **para dentro** do UM790, alterar scripts, OSINT, `aichat` ou qualquer serviço partilhado.
+
+Proibido sem decisão específica: apagar `kb_hybrid`, `kb`, `ai_memory`, `ai_skills`,
+`/opt/ai-stack/KB`, snapshots, backups, código RAG, venv RAG, cache/modelos RAG, `server.py`,
+`/home/erico`, infraestrutura OSINT. E nunca: `rm -rf`, limpeza destrutiva, purge de pacotes,
+remoção de containers/volumes/collections, reset ou reinstall do Qdrant ou da stack RAG,
+alterações de firewall/routing/SSH/túnel, reindexação destrutiva.
+
+RAG remoto = infraestrutura **em migração**, não lixo. Não substituir automaticamente o reranker
+remoto (`jina-reranker-v2-base-multilingual`) pelo `bge-reranker` local. Qualquer migração valida
+primeiro numa cópia descartável, antes de desligar o equivalente remoto.
+
+OSINT está protegida: não migrar, reescrever, remover, alterar, desativar nem apagar scripts ou
+túnel, sem pedido explícito.
+
+O UM790 hospeda também BUZZ, litellm, MobSF, ZAP, asm-scan, homelab-backup e outros serviços de
+homelab, que **não** são do LUNA e não se removem a pretexto do LUNA.
+
+Desenvolvimento do LUNA continua **só** na máquina principal. Não reintroduzir o UM790 como
+backend só porque a infraestrutura histórica existe.
+
+### Ponto aberto detetado ao registar esta política (2026-10-03)
+
+A política declara os endpoints do LUNA como locais (`11434`, `6333`, `8092`, `8091`), mas no
+laptop **só** escutam `11434` e o reranker em `8192`. `luna-qdrant` está `Exited (143)` e nada
+escuta em `6333`, `8091` ou `8092`. Pior: `~/.config/fish/functions/osint.fish:44` faz
+`-L 6333:localhost:6333` para o UM790, logo com o túnel OSINT aberto o `AI_QDRANT_URL` do LUNA
+aponta de facto para o Qdrant **do UM790**. Enquanto isto não for resolvido (subir Qdrant local
+ou mudar a porta do forward OSINT), a regra "não contactar o UM790" é violada por omissão.
+Não alterado, à espera de decisão.
+
+## 2026-10-03 — Colisao 127.0.0.1:6333 entre Qdrant local e tunel OSINT (diagnostico, nada executado)
+
+Invariantes confirmados (read-only, nenhuma alteracao em nenhuma das duas maquinas):
+
+- `luna-qdrant` (podman rootless) esta `Exited (143)` desde 2026-10-01 07:49, apos uma
+  execucao de 52 s. Restart policy `no`, sem unit systemd, bind `127.0.0.1:6333` e
+  `127.0.0.1:6334`, `podman logs` vazio.
+- Volume `luna-qdrant` (`~/.local/share/containers/storage/volumes/luna-qdrant/_data`, 21 MB)
+  esta intacto: copia descartavel aberta com Qdrant 1.19.1 em `:7334` deu status verde.
+  Contem apenas `ai_memory` (10 pontos) e `ai_skills` (1152 pontos).
+  **Nao existe localmente `ai_documents`, `kb_hybrid` nem `kb`.**
+- 6333 e 6334 estao livres quando nao ha tunel. Nenhum `ssh -L` aberto no momento da analise.
+- `AI_QDRANT_URL`, `AI_SPARSE_URL` e `AI_RERANK_URL` nao estao definidas em sitio nenhum
+  (ambiente, `~/.config/fish/conf.d`, universais do fish). O LUNA depende inteiramente dos
+  defaults de `AgentConfig`, logo de `127.0.0.1:6333`.
+- O tunel nasce em dois sitios, sempre com os mesmos 4 forwards (11435/6333/8091/8092):
+  - `~/.config/fish/functions/osint.fish:44` — **sem** `ExitOnForwardFailure`, so abre se
+    11435 nao responder; teardown na linha 72 por `pkill -f "11435:localhost:11434"`, que
+    mata o ssh inteiro e portanto os 4 forwards.
+  - `~/osint/bin/um790` linhas 31 (`tunnel`), 58 (`osint`), 64 (`bounty`) — **com**
+    `ExitOnForwardFailure=yes`. Consequencia: se 6333 local estiver ocupado, o ssh falha
+    inteiro e o OSINT perde tambem o 11435.
+- Dependencia dura do OSINT no 6333 local: `~/osint/bin/um790-kb` tem hardcoded
+  `QDRANT="http://localhost:6333"`, `COLL="kb_hybrid"` e usa `up(6333)` (TCP connect a
+  localhost) como teste de vivacidade do tunel. Com um Qdrant local a escutar em 6333,
+  `up(6333)` da true e o script consulta silenciosamente a colecao `kb_hybrid` **local**,
+  que nao existe. O mesmo mascaramento aplica-se a 8091 e 8092.
+- `agent/qstore.py`: `upsert` escreve sem condicao; `ensure_collection` so cria se nao
+  existir. Logo, com o tunel aberto e o container local parado, as escritas do LUNA caem
+  nas colecoes **remotas protegidas**, sem criar nada e sem erro visivel.
+
+Achado com impacto (nivel: hipotese forte, nao facto provado):
+
+- Nos exports preservados em `~/backups/um790-preservation-2026-10-03/compare/`, o
+  `ai_memory` remoto tem 275 de 643 pontos (42%) com `project_id` do formato `tmp*`
+  (ex. `tmpef2u5jw7-478669e3`, `tmp.ZBqN40gFsk-59d0df80`), janela 2026-09-20 07:40 a
+  2026-09-30 21:56. O `ai_skills` remoto tem 1371 de 4148 (33%), ate 2026-09-30 22:27.
+  E o formato dos directorios temporarios da suite de testes do LUNA, identico ao que
+  esta no `ai_memory` local. `project_id` partilhados entre local e remoto: `ai-9d9dc235`
+  (memory) e `ai-9d9dc235`, `alpha`, `closeout-o12`, `dash-vendas`, `m34-degradado` (skills).
+  Leitura: a suite de testes da maquina principal escreveu nas colecoes remotas atraves do
+  tunel, sobretudo depois de o container local parar (ultima escrita local 2026-09-28 21:43).
+  Nao e possivel excluir em absoluto que exista/existisse uma copia do LUNA no proprio UM790,
+  porque `/home/erico` nao e legivel.
+
+Decisao tecnica recomendada (NAO executada, aguarda confirmacao explicita):
+**Opcao A + Opcao B em conjunto.** Arrancar `luna-qdrant` em `127.0.0.1:6333` e mudar
+apenas a porta **local** dos forwards do OSINT (`16333:localhost:6333`, e por coerencia
+`18091`/`18092`), mantendo as portas remotas. A Opcao A sozinha e insegura: parte o
+`um790-kb` em silencio e, pelo `ExitOnForwardFailure=yes`, rebenta o bridge inteiro.
+
+
+## 2026-10-03 — EXECUTADO: separacao 127.0.0.1:6333 LUNA vs ponte OSINT (A+B)
+
+Estado final (facto, verificado):
+
+- `127.0.0.1:6333` e `:6334` = **Qdrant LOCAL do LUNA** (`luna-qdrant`, podman, Up).
+  Coleccoes locais: `ai_memory` 10 pontos (green), `ai_skills` 1152 (green).
+  Arrancado com `podman start luna-qdrant` (sem systemd unit, por decisao desta fase).
+- Ponte OSINT passa a usar portas LOCAIS novas, portas REMOTAS inalteradas:
+  - `11435 -> 11434` (Ollama UM790, inalterado)
+  - `16333 -> 6333` (Qdrant UM790)
+  - `18091 -> 8091` (reranker UM790)
+  - `18092 -> 8092` (sparse/BM25 UM790)
+- Patch (minimo, reversivel) em 4 ficheiros, so lado local, zero no UM790:
+  - `~/.config/fish/functions/osint.fish` (forward 6333->16333; teardown por 11435 mantem-se valido)
+  - `~/osint/bin/um790` (3 forwards + 2 echos)
+  - `~/osint/bin/um790-kb` (constantes QDRANT/RERANK/SPARSE + up() + forwards)
+  - `~/osint/bin/game-mode` (padrao do pkill da ponte)
+- `agent/config.py` NAO tocado: `AI_QDRANT_URL` default continua `http://127.0.0.1:6333`.
+  Nenhum ficheiro em `agent/*` alterado.
+
+Prova de isolamento (Fase 5):
+
+- LUNA escreveu numa coleccao temporaria LOCAL (`luna_isolation_probe_*`, marker
+  `LUNA-ISOLATION-PROBE-*`) via `agent.qstore.QdrantWriter` com `cfg.qdrant_url`;
+  read-back OK em `127.0.0.1:6333`.
+- No Qdrant REMOTO (curl read-only corrido no UM790 via `um790-media`): a coleccao de
+  probe devolve **404**, e `ai_memory`/`ai_skills`/`kb_hybrid` continuam 643/4148/25703,
+  inalterados. Logo a escrita do LUNA ficou local e nao tocou o remoto.
+- Coexistencia provada: com o Qdrant local em 6333 e uma ponte de teste aberta em
+  16333/18091/18092 em simultaneo, `127.0.0.1:6333` respondeu sempre o Qdrant local
+  e as portas 1xxxx a ponte remota. Portas 6333/8091/8092 locais ficam livres para o LUNA.
+
+Limitacao honesta da Fase 3:
+
+- Nao foi possivel validar a ponte pela chave de producao `erico@192.168.1.199` (chave com
+  passphrase, sem agente: exit 255 em BatchMode). A chave utilizavel `luna-media` tem
+  `no-port-forwarding` no UM790. A validacao dos endpoints 16333/18091/18092 foi feita
+  abrindo a ponte com `um790-media` (mesma maquina, mesmas portas remotas) — equivalente
+  funcional. Quando o Erico correr `osint`/`um790 tunnel` com a chave `erico`, o resultado
+  e' o mesmo porque so' mudaram as portas LOCAIS.
+
+Testes (facto):
+
+- Focados verdes: 166 (memory, skill_governance, documents, knowledge, selfreview_doctor,
+  memory_governance) + 48 (knowledge, rag audit/ghosts, documents_cli_prefix,
+  skill_promotion_authority). Total 214, 0 falhas.
+- `ai doctor`: OPERACIONAL COM AVISOS. QDRANT=WARN (`kb_hybrid` nao existe local, esperado
+  ate a migracao RAG), SPARSE/RERANK=WARN (locais ausentes, esperado). TUNEL=OK.
+- `ai` one-shot OK; `--team` OK; memory health/search OK; skills health (1152)/search OK
+  contra 6333 local; documents status OK; mcp list OK; `--list` OK.
+- `--resume d53c56faf6da`: retomou a task (status RUNNING, ferramentas executadas contra
+  endpoints locais) mas o agente nao convergiu na escrita trivial dentro de 300s. E'
+  comportamento do agente, nao regressao do patch (que so toca ponte OSINT + arranque do
+  container). A classificar como observacao pre-existente, nao causada por esta alteracao.
+
+Hipotese (nao provada): as 275/643 (ai_memory) e 1371/4148 (ai_skills) escritas remotas
+com project_id `tmp*`/partilhados sao consistentes com a suite do LUNA a escrever no
+remoto pela ponte antiga (6333 local -> remoto) quando o container local estava parado.
+Com a separacao, isto deixa de poder acontecer. Nao se prova causa absoluta.
+
+NAO executado (por decisao / fora de ambito): migracao RAG; limpeza de `ai_memory`/
+`ai_skills` remotos; qualquer alteracao no UM790; systemd unit para `luna-qdrant`; commit
+no repo OSINT (arrasta trabalho nao-commitado de outra sessao em `bin/um790` e outros).
+
+Commit pendente (a decidir pelo Erico, nao automatico):
+  cd ~/osint && git add bin/um790-kb bin/game-mode   # 100% deste patch
+  # bin/um790: contem tambem alteracoes de outra sessao (host-key discovery); rever antes
+  # osint.fish nao esta em git (~/.config/fish nao e repo)
+
+## L7 — Working-State Reconstruction no resume (2026-10-03, pós-L6)
+
+Evolução escolhida pela auditoria pós-L6 (maior limitação REAL de autonomia de longa
+duração, transversal, não feature isolada). FACTO confirmado por leitura de código + teste
+adversarial, não por docs.
+
+DEFEITO (FRÁGIL -> corrigido): `self._knowledge` e `self._preferences` (o bloco HOT/WARM/
+COLD compilado pelo Context Compiler, injectado em cada `next_action()` via
+`_executor_context()`, runtime.py:2922) são atributos de instância que SÓ nascem dentro de
+`_plan()` (runtime.py:1103/1115). Num resume em processo novo, `run()` entra no ramo else
+(plano já existe) e chama `_replan(trigger="resume")`; sem estado obsoleto observado
+(`divergence=""`) e sem estagnação, `adaptive_planner.replan()` devolve
+`replanned=False/material=False` -> NENHUM dos ramos `self._plan()` corre (runtime.py:2281/
+2288), e o `if not task.plan` de run() também não (plano existe). Resultado: o executor
+corria CEGO ao objectivo/critérios/memória/RAG/world-model/preferências compilados até um
+replan material acontecer. Só `task.request` + `task.plan` sobreviviam. Sintoma independente:
+`--resume d53c56faf6da` do Brief 5 não convergiu numa escrita trivial em 300s.
+
+PORQUÊ esta e não outra: a auditoria mapeou world-model authority (PARCIAL, sem bypass em
+tráfego real — gate `_WRITE_AUTHORITY` activo, ponte M34.1 ligada), skill poisoning (PARCIAL,
+promoção já é gate estrutural 7d6869d; resíduo de fencing de conteúdo contido por PolicyEngine
+na execução) e proactivo (PARCIAL, um só gatilho budget_pressure). Nenhum é um bloqueador de
+autonomia geral e verificável de longa duração; o working-state cego no resume é, e é
+transversal a planner/replan/recovery/delegation/verification.
+
+FIX (cirúrgico, determinístico, sem LLM, sem nova autoridade):
+- `_plan()` persiste o working-state COM a task: `task.context["executive"]["executor_
+  knowledge"]` e `["executor_preferences"]` (mesmo padrão de `context_budget`).
+- Ramo de resume de `run()` rehidrata `self._knowledge`/`self._preferences` a partir desse
+  estado antes de `_replan`; um replan material a seguir recompila e sobrepõe (frescura
+  preservada: resume material = recomputa; resume não-material = continua com o MESMO estado
+  que tinha). Conteúdo re-fenced por `fence_untrusted` na injecção — fronteira de confiança
+  idêntica ao caminho normal. Tasks antigas sem o estado persistido rehidratam "" = sem
+  regressão.
+
+INVARIANTES mantidos: 3 pontos LLM inalterados (planner.py:99/145/188); cadeia de autoridade
+intacta; sem novo memory system (reutiliza ExecutiveState/persistência da task); orçamento não
+consumido (sem LLM nem nova recolha). Cobre também o caminho de equipa (team.py:368/1025 lê o
+mesmo `rt._executor_context()`).
+
+TESTES: `tests/test_m17_execution.py::TestResumeWorkingState` (persistência + rehidratação no
+resume não-material). Adversarial: com a rehidratação desligada, o teste falha com
+`'MARCADOR-WS-RESUME' not found in ''` (executor cego); religada, passa. M17 10/10.
+
+GIT: `agent/runtime.py` (+21) e `tests/test_m17_execution.py` (+49), branch
+`evolution/agentic-master-2026-09-28`. Sem push. Isolado de outras sessões.
+
+## PÓS-L6.1 — Validação de f395f4f + auditoria state/observation/adaptive (2026-10-03)
+
+OBJECTIVO: depois de f395f4f, o LUNA mantém/actualiza/USA estado operacional coerente numa
+tarefa longa, ou só persiste/restaura contexto que já tinha? Sem inventar L7, sem nova camada.
+
+FASE 1 (prova real, não mock): E2E cross-process com LLM real (Ollama qwen3.6:35b-a3b).
+Processo A cria+planeia+pausa e grava working-state com um FACTO (nome+conteúdo do ficheiro)
+ausente de request e plano. Processo B (--resume, sem stubs) → o modelo real só conhece o facto
+via rehidratação do working-state → write_file real → entregavel_K7Q.txt=LUNA-OK-42 em disco (1
+passo). Controlo negativo (working-state vazio): sem bloco de conhecimento no prompt, modelo
+vagueou 35 passos e terminou INCOMPLETE sem criar o ficheiro. Causalidade isolada. f395f4f
+VALIDADO. (driver em /tmp/e2e_f395f4f.py, firewall AI_STATE=/tmp/, nunca toca estado real.)
+Contaminação acidental de estado real detectada e limpa (entities 265, backup em /tmp).
+
+AUDITORIA (5 subagentes read-only + mapa da suite):
+- Persistência/reconstrução ROBUSTA: TaskStore grava a Task inteira + context byte-a-byte com
+  selo HMAC a cada save; resume lê verbatim e revalida (budget/authz/hierarquia/inflight). Goal/
+  success_criteria RE-DERIVADOS deterministicamente por run() (establish_goal), estáveis porque
+  request é imutável.
+- 4 camadas de estado concorrentes por design: task.* (autoridade) / context["executive"]
+  (espelho, nunca decide — nasceu do bug M35) / context["verification"] (autoridade de critérios)
+  / stores externos (world model + memória/RAG: só proveniência vai para o checkpoint, conteúdo
+  é FOTOGRAFIA textual, não referência viva).
+- LOOP DE OBSERVAÇÃO POR PASSO = ABERTO no eixo "positivo/requisitos". Captura estruturada existe
+  (Step.output/error/exit_code/transaction; postcondition determinística por passo), mas
+  next_action() só vê resumo de texto truncado (_hist) e NÃO compara com success_criteria. A
+  comparação formal (gate_completion) e a validação de conteúdo correm UMA vez, no portão
+  terminal. Replan dispara SÓ por falha/estagnação/budget_pressure/stale estrutural — nunca por
+  avaliação de progresso positivo. Progresso: só 2 de 6 categorias deterministas (PARTIAL,
+  ESTAGNAÇÃO); sem NO/ESPERADO/INESPERADO/REGRESSÃO a nível de execução.
+- Delegação (L5): pai vê estado do filho em tempo real (mesmo task.steps, sub[executed]/evidence
+  gravados por passo sob lock). SEM bottleneck.
+- Feedback de verificação: terminal não dispara replan; MAS validate() intermédia → _self_review
+  (diagnose→fix) e falha de passo → failure_intelligence → repair/replan. Malha fechada no eixo
+  "algo correu mal", aberta no eixo "estamos a chegar / a derivar".
+
+FASES 12-13 (long-horizon + adversarial): já cobertas pela suite existente e VERDES —
+test_l6_long_horizon (crash matrix A..J, scope não alarga, budget não renova, proveniência
+sobrevive, worker perdido, 5 kill/resume com um-efeito-por-passo), test_closeout_false_completed,
+test_completion_single_authority, test_l3_authorization (resume valida nunca alarga), test_m36_3a
+_recovery, test_ce3_resume_order (reconcile antes de trabalho novo, não reexecuta tool). f395f4f
+ships com test_m17_execution::TestResumeWorkingState. Suite: 4573 passed, 1 falha PRÉ-EXISTENTE
+(test_l1_preferences::test_11; memória "Prefiro pytest" torna knowledge_block não-vazio; não
+corrigir sem antes provar que deixou de ser pré-existente — não introduzida por f395f4f).
+
+FASE 14 — RESULTADO: H (sem bottleneck estrutural). f395f4f foi o fix correcto e SUFICIENTE para
+o buraco real (working-state cego no resume). O loop aberto no eixo positivo é opção de design
+SEGURA e deliberada (verify-at-gate, sem supervisor-LLM, gatilhos deterministas): o seu único
+custo é desperdício LIMITADO de passos (caps de estagnação/budget), NUNCA falso COMPLETED
+(gate_completion continua autoridade única → INCOMPLETE correcto). Inventar evolução aqui
+violaria "não inventar trabalho / sem nova camada / não mudar arquitectura só porque o modelo
+falhou". NÃO implementada qualquer alteração. Nada a commitar (git status limpo; f395f4f já em
+HEAD). Evolução opcional futura, se justificada por custo medido de passos em tarefas longas:
+reusar gate_completion mid-loop para short-circuit de conclusão antecipada — determinista, sem
+nova autoridade. Não necessária agora.
+
+AUDITORIA 2026-10-03 (pós-f395f4f, eixo EXTRACÇÃO DE REQUISITOS, não control-loop):
+BOTTLENECK REAL ENCONTRADO E CORRIGIDO (o 1º falso-POSITIVO material desde M37).
+- Defeito: `_TEXTO_LITERAL` (executive.py ~683) não reconhecia a âncora «com exactamente
+  o conteúdo: X» nem a forma sem aspas «com o conteúdo: X» (só «com o texto» sem aspas).
+  Logo `content_obligations("...com exactamente o conteudo: OK")` = [] → nenhuma obrigação
+  de conteúdo, nenhum check `conteudo:`. Cenário A (bateria) chegava a COMPLETED provando
+  SÓ existência: conteúdo declarado nunca verificado (se o modelo escrevesse «adeus» passava).
+  Viola Regra 9 / semântica "COMPLETED só com prova determinista positiva".
+- Prova determinista (sem LLM): PRE-FIX content_obligations(A)=[]; POS-FIX =[has_text:ok].
+  content_checks em disco: conteúdo «OK» → ok=True; conteúdo «adeus» → ok=False (REFUTA).
+  Gate pós-fix no task A real: 2/2 critérios VERIFIED (DETERMINISTIC), incl. conteúdo.
+- Fix cirúrgico: `_ADV_EXATO` (advérbio de exactidão opcional no slot estreito antes da
+  âncora) + «conteúdo» no padrão sem aspas. Monotónico: só ADICIONA obrigação para a
+  frase-A; C/D/I/J inalterados (todos [] pré e pós). Guarda `_NAO_E_LITERAL` mantida
+  («com exactamente o conteúdo da reunião» → []). 25/25 em test_closeout_false_completed.
+- NÃO corrigidos (falsos-NEGATIVOS = chão seguro, corrigi-los arrisca a invariante nuclear
+  ou é mudança separada; Regra 14 → não implementar agora):
+  (2) J «Garante que existe X com conteúdo Y»: "garante que existe" não é verbo de criação
+      em declared_deliverables → X não é entregável → cláusula de conteúdo nunca liga →
+      verdict EXECUTED (conteúdo não verificado). Falha SEGURA (INCOMPLETE). Candidato ao
+      PRÓXIMO salto: extensão SEGURA (adiciona entregável+prova), mas é outra função.
+  (3) Sobre-decomposição do planner: qwen partiu "cria ficheiro" em t1(verificar dir vazio)/
+      t2(escrever)/t3(validar); só t2 correu → t1/t3 PENDING → B1 `_folhas_por_concluir`
+      bloqueia apesar de 2/2 critérios provados. Não-determinista (varia com o plano do LLM).
+      É o anti-false-ready "é aqui que o falso pronto morre"; promover exigiria confiar na
+      completude do modelo (Regra 8). Falha SEGURA.
+- 2 falhas de suite PRÉ-EXISTENTES (confirmado por stash de executive.py: falham sem o fix):
+  test_broker::test_runtime_uses_forced_cap_from_context (drift: model_security resolve p/
+  modelo HF em vez de cy4k:latest) e test_l1_preferences::test_11 (já documentada acima).
+  Suite pós-fix: 2 failed, 4572 passed, 876 subtests.
+- Git: modificados agent/executive.py, tests/test_closeout_false_completed.py, .claude/NOTAS.md.
+  Sem commit (não pedido). Sem add -A/clean/reset/push.
+
+AUDITORIA 2026-10-03 (cont.) — BOTTLENECK #2 IMPLEMENTADO (falso-NEGATIVO → extensão SEGURA):
+- Candidato: «Garante/assegura que existe X [com conteúdo Y]» (cenário J da bateria) não era
+  reconhecido. `declared_deliverables` só aceitava ficheiro DEPOIS de verbo de criação
+  (_VERBO_DE_CRIACAO: escrev|cria|gera|...); «garante/assegura» não lá estava → X não era
+  entregável → cláusula de conteúdo nunca ligava → J saía EXECUTED (conteúdo não verificado).
+  Falha SEGURA (nunca falso-COMPLETED), mas perdia uma obrigação provável.
+- Classificação semântica (Fase 4): «garante/assegura que existe» = GARANTIA DE ESTADO (deixar
+  o mundo com X presente = criação idempotente) → entregável. «verifica/confirma que existe» =
+  OBSERVAÇÃO → NÃO entregável. «se X existir...» = condicional → não incondicional. Substantivo
+  «garantia» e «garante que NÃO existe» = nunca entregável.
+- Fix cirúrgico (executive.py): regex dedicada `_GARANTE_EXISTENCIA` =
+  `(garant\w*|assegur\w*)\s+(que\s+)?(j[áa]\s+)?exist\w*`, unida à lista de verbos em
+  `declared_deliverables` e sujeita à MESMA guarda `_NEGACAO`. Escolhe-se o match mais próximo
+  do nome (`max(start)`) → janela de negação mais curta → NUNCA retira um entregável que o verbo
+  de criação já reconhecia (monotónico, prova no diff).
+- A âncora `exist\w*` colada ao verbo é o que torna o fix SEGURO e ESTREITO:
+  * «a garantia do produto está em contrato.pdf» → «garantia» não seguido de `existe` → [] (sem
+    a âncora, adicionar «garant\w*» cru a _VERBO_DE_CRIACAO inventava contrato.pdf — pior defeito).
+  * «Garante que NÃO existe X» → «não» entre `que` e `existe` quebra a âncora → [].
+  * «Verifica/Confirma que existe X» → verbos fora da família → [] (observação preservada).
+  * «Se X existir, garante que contém Y» → nome antes do verbo → [].
+- PROVA (Fase 7, determinista, sem LLM): sonda das 9 formas A..I pós-fix: só A/B/C geram
+  entregável+conteúdo; D/E/F/G/H/I ficam [] (igual a pré-fix). E2E de J em workspace real:
+  success_criteria passa a incluir «conteúdo de J_pronto.txt satisfaz [has_text:feito]»;
+  content_checks contra disco: «FEITO»→ok=True, «ERRADO»→ok=False (REFUTA), ausente→limitação.
+  Critério mestre cumprido: ADICIONA prova, nunca remove, nunca deixa COMPLETED com menos prova.
+- Testes: nova classe TestGarantiaDeExistencia (7 casos) em test_m35_requirements.py cobre
+  B/C positivos e D/E/F/H/I + negação-antes-do-verbo negativos. Suite: 1 failed, 4580 passed,
+  876 subtests. A única falha (test_l1_preferences::test_11) é PRÉ-EXISTENTE (confirmado por
+  stash: falha sem o patch; é a memória «Prefiro pytest» a tornar knowledge_block não-vazio).
+  test_broker deixou de falhar nesta corrida (era drift não-determinista de model_security).
+- #3 (sobre-decomposição do planner) NÃO TOCADO: continua falha SEGURA e anti-false-ready.
+- Autoridade intacta: gate_completion/PolicyEngine/Broker/TaskManager/planner/verification/
+  memory/world-model/delegation/scheduler sem alterações. Git: executive.py +
+  test_m35_requirements.py + test_closeout_false_completed.py + NOTAS.md. Sem commit (não
+  pedido). Sem add -A/clean/reset/push. UM790 intocado.
+
+CHECKPOINT 2026-10-03 (commit dos fixes #1 e #2 do eixo de extracção de requisitos):
+- Diffs inspeccionados nos 4 ficheiros; sem alterações acidentais. executive.py: 33 ins / 6 del
+  (as 6 deleções são exactamente as linhas de `_TEXTO_LITERAL`/`verbos[-1]` substituídas pelos
+  dois fixes). Testes só aditivos. NOTAS.md 100% aditivo (0 remoções).
+- Suite final: 2 failed, 4579 passed, 876 subtests. AMBAS as falhas são PRÉ-EXISTENTES e
+  independentes dos fixes, provado por `git stash` de agent/executive.py (f395f4f limpo):
+  as duas continuam a falhar SEM o patch.
+    * test_l1_preferences::test_11 — memória «Prefiro pytest» torna o knowledge_block não-vazio.
+    * test_broker::test_runtime_uses_forced_cap_from_context — NÃO-DETERMINISTA (drift de
+      model_security/ordem): falhou/​passou/​falhou entre corridas desta auditoria, sem relação
+      com declared_deliverables nem _TEXTO_LITERAL.
+- Autoridade intacta (gate_completion/PolicyEngine/Broker/TaskManager/planner/verification/
+  memory/world-model/delegation/scheduler). Anti-false-ready (B1/B2) intacto. #3 não tocado.
+  Sem L7/M38. UM790 intocado. Commit contém APENAS os 4 ficheiros; sem add -A/clean/reset/push.

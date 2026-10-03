@@ -124,9 +124,19 @@ class TextoLiteral(_Base):
         self.assertEqual(regras("Create hello.txt with the text hello world."),
                          ["has_text:hello_world"])
         self.assertEqual(regras("Cria nota.md contendo 'TODO: rever'"), ["has_text:todo_rever"])
+        # advérbio de exactidão antes da âncora + forma «conteúdo:» sem aspas
+        # (antes: [] -> falso COMPLETED só por existência)
+        self.assertEqual(regras("Cria A_resultado.txt com exactamente o conteudo: OK"),
+                         ["has_text:ok"])
+        self.assertEqual(regras("Cria a.txt com o conteúdo: ola mundo"),
+                         ["has_text:ola_mundo"])
+        self.assertEqual(regras("Create a.txt with exactly the content hello world."),
+                         ["has_text:hello_world"])
         # descrição, não literal: sem requisito (comportamento anterior)
         self.assertEqual(regras("Cria nota.md com o texto da mensagem de boas-vindas."), [])
         self.assertEqual(regras("Cria nota.md contendo os erros encontrados."), [])
+        # advérbio não transforma descrição em literal: a guarda mantém-se
+        self.assertEqual(regras("Cria nota.md com exactamente o conteúdo da reunião."), [])
         # pára na conjunção: nunca exige «ola mundo e depois lista a pasta»
         self.assertEqual(regras("Cria a.txt com o texto ola mundo e depois lista a pasta"),
                          ["has_text:ola_mundo"])

@@ -210,6 +210,40 @@ class TestRequisitoNegado(unittest.TestCase):
         self.assertEqual([], uncovered_requirements(_task_com_estado(st)))
 
 
+class TestGarantiaDeExistencia(unittest.TestCase):
+    """«Garante/assegura que existe X» = criação idempotente (estado-alvo), não
+    observação. ADICIONA obrigação de prova; nunca a remove. A âncora `existe`
+    separa a garantia de estado da verificação, do substantivo «garantia» e da
+    negação. Regra mestra: só promover para entregável quando é seguro."""
+
+    def test_garante_que_existe_vira_entregavel_com_conteudo(self):
+        self.assertEqual([("deliverable", "relatorio.txt"), ("content", "relatorio.txt")],
+                         _tipos("Garante que existe relatorio.txt com o conteudo: FEITO"))
+
+    def test_assegura_que_existe_vira_entregavel(self):
+        self.assertEqual([("deliverable", "saida.txt")],
+                         _tipos("Assegura que existe saida.txt"))
+
+    def test_verifica_e_confirma_sao_observacao_nao_entregavel(self):
+        """O limite semântico: observar que X existe NÃO manda criar X."""
+        self.assertEqual([], _tipos("Verifica que existe relatorio.txt com o conteudo: FEITO"))
+        self.assertEqual([], _tipos("Confirma que existe relatorio.txt"))
+
+    def test_substantivo_garantia_nao_inventa_entregavel(self):
+        """«a garantia do produto está em contrato.pdf» não pede criação."""
+        self.assertEqual([], _tipos("A garantia do produto esta em contrato.pdf"))
+
+    def test_garante_que_nao_existe_nao_vira_entregavel(self):
+        """Garantia de AUSÊNCIA é o oposto de um entregável que existe."""
+        self.assertEqual([], _tipos("Garante que nao existe relatorio.txt"))
+
+    def test_condicional_se_existir_nao_e_entregavel_incondicional(self):
+        self.assertEqual([], _tipos("Se relatorio.txt existir, garante que contem FEITO"))
+
+    def test_negacao_antes_do_verbo_preserva_a_guarda(self):
+        self.assertEqual([], _tipos("Nao garantas que existe producao.py"))
+
+
 class TestTextoNaoRelacionado(unittest.TestCase):
     """7. UNRELATED TEXT — a cláusula pertence a um ficheiro, não à frase."""
 
