@@ -3320,3 +3320,27 @@ _reconcile_inflight do caminho sem bwrap (código de reaping intacto). Pré-exis
 via (agora inalcançáveis): `.ctrl`/`.worker` seguem symlinks (`.run.lock` usa O_NOFOLLOW); `expires_at` aceita
 nan/inf. `research run` não lê `.ctrl` no ciclo (cancel só sinaliza). DECISÃO A (FIXED) para a fronteira host-exec/
 control, com KNOWN LIMITATION documentada acima para singletons de app em /tmp.
+## H1 «REQUEST → zero obrigações → zero prova → COMPLETED» — CORRIGIDO 2026-10-04 (P1/P2/P3)
+Medido em runtime real (fase 1): A (SSH, SECURITY) COMPLETED sem prova; B2 (OSINT) COMPLETED com «achados
+verificáveis, com proveniência» PARTIAL não declarado e claim da resposta «apoiado» pelo write_file do agente.
+P1 (epistemic.py + verification.gather_evidence): só OBSERVAÇÃO apoia a answer claim factual, `_OBSERVATION_RISKS
+= {READ_ONLY, EXTERNAL}` (Step.risk vem sempre da policy; sectools são EXTERNAL; NÃO se assume que web tools são
+READ_ONLY, decide o risk) e com output não vazio (B2 real: list_dir de ws vazio «apoiava» a análise OSINT).
+`answer_claim_id` só existe com status decidível (FACT/EVIDENCE_SUPPORTED/CONFLICTING).
+INVARIANTE: o claim indecidível da resposta NÃO se apaga (`_new_id` = len+1 colidiria) e NÃO entra como evidência
+em gather_evidence: o seu ok=False refutava os critérios de fonte/proveniência (hint `claim:`) = FAILED fabricado
+(golden cowork «pesquisa vendas.csv…»). Falta de prova fica UNCERTAIN/INSUFFICIENT, nunca FAILED.
+P2 (executive.establish_goal): intent SECURITY/OSINT/RESEARCH/STUDY sem entregável ganha o MESMO critério
+`resposta fundamentada em evidência: …` do D2 (sem classe nova). Exclusões: entregável declarado, `world:`,
+NEGATIVE, valor decidível (P6), cópia (`_VERBO_DE_COPIA`), criação (`_VERBO_DE_CRIACAO`: «escreve um relatório»
+é artefacto, 12 testes L4/L6), `is_informational` (conversa, sem Task no CLI). DATA/DOCS FORA de propósito:
+«lê o relatório» ganhava depth HIGH (planeador STRICT) e ficava INCOMPLETE por falta de caminho independente.
+P3 (verification.gate_completion): PARTIAL de critério da tabela `_SUCCESS_CRITERIA_BY_DOMAIN` entra no gate
+(→ PARTIAL, nunca COMPLETE/FAILED). INSUFFICIENT de domínio continua fora (M35); PARTIAL de texto livre do
+planeador continua fora. Testes: tests/test_h1_answer_obligation.py. Asserts ajustados (semântica H1, alvo do
+teste é outro): test_broker forced_cap e l4_4 test_07 aceitam INCOMPLETE (auditoria sem observação).
+Pré-existente: team E2E SQL injection é flaky no HEAD limpo (2/3 INCOMPLETE); test_broker forced_cap falha no
+assert do modelo (Foundation-Sec vs cy4k, catálogo) de forma intermitente (suite e HEAD limpo); instável, não H1.
+ABERTO (fora de H1): D real deu FAILED quando o modelo escreveu `## Riscos`: o parser de requisitos extrai
+«secção Riscos sobre a exposição…» como has_section:riscos_sobre_a_exposicao (nome guloso). Fase 1 passou só
+porque o modelo usou o título longo. FAILED artificial pré-existente, critérios idênticos no HEAD.

@@ -69,6 +69,9 @@ _MEMORY_CONFIDENCE_TO_QUALITY = {
 # `source_quality` que `status_from_evidence_list` conta como `quality_ok`
 # (RELIABLE_SECONDARY/PRIMARY_SOURCE) — a mesma taxonomia, não uma segunda.
 _DETERMINED_MEMORY = {"CONFIRMED", "USER_STATED"}
+# H1/P1: classes de `Step.risk` (contracts.RiskLevel) que são OBSERVAÇÃO e
+# podem apoiar a resposta factual; tudo o que tem efeito fica de fora.
+_OBSERVATION_RISKS = {"READ_ONLY", "EXTERNAL"}
 
 
 @dataclass
@@ -449,6 +452,16 @@ def claim_from_tool_result(task, step, *, subject: str, value: str) -> dict:
 _FACTUAL_CAPABILITIES = {"RESEARCH", "OSINT", "SECURITY", "DATA", "DOCS", "STUDY"}
 
 
+def _answer_decidable(task, claim: dict) -> bool:
+    """H1/P1: o claim da resposta só se liga ao critério de resposta quando a
+    evidência DECIDE algo: apoiado (FACT/EVIDENCE_SUPPORTED) ou em conflito
+    real (CONFLICTING). INFERENCE/ASSUMPTION (só texto do modelo ou fonte
+    fraca) é falta de prova, não refutação: ligado, `evidence_from_claim` dava
+    ok=False e o critério FAILED sem nada o desmentir."""
+    return evaluate_claim(task, claim["id"])["status"] in ("FACT", "EVIDENCE_SUPPORTED",
+                                                            "CONFLICTING")
+
+
 def register_answer_claim(task, *, intent: str, capabilities, subject: str, value: str,
                           force: bool = False,
                           max_sources: int = 20, max_tool_evidence: int = 5) -> Optional[dict]:
@@ -503,7 +516,8 @@ def register_answer_claim(task, *, intent: str, capabilities, subject: str, valu
             return None
     existing = find_claim(task, subject=subject)
     if existing and existing["value"] == value:
-        task.context["answer_claim_id"] = existing["id"]
+        if _answer_decidable(task, existing):
+            task.context["answer_claim_id"] = existing["id"]
         return existing
     if existing:
         existing["value"] = value
@@ -522,11 +536,27 @@ def register_answer_claim(task, *, intent: str, capabilities, subject: str, valu
     # a evidência da resposta. No caminho `force` (pergunta factual em rota
     # não-factual, ex.: CODING) NÃO se ligam: um `ls`/`grep` bem-sucedido não
     # prova que a resposta em linguagem natural está certa (M36.2, confabulação).
+    # H1/P1: só OBSERVAÇÃO apoia a resposta. A classe vem do `Step.risk` que a
+    # policy atribuiu ao passo (READ_ONLY: ler/listar/procurar; EXTERNAL: sonda
+    # de rede/OSINT que observa o alvo). Um passo com efeito (SAFE_WRITE/
+    # DESTRUCTIVE/PRIVILEGED, ex.: write_file do próprio agente) não é
+    # observação independente (mesmo princípio de `data_obligations`); risco
+    # desconhecido (None, passo sem decisão da policy) também não. E uma
+    # observação sem output (list_dir de pasta vazia, B2 real) não observou nada.
     if factual:
-        recent_ok_steps = [s for s in task.steps if getattr(s, "ok", None)][-max_tool_evidence:]
+        recent_ok_steps = [s for s in task.steps if getattr(s, "ok", None)
+                           and getattr(s, "risk", None) in _OBSERVATION_RISKS
+                           and (getattr(s, "output", "") or "").strip()][-max_tool_evidence:]
         for step in recent_ok_steps:
             ev = evidence_from_tool_result(task, step)
             add_evidence_to_claim(task, claim["id"], ev["id"])
+    # H1/P1: sem apoio que decida (só MODEL_INFERENCE ou fonte fraca), o claim
+    # não é marcado como o da resposta: o critério de resposta fica SEM
+    # evidência (INSUFFICIENT -> UNCERTAIN), nunca "refutado" por um claim
+    # INFERENCE com ok=False (FAILED fabricado). O claim continua registado.
+    if not _answer_decidable(task, state(task)["claims"][claim["id"]]):
+        task.context.pop("answer_claim_id", None)
+        return state(task)["claims"][claim["id"]]
     # D1/D2: identifica ESTE claim como o da resposta final. `gather_evidence`
     # lê-o para dar à sua evidência a origem `claim:answer:<id>`, e o critério
     # de resposta (`_classify_criterion`) liga-se SÓ a essa sub-família — nunca

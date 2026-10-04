@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from agent.config import AgentConfig
-from agent.contracts import Step, StepStatus, Task
+from agent.contracts import RiskLevel, Step, StepStatus, Task
 from agent.epistemic import explain, find_claim, register_answer_claim, register_claim, state
 from agent.executive import assess_uncertainty, establish_goal, state as exec_state
 from agent.logging import EventLog
@@ -97,8 +97,10 @@ class TestToolResultAndRagToAnswerClaim(unittest.TestCase):
 
     def test_tool_result_becomes_evidence_on_answer_claim(self):
         t = _task()
+        # H1/P1: em produção a policy atribui sempre `risk`; só observação apoia
         t.steps.append(Step(n=1, description="pesquisa", tool="rag_search",
-                           status=StepStatus.DONE, ok=True))
+                           status=StepStatus.DONE, ok=True, risk=RiskLevel.READ_ONLY,
+                           output="Lisboa é a capital"))
         claim = register_answer_claim(t, intent="RESEARCH", capabilities=["RESEARCH"],
                                       subject=t.request, value="Lisboa")
         evs = [state(t)["evidence"][eid] for eid in claim["evidence_ids"]]

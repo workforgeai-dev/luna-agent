@@ -35,7 +35,7 @@ import unittest
 from pathlib import Path
 
 from agent import verification as verif
-from agent.contracts import Task, Step
+from agent.contracts import RiskLevel, Task, Step
 from agent.epistemic import (add_evidence_to_claim, evaluate_claim, find_claim,
                              register_answer_claim, register_claim,
                              register_evidence, state as epi_state)
@@ -227,7 +227,7 @@ class TestEscopoRAG(_Base):
         # capability factual (RESEARCH): comportamento epistémico legado
         # mantém-se — o claim nasce e ganha as fontes e passos de sempre.
         ok = Step(n=1, description="pesquisa concluída", tool="web_search",
-                  args={"q": "x"})
+                  args={"q": "x"}, risk=RiskLevel.READ_ONLY, output="resultado")
         ok.ok = True
         t = self.corre(PERGUNTA, sources=[_memoria("USER_STATED")], steps=[ok],
                        rota=_rota(intent="RESEARCH", caps=("RESEARCH",)))

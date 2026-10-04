@@ -2009,9 +2009,19 @@ def gate_completion(task) -> Optional[dict]:
         ag = None
     else:
         declarados = required_criteria(task)
+        # H1/P3: um critério de DOMÍNIO (a tabela do executive, não o texto
+        # livre do planeador) que ficou PARTIAL tem evidência a favor e
+        # insuficiente — não é o "sem evidência nenhuma" que M35 deixa de fora.
+        # Ignorá-lo dava COMPLETED a uma análise OSINT só meio provada (B2).
+        # Entra como PARTIAL, logo nunca COMPLETE e nunca FAILED. INSUFFICIENT
+        # de domínio continua fora (M35).
+        from .executive import _SUCCESS_CRITERIA_BY_DOMAIN
+        de_dominio = {c for cs in _SUCCESS_CRITERIA_BY_DOMAIN.values() for c in cs}
         relevantes = [r for r in st["results"].values()
                       if r.get("criterion") in set(declarados)
-                      or r.get("status") in ("FAILED", "CONFLICTING")]
+                      or r.get("status") in ("FAILED", "CONFLICTING")
+                      or (r.get("status") == "PARTIAL"
+                          and r.get("criterion") in de_dominio)]
         # M36.1: um critério DECLARADO sem resultado NENHUM não entra em
         # `relevantes` — a agregação só pondera o que existe — e uma task com
         # dois entregáveis declarados, um verificado e o outro nunca
@@ -2341,7 +2351,14 @@ def gather_evidence(task, *, world=None, artifact_store=None,
         # critérios que pedem a família `claim:` ampla (RESEARCH: fonte/citação),
         # porque `claim:answer:<id>` também começa por `claim:`.
         answer_id = task.context.get("answer_claim_id")
-        for cid in list(epistemic.state(task)["claims"]):
+        claims = epistemic.state(task)["claims"]
+        for cid in list(claims):
+            # H1/P1: o claim da resposta (subject = pedido) sem apoio decidível
+            # não é o `answer_claim_id` e não é evidência: só MODEL_INFERENCE
+            # dava ok=False e REFUTAVA os critérios de fonte/proveniência —
+            # falta de prova lida como FAILED.
+            if cid != answer_id and claims[cid].get("subject") == getattr(task, "request", None):
+                continue
             origem = f"claim:answer:{cid}" if cid == answer_id else ""
             ev = evidence_from_claim(task, cid, origin=origem, now=agora)
             if ev is not None:

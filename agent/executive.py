@@ -2567,8 +2567,30 @@ def establish_goal(task, route) -> dict:
     _forcado = (task.context.get("forced_cap") or "") if isinstance(task.context, dict) else ""
     valor_decidivel = (data_value_requested(task.request, forced=_forcado)
                        and bool(data_obligations(task.request)))
-    if (not st["declared_deliverables"] and _is_verifiable_question(task.request)
-            and dir_ev and "world:" not in dir_ev and polaridade != "NEGATIVE"
+    # H1/P2: um intent FACTUAL (SECURITY/OSINT/RESEARCH/STUDY) sem entregável é,
+    # por definição, um pedido cujo produto é a RESPOSTA. Os critérios desses
+    # domínios caem quase sempre por não terem via de prova (M35), e a task
+    # ficava com zero obrigações, logo COMPLETED sem prova nenhuma (caso SSH).
+    # Ganha a MESMA obrigação de resposta do D2, com as mesmas exclusões, seja
+    # ou não interrogativo e mapeie ou não o texto para um tipo de prova.
+    # Fora ficam: a cópia/movimento (o produto é o ficheiro, provado pelos
+    # bytes em `derived_artifacts`, não uma resposta), o pedido de criação sem
+    # ficheiro nomeado («escreve um relatório»: o produto é um artefacto,
+    # coberto pelo critério de domínio, não uma resposta) e o pedido que o routing
+    # classifica como conversa (`is_informational`: o CLI responde-lhe em chat,
+    # sem Task). DATA/DOCS também ficam fora: «lê o relatório» é uma leitura
+    # cujo produto é o conteúdo do artefacto (critério de domínio), e a
+    # obrigação de resposta pedia-lhe um segundo caminho independente
+    # (profundidade HIGH) que uma leitura simples não tem.
+    from .routing import is_informational
+    from .validation import _VERBO_DE_COPIA
+    pede_resposta = ((route.intent in ("SECURITY", "OSINT", "RESEARCH", "STUDY")
+                      and not _VERBO_DE_COPIA.search(task.request)
+                      and not _VERBO_DE_CRIACAO.search(task.request)
+                      and not is_informational(task.request))
+                     or (_is_verifiable_question(task.request) and bool(dir_ev)))
+    if (not st["declared_deliverables"] and pede_resposta
+            and "world:" not in dir_ev and polaridade != "NEGATIVE"
             and not valor_decidivel):
         criterio_resposta = ("resposta fundamentada em evidência: "
                              + redact_secrets(task.request.strip())[:160])

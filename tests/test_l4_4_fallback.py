@@ -250,7 +250,9 @@ class Selection(_Base):
         self.assertEqual(self.attempts[:2], [SEC_I, SEC_R])
         rej = {e["candidate"]: e["reason"] for e in self._events(out, "fallback.rejected")}
         self.assertTrue(rej[SEC].startswith("rejected_by_placement (insufficient_memory"))
-        self.assertEqual(out.status, TaskState.COMPLETED)
+        # H1: a auditoria sem observação (só `run` SAFE_WRITE) não prova a
+        # resposta e fica INCOMPLETE; o alvo é o fallback, não falha a task.
+        self.assertIn(out.status, (TaskState.COMPLETED, TaskState.INCOMPLETE))
 
     def test_08_memoria_insuficiente_no_fallback_sem_candidato(self):
         def aperta():

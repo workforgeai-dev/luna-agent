@@ -192,7 +192,10 @@ def test_runtime_uses_forced_cap_from_context():
             task = tm.create("audita este projecto", working_directory=td,
                              context={"forced_cap": "SECURITY", "surface": "hack"})
             done = tm.run(task, confirm=lambda step, decision: True)
-            assert done.status in (TaskState.COMPLETED, TaskState.FAILED)
+            # H1: SECURITY sem entregável tem obrigação de resposta; sem
+            # observação nenhuma fica INCOMPLETE. O alvo aqui é o modelo.
+            assert done.status in (TaskState.COMPLETED, TaskState.FAILED,
+                                   TaskState.INCOMPLETE)
             assert done.model == cfg.model_security
             assert done.context["exec_plan"]["capabilities"] == ["SECURITY"]
             assert done.context["surface"] == "hack"
