@@ -183,6 +183,28 @@ class Conversao(_Base):
         self.assertEqual(TaskState.COMPLETED, self.conv(JSON_OK, pedido).status)
         self.assertNotEqual(TaskState.COMPLETED, self.conv(JSON_ERRADO, pedido).status)
 
+    def test_6i_retomada_com_ancora_antiga_nao_ressuscita_a_regra(self):
+        # task criada antes da correcção (âncora gravada) e retomada depois:
+        # a obrigação sai do pedido, não da âncora, por isso não há check
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from agent.validation import content_checks, conversion_sources_snapshot
+        casos = (("Converte clientes.csv em clientes.json. Remove a coluna idade.",
+                  "clientes.csv", CSV, "clientes.json", JSON_OK),
+                 ("Ordena as linhas de nomes.txt alfabeticamente e grava em b.txt. "
+                  "Remove as linhas repetidas.", "nomes.txt", b"b\na\na\n", "b.txt", "a\na\nb\n"),
+                 ("Exclui o cabeçalho. Cria r.txt com o número de linhas de d.txt.",
+                  "d.txt", b"h\n1\n2\n", "r.txt", "3\n"))
+        for pedido, fonte, bruto, alvo, conteudo in casos:
+            with self.subTest(pedido=pedido), tempfile.TemporaryDirectory() as d:
+                (Path(d) / fonte).write_bytes(bruto)
+                (Path(d) / alvo).write_text(conteudo)
+                t = Task(request=pedido, working_directory=d)
+                t.context["_conversion_sources"] = {fonte: hashlib.sha256(bruto).hexdigest()[:16]}
+                self.assertEqual({}, conversion_sources_snapshot(t, Path(d)))
+                self.assertEqual([], content_checks(t, Path(d))[0])
+
     def test_10_existencia_nunca_e_promovida_a_conteudo(self):
         t = self.corre(PEDIDO, [_escreve("clientes.csv", "x\n1\n"),
                                 _escreve("clientes.json", JSON_OK)], {"clientes.csv": CSV})

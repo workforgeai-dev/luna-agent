@@ -322,8 +322,9 @@ _SEP_FRASE_ORDENACAO = re.compile(r"(?<=[.!?;\n])\s+")
 # e o PEDIDO acaba aí: uma frase seguinte pode qualificar a contagem («deve
 # excluir o cabeçalho») sem gerar obrigação, e o check provaria só metade. Um qualificador entre «linhas» e «de» (não vazias, que
 # contêm X, únicas) não casa; uma segunda obrigação depois da fonte («e o
-# tamanho»), uma segunda fonte, negação ou condição antes do entregável também
-# não. Fora disto não sai regra: o entregável derivado fica por provar (B1),
+# tamanho»), uma segunda fonte, negação ou condição antes do entregável, ou
+# restrição (`_RESTRICAO_DE_ORDENACAO`) em qualquer ponto do pedido também não.
+# Fora disto não sai regra: o entregável derivado fica por provar (B1),
 # que é a resposta honesta.
 _CONTAGEM_DE_LINHAS = re.compile(
     r"\s+(?:com|contendo|with|containing)\s+"
@@ -348,10 +349,13 @@ def line_counts(texto: str) -> list[dict]:
         nomeada = _FICHEIRO_NOMEADO.search(fonte)
         if not nomeada or nomeada.end() != len(fonte) or fonte == alvo.group(1):
             continue
-        frase = texto[:alvo.start()]
-        fim = list(_FIM_DE_FRASE.finditer(frase))
-        frase = frase[fim[-1].end():] if fim else frase
-        if _NEGACAO.search(frase) or _CONDICIONAL.search(frase):
+        # negação/condição em QUALQUER frase antes do entregável, e restrição em
+        # qualquer ponto: «Exclui o cabeçalho. Cria b.txt com o número de
+        # linhas de a.txt.» provava a contagem integral (COMPLETED a quem
+        # ignorou a primeira frase, FAILED a quem obedeceu)
+        antes = texto[:alvo.start()]
+        if (_NEGACAO.search(antes) or _CONDICIONAL.search(antes)
+                or _RESTRICAO_DE_ORDENACAO.search(texto)):
             continue
         out.append({"source": fonte, "target": alvo.group(1)})
     return out

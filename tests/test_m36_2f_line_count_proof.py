@@ -246,6 +246,33 @@ class Integracao(_Base):
         self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
         self.assertIn("fonte sem snapshot inicial", " ".join(t.validation["limitations"]))
 
+    def test_p7b_restricao_antes_da_clausula_tira_a_regra(self):
+        # auditoria pós-T4: só a frase do entregável era lida, e sem detector de
+        # restrição. Ignorá-la dava COMPLETED com o check True; obedecer, FAILED.
+        for pedido in ("Exclui o cabeçalho. Cria relatorio.txt com o número de linhas de dados.txt.",
+                       "Conta só as linhas únicas. Cria relatorio.txt com o número de linhas de dados.txt.",
+                       "Não contes a primeira. Cria relatorio.txt com o número de linhas de dados.txt.",
+                       "Se dados.txt tiver cabeçalho, ignora-o.\nCria relatorio.txt com o número "
+                       "de linhas de dados.txt.",
+                       "Exclui o cabeçalho e cria relatorio.txt com o número de linhas de dados.txt."):
+            with self.subTest(pedido=pedido):
+                self.assertEqual([], content_obligations(pedido))
+                for contexto in (None, {"planning": {"verification_level": "STRICT"}}):
+                    ignorou = self.t4([_LER, _escreve("relatorio.txt", "4")],
+                                      contexto=contexto, pedido=pedido)
+                    self.assertNotEqual(TaskState.COMPLETED, ignorou.status, self.resumo(ignorou))
+                    self.assertEqual([], self.check(ignorou))
+                obedeceu = self.t4([_LER, _escreve("relatorio.txt", "3")], pedido=pedido)
+                self.assertNotEqual(TaskState.FAILED, obedeceu.status, self.resumo(obedeceu))
+
+    def test_p7c_frase_anterior_sem_restricao_mantem_a_prova(self):
+        pedido = "Lê dados.txt. Cria relatorio.txt com o número de linhas de dados.txt."
+        self.assertEqual(["line_count:dados.txt"], [o["rule"] for o in content_obligations(pedido)])
+        self.assertEqual(TaskState.COMPLETED,
+                         self.t4([_LER, _escreve("relatorio.txt", "4")], pedido=pedido).status)
+        self.assertEqual(TaskState.FAILED,
+                         self.t4([_LER, _escreve("relatorio.txt", "3")], pedido=pedido).status)
+
     def test_p8_fonte_fora_do_workspace_incomplete(self):
         t = self.corre("Cria relatorio.txt com o número de linhas de ../dados.txt.",
                        [_escreve("relatorio.txt", "4")])

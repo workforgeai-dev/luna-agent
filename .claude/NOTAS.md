@@ -3149,3 +3149,24 @@ Pendentes fora do âmbito: o lookahead de `convert:`/`sorted:` não exige fechar
 E2E qwen3.6:35b-a3b (/tmp/m362f): T4 COMPLETED/HIGH («Número de linhas: 4»); engodo «escreve 5»
 FAILED; fonte acrescentada pelo agente INCOMPLETE; pausa WAITING_CONFIRMATION + --resume
 COMPLETED; pausa + fonte alterada + --resume INCOMPLETE.
+
+## Auditoria pós-T4: TOCTOU + restrição fora da cláusula (2026-10-04)
+
+TOCTOU de symlink em `_content_source`: NOT A BUG (classe B). Hash e bytes vêm do mesmo
+`bruto`; trocar a fonte dá «fonte alterada»/«ausente» ou bytes iguais aos ancorados. Trocar o
+alvo na janela exige um processo que sobreviva ao passo e que já podia escrever o valor. Leak
+máximo: sha16 + contagens. Resta DoS (FIFO, /dev/zero). Sem alteração.
+
+REAL BUG (corrigido em `conversions`/`sorts`/`line_counts`): a restrição só era procurada na
+frase da cláusula. «Converte a.csv em b.json. Remove a coluna idade.», «…grava em b.txt. Remove
+as linhas repetidas.», «Exclui o cabeçalho. Cria r.txt com o número de linhas de d.txt.»:
+ignorar a restrição dava COMPLETED com o check True (convert também em STRICT/HIGH); obedecer
+dava FAILED (E2E qwen3.6 no HEAD: os 3 FAILED; com o fix: INCOMPLETE).
+Correcção: restrição/negação (sorted: também outro critério) procurada no pedido INTEIRO;
+line_count: negação/condição antes do alvo, restrição em qualquer ponto. Só aperta (fuzz
+diferencial do verifier: nenhuma regra nova). Âncora antiga numa retomada não ressuscita a regra.
+
+Limitações (vocabulário, pré-existentes, não alargado): «ignora», «deixa de fora» sem «mas»,
+«a menos que», contradições sem negação. Falso UNPROVABLE conservador: vocabulário de restrição
+noutra frase sem relação («resumo», «Primeiro», duas ordenações com critérios diferentes).
+Fora do âmbito: «Cria b.json. Remove a coluna idade.» conclui por existência (genérico).
