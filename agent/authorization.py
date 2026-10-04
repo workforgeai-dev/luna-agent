@@ -611,6 +611,13 @@ def scope_gate(scope: Optional[AuthorizationScope], policy_result: PolicyResult,
         return ScopeGate(IN_SCOPE, policy_result)          # sem scope: inalterado
     if policy_result.decision == Decision.DENY:
         return ScopeGate(IN_SCOPE, policy_result)          # DENY soberano
+    if scope.is_expired():
+        # o TTL vale por operação, não só à entrada do run: um run longo não
+        # continua a autorizar depois de expires_at (pára e pede humano)
+        return ScopeGate(OUT_OF_SCOPE, policy_result, f"SCOPE_EXPIRED: expirou em {scope.expires_at}",
+                         {"tool": getattr(spec, "name", ""), "risk": policy_result.risk.value,
+                          "scope_id": scope.scope_id, "fingerprint": scope.fingerprint,
+                          "code": "SCOPE_EXPIRED"})
     covered, reason = scope.covers(spec, args, policy_result.risk, wd)
     if not covered:
         return ScopeGate(OUT_OF_SCOPE, policy_result, reason,
