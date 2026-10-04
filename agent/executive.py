@@ -1100,8 +1100,13 @@ _REGRA_MIN_SECCOES = re.compile(
 #
 # Preposições internas contam para o nome ("Análise de Riscos"): cortá-las
 # voltava a provar menos do que o pedido dizia.
+#
+# `sobre`/`acerca`/`about` abrem o ASSUNTO da secção, não fazem parte do título:
+# «secção Riscos sobre a exposição de SSH» virava `riscos_sobre_a_exposicao` e
+# refutava «## Riscos: Exposição de SSH» (caso D do closeout H1). Quem quer o
+# título literal escreve-o entre aspas.
 _FIM_DE_NOME = (r"(?:e|ou|and|or|com|sem|with|que|qual|which|deve|devem|"
-                r"must|should|contendo|containing|pelo|no|nem)")
+                r"must|should|contendo|containing|pelo|no|nem|sobre|acerca|about)")
 _REGRA_SECCAO = re.compile(
     r"\b(?:com\s+(?:a|uma)\s+sec[çc][ãa]o|with\s+an?\s+section)\s+"
     # «com uma secção POR componente» é cardinalidade distributiva, não uma

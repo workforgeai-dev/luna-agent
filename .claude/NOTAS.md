@@ -3341,6 +3341,10 @@ planeador continua fora. Testes: tests/test_h1_answer_obligation.py. Asserts aju
 teste é outro): test_broker forced_cap e l4_4 test_07 aceitam INCOMPLETE (auditoria sem observação).
 Pré-existente: team E2E SQL injection é flaky no HEAD limpo (2/3 INCOMPLETE); test_broker forced_cap falha no
 assert do modelo (Foundation-Sec vs cy4k, catálogo) de forma intermitente (suite e HEAD limpo); instável, não H1.
-ABERTO (fora de H1): D real deu FAILED quando o modelo escreveu `## Riscos`: o parser de requisitos extrai
-«secção Riscos sobre a exposição…» como has_section:riscos_sobre_a_exposicao (nome guloso). Fase 1 passou só
-porque o modelo usou o título longo. FAILED artificial pré-existente, critérios idênticos no HEAD.
+FECHADO 2026-10-04 (caso D): `_FIM_DE_NOME` ganhou `sobre|acerca|about`: o nome de secção SEM aspas pára
+onde começa o assunto («secção Riscos sobre a exposição…» → has_section:riscos; antes riscos_sobre_a_exposicao,
+pré-existente desde f0b39bf). Nome entre aspas continua literal (estrutural). Efeito lateral aceite: «com uma
+secção sobre riscos» (sem nome) passa de has_section:sobre_riscos (FAILED quase certo) a UNPROVABLE. Runtime
+real: antes `## Riscos` → FAILED; depois `## Riscos: SSH com…` → COMPLETED, 2/2 VERIFIED. Testes:
+tests/test_d_seccao_sobre_assunto.py. Flaky test_broker forced_cap: falha quando um modelo grande (qwen3.6:35b)
+está residente no Ollama (placement cai no fallback); passa após unload. Corridas LLM antes da suite = falha.
