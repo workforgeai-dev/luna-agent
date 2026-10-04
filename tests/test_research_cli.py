@@ -125,6 +125,33 @@ class ResearchCliSmoke(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.r([])
 
+    def test_run_segura_o_run_lock_durante_o_ciclo(self):
+        """H: `research run` não pode ter a task fora do .run.lock durante o ciclo
+        longo; senão um cancel/--resume concorrente é apagado pelo save final."""
+        from agent import research as R
+        from agent.config import AgentConfig
+        from agent.taskmanager import TaskBusy, TaskManager
+        self.assertEqual(self.r(["add", "kube_policy", "--project", "demo",
+                                 "--question", "que politicas usa o cluster"])[0], 0)
+        visto = {}
+
+        def ciclo(o, cfg, *, task, providers=None, store=None, **k):
+            outro = TaskManager(AgentConfig(state_root=Path(self.state)).ensure())
+            try:
+                with outro._exclusive(task.id):
+                    visto["lock"] = "livre"
+            except TaskBusy:
+                visto["lock"] = "ocupado"
+            return R.ResearchReport(research_id=o.research_id, question=o.question,
+                                    mode="LOCAL_ONLY", status="DONE",
+                                    spend={"rounds": 0, "llm_calls": 0})
+
+        with mock.patch.object(R, "run_cycle", ciclo), \
+                mock.patch.object(R, "build_providers", lambda *a, **k: []):
+            rc, _ = self.r(["run", "kube_policy", "--no-promote"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(visto.get("lock"), "ocupado")
+
 
 
 if __name__ == "__main__":

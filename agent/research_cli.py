@@ -166,10 +166,13 @@ def _cmd_run(cfg, args) -> int:
     task = tm.create(R.research_request(o), working_directory=str(Path.cwd()),
                      project=o.project, context={"surface": "ai",
                                                  "research": {"research_id": o.research_id}})
-    rep = R.run_cycle(o, cfg, task=task, providers=providers, store=st)
-    if not args.no_promote:
-        R.knowledge_update(task, o, rep, config=cfg, store=st)
-    tm.store.save(task)
+    # H: o ciclo é longo; sem o .run.lock um cancel/--resume concorrente era
+    # apagado pelo save final (cópia em memória de antes do ciclo).
+    with tm._exclusive(task.id):
+        rep = R.run_cycle(o, cfg, task=task, providers=providers, store=st)
+        if not args.no_promote:
+            R.knowledge_update(task, o, rep, config=cfg, store=st)
+        tm.store.save(task)
     col = _STCOL.get(rep.status, lambda s: s)
     print(f"{col(rep.status)}  paragem={rep.stop_reason}  "
           + (GRN("CONFIRMADO") if rep.confirmed else YEL("não confirmado")))
