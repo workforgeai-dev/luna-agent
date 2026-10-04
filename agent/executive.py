@@ -304,9 +304,13 @@ def sorts(texto: str) -> list[dict]:
             continue
         if ".." in Path(source).parts or ".." in Path(target).parts:
             continue
+        # restrição, negação ou outro critério em QUALQUER frase do pedido:
+        # «… grava em b.txt. Remove as linhas repetidas.» provava a reordenação
+        # integral e dava COMPLETED a quem ignorou a segunda frase
         out.append({"source": source, "target": target, "mode": mode,
-                    "restricted": bool(_RESTRICAO_DE_ORDENACAO.search(frase)
-                                       or _NEGACAO.search(frase))})
+                    "restricted": bool(_RESTRICAO_DE_ORDENACAO.search(texto)
+                                       or _NEGACAO.search(texto)
+                                       or _criterio_de_ordenacao(texto) != mode)})
     return out
 
 

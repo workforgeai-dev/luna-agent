@@ -240,6 +240,37 @@ class Ordenacao(_Base):
         self.assertEqual([], content_obligations(
             "Ordena nomes.txt alfabeticamente e sem duplicados em out.txt."))
 
+    def test_9b_restricao_noutra_frase_tambem_tira_a_regra(self):
+        # auditoria pós-T4: a restrição só era procurada na frase da ordenação.
+        # Ignorá-la dava COMPLETED com o check True; obedecer dava FAILED.
+        base = ("Lê nomes.txt, ordena as linhas alfabeticamente e "
+                "grava o resultado em nomes_ordenados.txt.")
+        fonte = b"carlos\nana\nbruno\nana\n"
+        for pedido in (base + " Remove as linhas repetidas.",
+                       base + " Mantém só as 2 primeiras.",
+                       base + "\nElimina os duplicados.",
+                       base + " Não incluas a linha ana.",
+                       base + " O resultado deve ficar por ordem decrescente.",
+                       base + " Ordena numericamente.",
+                       "Sem duplicados. " + base):
+            with self.subTest(pedido=pedido):
+                self.assertEqual([], content_obligations(pedido))
+                ignorou = self.sort("ana\nana\nbruno\ncarlos", pedido,
+                                    ficheiros={"nomes.txt": fonte})
+                self.assertNotEqual(TaskState.COMPLETED, ignorou.status, self.resumo(ignorou))
+                self.assertEqual([], self._check(ignorou))
+                obedeceu = self.sort("ana\nbruno\ncarlos", pedido,
+                                     ficheiros={"nomes.txt": fonte})
+                self.assertNotEqual(TaskState.FAILED, obedeceu.status, self.resumo(obedeceu))
+
+    def test_9c_outra_frase_sem_restricao_mantem_a_prova(self):
+        pedido = ("Lê nomes.txt, ordena as linhas alfabeticamente e grava o resultado "
+                  "em nomes_ordenados.txt. Usa a ordem alfabética do português.")
+        self.assertEqual(["sorted:asc-lex"], [o["rule"] for o in content_obligations(pedido)])
+        self.assertEqual(TaskState.COMPLETED, self.sort(ORDENADO, pedido).status)
+        self.assertNotEqual(TaskState.COMPLETED,
+                            self.sort("ana\ncarlos\nbruno\ndiana", pedido).status)
+
     def test_10_numerico_lexical_no_alvo_nao_completa(self):
         t = self.corre("Ordena valores.txt numericamente e grava em out.txt.",
                        [_escreve("out.txt", "10\n2\n30")],
