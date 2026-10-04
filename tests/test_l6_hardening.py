@@ -353,3 +353,279 @@ class EscritaForaDoLock(_B):
             antes = p.read_bytes()
             self.assertEqual(jm.run_worker(t.id), 1)
             self.assertEqual(p.read_bytes(), antes)
+
+
+class RecoveryLiveness(unittest.TestCase):
+    """Auditoria final de recovery/liveness (2026-10-04), um teste por defeito
+    reproduzido, sem sleeps (janelas abertas por hooks deterministas).
+
+    * C2: um cancel concorrente com o arranque do resume perdia-se (o resume
+      apagava o sinal e gravava RUNNING por cima do CANCELLED) e a task corria
+      efeitos novos até COMPLETED. pause()/cancel() gravavam fora do .run.lock.
+    * C3: `_resolve_if_worker_lost` (list/show) com `.worker` stale gravava
+      FAILED por cima de uma execução manual viva ou já terminada, e destruía
+      um PAUSED legítimo.
+    * L: fonte .py muito aninhada (~10 KB) fazia o compile() do finalizador
+      lançar MemoryError: `tm.run` rebentava e o artefacto ficava CREATED.
+    """
+
+    W = {"thought": "e", "tool": "write_file", "args": {"path": "EFEITO.txt", "content": "x"}}
+    FIM = {"thought": "fim", "done": True, "result": "ok"}
+
+    def setUp(self):
+        import tempfile
+        import agent.runtime as rt_mod
+        from agent.config import AgentConfig
+        self.rt_mod = rt_mod
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        d = Path(self.td.name)
+        env = mock.patch.dict(os.environ, {"AI_STATE": str(d / "state"), "AI_MCP": "0",
+                                           "AI_RAG": "0", "AI_MEMORY": "0", "AI_DOCUMENTS": "0"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.cfg = AgentConfig(state_root=d / "state")
+        self.cfg.rag_enabled = False
+        self.cfg.mcp_enabled = False
+        self.cfg.ensure()
+        self.ws = d / "ws"
+        self.ws.mkdir()
+        self.acoes([self.W, self.FIM])
+        for nome, f in (("make_plan", lambda llm, request, context: ["escrever efeito"]),
+                        ("next_action", lambda *a, **k: self.proxima(*a, **k))):
+            p = mock.patch.object(rt_mod, nome, f)
+            p.start()
+            self.addCleanup(p.stop)
+        self.tm = TaskManager(self.cfg)
+
+    def acoes(self, lista, antes=None):
+        self._it = iter(list(lista) + [self.FIM] * 5)
+        self._antes = antes
+
+    def proxima(self, *a, **k):
+        if self._antes is not None:
+            f, self._antes = self._antes, None
+            f()
+        return next(self._it)
+
+    def _task(self, status, job=False):
+        t = self.tm.create("Escreve EFEITO.txt.", working_directory=str(self.ws))
+        if job:
+            t.context["job"] = {"submitted_at": 0}
+        t.status = status
+        self.tm.store.save(t)
+        return t
+
+    def _efeito(self):
+        return (self.ws / "EFEITO.txt").exists()
+
+    # -- C2 ------------------------------------------------------------------
+    def _cancel_na_janela(self, t, obj, attr):
+        outro, res = TaskManager(self.cfg), {}
+        orig = getattr(obj, attr)
+
+        def gancho(*a, **k):
+            if "c" not in res:
+                res["c"] = outro.cancel(t.id).status
+            return orig(*a, **k)
+        with mock.patch.object(obj, attr, gancho):
+            out = self.tm.resume(t.id, lambda *x: True)
+        self.assertIn("c", res)
+        self.assertEqual(out.status, TaskState.CANCELLED)
+        self.assertEqual(self.tm.get(t.id).status, TaskState.CANCELLED)
+        self.assertFalse(self._efeito())                     # nenhum efeito novo depois do cancel
+
+    def test_c2_cancel_entre_leitura_e_clear_do_resume(self):
+        t = self._task(TaskState.PAUSED)
+        self._cancel_na_janela(t, self.tm.workspaces, "ensure")
+
+    def test_c2_cancel_depois_de_gravar_running_antes_do_run(self):
+        t = self._task(TaskState.PAUSED)
+        self._cancel_na_janela(t, self.tm, "run")
+
+    def test_c2_cancel_de_running_orfao_cumpre_se_no_resume(self):
+        t = self._task(TaskState.RUNNING)                    # executor morreu; ninguém tem o lock
+        self.assertEqual(TaskManager(self.cfg).cancel(t.id).status, TaskState.RUNNING)
+        self.assertEqual(self.tm.resume(t.id, lambda *x: True).status, TaskState.CANCELLED)
+        self.assertFalse(self._efeito())
+
+    def test_c2_pause_e_cancel_com_executor_vivo_so_sinalizam(self):
+        t = self._task(TaskState.PLANNING)
+        p = Path(self.cfg.tasks_dir) / f"{t.id}.json"
+        outro = TaskManager(self.cfg)
+        with TaskManager(self.cfg)._exclusive(t.id):         # executor vivo a planear
+            antes = p.read_bytes()
+            outro.pause(t.id)
+            self.assertEqual(p.read_bytes(), antes)
+            self.assertEqual(outro.read_control(t.id), "pause")
+            outro.cancel(t.id)
+            self.assertEqual(p.read_bytes(), antes)
+            outro.pause(t.id)                                # pause nunca rebaixa o cancel
+            self.assertEqual(outro.read_control(t.id), "cancel")
+
+    def test_c2_pause_e_cancel_sem_executor_transitam(self):
+        t = self._task(TaskState.QUEUED)
+        self.assertEqual(self.tm.pause(t.id).status, TaskState.PAUSED)
+        self.assertEqual(self.tm.cancel(t.id).status, TaskState.CANCELLED)
+
+    # -- C3 ------------------------------------------------------------------
+    def _worker_morto(self, t):
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()                                             # pid real, já morto
+        (self.cfg.tasks_dir / f"{t.id}.worker").write_text(f"{p.pid}:1")
+
+    def test_c3_list_nao_grava_failed_por_cima_de_execucao_terminada(self):
+        import agent.jobs as jobs_mod
+        from agent.jobs import JobManager
+        t = self._task(TaskState.RUNNING, job=True)          # worker morto a meio
+        self._worker_morto(t)
+        orig = jobs_mod._worker_alive
+
+        def alive(pid, ident):                               # observa morto; antes de mutar,
+            r = orig(pid, ident)                             # o resume manual corre e termina
+            TaskManager(self.cfg).resume(t.id, lambda *x: True)
+            return r
+        with mock.patch.object(jobs_mod, "_worker_alive", alive):
+            JobManager(self.cfg).list()
+        st = self.tm.get(t.id)
+        self.assertEqual(st.status, TaskState.COMPLETED)
+        self.assertNotIn("execution_outcome", st.context)
+
+    def test_c3_list_durante_execucao_viva_nao_toca(self):
+        from agent.jobs import JobManager
+        t = self._task(TaskState.RUNNING, job=True)
+        self._worker_morto(t)
+        visto = {}
+
+        def durante():
+            visto["list"] = [x.status for x in JobManager(self.cfg).list()]
+            visto["disco"] = TaskManager(self.cfg).get(t.id).status
+        self.acoes([self.W, self.FIM], antes=durante)
+        self.tm.resume(t.id, lambda *x: True)
+        self.assertNotEqual(visto["list"], [TaskState.FAILED])
+        self.assertNotEqual(visto["disco"], TaskState.FAILED)
+        self.assertEqual(self.tm.get(t.id).status, TaskState.COMPLETED)
+
+    def test_c3_paused_legitimo_com_worker_stale_nao_vira_failed(self):
+        from agent.jobs import JobManager
+        t = self._task(TaskState.RUNNING, job=True)
+        self._worker_morto(t)
+        self.acoes([self.W, self.FIM], antes=lambda: TaskManager(self.cfg).pause(t.id))
+        self.assertEqual(self.tm.resume(t.id, lambda *x: True).status, TaskState.PAUSED)
+        self.assertEqual([x.status for x in JobManager(self.cfg).list()], [TaskState.PAUSED])
+        self.assertNotIn("execution_outcome", self.tm.get(t.id).context)
+        self.assertFalse((self.cfg.tasks_dir / f"{t.id}.worker").exists())   # stale solto
+
+    def test_c3_running_com_worker_morto_continua_failed_unknown(self):
+        from agent.jobs import JobManager
+        t = self._task(TaskState.RUNNING, job=True)
+        self._worker_morto(t)
+        JobManager(self.cfg).list()
+        st = self.tm.get(t.id)
+        self.assertEqual(st.status, TaskState.FAILED)
+        self.assertEqual(st.context["execution_outcome"]["state"], "UNKNOWN")
+
+    # -- L -------------------------------------------------------------------
+    def test_l_fonte_demasiado_aninhada_e_artefacto_invalido(self):
+        src = "x=" + "-" * 10000 + "1\n"
+        self.acoes([{"thought": "e", "tool": "write_file",
+                     "args": {"path": "deep.py", "content": src}}, self.FIM])
+        t = self.tm.create("Escreve deep.py.", working_directory=str(self.ws))
+        out = self.tm.run(t, lambda *x: True)                # não rebenta com MemoryError
+        store = self.tm.artifact_store(out.project)
+        self.assertTrue(out.artifact_ids)
+        self.assertEqual({store.get(a).status for a in out.artifact_ids}, {"FAILED"})
+
+    # -- E (achado do E2E real): TTL do scope a meio do run ----------------------
+    def test_e_scope_expirado_a_meio_do_run_deixa_de_autorizar(self):
+        from agent import authorization as az
+        from agent.contracts import Autonomy
+        t = self.tm.create("Escreve a.txt e b.txt.", working_directory=str(self.ws),
+                           autonomy=Autonomy.CAUTIOUS)
+        s = az.build_from_cli(f"paths={self.ws};risk=SAFE_WRITE;ttl=600", task_id=t.id,
+                              config=self.cfg)
+        t.context["authorization_scope"] = s.to_dict()
+        self.tm.store.save(t)
+        real = az.time.time
+        relogio = {"t": None}
+        expira = mock.patch.object(az.time, "time", lambda: relogio["t"] or real())
+
+        def passa_ttl():                                     # depois do 1.º passo autorizado
+            relogio["t"] = s.expires_at + 1
+        a = {"thought": "a", "tool": "write_file", "args": {"path": "a.txt", "content": "x"}}
+        b = {"thought": "b", "tool": "write_file", "args": {"path": "b.txt", "content": "x"}}
+        it = iter([a, b, self.FIM] + [self.FIM] * 5)
+
+        def proxima(*x, **k):
+            act = next(it)
+            if act is b:
+                passa_ttl()
+            return act
+        self._antes = None
+        with expira, mock.patch.object(self, "proxima", proxima):
+            out = self.tm.run(t, lambda *x: False)           # sem humano: nada é confirmado
+        self.assertTrue((self.ws / "a.txt").exists())        # dentro do TTL: scope autoriza
+        self.assertFalse((self.ws / "b.txt").exists())       # expirado: deixa de autorizar
+        self.assertEqual(out.status, TaskState.WAITING_CONFIRMATION)
+
+    # -- I: `.worker` falha aberto (OSError), `.run.lock` mantém a exclusão --------
+    def test_i_worker_lock_com_oserror_nao_duplica_execucao(self):
+        import errno
+        import agent.jobs as jobs_mod
+        from agent.jobs import JobManager
+        t = self._task(TaskState.QUEUED, job=True)
+        entrou, libertar, execs = threading.Event(), threading.Event(), []
+
+        def primeiro():
+            execs.append(1)
+            entrou.set()
+            libertar.wait(10)
+        self.acoes([self.W, self.FIM], antes=primeiro)
+        real_open = os.open
+
+        def falso_open(p, flags, *a):
+            if str(p).endswith(".worker"):
+                raise OSError(errno.EACCES, "forçado")
+            return real_open(p, flags, *a)
+        rc = {}
+        with mock.patch.object(jobs_mod.os, "open", falso_open):
+            a = threading.Thread(target=lambda: rc.__setitem__("A", JobManager(self.cfg).run_worker(t.id)))
+            a.start()
+            self.assertTrue(entrou.wait(10))
+            rc["B"] = JobManager(self.cfg).run_worker(t.id)   # segundo worker com o primeiro a meio
+            libertar.set()
+            a.join(20)
+        self.assertEqual(len(execs), 1)
+        self.assertEqual(rc["B"], 1)
+        self.assertTrue(any(e.get("event") == "job.worker_failed" and e.get("busy")
+                            for e in self.tm.events(t.id)))
+
+    # -- matriz de estados terminais/repouso (fase 13) ---------------------------
+    def test_matriz_estados_resume_cancel_pause_worker_lost(self):
+        from agent.jobs import JobManager
+        for st in (TaskState.COMPLETED, TaskState.FAILED, TaskState.INCOMPLETE,
+                   TaskState.CANCELLED):
+            with self.subTest(st=st.value):
+                t = self._task(st, job=True)
+                if st == TaskState.FAILED:                   # desfecho UNKNOWN (worker_lost)
+                    t.context["execution_outcome"] = {"state": "UNKNOWN", "cause": "worker_lost"}
+                    self.tm.store.save(t)
+                self._worker_morto(t)
+                p = Path(self.cfg.tasks_dir) / f"{t.id}.json"
+                antes = p.read_bytes()
+                self.assertEqual(self.tm.resume(t.id, lambda *x: True).status, st)
+                self.assertEqual(self.tm.cancel(t.id).status, st)
+                self.assertEqual(self.tm.pause(t.id).status, st)
+                self.assertEqual(JobManager(self.cfg).show(t.id)["status"], st.value)
+                self.assertEqual(p.read_bytes(), antes)       # terminal: nada é reescrito
+                self.assertFalse(self._efeito())
+        for st, alvo in ((TaskState.WAITING_CONFIRMATION, TaskState.CANCELLED),
+                         (TaskState.PAUSED, TaskState.CANCELLED)):
+            with self.subTest(st=st.value):
+                t = self._task(st, job=True)
+                self._worker_morto(t)
+                self.assertEqual(JobManager(self.cfg).show(t.id)["status"], st.value)  # repouso
+                self.assertEqual(self.tm.cancel(t.id).status, alvo)
+        t = self._task(TaskState.RUNNING)                    # RUNNING órfão: trajectória = resume
+        self.assertEqual(self.tm.resume(t.id, lambda *x: True).status, TaskState.COMPLETED)
+        self.assertTrue(self._efeito())
