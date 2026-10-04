@@ -1788,12 +1788,13 @@ def _compensada_por_conteudo(task, st) -> bool:
     é isso que garante que a prova é do estado final e não uma observação
     anterior à falha. Todo o entregável declarado tem de ter pelo menos uma
     obrigação: um entregável só provado por existência não compensa."""
-    from .executive import _PROVA_POR_REQUISITO, content_obligations, declared_deliverables
+    from .executive import (_PROVA_POR_REQUISITO, content_obligations, declared_deliverables,
+                            refutes_only)
     pedido = getattr(task, "request", "") or ""
     obrigacoes = content_obligations(pedido)
     if not obrigacoes or not st:
         return False
-    alvos = {o["target"] for o in obrigacoes}
+    alvos = {o["target"] for o in obrigacoes if not refutes_only(o["rule"])}
     if any(d not in alvos for d in declared_deliverables(pedido)):
         return False
     refs = {c.get("check"): str(c.get("ref", ""))[:80]
@@ -1838,7 +1839,7 @@ def _derivado_sem_prova(task) -> str:
     tocado que importa o módulo, sem a task mexer na recolha do pytest. Script
     auxiliar não pedido e executado pela task é instrumento, não artefacto.
     Sem regra aplicável fica por provar, nunca COMPLETED."""
-    from .executive import derived_deliverables
+    from .executive import derived_deliverables, refutes_only
     from .routing import route
     from .validation import unproven_artifacts
     pedido = getattr(task, "request", "") or ""
@@ -1851,7 +1852,8 @@ def _derivado_sem_prova(task) -> str:
     checks = (getattr(task, "validation", None) or {}).get("checks", [])
     sem_prova = []
     for d in derivados:
-        prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")]
+        prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")
+                 and not refutes_only(str(c["check"]).split("#", 1)[1])]
         if not prova or not all(c.get("ok") is True for c in prova):
             sem_prova.append(f"{d['target']} (de {', '.join(d['sources'][:3])})")
     ja = {d["target"] for d in derivados}

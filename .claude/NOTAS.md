@@ -3199,3 +3199,47 @@ Falsos UNPROVABLE conservadores aceites: «de fora do país», «primeiras impre
 temporário no fim», «Desde que exista», «Corte», «Sem pressa» (dados); dupla negação «Não ignores…»
 tira a regra (INCOMPLETE), nunca vira exclusão. Pré-existente: `exclu\w*` do vocabulário de
 conversão dispara em «exclusoes.csv» (não tira nomes de ficheiro).
+
+## Auditoria: obrigações ignoradas que davam COMPLETED (cópia, conteúdo negativo, resume) (2026-10-04)
+Pergunta: há obrigação inequívoca do pedido que se pode ignorar e ainda dar COMPLETED? Sim, nas três
+superfícies; corrigidas com regressão em `tests/test_obrigacoes_ignoradas.py`.
+- COPY (MATERIAL_GAP da entrada anterior, agora corrigido): «Copia a.txt para b.txt. Ignora a primeira
+  linha.» com `cp` dava COMPLETED. Correcção em `validation._copia_pedida_para`: whitelist da forma
+  fechada da frase inteira «Copia [o conteúdo de] [o ficheiro] FONTE para [a pasta] ALVO»
+  (`_FORMA_DE_COPIA`, fullmatch por frase), com FONTE e ALVO iguais aos do par avaliado (antes qualquer
+  fonte com bytes iguais provava o alvo), mais `executive.copy_restricted` para restrições noutra frase.
+  Blacklist de vocabulário não fecha (sec-review: «Copia a segunda linha de…», «linhas 2 a 3 de»,
+  «keeping just»): por isso forma fechada.
+- CONTENT NEGATIVE: «Não incluas "adeus"» não era modelado. Agora `_proibicoes` → requisito
+  `sem o texto «…»` → `content_rule` → `forbidden_text:<slug>` (régua has_text: `_slug` + `_contem`).
+  Alvo só decidido se for o único ficheiro da frase (`_CAMINHO_NA_FRASE`); senão «(alvo por decidir)»;
+  literais coordenados («nem "x"») → «(lista por decidir)»; literal com pontuação («C#», «1.0») → sem
+  regra. Tudo isto dá UNPROVABLE → INCOMPLETE. `content_rule_result` recusa (None) texto com controlo/
+  formatação ou não-ASCII que não seja combinante nem pontuação (homóglifos, ZWJ, CGJ).
+- STATE/RESUME: a sidecar `workspace-snapshots/<id>.json` não estava selada; editá-la mudava a prova de
+  derivados no resume. Agora o contexto selado guarda `files_sha`; diferente ou ausente → snapshot
+  ilegível → fail-closed.
+Invariantes novos:
+- `forbidden_text` só REFUTA (`executive.refutes_only`): ok=True não prova artefacto derivado
+  (validation.unproven_artifacts, verification §42/B1) nem compensa falha de execução (C4b). Qualquer
+  novo consumidor de checks `conteudo:` tem de filtrar `refutes_only`.
+- Restrição só tira regras, nunca cria; a forma de cópia é whitelist, não blacklist.
+Limites declarados, NÃO corrigidos:
+- A: quem tem `.checkpoint.key` forja tudo. F2: tirar selo + `.head` → LEGACY aceite
+  (`checkpoint.py:12-14`). G2: replay com head apagado aceite, mas o verdict mantém FAILED.
+- Falsos UNPROVABLE de cópia aceites: «Não alteres o conteúdo», «Remove duplicados», «sem dados»,
+  frase com texto extra, pedido com duas cópias em que só uma é restrita (ambas perdem prova).
+- Falsos negativos de proibição: «mas não», «sem incluir», «não pode conter», plural «as palavras "a"
+  e "b"» (não criam obrigação). Régua lê bytes, não texto renderizado: markup (`&#97;deus`, comentário
+  HTML, `ad**eus**`), hifenização `ade-\nus` e soletração `a-d-e-u-s`/`a.d.e.u.s` (verifier, E2E
+  COMPLETED) escapam: é a convenção de palavras inteiras do engine, não uma tokenização nova. Emoji/€/° no ficheiro → INCOMPLETE.
+- Transformações de vocabulário aberto noutra frase («Copia a.txt para b.txt. Depois põe em
+  maiúsculas.») continuam TOO_BROAD. Fora do âmbito: `skill_governance.py:108`/`outcome_learning.py:111` contam
+  `forbidden_text` ok como check de conteúdo real (sinal de aprendizagem, não gate). has_text perde pontuação no slug («com o texto
+  "C#"» satisfeito por «C»). Pré-existente: ReDoS em `_FICHEIRO_NOMEADO` (85 s com `"a."*50000`, só
+  pelo autor do pedido); sidecar FIFO/symlink → DoS, não COMPLETED.
+- Não exercitado: tamper de authorize/budget, resume via arquivo/jobs.py, sidecar escrita por `run`
+  dentro do bwrap, resumes concorrentes, TTY real. O qwen real nunca pausou (escrever ficheiro novo não
+  pede confirmação); o resume foi provado com respostas pré-programadas via `cli.main`.
+Fuzz diferencial 1000 casos vs HEAD: 0 False→True, 0 regras novas sem declaração; 416 copy True→False
+todos explicados (fonte errada, restrição, forma não fechada); «Copia X para Y.» 45/45 mantidos.

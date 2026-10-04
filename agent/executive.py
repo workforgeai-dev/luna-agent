@@ -183,6 +183,22 @@ def _restricao_comum(texto: str) -> bool:
     return bool(_RESTRICAO_COMUM.search(_FICHEIRO_NOMEADO.sub(" ", texto)))
 
 
+# «Copia o ficheiro "sem dados.txt" para b.txt»: o nome citado não é restrição
+_NOME_CITADO = re.compile(
+    rf"[«\"“'`][^«»\"“”'`\n]{{1,255}}\.(?:{_EXTENSOES_DE_ENTREGAVEL})[»\"”'`]", re.I)
+
+
+def copy_restricted(texto: str) -> bool:
+    """A cópia pedida não é integral? «Copia a.txt para b.txt. Ignora a
+    primeira linha.», «… sem a primeira linha», «Copia apenas a segunda linha…»:
+    `sha(alvo) == sha(fonte)` prova a cópia INTEGRAL e dava COMPLETED a quem
+    ignorou a restrição. Mesmos vocabulários da conversão, no pedido inteiro
+    sem os nomes de ficheiro; só tira a prova (INCOMPLETE), nunca a cria."""
+    texto = _FICHEIRO_NOMEADO.sub(" ", _NOME_CITADO.sub(" ", texto or ""))
+    return bool(_RESTRICAO_DE_CONVERSAO.search(texto) or _RESTRICAO_COMUM.search(texto)
+                or _NEGACAO.search(texto))
+
+
 def _ligado_por_criacao(entre: str) -> bool:
     """«converte X e grava o resultado em Y», «converte X, gerando Y», «converte
     X em JSON e guarda como Y»: na mesma frase, sem negação, e o verbo mais
@@ -790,6 +806,28 @@ _TEXTO_LITERAL = (
                rf"(?=[ \t]*(?:$|[.,;:!?\n)]|{_FIM_DE_LITERAL}\b))", re.I),
 )
 _REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA + _TEXTO_LITERAL
+# Obrigação NEGATIVA de texto literal, espelho fechado de `_TEXTO_LITERAL`: «Não
+# incluas a palavra "adeus"», «que não contenha "adeus"», «sem a palavra adeus».
+# Sem isto a obrigação não existia em lado nenhum e um ficheiro COM «adeus» dava
+# COMPLETED. Âncoras fixas (não um parser de negação): o literal tem de vir
+# citado, ou ser UMA palavra depois de «a palavra/the word» a fechar a oração.
+_TEXTO_PROIBIDO = re.compile(
+    r"(?:\b(?:n[ãa]o|nunca)\s+(?:inclu(?:as|a|am|ir)|contenham?)|\bn[ãa]o\s+contendo|"
+    r"\b(?:do\s+not|don['’]?t|never)\s+(?:include|contain)|\bnot\s+containing)"
+    r"(?:\s+(?:a\s+palavra|o\s+texto|a\s+express[ãa]o|the\s+(?:word|text|phrase)))?"
+    r"|\bsem\s+(?:a\s+palavra|o\s+texto|a\s+express[ãa]o)"
+    r"|\bwithout\s+(?:the\s+)?(?:word|text|phrase)", re.I)
+_LITERAL_PROIBIDO = (
+    re.compile(r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]"),
+    # sem aspas, só depois de «a palavra/the word» (ver `_proibicoes`)
+    re.compile(r"\s+(?P<lit>[^\W_][\w'-]*)(?=[ \t]*(?:$|[.,;:!?\n)]))"),
+)
+_ANCORA_DE_PALAVRA = re.compile(r"(?:palavra|word)$", re.I)
+_TEXTO_DE_PROIBICAO = re.compile(r"sem o texto «([^«»\n]{1,120})»")
+# qualquer forma de nome de ficheiro, mesmo de extensão que `named_files` não
+# conhece («app.js», «Makefile.am»): decide se a frase fala de outro ficheiro
+_CAMINHO_NA_FRASE = re.compile(r"[\w./-]*\w\.[A-Za-z][A-Za-z0-9]{0,7}\b")
+_OUTRO_LITERAL = re.compile(r"\s*(?:,|;|\b(?:nem|ou|e|or|nor|and)\b)\s*[\"'«“]", re.I)
 # A cláusula que descreve o conteúdo vive entre o nome do ficheiro e o próximo
 # ficheiro nomeado ("RELATORIO.md com X, e INVENTARIO.md com Y" — sem isto, o
 # requisito do primeiro absorvia o do segundo).
@@ -882,6 +920,40 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
     return "; ".join(achadas)
 
 
+def _proibicoes(texto: str, entregaveis: list[str]) -> list[dict]:
+    """Requisitos de conteúdo NEGATIVOS (`_TEXTO_PROIBIDO`), um por literal e alvo.
+
+    O alvo é o entregável nomeado na mesma frase, se for o único ficheiro da
+    frase; sem ficheiro nenhum na frase, o único entregável do pedido. Fora
+    disso a obrigação existe mas o alvo não se decide: fica em CADA entregável
+    com um texto que `content_rule` não reconhece (UNPROVABLE), nunca atribuída
+    por palpite. Igual quando outro literal se segue («"a" nem "b"»): provar só
+    o primeiro seria prova parcial apresentada como total."""
+    out: list[dict] = []
+    for frase in _FIM_DE_FRASE.split(texto):
+        for ancora in _TEXTO_PROIBIDO.finditer(frase):
+            m = _LITERAL_PROIBIDO[0].match(frase, ancora.end())
+            if not m and _ANCORA_DE_PALAVRA.search(ancora.group(0)):
+                m = _LITERAL_PROIBIDO[1].match(frase, ancora.end())
+            if not m:
+                continue
+            resto = frase[:ancora.start()] + " " + frase[m.end():]
+            nomes = set(named_files(resto)) | set(_CAMINHO_NA_FRASE.findall(resto))
+            alvos = [n for n in entregaveis if n in nomes] if nomes else entregaveis
+            decidido = len(alvos) == 1 and len(nomes) <= 1
+            alvos = alvos if decidido else entregaveis
+            texto_req = f"sem o texto «{m.group('lit').strip()}»"
+            if not decidido:
+                texto_req += " (alvo por decidir)"
+            elif _OUTRO_LITERAL.match(frase, m.end()):
+                texto_req += " (lista por decidir)"
+            for nome in alvos:
+                req = {"kind": "content", "target": nome, "text": texto_req}
+                if req not in out:
+                    out.append(req)
+    return out
+
+
 def declared_requirements(texto: str) -> list[dict]:
     """M35.2: o que o PEDIDO exige que seja VERDADE no fim, deterministicamente.
 
@@ -938,6 +1010,7 @@ def declared_requirements(texto: str) -> list[dict]:
         clausula = _clausula_de_conteudo(texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
+    out.extend(_proibicoes(texto, entregaveis))
     # B3: um recurso CRIADO pela própria task é um entregável (cenário F), tratado
     # pela máquina de deliverables; só é `resource` o que a task DEPENDE de já
     # existir. Excluir pelo nome e pelo radical evita duplicar a mesma coisa nas
@@ -1498,6 +1571,12 @@ def _contagem_de_linhas(nome_fonte: str, fonte: str, alvo: str) -> tuple[bool | 
     return True, f"alvo afirma {obtido} linha(s), igual à fonte {nome_fonte}"
 
 
+def refutes_only(regra: str) -> bool:
+    """`forbidden_text` só refuta: ok diz o que o ficheiro NÃO tem, nunca o que
+    tem. Não prova artefacto derivado nem compensa falha de execução."""
+    return regra.startswith("forbidden_text:")
+
+
 def content_rule(req: dict) -> str:
     """A regra determinística que decide este requisito de conteúdo, ou "".
 
@@ -1542,6 +1621,13 @@ def content_rule(req: dict) -> str:
             return ""
         regra = f"line_count:{src}"
         return regra if len(regra) <= _MAX_REGRA else ""
+    proibicao = _TEXTO_DE_PROIBICAO.fullmatch(texto)
+    if proibicao:
+        # «C#», «C++», «1.0»: o slug perderia a pontuação e refutaria «C» ou «1 0»
+        if re.search(r"[^\w\s'’-]", proibicao.group(1)):
+            return ""
+        regra = f"forbidden_text:{_slug(proibicao.group(1))}"
+        return regra if regra != "forbidden_text:" and len(regra) <= _MAX_REGRA else ""
     regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
     if not regras:
         return ""
@@ -1692,6 +1778,24 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         if _contem([p for p in _slug(texto).split("_") if p], alvo):
             return True, f"contém «{' '.join(alvo)}»"
         return False, f"não contém «{' '.join(alvo)}»"
+    if nome == "forbidden_text":
+        alvo = [p for p in arg.split("_") if p]
+        if not alvo:
+            raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
+        # a régua de `has_text`, ao contrário: presente refuta, ausente satisfaz
+        palavras = [p for p in _slug(texto).split("_") if p]
+        if _contem(palavras, alvo):
+            return False, f"contém «{' '.join(alvo)}»"
+        # a ausência só prova se a régua viu o texto todo: depois de NFKD e sem
+        # os acentos que `_slug` tira, fora do ASCII só pontuação. Um homóglifo
+        # (cirílico, «℮»), um invisível (ZWSP, hífen suave, CGJ, selector de
+        # variação) ou um controlo (NUL) parte a palavra e esconde-a da régua
+        plano = unicodedata.normalize("NFKD", texto.lstrip("\ufeff"))
+        if any(unicodedata.category(c)[0] == "C" and c not in "\t\n\r"
+               or (ord(c) > 127 and not unicodedata.combining(c)
+                   and unicodedata.category(c)[0] != "P") for c in plano):
+            return None, f"texto com caracteres fora da régua: ausência de «{' '.join(alvo)}» indecidível"
+        return True, f"não contém «{' '.join(alvo)}»"
     raise ValueError(f"regra de conteúdo desconhecida: {regra!r}")
 
 

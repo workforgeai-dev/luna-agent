@@ -682,9 +682,13 @@ def workspace_snapshot(task, working_directory: Path, pasta: Path) -> dict:
     ficheiros, truncado = _percorre(wd, excluir)
     pasta.mkdir(parents=True, exist_ok=True)
     destino = pasta / f"{task.id}.json"
-    destino.write_text(json.dumps(ficheiros))
+    corpo = json.dumps(ficheiros)
+    destino.write_text(corpo)
+    # a sidecar fica fora do checkpoint selado: o seu sha vai no contexto (selado),
+    # senão reescrevê-la declarava qualquer artefacto como pré-existente
     return {"sources": fontes, "missing": ausentes, "named": nomeados,
-            "files": str(destino), "exclude": excluir, "truncated": truncado}
+            "files": str(destino), "files_sha": hashlib.sha256(corpo.encode()).hexdigest(),
+            "exclude": excluir, "truncated": truncado}
 
 
 def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
@@ -717,7 +721,10 @@ def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
         return [], ""
     lista = ", ".join(fontes[:3])
     try:
-        antes = json.loads(Path(snap["files"]).read_text())
+        corpo = Path(snap["files"]).read_bytes()
+        if hashlib.sha256(corpo).hexdigest() != snap["files_sha"]:
+            raise ValueError("sidecar alterada")
+        antes = json.loads(corpo)
     except (OSError, ValueError, KeyError, TypeError):
         return [], f"snapshot do workspace ilegível: artefactos derivados de {lista} não verificáveis"
     agora, truncado = _percorre(wd, snap.get("exclude") or "")
@@ -777,14 +784,14 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     como destino do valor pedido (`data_destinations`, nome exacto), ou, para
     código Python, `pytest` ok com um teste pré-existente que importa o alvo e
     sem a task ter mexido na recolha (testes, conftest, config do pytest)."""
-    from .executive import data_destinations
+    from .executive import data_destinations, refutes_only
     wd = Path(getattr(task, "working_directory", "") or ".")
     artefactos, limitacao = derived_artifacts(task, wd)
     out = [limitacao] if limitacao else []
     conteudo: dict[str, list] = {}
     for c in checks:
         nome = str(c.get("check", ""))
-        if nome.startswith("conteudo:") and "#" in nome:
+        if nome.startswith("conteudo:") and "#" in nome and not refutes_only(nome.split("#", 1)[1]):
             conteudo.setdefault(_rel(nome[len("conteudo:"):].split("#", 1)[0], wd), []).append(c)
     dados = [c for c in checks if str(c.get("check", "")).startswith("dados:")]
     testes = [c for c in checks if c.get("check") == "pytest"]
@@ -803,22 +810,36 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     return out
 
 
+# A cópia que se prova por bytes iguais é a frase INTEIRA «Copia [o conteúdo
+# de] [o ficheiro] FONTE para [a pasta] ALVO». Lista fechada de forma, não de
+# restrições: qualquer outra palavra pode recortar ou transformar («a segunda
+# linha de», «linhas 2 a 10», «em maiúsculas») e sem ela a prova não vale.
+_REF_DE_COPIA = r"(?:[«\"“'`][^«»\"“”'`\n]{1,255}[»\"”'`]|[^\s«»\"“”'`]+)"
+_FORMA_DE_COPIA = re.compile(
+    r"\s*(?P<verbo>\S+)\s+(?:(?:o\s+)?conte[úu]do\s+d[eo]\s+|(?:the\s+)?contents\s+of\s+)?"
+    r"(?:(?:o\s+)?ficheiro\s+|(?:the\s+)?file\s+)?(?P<fonte>" + _REF_DE_COPIA + r")"
+    r"\s+(?:para|to|into|em|in)\s+(?:(?:a\s+)?pasta\s+|(?:the\s+)?(?:folder|directory)\s+|"
+    r"(?:o\s+)?ficheiro\s+|(?:the\s+)?file\s+)?(?P<alvo>" + _REF_DE_COPIA + r")\s*", re.I)
+
+
 def _copia_pedida_para(pedido: str, alvo: str, fonte: str, wd: Path) -> bool:
-    """A cópia é o que o pedido manda fazer COM ESTE alvo. Alvo nomeado: verbo
-    de cópia antes dele, na mesma frase, sem verbo de criação pelo meio («Copia
-    a.txt para b/ e escreve em r.md um resumo» não faz de r.md uma cópia). Alvo
-    não nomeado: só uma cópia com o nome da fonte (`logs/a.log` de `a.log`)."""
-    from .executive import _FIM_DE_FRASE, _VERBO_DE_CRIACAO
-    if not _VERBO_DE_COPIA.search(pedido):
+    """A cópia é o que uma frase do pedido manda fazer, inteira e na forma
+    fechada `_FORMA_DE_COPIA`, com ESTA fonte e ESTE alvo, ou com a pasta do
+    alvo e o nome da fonte («Copia a.log para logs/» faz `logs/a.log`).
+    «Copia a.txt para b/ e escreve em r.md um resumo» não faz de r.md uma
+    cópia; restrição noutra frase (`copy_restricted`) também tira a prova."""
+    from .executive import _FIM_DE_FRASE, copy_restricted
+    if copy_restricted(pedido):
         return False
-    for m in _REFERENCIA.finditer(pedido):
-        tok = (m.group(1) or m.group(2) or "").strip().rstrip(".:")
-        if tok and _rel(tok, wd) == alvo:
-            inicio = max([f.end() for f in _FIM_DE_FRASE.finditer(pedido, 0, m.start())] or [0])
-            antes = pedido[inicio:m.start()]
-            copias = list(_VERBO_DE_COPIA.finditer(antes))
-            return bool(copias) and not _VERBO_DE_CRIACAO.search(antes[copias[-1].end():])
-    return Path(alvo).name == Path(_rel(fonte, wd)).name
+    for frase in _FIM_DE_FRASE.split(pedido):
+        m = _FORMA_DE_COPIA.fullmatch(frase)
+        if not m or not _VERBO_DE_COPIA.fullmatch(m["verbo"]):
+            continue
+        f, a = (_rel(m[g].strip("«»\"“”'`"), wd) for g in ("fonte", "alvo"))
+        if f == _rel(fonte, wd) and (a == alvo or (
+                os.path.dirname(alvo) == a and Path(alvo).name == Path(f).name)):
+            return True
+    return False
 
 
 def copy_checks(task, working_directory: Path) -> list[dict]:
