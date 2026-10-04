@@ -156,7 +156,8 @@ _LIGACAO_DE_CONVERSAO = re.compile(
 _JANELA_DE_CONVERSAO = 30
 # «converte X em Y, mas deixa de fora a coluna idade»: a regra compara Y com a
 # conversão INTEGRAL de X e refutava (FAILED) exactamente o que foi pedido. Uma
-# restrição na frase tira a regra à conversão: UNPROVABLE, nunca FAILED nem prova.
+# restrição em qualquer ponto do pedido tira a regra à conversão: UNPROVABLE,
+# nunca FAILED nem prova.
 _RESTRICAO_DE_CONVERSAO = re.compile(
     r"\b(mas|excep\w*|exce[pt]\w*|menos|s[óo]|apenas|somente|omit\w*|filtr\w*|"
     r"exclu\w*|remov\w*|retir\w*|agreg\w*|resum\w*|agrup\w*|"
@@ -208,12 +209,14 @@ def conversions(texto: str) -> list[dict]:
         prefixo = truncado.group(0) if truncado and truncado.group(0) != "./" else ""
         if fonte.group(1) == alvo.group(1):
             continue
-        fim = _FIM_DE_FRASE.search(texto, alvo.end())
-        resto = texto[verbo.end():fim.start() if fim else len(texto)]
+        # a restrição procura-se no pedido INTEIRO, não só na frase: «Converte
+        # a.csv para b.json. Remove a coluna idade.» provava a conversão
+        # integral e dava COMPLETED a quem ignorou a segunda frase (e FAILED a
+        # quem obedeceu)
         out.append({"source": prefixo + fonte.group(1), "target": alvo.group(1),
                     "pos": alvo.start(),
-                    "restricted": bool(_RESTRICAO_DE_CONVERSAO.search(resto)
-                                       or _NEGACAO.search(resto))})
+                    "restricted": bool(_RESTRICAO_DE_CONVERSAO.search(texto)
+                                       or _NEGACAO.search(texto))})
     return out
 
 

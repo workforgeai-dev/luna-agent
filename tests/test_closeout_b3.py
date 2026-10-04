@@ -160,6 +160,29 @@ class Conversao(_Base):
                 self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
                 self.assertEqual([], content_obligations(pedido))
 
+    def test_6g_restricao_noutra_frase_tambem_tira_a_regra(self):
+        # auditoria pós-T4: a restrição só era procurada na frase da conversão.
+        # Ignorá-la dava COMPLETED com o check True; obedecer dava FAILED.
+        projeccao = '[{"nome": "Ana", "cidade": "Porto"}, {"nome": "Rui", "cidade": "Braga"}]\n'
+        for pedido in ("Converte clientes.csv em clientes.json. Remove a coluna idade.",
+                       "Converte clientes.csv em clientes.json.\nExclui a coluna idade.",
+                       "Converte clientes.csv em clientes.json. Não incluas a coluna idade.",
+                       "Converte clientes.csv em clientes.json. Só os clientes do Porto.",
+                       "Remove a coluna idade. Converte clientes.csv em clientes.json."):
+            with self.subTest(pedido=pedido):
+                self.assertEqual([], content_obligations(pedido))
+                ignorou = self.conv(JSON_OK, pedido)
+                self.assertNotEqual(TaskState.COMPLETED, ignorou.status, self.resumo(ignorou))
+                self.assertFalse([c for c in ignorou.validation["checks"]
+                                  if c["check"].startswith("conteudo:")])
+                self.assertEqual(TaskState.INCOMPLETE, self.conv(projeccao, pedido).status)
+
+    def test_6h_outra_frase_sem_restricao_mantem_a_prova(self):
+        pedido = "Lê clientes.csv. Converte clientes.csv em clientes.json."
+        self.assertEqual(["convert:csv_json"], [o["rule"] for o in content_obligations(pedido)])
+        self.assertEqual(TaskState.COMPLETED, self.conv(JSON_OK, pedido).status)
+        self.assertNotEqual(TaskState.COMPLETED, self.conv(JSON_ERRADO, pedido).status)
+
     def test_10_existencia_nunca_e_promovida_a_conteudo(self):
         t = self.corre(PEDIDO, [_escreve("clientes.csv", "x\n1\n"),
                                 _escreve("clientes.json", JSON_OK)], {"clientes.csv": CSV})
