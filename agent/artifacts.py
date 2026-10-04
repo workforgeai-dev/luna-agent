@@ -289,7 +289,9 @@ def validate_artifact(art: Artifact, path: Path) -> dict:
         try:
             compile(path.read_text(errors="replace"), str(path), "exec")
             checks.append({"check": "py_compile", "ok": True})
-        except SyntaxError as e:
+        except (SyntaxError, MemoryError, RecursionError) as e:
+            # fonte demasiado aninhada rebenta o parser com MemoryError/RecursionError
+            # (~10 KB bastam): é um artefacto inválido, não uma falha do finalizador
             checks.append({"check": "py_compile", "ok": False, "detail": str(e)[:200]})
     ok = all(c["ok"] for c in checks)
     return {"ok": ok, "verdict": "PASS" if ok else "FAIL", "checks": checks}
