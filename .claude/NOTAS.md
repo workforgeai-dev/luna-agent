@@ -3170,3 +3170,32 @@ Limitações (vocabulário, pré-existentes, não alargado): «ignora», «deixa
 «a menos que», contradições sem negação. Falso UNPROVABLE conservador: vocabulário de restrição
 noutra frase sem relação («resumo», «Primeiro», duas ordenações com critérios diferentes).
 Fora do âmbito: «Cria b.json. Remove a coluna idade.» conclui por existência (genérico).
+
+## Auditoria: restrição fora do vocabulário de cada parser (2026-10-04)
+
+MATERIAL_GAP confirmado (runtime real, 47 casos A-G): «Ignora a coluna idade.», «Deixa X de
+fora.», «Salvo X.», «A menos que…», «Desconsidera/Descarta/Salta/Omite/Tira X», «No máximo/Até/
+Exactamente N» em conversão, ordenação, contagem de linhas e valor de dados. Ignorar dava
+COMPLETED com prova INTEGRAL; obedecer dava FAILED (E2E qwen3.6 no HEAD e615941: «Tira a coluna
+idade» obedecido = FAILED; com o fix INCOMPLETE).
+Correcção: `_RESTRICAO_COMUM` + `_restricao_comum()` em executive.py, partilhado por
+`conversions`/`sorts`/`line_counts`/`sort_claim`/`data_obligations`, sobre o pedido inteiro sem
+os nomes de ficheiro. Invariante: SÓ TIRA regras (restricted/extra/continue/return []), nunca as
+cria; sem regra fica UNPROVABLE -> INCOMPLETE. verification.py, validation.py e gates intactos.
+Fuzz diferencial vs HEAD (900 casos): 0 violações; nenhuma regra, obrigação ou entregável novo.
+
+Classificado, NÃO corrigido:
+- Transformações de vocabulário aberto («Escreve os nomes em maiúsculas», «Quando a idade for
+  27, escreve 0»): COMPLETED a quem ignora. TOO_BROAD (enumerar verbos não fecha).
+- `validation.copy_checks`: «Copia a.txt para b.txt. Ignora a primeira linha.» / «sem…» /
+  «excepto…» / «Copia apenas a segunda linha…» dão COMPLETED com bytes iguais. MATERIAL_GAP
+  noutra superfície (copy_checks não tem vocabulário de restrição; exige tocar em validation.py).
+- Conteúdo M35.2: obrigações negativas («Não incluas a palavra adeus.») não modeladas; a regra
+  prova só a cláusula positiva.
+- Lista enumerada nunca fecha a classe (sec-review): ficam de fora sinónimos raros e números
+  por extenso («Até três linhas.»). Alternativa robusta não feita: só manter a regra quando não
+  houver outra frase imperativa no pedido.
+Falsos UNPROVABLE conservadores aceites: «de fora do país», «primeiras impressões», «Remove o
+temporário no fim», «Desde que exista», «Corte», «Sem pressa» (dados); dupla negação «Não ignores…»
+tira a regra (INCOMPLETE), nunca vira exclusão. Pré-existente: `exclu\w*` do vocabulário de
+conversão dispara em «exclusoes.csv» (não tira nomes de ficheiro).

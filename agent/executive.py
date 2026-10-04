@@ -162,6 +162,25 @@ _RESTRICAO_DE_CONVERSAO = re.compile(
     r"\b(mas|excep\w*|exce[pt]\w*|menos|s[óo]|apenas|somente|omit\w*|filtr\w*|"
     r"exclu\w*|remov\w*|retir\w*|agreg\w*|resum\w*|agrup\w*|"
     r"only|but|exclud\w*|filter\w*|drop\w*|aggregat\w*|group\w*)\b", re.I)
+# Restrição escrita fora do vocabulário de cada parser: «Ignora a coluna
+# idade.», «Deixa o cabeçalho de fora.», «Salvo o livro.», «No máximo 3
+# linhas.». A regra derivada (conversão, ordenação, contagem, valor de dados)
+# prova a relação INTEGRAL com a fonte: dava COMPLETED a quem ignorou a
+# restrição e FAILED a quem obedeceu. Partilhado pelos quatro parsers, no
+# pedido inteiro (sem os nomes de ficheiro: «ultimos.csv») como os vocabulários
+# próprios; só tira regras, nunca as cria.
+_RESTRICAO_COMUM = re.compile(
+    r"\b(?:ignor\w*|desconsider\w*|descart\w*|omit\w*|exclu\w*|remov\w*|retir\w*|"
+    r"elimin\w*|esque[cç]\w*|salt(?:a|ar|ando|e|em|es)|salvo|exce[pt]\w*|"
+    r"tir(?:a|ar|ando|e|em|es)|apag\w*|cort(?:a|ar|ando|e|em|es)|fora|de\s+parte|"
+    r"a\s+menos\s+que|desde\s+que|(?:primeir|[úu]ltim)[oa]s|limit(?:a|ar|e)\s+a|"
+    r"no\s+m[áa]ximo|at[ée]\s+(?:\d+|[àa]|ao)|exa?c?tamente\s+\d+|menos\s+de\s+\d+|"
+    r"top\s+\d+|max\.?\s+\d+|leave\s+out|"
+    r"skip\w*|disregard\w*|discard\w*|unless|at\s+most|drop\w*)\b", re.I)
+
+
+def _restricao_comum(texto: str) -> bool:
+    return bool(_RESTRICAO_COMUM.search(_FICHEIRO_NOMEADO.sub(" ", texto)))
 
 
 def _ligado_por_criacao(entre: str) -> bool:
@@ -216,6 +235,7 @@ def conversions(texto: str) -> list[dict]:
         out.append({"source": prefixo + fonte.group(1), "target": alvo.group(1),
                     "pos": alvo.start(),
                     "restricted": bool(_RESTRICAO_DE_CONVERSAO.search(texto)
+                                       or _restricao_comum(texto)
                                        or _NEGACAO.search(texto))})
     return out
 
@@ -309,6 +329,7 @@ def sorts(texto: str) -> list[dict]:
         # integral e dava COMPLETED a quem ignorou a segunda frase
         out.append({"source": source, "target": target, "mode": mode,
                     "restricted": bool(_RESTRICAO_DE_ORDENACAO.search(texto)
+                                       or _restricao_comum(texto)
                                        or _NEGACAO.search(texto)
                                        or _criterio_de_ordenacao(texto) != mode)})
     return out
@@ -355,7 +376,7 @@ def line_counts(texto: str) -> list[dict]:
         # ignorou a primeira frase, FAILED a quem obedeceu)
         antes = texto[:alvo.start()]
         if (_NEGACAO.search(antes) or _CONDICIONAL.search(antes)
-                or _RESTRICAO_DE_ORDENACAO.search(texto)):
+                or _RESTRICAO_DE_ORDENACAO.search(texto) or _restricao_comum(texto)):
             continue
         out.append({"source": fonte, "target": alvo.group(1)})
     return out
@@ -383,7 +404,8 @@ def sort_claim(texto: str) -> Optional[dict]:
         "kind": "lex" if lex and not num else "num" if num and not lex else None,
         "dir": "asc" if asc and not desc else "desc" if desc and not asc else None,
         "both": (lex and num) or (asc and desc),
-        "extra": bool(_RESTRICAO_DE_ORDENACAO.search(texto) or _NEGACAO.search(texto)),
+        "extra": bool(_RESTRICAO_DE_ORDENACAO.search(texto) or _restricao_comum(texto)
+                      or _NEGACAO.search(texto)),
     }
 
 
@@ -1867,7 +1889,9 @@ def data_obligations(texto: str) -> list[dict]:
     quando a fonte é um ficheiro que o próprio pedido manda criar (o que o
     agente escreve não é observação independente)."""
     texto = _ESCOPO_DE_COLUNA.sub("", texto)
-    if _FILTRO_DE_DADOS.search(_FORMA_DA_RESPOSTA.sub(" ", texto)):
+    sem_forma = _FORMA_DA_RESPOSTA.sub(" ", texto)
+    if (_FILTRO_DE_DADOS.search(sem_forma) or _restricao_comum(sem_forma)
+            or _NEGACAO.search(sem_forma)):
         return []
     entregaveis = set(declared_deliverables(texto))
     out, vistos = [], set()
