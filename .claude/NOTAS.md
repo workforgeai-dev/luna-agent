@@ -3348,3 +3348,21 @@ secção sobre riscos» (sem nome) passa de has_section:sobre_riscos (FAILED qua
 real: antes `## Riscos` → FAILED; depois `## Riscos: SSH com…` → COMPLETED, 2/2 VERIFIED. Testes:
 tests/test_d_seccao_sobre_assunto.py. Flaky test_broker forced_cap: falha quando um modelo grande (qwen3.6:35b)
 está residente no Ollama (placement cai no fallback); passa após unload. Corridas LLM antes da suite = falha.
+
+## H2 «trabalho agregado deixa folhas PENDING» — P4/P5 (2026-10-04)
+Causa: atribuição 1 passo → 1 folha (`resolve_plan_item`), e folhas de síntese («comparar», «imprimir») nunca têm
+tool própria; ficavam em `open_leaves` e o gate dava «folhas da hierarquia por concluir» (falso INCOMPLETE).
+P4 (hierarchy.resolve_plan_items/declare_cover/step_cover): `"step":[4,5,6]` resolve TUDO-OU-NADA (item inválido,
+bool, duplicado, vazio, plano ≠ plan_map → [] → passo em `unattributed`). Cobertura persiste em
+`st["step_cover"][str(n)]` só com >1 folha; `attribute_step` lê-a (idempotente por n, igual a step:int).
+`step.node_id` = folha primária (folhas[0]); `active` = primeira folha coberta RUNNING (primária primeiro), ou "".
+O passo reparado herda node_id E cobertura. Sem hierarquia nada muda (task.plan não vira obrigação).
+P5 (declare_synthesis/synthesis_ready/record_synthesis): `"done":[7]` só DECLARA. A folha NUNCA passa a DONE;
+sai de `open_leaves` por predicado vivo em `_satisfeita_sem_accao`: TASK sem role, PENDING/READY, sem step_refs
+próprios, ≥1 dep REQUIRES_COMPLETION e readiness READY (deps DONE **e verificadas**). Dep invalidada → STALE →
+reabre. Auditoria em `no["synthesis"]` (satisfied, reason, deps) + eventos hierarchy.synthesis[_declared].
+ACTION_SYSTEM: exemplo de done-lista TEM de levar `"result"`: com `"done":[7]` sozinho o qwen3.6 largou o result
+em 2/3 corridas H2b (resultado «executados N passos.»). Runtime real: qwen3.6 usa `done:[..]` como «itens feitos»
+(declara folhas já DONE → registo satisfied=false, inofensivo) e `step:[..]` em passos redundantes; P4/P5 não
+mudaram nenhum desfecho real em 12 corridas. `declare_synthesis` é idempotente: o `done` da revisão (após FAIL)
+redeclarava e apagava satisfied/reason sem novo fecho (H2-2 real). Testes: tests/test_h2_p4_p5.py.

@@ -986,6 +986,10 @@ def _satisfeita_sem_accao(task, no: dict) -> bool:
     papel = no.get("role", "")
     if papel == "reasoning":
         return True
+    # P5: síntese declarada em `done: [n]`, reavaliada aqui contra o estado
+    # actual das dependências (nunca contra o que valia na declaração)
+    if no.get("synthesis") and synthesis_ready(task, no)[0]:
+        return True
     if papel == "verification":
         nome = no["objective"][len("validar: "):].strip()
         checks = (getattr(task, "validation", None) or {}).get("checks", [])
@@ -1006,6 +1010,53 @@ def _satisfeita_sem_accao(task, no: dict) -> bool:
     from . import verification as _v
     crits = [c for c in (no.get("success_criteria") or []) if c.strip()]
     return bool(crits) and all(_v.reasoning_sort_proof(task, c) for c in crits)
+
+
+def declare_synthesis(task, ids: list, *, after_step: int) -> None:
+    """P5: o executor declarou em `done: [n, ...]` que estas folhas são
+    síntese do trabalho já feito. Uma declaração, não um fecho: só conta
+    quando `synthesis_ready` a confirma. Idempotente: redeclarar (ex. o
+    `done` da revisão) não apaga o registo da avaliação anterior."""
+    for nid in ids:
+        no = get(task, nid)
+        if no is not None and no["type"] == "TASK" and not no.get("synthesis"):
+            no["synthesis"] = {"declared_by": "done", "after_step": after_step,
+                               "ts": time.time()}
+
+
+def synthesis_ready(task, no: dict) -> tuple[bool, str]:
+    """P5: folha de síntese satisfeita sem passo próprio. Exige uma folha do
+    planeador ainda PENDING e sem passos (um passo seu, falhado, é trabalho
+    tentado, não síntese), com pelo menos uma dependência de conclusão, e
+    TODAS as dependências READY em `readiness` (DONE e verificadas). Evidência
+    global sem dependências não chega."""
+    if not no.get("synthesis"):
+        return False, "sem declaração de síntese"
+    if no.get("role") or no["status"] not in ("PENDING", "READY") or no.get("step_refs"):
+        return False, f"não é síntese pendente ({no['status']}, role={no.get('role', '')!r})"
+    if not any(d["kind"] == "REQUIRES_COMPLETION" for d in no["depends_on"]):
+        return False, "sem dependências de conclusão"
+    r = readiness(task, no["node_id"])
+    if r["readiness"] != "READY":
+        return False, r["reason"][:160]
+    return True, "dependências verificadas: " + ", ".join(d["ref"] for d in no["depends_on"])
+
+
+def record_synthesis(task) -> list[dict]:
+    """P5: grava no nó a avaliação de cada síntese declarada (auditoria). O
+    gate não lê isto: `_satisfeita_sem_accao` reavalia sempre."""
+    st = state_if_any(task)
+    out = []
+    for nid in (st or {}).get("order", []):
+        no = st["nodes"][nid]
+        if not no.get("synthesis"):
+            continue
+        ok, razao = synthesis_ready(task, no)
+        no["synthesis"].update({"satisfied": ok, "reason": razao,
+                                "deps": {d["ref"]: (get(task, d["ref"]) or {}).get("status", "?")
+                                         for d in no["depends_on"]}})
+        out.append({"node_id": nid, "satisfied": ok, "reason": razao})
+    return out
 
 
 def goal_progress(task) -> dict:
@@ -1323,6 +1374,32 @@ def resolve_plan_item(task, plan: list, item) -> str:
     return nid if no is not None and no["type"] == "TASK" else ""
 
 
+def resolve_plan_items(task, plan: list, item) -> list[str]:
+    """P4: folhas de `item`, inteiro ou lista de inteiros (`"step": [4,5,6]`,
+    uma acção que serve vários itens). TUDO OU NADA: um item que não resolve
+    por `resolve_plan_item`, uma lista vazia ou repetida não atribui nenhum."""
+    if not isinstance(item, list):
+        nid = resolve_plan_item(task, plan, item)
+        return [nid] if nid else []
+    ids = [resolve_plan_item(task, plan, i) for i in item]
+    if not ids or not all(ids) or len(set(ids)) != len(ids):
+        return []
+    return ids
+
+
+def declare_cover(task, n: int, ids: list) -> None:
+    """P4: o passo `n` cobre as folhas `ids` (a primeira é `step.node_id`).
+    Persistido no estado da hierarquia, que é onde `attribute_step` o lê: o
+    contrato do Step guarda uma só folha."""
+    if len(ids) > 1:
+        state(task).setdefault("step_cover", {})[str(n)] = list(ids)
+
+
+def step_cover(task, n) -> list:
+    st = state_if_any(task)
+    return list(((st or {}).get("step_cover") or {}).get(str(n)) or [])
+
+
 def attribute_step(task, step) -> Optional[dict]:
     """B2: o ÚNICO ponto que conta um passo numa folha.
 
@@ -1339,26 +1416,32 @@ def attribute_step(task, step) -> Optional[dict]:
     sem_dono = st.setdefault("unattributed", [])
     if n in sem_dono or any(n in (no.get("step_refs") or []) for no in st["nodes"].values()):
         return None
-    no = st["nodes"].get(getattr(step, "node_id", "") or "")
-    if no is None or no["type"] != "TASK":
+    # P4: um passo com cobertura declarada conta uma vez em CADA folha coberta
+    ids = step_cover(task, n) or [getattr(step, "node_id", "") or ""]
+    folhas = [st["nodes"].get(nid) for nid in ids]
+    if any(no is None or no["type"] != "TASK" for no in folhas):
         sem_dono.append(n)
         # o nó activo deixa de apontar para a folha do passo ANTERIOR: uma
         # falha terminal deste passo não pode ser imputada a quem não o fez
         st["active"] = ""
         return None
-    no.setdefault("step_refs", []).append(n)
-    no["steps_done"] = len(no["step_refs"])
-    no["updated_at"] = time.time()
-    iniciado = no["status"] not in ("RUNNING", "DONE", "OBSOLETE", "FAILED")
-    if iniciado:
-        mark_running(task, no["node_id"])
-    elif no["status"] == "RUNNING":
-        st["active"] = no["node_id"]
-    else:
-        # folha já terminal: não há folha activa. Deixar `active` intacto
-        # imputava uma falha terminal deste passo à folha do passo anterior
-        st["active"] = ""
-    return {"node_id": no["node_id"], "started": iniciado}
+    iniciados = []
+    for no in folhas:
+        no.setdefault("step_refs", []).append(n)
+        no["steps_done"] = len(no["step_refs"])
+        no["updated_at"] = time.time()
+        if no["status"] not in ("RUNNING", "DONE", "OBSOLETE", "FAILED"):
+            mark_running(task, no["node_id"])
+            iniciados.append(no["node_id"])
+    # `active` é a primeira folha coberta em curso, a primária (`step.node_id`)
+    # antes das outras
+    no = folhas[0]
+    activa = next((f for f in folhas if f["status"] == "RUNNING"), None)
+    # nenhuma em curso: não há folha activa. Deixar `active` intacto
+    # imputava uma falha terminal deste passo à folha do passo anterior
+    st["active"] = activa["node_id"] if activa else ""
+    return {"node_id": no["node_id"], "started": no["node_id"] in iniciados,
+            "started_nodes": iniciados}
 
 
 def context_blocks(task, *, node_id: str = "", world=None) -> list[dict]:

@@ -94,7 +94,11 @@ ACTION_SYSTEM = (
     "Responde SÓ com um objeto JSON, sem texto à volta, numa de duas formas:\n"
     '  {{"thought":"...","step":<n>,"tool":"<nome>","args":{{...}}}}  para agir\n'
     '  {{"thought":"...","done":true,"result":"<resumo do que foi feito>"}}  quando terminares\n'
-    '"step" é o número do item do Plano que essa ação serve (não a contagem de ações).\n'
+    '"step" é o número do item do Plano que essa ação serve (não a contagem de ações); '
+    'se UMA ação serve vários itens, dá a lista: "step":[4,5,6].\n'
+    'Ao terminar, um item do Plano que é só síntese do trabalho já feito (comparar, '
+    'concluir) e não precisa de ferramenta declara-se em "done", sem dispensar "result": '
+    '{{"thought":"...","done":[7],"result":"<resposta>"}}.\n'
     "Regras: usa caminhos relativos ao projeto; inspeciona antes de alterar; "
     "prefere a MENOR alteração que corrige o problema — não reescrevas ficheiros "
     "inteiros nem mudes contratos que os testes já assumem; "

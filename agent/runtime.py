@@ -1482,6 +1482,16 @@ class AgentRuntime:
                         task, intent=self._exec_route.intent,
                         capabilities=self._exec_route.capabilities,
                         subject=task.request, value=task.result, force=force)
+                # P5: `done: [7]` declara folhas de síntese, resolvidas pelo
+                # mesmo mapa estrutural que os passos. Só declara: quem decide
+                # é `synthesis_ready` depois da verificação, e o gate a seguir
+                if isinstance(action.get("done"), list) and isinstance(task.context, dict) \
+                        and task.context.get("hierarchy"):
+                    from . import hierarchy as hier
+                    folhas = hier.resolve_plan_items(task, task.plan, action["done"])
+                    hier.declare_synthesis(task, folhas, after_step=n)
+                    log.emit("hierarchy.synthesis_declared",
+                             declared=repr(action["done"])[:40], nodes=folhas)
                 break
 
             tool_name = action.get("tool", "")
@@ -1504,8 +1514,12 @@ class AgentRuntime:
                 from . import hierarchy as hier
                 if reparado is not None:
                     step.node_id = next((s.node_id for s in task.steps if s.n == reparado), "")
+                    hier.declare_cover(task, step.n, hier.step_cover(task, reparado))
                 else:
-                    step.node_id = hier.resolve_plan_item(task, task.plan, action.get("step"))
+                    # P4: `"step": [4,5,6]` cobre as três folhas, tudo ou nada
+                    folhas = hier.resolve_plan_items(task, task.plan, action.get("step"))
+                    step.node_id = folhas[0] if folhas else ""
+                    hier.declare_cover(task, step.n, folhas)
                 if not step.node_id:
                     log.emit("hierarchy.step_unattributed", n=step.n,
                              declared=repr(action.get("step"))[:40], repair_of=reparado)
@@ -2060,9 +2074,9 @@ class AgentRuntime:
         único ponto de contagem e é idempotente por `step.n`."""
         from . import hierarchy as hier
         r = hier.attribute_step(task, step)
-        if r and r["started"]:
-            no = hier.get(task, r["node_id"])
-            log.emit("hierarchy.node_started", node=r["node_id"],
+        for nid in (r or {}).get("started_nodes", []):
+            no = hier.get(task, nid)
+            log.emit("hierarchy.node_started", node=nid,
                      objective=(no or {}).get("objective", "")[:120])
 
     def _hierarchy_fail_node(self, task: Task, *, reason: str, log: EventLog) -> None:
@@ -2933,6 +2947,9 @@ class AgentRuntime:
             hier.verify_node(task, nid,
                              evidence=list(task.artifact_ids or []) + claims,
                              verifier="validation")
+        for s in hier.record_synthesis(task):
+            log.emit("hierarchy.synthesis", node=s["node_id"], satisfied=s["satisfied"],
+                     reason=s["reason"][:160])
         for fecho in hier.close_parents(task):
             log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                      closed=fecho["closed"], reason=fecho["reason"][:160])
