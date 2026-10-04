@@ -522,6 +522,34 @@ _CRED_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store",
 _CRED_FILES = (".netrc", ".pgpass", ".git-credentials", ".pypirc")
 _CRED_SYS_FILES = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers")
 
+# Ponteiros herdados para sockets de IPC do host. O --tmpfs sobre XDG_RUNTIME_DIR
+# já apaga os sockets em si; isto remove os endereços órfãos do ambiente para que
+# o processo no sandbox nem tente (e para não vazar o caminho real do host).
+_IPC_ENV = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOCK",
+            "SSH_AGENT_PID", "GPG_AGENT_INFO", "WAYLAND_DISPLAY", "PULSE_SERVER",
+            "PIPEWIRE_REMOTE", "XAUTHORITY", "DISPLAY", "SESSION_MANAGER")
+
+# Sob --ro-bind / / o connect() a um socket UNIX NÃO é travado (EROFS só bloqueia
+# regular files). Uma enumeração real do sandbox listou ~98 sockets IPC do host
+# alcançáveis em /run e /tmp: bus de sistema, varlink do systemd (io.systemd.Login
+# /Manager/FactoryReset/SysUpdate), libvirt (controlo de VMs), tailscaled, polkit,
+# ssh-mux, Chromium singleton, X11, ICE. A fronteira correcta é estrutural (tmpfs
+# vazio), não uma blacklist. /run inteiro é runtime de serviços, nada legítimo lá
+# se lê, logo tapa-se por completo (/var/run é symlink -> /run, coberto). /tmp NÃO
+# se pode tapar inteiro: leituras absolutas de /tmp são legítimas (`cp /tmp/x ws/`,
+# fontes de sectools), por isso só se sombreiam as dirs de socket bem conhecidas.
+# Resíduo: sockets de apps em dirs aleatórias sob /tmp (ex.: Chromium singleton)
+# continuam alcançáveis — ver KNOWN LIMITATION nos docs (sem exec de código no
+# host, só efeito na app; fechá-los exigiria tapar /tmp e partir leituras).
+_RUNTIME_TMPFS = ("/run",)
+_TMP_SOCK_DIRS = ("/tmp/.X11-unix", "/tmp/.ICE-unix", "/tmp/.XIM-unix",
+                  "/tmp/.font-unix")
+
+
+def _sandbox_env(base: dict) -> dict:
+    """Env sem os ponteiros para IPC do host (ver _IPC_ENV)."""
+    return {k: v for k, v in base.items() if k not in _IPC_ENV}
+
 
 def _cred_blanks() -> list[str]:
     """Flags do bwrap que tornam ilegíveis as credential stores existentes."""
@@ -538,17 +566,38 @@ def _cred_blanks() -> list[str]:
     for abs_path in _CRED_SYS_FILES:
         if Path(abs_path).is_file():
             flags += ["--ro-bind", "/dev/null", abs_path]
+    # XDG_RUNTIME_DIR (/run/user/$UID): sob --ro-bind / / os sockets de sessão
+    # (D-Bus do utilizador, systemd --user, Wayland, PipeWire, Pulse, ssh-agent,
+    # gpg-agent, keyring) ficavam connect()-áveis — EROFS só trava regular files,
+    # não connect() a sockets UNIX. Via o bus do systemd --user, `systemd-run
+    # --user` arrancava uma unit FORA da mount ns do sandbox = escrita no host
+    # real (escape confirmado). Um tmpfs vazio por cima dá runtime dir privado e
+    # escrevível (XDG_RUNTIME_DIR continua a apontar lá, correcto) sem os sockets.
+    for d in (*_RUNTIME_TMPFS, *_TMP_SOCK_DIRS):
+        if Path(d).is_dir():
+            flags += ["--tmpfs", d]
+    # XDG_RUNTIME_DIR (sob /run, já tmpfs acima) re-exposto vazio e escrevível:
+    # programas que o usam como scratch continuam a funcionar, sem os sockets.
+    xdg = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if Path(xdg).is_dir():
+        flags += ["--tmpfs", xdg]
     return flags
 
 
 def _bwrap_base(exe: str) -> list[str]:
-    # raiz inteira read-only (leitura absoluta legítima continua: /etc, /tmp,
-    # cp /abs workspace/), /dev e /proc mínimos. Sem --tmpfs /tmp: sombrear /tmp
-    # partia leituras de /tmp; ler /tmp fica permitido, escrever lá falha com
-    # EROFS como qualquer outro caminho fora do workspace. O scratch escrevível
-    # é o próprio workspace, exportado como TMPDIR no site do Popen.
+    # raiz inteira read-only (leitura absoluta legítima continua: /etc, /usr,
+    # /tmp, cp /abs workspace/), /dev e /proc mínimos. /run (e dirs de socket de
+    # /tmp) são depois tapados por tmpfs em _cred_blanks (sockets IPC do host, ver
+    # _RUNTIME_TMPFS/_TMP_SOCK_DIRS); o scratch escrevível é o próprio workspace,
+    # exportado como TMPDIR no Popen.
+    # Namespaces: --unshare-user dá o userns; --unshare-pid esconde e isola os
+    # processos do host (sem isto, PID ns partilhado = 557 PIDs do host visíveis,
+    # `kill`/`/proc/PID/environ` de processos do mesmo uid); --unshare-ipc corta
+    # SysV/POSIX shmem; --new-session tira o tty de controlo (sem isto, TIOCSTI
+    # injecta no terminal do pai). --proc /proc dá um /proc novo ao pid ns.
     return [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--unshare-user", "--die-with-parent"]
+            "--unshare-user", "--unshare-pid", "--unshare-ipc", "--new-session",
+            "--die-with-parent"]
 
 
 def _sandbox_disponivel() -> bool:
@@ -713,6 +762,7 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     if sbox is not None:
         # /tmp é read-only na sandbox; o scratch escrevível é o workspace
         env["TMPDIR"] = str(ws)
+        env = _sandbox_env(env)  # tira ponteiros para IPC do host
     p = subprocess.Popen(popen_cmd, shell=sbox is None, cwd=str(ctx.working_directory),
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          preexec_fn=_morre_com_o_pai, start_new_session=True,

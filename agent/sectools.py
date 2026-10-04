@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .contracts import RiskLevel
-from .tools import ToolContext, ToolError, ToolSpec, _confine
+from .tools import ToolContext, ToolError, ToolSpec, _confine, _sandbox_env
 
 # tecto de saída por chamada (mesma ordem de grandeza do _run do core)
 _MAX_OUT = 8000
@@ -340,7 +340,7 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
                            capture_output=True, text=True,
                            timeout=min(ctx.timeout, defn.timeout),
                            cwd=str(ctx.working_directory),
-                           env={**os.environ, "TMPDIR": str(ws)} if sbox is not None else None)
+                           env=_sandbox_env({**os.environ, "TMPDIR": str(ws)}) if sbox is not None else None)
     except subprocess.TimeoutExpired:
         return False, "", f"{defn.bin}: timeout ({min(ctx.timeout, defn.timeout)}s)"
     except OSError as e:

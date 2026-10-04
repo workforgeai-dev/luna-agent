@@ -78,11 +78,17 @@ class Kill9AoAgenteNaoDeixaOrfaos(unittest.TestCase):
             cfg.rag_enabled = False
             cfg = cfg.ensure()
             task = Task(request="corre", working_directory=str(wd))
+            # LUNA_SANDBOX=0: o `--unshare-pid` do bwrap passou a reapar os órfãos
+            # estruturalmente (a PID ns morre com o processo, mata o `setsid -f`),
+            # logo no caminho com sandbox não há órfãos para a pré-condição. A marca
+            # LUNA_RUN + _reconcile_inflight é o fallback para o caminho SEM bwrap,
+            # que é exactamente o que este teste valida; força-se esse caminho.
             agente = subprocess.Popen([sys.executable, "-c", (
                 "import sys; from pathlib import Path; sys.path.insert(0, %r)\n"
                 "from agent.tools import _run, ToolContext\n"
                 "_run({'command': 'sleep 312.1 & setsid -f sleep 312.2; sleep 312.3'},"
-                " ToolContext(Path(%r), 60, run_mark=%r))") % (str(ROOT), str(wd), task.id)])
+                " ToolContext(Path(%r), 60, run_mark=%r))") % (str(ROOT), str(wd), task.id)],
+                env={**os.environ, "LUNA_SANDBOX": "0"})
             try:
                 limite = time.monotonic() + 10
                 while time.monotonic() < limite and not all(_vivos(a) for a in ("312.1", "312.2")):

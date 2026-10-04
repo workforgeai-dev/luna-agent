@@ -3291,11 +3291,32 @@ E2E reais (qwen via proxy contador, /tmp/luna-fin-e2e): expiração no resume/ap
 0 efeitos pós-expiração); esgotamento de budget sem chamadas extra; SIGKILL do worker com chamada em voo contada;
 f14: cancel de job vivo, 3× resume‖cancel → CANCELLED sem efeitos, SIGKILL + `--resume` com `job list` em ciclo →
 nunca FAILED, COMPLETED 6/6. Fronteira exacta now==expires_at: só unidade (precisa de relógio testável).
-Fora do âmbito, CRÍTICO (sec-review confirmou): bwrap deixa `/run/user/$UID` inteiro (systemd/private, varlink,
-gpg-agent, pipewire, bus) e herda DBUS_SESSION_BUS_ADDRESS/SSH_AUTH_SOCK; `systemd-run --user`, `systemctl --user
-start|enable`, gdbus, secret-tool são SAFE_WRITE/ALLOW em STANDARD → RCE no host, lê chave e escreve state. Anula a
-premissa da fronteira. Tapar só `bus` NÃO chega (systemd/private); blacklist de binários NÃO chega. Mínimo
-suficiente medido: `--tmpfs /run/user/$UID` em `_cred_blanks` + pop das vars no env. Não corrigido (isolamento);
-decisão do dono. Só exploráveis via este escape: `.ctrl`/`.worker` seguem symlinks; `expires_at` aceita nan/inf.
-`research run` não lê `.ctrl` no ciclo (cancel só sinaliza). Também: `watch.py:857-870` padrão de H com janela desprezável; archive deixa `.head`.
-Suite: 4650 passed, 1 failed pré-existente (test_broker forced_cap, catálogo de modelos), 25 skipped.
+## Escape de sandbox via /run/user/$UID — CORRIGIDO 2026-10-04 (DECISÃO A)
+Era CRÍTICO: bwrap `--ro-bind / /` não trava `connect()` a sockets UNIX (EROFS só regular files), logo TODO o
+IPC do host alcançável (enum real: 86 sockets em /run) — bus de sessão E de sistema (/run/dbus/system_bus_socket),
+varlink do systemd (io.systemd.Login/Manager/FactoryReset/SysUpdate), libvirt (VMs), tailscaled, polkit (poweroff/
+suspend sem auth), ssh-mux — + env herdado (DBUS_SESSION_BUS_ADDRESS/SSH_AUTH_SOCK). EXPLOIT REPRODUZIDO (bwrap com
+argv de HEAD: `--ro-bind / / --dev /dev --proc /proc --unshare-user`): `bus=unix:path=/run/user/1000/bus`,
+`systemd-run --user bash -c 'echo ok > ~/.luna_bwrap'` → "Running as unit ...", rc=0, FICHEIRO CRIADO NO HOST REAL
+com "ok" (a unit arranca no `systemd --user`, fora da mount ns, não herda o read-only). `touch` directo = EROFS.
+2º vector: só `--unshare-user` = PID ns partilhada (557 PIDs do host visíveis). ROOT CAUSE: fronteira FS/namespace
+incompleta, não blacklist em falta. PATCH MÍNIMO (tools.py + sectools.py, sem 2ª sandbox): (1) `_bwrap_base` +=
+`--unshare-pid --unshare-ipc --new-session`; (2) `_cred_blanks` += `--tmpfs /run` (tapa TODO o runtime de serviços;
+/var/run é symlink→/run) + tmpfs nas dirs de socket de /tmp (.X11-unix/.ICE-unix/.XIM-unix/.font-unix) + tmpfs
+$XDG_RUNTIME_DIR — NÃO se tapa /tmp inteiro (leituras absolutas legítimas: cp /tmp/x ws/, fontes sectools);
+(3) `_sandbox_env` (no Popen de `_run` e na subprocess.run das sectools) tira `_IPC_ENV` (DBUS/SSH_AUTH/WAYLAND/
+PULSE/PIPEWIRE/XAUTHORITY/DISPLAY/GPG/SESSION_MANAGER). PROVA pós-patch via `_run` real: mesmo ataque → "Failed to
+connect to user scope bus", 0 unidades, marcador não criado; busctl --system/--user falham; enum sockets = 0 IPC do
+host (só 2 singletons Chromium, ver limitação); PID1=bwrap (4 PIDs); /run/user e /run/dbus vazios/inexistentes;
+.ssh/.gnupg tmpfs vazios; /etc/shadow permission denied; env sem vars de IPC. Funcionalidade OK: ws rw, TMPDIR→ws
++mktemp, python3/git, cp de /tmp absoluto, DNS getent, HTTP Ollama 127.0.0.1:11434 http=200 (net ns partilhada de
+propósito, apesar do tmpfs /run). KNOWN LIMITATION: singletons de apps em dirs aleatórias de /tmp (Chromium
+SingletonSocket) ainda alcançáveis — fechar exigiria tapar /tmp; impacto = controlar a app já viva (abrir URL), SEM
+exec de código nem controlo de processos/serviços do host; fora da fronteira PROVEN. Regressão: suite COMPLETA 4653
+passed, 25 skipped, 1 failed pré-existente (test_broker forced_cap, catálogo de modelos, reproduzido idêntico em
+HEAD limpo via worktree) + M17-M21 security/exec verdes. test_closeout orphan: o --unshare-pid passou a reapar os
+órfãos estruturalmente (PID ns morre com o proc); teste forçado a LUNA_SANDBOX=0 para exercitar o fallback LUNA_RUN/
+_reconcile_inflight do caminho sem bwrap (código de reaping intacto). Pré-existentes antes exploráveis só por esta
+via (agora inalcançáveis): `.ctrl`/`.worker` seguem symlinks (`.run.lock` usa O_NOFOLLOW); `expires_at` aceita
+nan/inf. `research run` não lê `.ctrl` no ciclo (cancel só sinaliza). DECISÃO A (FIXED) para a fronteira host-exec/
+control, com KNOWN LIMITATION documentada acima para singletons de app em /tmp.
