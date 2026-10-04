@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .config import AgentConfig
 from .checkpoint import CheckpointRejected
-from .contracts import Autonomy, Step, Task, TaskState
+from .contracts import Autonomy, Step, Task, TaskState, is_valid_task_id
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
 from .routing import CAPABILITIES, route, wants_chat
@@ -736,62 +736,73 @@ def main(argv=None) -> int:
         return 0
 
     if args.resume:
-        # L3: --authorize no resume é um NOVO acto humano soberano — instala um
-        # escopo fresco (religado a esta task, assinado) ANTES de retomar. Isto
-        # NÃO é alargar o escopo original em silêncio: é o humano a autorizar de
-        # novo, tipicamente após um OUT_OF_SCOPE. Sem --authorize, o escopo
-        # original (se existir) é revalidado tal como está, nunca alargado.
-        if args.authorize:
-            from . import authorization
-            t0 = tm.get(args.resume)
-            if not t0:
-                print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
-                return 1
-            try:
-                scope = authorization.build_from_cli(args.authorize, task_id=t0.id, config=config)
-            except authorization.ScopeError as e:
-                print(RED(f"--authorize inválido: {e}"), file=sys.stderr)
-                return 2
-            t0.context["authorization_scope"] = scope.to_dict()
-            t0.context.pop("scope_block", None)
-            tm.store.save(t0)
-            _print_scope(scope)
-        if args.budget:
-            # L4.1: --budget no resume é um NOVO acto humano — alarga/instala o
-            # orçamento, mas o consumo já gasto é PRESERVADO (carry), nunca
-            # reposto a zero. Não há via automática de 'budget extension'.
-            from . import budget as _budget_mod
-            t0 = tm.get(args.resume)
-            if not t0:
-                print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
-                return 1
-            carry = None
-            raw = t0.context.get("budget") if isinstance(t0.context, dict) else None
-            if raw:
-                try:
-                    carry = _budget_mod.TaskBudget.from_dict(raw)
-                except Exception:  # noqa: BLE001 - ledger ilegível: começa sem carry
-                    carry = None
-            try:
-                b = _budget_mod.build_from_cli(args.budget, task_id=t0.id, config=config, carry=carry)
-            except _budget_mod.BudgetError as e:
-                print(RED(f"--budget inválido: {e}"), file=sys.stderr)
-                return 2
-            t0.context["budget"] = b.to_dict()
-            t0.context.pop("budget_block", None)
-            tm.store.save(t0)
-            _print_budget(b)
-        try:
-            task = tm.resume(args.resume, confirm, progress)
-        except (CheckpointRejected, TaskBusy) as e:
-            print(RED(str(e)), file=sys.stderr)
-            return 1
-        if not task:
+        if not is_valid_task_id(args.resume):
             print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
             return 1
-        print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
-        _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
-        return 0 if task.status == TaskState.COMPLETED else 1
+        # L6: --authorize/--budget leem e gravam sob o MESMO .run.lock do executor
+        # (reentrante no tm.resume): nunca gravam uma cópia antiga por cima de uma
+        # execução viva (lost update -> passo em voo reexecutado após crash).
+        try:
+            with tm._exclusive(args.resume):
+                # L3: --authorize no resume é um NOVO acto humano soberano — instala um
+                # escopo fresco (religado a esta task, assinado) ANTES de retomar. Isto
+                # NÃO é alargar o escopo original em silêncio: é o humano a autorizar de
+                # novo, tipicamente após um OUT_OF_SCOPE. Sem --authorize, o escopo
+                # original (se existir) é revalidado tal como está, nunca alargado.
+                if args.authorize:
+                    from . import authorization
+                    t0 = tm.get(args.resume)
+                    if not t0:
+                        print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
+                        return 1
+                    try:
+                        scope = authorization.build_from_cli(args.authorize, task_id=t0.id, config=config)
+                    except authorization.ScopeError as e:
+                        print(RED(f"--authorize inválido: {e}"), file=sys.stderr)
+                        return 2
+                    t0.context["authorization_scope"] = scope.to_dict()
+                    t0.context.pop("scope_block", None)
+                    tm.store.save(t0)
+                    _print_scope(scope)
+                if args.budget:
+                    # L4.1: --budget no resume é um NOVO acto humano — alarga/instala o
+                    # orçamento, mas o consumo já gasto é PRESERVADO (carry), nunca
+                    # reposto a zero. Não há via automática de 'budget extension'.
+                    from . import budget as _budget_mod
+                    t0 = tm.get(args.resume)
+                    if not t0:
+                        print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
+                        return 1
+                    carry = None
+                    raw = t0.context.get("budget") if isinstance(t0.context, dict) else None
+                    if raw:
+                        try:
+                            carry = _budget_mod.TaskBudget.from_dict(raw)
+                        except Exception:  # noqa: BLE001 - ledger ilegível: começa sem carry
+                            carry = None
+                    try:
+                        b = _budget_mod.build_from_cli(args.budget, task_id=t0.id, config=config, carry=carry)
+                    except _budget_mod.BudgetError as e:
+                        print(RED(f"--budget inválido: {e}"), file=sys.stderr)
+                        return 2
+                    t0.context["budget"] = b.to_dict()
+                    t0.context.pop("budget_block", None)
+                    tm.store.save(t0)
+                    _print_budget(b)
+                try:
+                    task = tm.resume(args.resume, confirm, progress)
+                except (CheckpointRejected, TaskBusy) as e:
+                    print(RED(str(e)), file=sys.stderr)
+                    return 1
+                if not task:
+                    print(RED(f"task {args.resume} não encontrada"), file=sys.stderr)
+                    return 1
+                print(BOLD(f"TASK {task.id}") + DIM(" (resume)"))
+                _render_final(task, verbose=args.verbose, config=config, mode=args.interaction_mode)
+                return 0 if task.status == TaskState.COMPLETED else 1
+        except TaskBusy as e:
+            print(RED(str(e)), file=sys.stderr)
+            return 1
 
     request = " ".join(args.request).strip()
     if not request:

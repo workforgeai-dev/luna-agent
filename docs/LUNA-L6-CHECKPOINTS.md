@@ -79,11 +79,28 @@ tocar no estado. Não é `worker_lost`.
 
 - Quem escreve em `tasks_dir` (mesmo uid) forja tudo: pode ler a chave, ou
   apagar `.head` (cabeça 0 torna OK qualquer checkpoint selado antigo). O
-  anti-replay protege contra ficheiros repostos por acidente, não contra o dono.
+  anti-replay só apanha um json reposto SEM a sua cabeça (`STALE`): repor json e
+  `.head` juntos (backup de `tasks_dir`) é `OK` e ressuscita uma task terminal,
+  e `--resume --yes` volta a executar os efeitos. O mesmo com o arquivo e a
+  cabeça antiga. Fechar isto exige uma âncora fora de `tasks_dir`.
+- Apagar `.checkpoint.key` não falha logo: o próximo save cria chave nova e
+  todas as tasks anteriores ficam `TAMPERED` para sempre (disponibilidade, não
+  execução). Chave com tamanho errado rebenta com `ValueError`, sem executar.
+- `--resume --budget` transporta o consumo com `TaskBudget.from_dict` sem
+  verificar a assinatura; ledger ilegível dá consumo zero. Exige escrita em
+  `tasks_dir` (mesmo uid).
+- `--yes` no resume aprova também acções NOVAS (o `ai job approve` aprova só a
+  acção exacta pendente); `human_only` continua a perguntar.
 - `archive()` não exige estado terminal e deixa `.head` órfão (também após
   delete).
 - `pause`/`cancel`/reconcile `worker_lost` gravam sem o `.run.lock` (lost
-  update possível; nunca promove UNKNOWN).
+  update possível; nunca promove UNKNOWN). Medido: um cancel no arranque do
+  resume perde-se (o resume limpa o sinal e o `INCOMPLETE` final grava por
+  cima do `CANCELLED`); `job list` com `.worker` antigo marca `FAILED
+  worker_lost` uma task viva de resume manual, que depois é sobrescrita.
+- Excepção no worker com outro processo a segurar o `.run.lock`: o worker não
+  grava (o estado é do outro) e a task pode ficar `RUNNING` sem `.worker`; só
+  `ai --resume <id>` a tira daí. Sem perda de passos nem reexecução.
 - `list_ids` não filtra nomes inválidos: um `a.b.json` em `tasks_dir` faz
   `list` rebentar com `ValueError`.
 - Resume manual com worker vivo depende do `.run.lock`, não do `.worker`.

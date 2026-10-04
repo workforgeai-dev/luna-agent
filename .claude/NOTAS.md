@@ -3243,3 +3243,26 @@ Limites declarados, NÃO corrigidos:
   pede confirmação); o resume foi provado com respostas pré-programadas via `cli.main`.
 Fuzz diferencial 1000 casos vs HEAD: 0 False→True, 0 regras novas sem declaração; 416 copy True→False
 todos explicados (fonte errada, restrição, forma não fechada); «Copia X para Y.» 45/45 mantidos.
+
+## Auditoria de recovery (2026-10-04)
+Base 61c4911. Fronteira: o dono (mesmo uid) com escrita em `state/` e as chaves está DENTRO (local-first);
+FORA estão o modelo/tools (bwrap ro-bind de tasks/checkpoints/authorization) e a concorrência entre processos
+legítimos. Corrigido (C, testes `EscritaForaDoLock` em test_l6_hardening, falham em HEAD):
+- C1: `--resume --authorize/--budget` lia/gravava fora do `.run.lock`; com executor vivo apagava passos
+  DONE/RUNNING e após crash o passo em voo era reexecutado. Agora o bloco `--resume` corre sob
+  `tm._exclusive` (reentrante no `tm.resume`).
+- F1: o except do `run_worker` gravava o `task` pré-resume (steps=[], ledger e artifact_ids perdidos). O modelo
+  dispara-o com write_file de `.py` `"-"*10000+"1"` (MemoryError no compile do validate_artifact). Agora relê
+  sob `_exclusive`; TaskBusy ou checkpoint rejeitado → não grava.
+Medido e aceite (B, documentado em LUNA-L6-CHECKPOINTS): replay json+head juntos (ou head apagado) é OK e
+ressuscita task terminal → `--resume --yes` reexecuta efeitos; fechar exige âncora fora de tasks_dir (proibido:
+segundo ledger). Reseal com a chave: tirar budget, apagar steps/history (repõe contadores derivados), repor scope
+mais largo após o humano o estreitar (scope não tem revogação). Carry de `--resume --budget` sem verify. Chave
+apagada → nova chave, tasks antigas TAMPERED para sempre. Legacy: 290/291 tasks em produção, não remover.
+Ainda não corrigido (documentado): C2 cancel no arranque do resume perde-se; C3 `job list` com `.worker` antigo
+marca FAILED uma task viva de resume manual; worker com excepção e lock alheio deixa RUNNING.
+Invariantes: (1) nenhum escritor grava uma leitura feita fora do `.run.lock` por cima de uma execução viva (pause/
+cancel/reconcile são excepção declarada); (2) except-paths relêem do disco, nunca gravam o objecto pré-execução.
+Fuzz 752 mutações sem chave: 0 aceites. E2E SIGKILL (run_e2e + delegation real): duplicate 0, UNKNOWN promovido 0.
+Fora do âmbito: `artifacts.py` compile só apanha SyntaxError; `_ID_RE` com `$` aceita `\n` final;
+`research_cli.py:172` grava fora do lock; `_acquire_worker_lock` devolve True em OSError.

@@ -419,9 +419,18 @@ class JobManager:
             log.emit("job.worker_failed", error=str(e)[:300], busy=True)
             return 1
         except Exception as e:  # noqa: BLE001 - worker nunca morre sem estado
-            task.record_error("infrastructure", f"worker: {e}")
-            task.status = TaskState.FAILED
-            self.tm.store.save(task)
+            # `task` é a leitura ANTERIOR ao resume: gravá-la apagaria os passos e
+            # efeitos já registados. Relê-se o último checkpoint sob o .run.lock;
+            # se outro executor a tem, ou o checkpoint não prova, não se toca.
+            try:
+                with self.tm._exclusive(task_id):
+                    cur = self.tm.get(task_id)
+                    if cur is not None:
+                        cur.record_error("infrastructure", f"worker: {e}")
+                        cur.status = TaskState.FAILED
+                        self.tm.store.save(cur)
+            except TaskBusy:
+                pass
             log.emit("job.worker_failed", error=str(e)[:300])
             return 1
         finally:

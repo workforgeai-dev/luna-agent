@@ -279,3 +279,77 @@ class ListaRegista(_B):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EscritaForaDoLock(_B):
+    """Auditoria de recovery (2026-10-04): dois caminhos gravavam uma leitura
+    antiga por cima do checkpoint de uma execução viva/terminada.
+
+    * `--resume --authorize/--budget` lia e gravava a task FORA do `.run.lock`:
+      com o executor a meio, a cópia antiga apagava passos já DONE/RUNNING e,
+      após um crash, o passo em voo era reexecutado.
+    * o `except` do `run_worker` gravava o `task` lido ANTES do resume: os passos,
+      artefactos e o ledger de recovery registados durante a execução sumiam.
+    """
+
+    _ENV = {"AI_MCP": "0", "AI_RAG": "0", "AI_MEMORY": "0", "AI_DOCUMENTS": "0"}
+
+    def _pausada(self):
+        t = self._task(budget="llm_calls=20")
+        t.status = TaskState.PAUSED
+        self.rt.store.save(t)
+        return t
+
+    def _cli(self, *extra):
+        from agent import cli
+        t = self._pausada()
+        p = Path(self.cfg.tasks_dir) / f"{t.id}.json"
+        dono = TaskManager(self.cfg)
+        env = dict(self._ENV, AI_STATE=str(self.cfg.state_root))
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(AgentRuntime, "run", side_effect=AssertionError("executou")):
+            with dono._exclusive(t.id):             # executor vivo noutro TaskManager
+                antes = p.read_bytes()
+                rc = cli.main(["--resume", t.id, *extra, "--yes", "--no-rag"])
+                self.assertEqual(p.read_bytes(), antes)   # nada gravado por cima
+        self.assertEqual(rc, 1)
+        return self.rt.store.load(t.id)
+
+    def test_resume_authorize_com_executor_vivo_nao_grava(self):
+        st = self._cli("--authorize", f"paths={self.ws};risk=DESTRUCTIVE;ttl=600")
+        self.assertNotIn("authorization_scope", st.context)
+
+    def test_resume_budget_com_executor_vivo_nao_grava(self):
+        self._cli("--budget", "llm_calls=99")
+
+    def test_excepcao_do_worker_depois_do_resume_preserva_o_progresso(self):
+        from agent.contracts import Step, StepStatus
+        from agent.jobs import JobManager
+        t = self._pausada()
+
+        def run(self_, task, **kw):
+            task.steps.append(Step(n=1, description="feito", tool="write_file",
+                                   status=StepStatus.DONE, ok=True))
+            self_.store.save(task)                  # progresso já com prova em disco
+            raise RuntimeError("rebenta depois do passo")
+        with mock.patch.object(AgentRuntime, "run", run):
+            self.assertEqual(JobManager(self.cfg).run_worker(t.id), 1)
+        st, verdict = TaskManager(self.cfg).store.load_checked(t.id)
+        self.assertEqual(verdict, ckpt.OK)
+        self.assertEqual(st.status, TaskState.FAILED)
+        self.assertEqual([(s.n, s.status) for s in st.steps], [(1, StepStatus.DONE)])
+        self.assertIn("resume", [e["event"] for e in st.context.get("recovery", [])])
+        self.assertTrue(any("rebenta depois do passo" in str(e) for e in st.errors))
+
+    def test_excepcao_do_worker_com_outro_executor_nao_toca_no_estado(self):
+        from agent.jobs import JobManager
+        t = self._pausada()
+        p = Path(self.cfg.tasks_dir) / f"{t.id}.json"
+        jm, dono = JobManager(self.cfg), TaskManager(self.cfg)
+
+        def resume(task_id, **kw):
+            raise RuntimeError("falha fora do lock")
+        with mock.patch.object(jm.tm, "resume", resume), dono._exclusive(t.id):
+            antes = p.read_bytes()
+            self.assertEqual(jm.run_worker(t.id), 1)
+            self.assertEqual(p.read_bytes(), antes)
