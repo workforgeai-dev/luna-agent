@@ -110,6 +110,12 @@ def _worker_alive(pid: int, identity: Optional[str]) -> bool:
     return now == identity                    # PID igual mas processo DIFERENTE (reciclado) -> False
 
 
+def _rollback_inflight(step) -> bool:
+    rb = (step.transaction or {}).get("rollback")
+    from .simulation import ROLLBACK_RUNNING
+    return isinstance(rb, dict) and rb.get("status") == ROLLBACK_RUNNING
+
+
 def _acquire_worker_lock(lock: Path) -> bool:
     """Um worker por job. Guarda `PID:starttime`: se o dono do lock já morreu
     (crash, kill -9, reboot) OU o PID foi reciclado por outro processo, o lock
@@ -197,6 +203,30 @@ class JobManager:
             return task
         pid, identity = _read_lock(lock)
         if _worker_alive(pid, identity):
+            return task
+        # C3: a morte do worker só é inferida sob o .run.lock e sobre uma releitura.
+        # Lock ocupado = há um executor vivo (ex.: `ai --resume` manual): o estado
+        # é dele, metadata stale do worker não o sobrepõe.
+        try:
+            with self.tm._exclusive(task.id):
+                return self._mark_worker_lost(task, lock, pid)
+        except TaskBusy:
+            return task
+
+    def _mark_worker_lost(self, task: Task, lock: Path, pid: int) -> Task:
+        cur = self.tm.get(task.id)
+        if cur is None or cur.status.terminal or _read_lock(lock)[0] != pid:
+            return cur or task
+        task = cur
+        # C3: PAUSED/WAITING_CONFIRMATION sem passo nem compensação em voo foram
+        # gravados num ponto controlado do loop: o estado é verdadeiro e
+        # retomável; o `.worker` stale é só metadata e solta-se sem mutar a task.
+        if (task.status in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION)
+                and not any(s.status == StepStatus.RUNNING or _rollback_inflight(s)
+                            for s in task.steps)):
+            lock.unlink(missing_ok=True)
+            EventLog(self.config.logs_dir, task.id).emit(
+                "job.worker_lock_stale", pid=pid, status=task.status.value)
             return task
         task.record_error("infrastructure",
                           f"worker_lost: processo {pid or '?'} do worker já não "
