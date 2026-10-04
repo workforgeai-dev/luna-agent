@@ -78,6 +78,12 @@ class TaskManager:
         except OSError:
             pass
 
+    def _clear_unless_cancel(self, task_id: str) -> None:
+        # C2: um cancel pedido antes de a execução arrancar nunca se apaga antes
+        # de ser cumprido (o loop do runtime lê-o e fecha CANCELLED sem efeitos)
+        if self.read_control(task_id) != "cancel":
+            self.clear_control(task_id)
+
     # -- workspace / artefactos -------------------------------------------
     def workspace(self, project_id: str) -> Workspace:
         return self.workspaces.ensure(project_id)
@@ -202,7 +208,7 @@ class TaskManager:
 
     def _run(self, task: Task, confirm: ConfirmFn, progress: Optional[ProgressFn] = None,
              *, revalidate: bool = False) -> Task:
-        self.clear_control(task.id)
+        self._clear_unless_cancel(task.id)
         store = self.artifact_store(task.project)
 
         def on_artifact(path: str, tk: Task, *, derived_from: str = "",
@@ -242,7 +248,10 @@ class TaskManager:
         self._finalize_artifacts(task, store)
         self._note_proactive_writes(task)
         self._note_world_model(task, store)
-        self.clear_control(task.id)
+        if task.status.terminal:
+            self.clear_control(task.id)
+        else:
+            self._clear_unless_cancel(task.id)
         return task
 
     def _note_world_model(self, task: Task, store: ArtifactStore) -> None:
@@ -357,7 +366,7 @@ class TaskManager:
         # `_reconcile_inflight()` fechar os passos em RUNNING — o reconcile
         # precisa do registo combinado da task, que só existe lá. Aqui ela
         # veria um RUNNING que o reconcile vai fechar logo a seguir.
-        self.clear_control(task.id)
+        self._clear_unless_cancel(task.id)
         log.emit("task.resumed", from_status=task.status.value)
         ckpt.ledger_add(task.context, {"at": time.time(), "event": "resume",
                                        "from_status": task.status.value,
@@ -372,14 +381,24 @@ class TaskManager:
         if task is None or task.status.terminal:
             return task
         log = EventLog(self.config.logs_dir, task_id)
+        if self.read_control(task_id) == "cancel":
+            return task                     # C2: um pause nunca rebaixa um cancel pendente
         self.signal(task_id, "pause")
         log.emit("task.pause_requested")
-        # se não há runtime ativo a poder captar o sinal, transita já
-        if task.status in (TaskState.QUEUED, TaskState.WAITING_CONFIRMATION, TaskState.PLANNING):
-            task.status = TaskState.PAUSED
-            task.updated_at = time.time()
-            self.store.save(task)
-            log.emit("task.paused", after_steps=task.current_step)
+        # se não há runtime ativo a poder captar o sinal, transita já. C2: sob o
+        # .run.lock e sobre uma releitura; com executor vivo (TaskBusy) é ele que
+        # cumpre o sinal, uma gravação daqui seria uma escrita perdida.
+        try:
+            with self._exclusive(task_id):
+                task = self.get(task_id)
+                if task is not None and task.status in (
+                        TaskState.QUEUED, TaskState.WAITING_CONFIRMATION, TaskState.PLANNING):
+                    task.status = TaskState.PAUSED
+                    task.updated_at = time.time()
+                    self.store.save(task)
+                    log.emit("task.paused", after_steps=task.current_step)
+        except TaskBusy:
+            pass
         return self.get(task_id)
 
     def cancel(self, task_id: str) -> Optional[Task]:
@@ -389,13 +408,20 @@ class TaskManager:
         log = EventLog(self.config.logs_dir, task_id)
         self.signal(task_id, "cancel")
         log.emit("task.cancel_requested")
-        # tasks inativas (sem loop a correr) transitam já; artefactos e logs preservados
-        if task.status in (TaskState.QUEUED, TaskState.WAITING_CONFIRMATION,
-                           TaskState.PAUSED, TaskState.PLANNING):
-            task.status = TaskState.CANCELLED
-            task.finished_at = task.updated_at = time.time()
-            self.store.save(task)
-            log.emit("task.cancelled", after_steps=task.current_step)
+        # tasks inativas (sem loop a correr) transitam já; artefactos e logs preservados.
+        # C2: idem pause(), releitura sob o .run.lock; com executor vivo o sinal basta.
+        try:
+            with self._exclusive(task_id):
+                task = self.get(task_id)
+                if task is not None and task.status in (
+                        TaskState.QUEUED, TaskState.WAITING_CONFIRMATION,
+                        TaskState.PAUSED, TaskState.PLANNING):
+                    task.status = TaskState.CANCELLED
+                    task.finished_at = task.updated_at = time.time()
+                    self.store.save(task)
+                    log.emit("task.cancelled", after_steps=task.current_step)
+        except TaskBusy:
+            pass
         return self.get(task_id)
 
     def archive(self, task_id: str) -> bool:
