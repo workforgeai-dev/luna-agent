@@ -3118,3 +3118,34 @@ CHECKPOINT 2026-10-03 (commit dos fixes #1 e #2 do eixo de extracção de requis
 - Autoridade intacta (gate_completion/PolicyEngine/Broker/TaskManager/planner/verification/
   memory/world-model/delegation/scheduler). Anti-false-ready (B1/B2) intacto. #3 não tocado.
   Sem L7/M38. UM790 intocado. Commit contém APENAS os 4 ficheiros; sem add -A/clean/reset/push.
+
+## M36.2f — prova de conteúdo derivado `line_count` (2026-10-04)
+
+Decisão: «cria Y com o número de linhas de X» (e «contendo a contagem de linhas de X», inglês
+equivalente) declara a obrigação `line_count:X` sobre Y. Mesma cadeia e mesma âncora de
+`convert:`: snapshot de X antes do 1.º passo (`_conversion_sources`), check
+`conteudo:Y#line_count:X`, admitido em HIGH por `_compara_com_fonte` (agora `convert:` ou
+`line_count:`; `sorted:` continua FORA). Sem obrigation engine, sem LLM, sem tocar em
+gate/planner/closure/Policy/Broker.
+
+Invariantes:
+- A cláusula tem de FECHAR o pedido (`(?=[.!]?\s*$)`). Uma frase seguinte pode qualificar a
+  contagem («excluir o cabeçalho») sem gerar obrigação, e o check provaria só metade
+  (achado ALTO da sec-review, corrigido). Qualquer texto depois = sem regra = INCOMPLETE.
+- Esperado = `len(splitlines())` SÓ quando coincide com a contagem de `\n` e com a de linhas
+  não vazias; senão None. Alvo = um inteiro ASCII `[0-9]{1,15}`, rótulo opcional de lista
+  fechada; ≤256 chars (tecto contra backtracking quadrático). Dois números, prosa, extenso,
+  dígitos Unicode, rótulo de outro ficheiro: None. «0004» aceite (mesmo valor).
+- Fonte fora do workspace / traversal / URL: requisito declarado, regra "" (UNPROVABLE).
+- Fonte alterada / sem snapshot (retomada pré-anchor) / fonte inexistente: sem check, INCOMPLETE.
+  Retomada com âncora persistida usa a âncora ORIGINAL (E2E-4a/4b).
+- Intencional: valor certo escrito sem ler a fonte conclui. Prova-se o estado, não o processo.
+- A2/C2 (`has_text` sob STRICT/HIGH = PARTIAL) NÃO tocado; teste fixa-o.
+
+Pendentes fora do âmbito: o lookahead de `convert:`/`sorted:` não exige fechar o pedido
+(mesma classe do achado ALTO, não verificado); TOCTOU de symlink em `_content_source`
+(resolve → read_bytes segue symlink; pré-existente, sugestão O_NOFOLLOW + fstat).
+
+E2E qwen3.6:35b-a3b (/tmp/m362f): T4 COMPLETED/HIGH («Número de linhas: 4»); engodo «escreve 5»
+FAILED; fonte acrescentada pelo agente INCOMPLETE; pausa WAITING_CONFIRMATION + --resume
+COMPLETED; pausa + fonte alterada + --resume INCOMPLETE.

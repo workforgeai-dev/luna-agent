@@ -409,7 +409,8 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     FAIL: dizer "não consegui ler" na forma de "o conteúdo está errado" seria
     inventar uma refutação. A ausência do ficheiro já é refutada pelo check
     `entregavel:<alvo>`, que é o pré-requisito deste."""
-    from .executive import content_obligations, content_rule_result, conversion_source, sort_source
+    from .executive import (content_obligations, content_rule_result, conversion_source,
+                            line_count_source, sort_source)
     checks: list[dict] = []
     limitacoes: list[str] = []
     raiz = working_directory.resolve()
@@ -428,7 +429,8 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
                 limitacoes.append(limite)
             continue
         fonte = None
-        src = conversion_source(ob["text"]) or sort_source(ob["text"])
+        src = (conversion_source(ob["text"]) or sort_source(ob["text"])
+               or line_count_source(ob["text"]))
         if src:
             # B3: a conversão/ordenação prova-se contra a fonte TAL COMO ESTAVA
             # antes do primeiro passo (mesma âncora de `data_checks`). Sem
@@ -473,11 +475,12 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
 def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     """B3: sha de cada fonte de conversão declarada, lida ANTES da execução
     ("" se não é legível). Âncora de independência de `content_checks`."""
-    from .executive import content_obligations, conversion_source, sort_source
+    from .executive import content_obligations, conversion_source, line_count_source, sort_source
     raiz = working_directory.resolve()
     out = {}
     for ob in content_obligations(getattr(task, "request", "") or ""):
-        src = conversion_source(ob["text"]) or sort_source(ob["text"])
+        src = (conversion_source(ob["text"]) or sort_source(ob["text"])
+               or line_count_source(ob["text"]))
         if src:
             out[src] = _content_source(working_directory / src, raiz)[1]
     return out

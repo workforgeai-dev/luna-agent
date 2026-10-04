@@ -310,6 +310,46 @@ def sorts(texto: str) -> list[dict]:
 _SEP_FRASE_ORDENACAO = re.compile(r"(?<=[.!?;\n])\s+")
 
 
+# M36.2f — CONTAGEM DE LINHAS. Só a forma inequívoca: o entregável seguido
+# IMEDIATAMENTE de «com/contendo o número (ou a contagem) de linhas de <fonte>»,
+# e o PEDIDO acaba aí: uma frase seguinte pode qualificar a contagem («deve
+# excluir o cabeçalho») sem gerar obrigação, e o check provaria só metade. Um qualificador entre «linhas» e «de» (não vazias, que
+# contêm X, únicas) não casa; uma segunda obrigação depois da fonte («e o
+# tamanho»), uma segunda fonte, negação ou condição antes do entregável também
+# não. Fora disto não sai regra: o entregável derivado fica por provar (B1),
+# que é a resposta honesta.
+_CONTAGEM_DE_LINHAS = re.compile(
+    r"\s+(?:com|contendo|with|containing)\s+"
+    r"(?:(?:o\s+n[úu]mero|a\s+contagem)\s+de\s+linhas\s+(?:de|do\s+ficheiro|do\s+arquivo)"
+    r"|the\s+(?:number\s+of\s+lines|line\s+count)\s+(?:of|in))\s+"
+    r"(\S+?)(?=[.!]?\s*$)", re.I)
+_CONDICIONAL = re.compile(r"(?:^|[\s,;:(])(?:se|caso|if|unless)\b(?!-)", re.I)
+
+
+def line_counts(texto: str) -> list[dict]:
+    """`[{"source", "target"}]` das contagens de linhas que o pedido declara na
+    forma inequívoca. A fonte leva o caminho tal como foi escrito («../x.txt»):
+    é `content_rule` que a recusa, como na conversão, para a obrigação não se
+    perder em silêncio."""
+    texto = texto or ""
+    out = []
+    for alvo in _FICHEIRO_NOMEADO.finditer(texto):
+        m = _CONTAGEM_DE_LINHAS.match(texto, alvo.end())
+        if not m:
+            continue
+        fonte = m.group(1)
+        nomeada = _FICHEIRO_NOMEADO.search(fonte)
+        if not nomeada or nomeada.end() != len(fonte) or fonte == alvo.group(1):
+            continue
+        frase = texto[:alvo.start()]
+        fim = list(_FIM_DE_FRASE.finditer(frase))
+        frase = frase[fim[-1].end():] if fim else frase
+        if _NEGACAO.search(frase) or _CONDICIONAL.search(frase):
+            continue
+        out.append({"source": fonte, "target": alvo.group(1)})
+    return out
+
+
 def sort_claim(texto: str) -> Optional[dict]:
     """M36.2d: a AFIRMAÇÃO de ordenação que um critério de sucesso em linguagem
     natural faz, decomposta em `kind`/`dir`/`both`/`extra`, ou None quando o
@@ -839,6 +879,10 @@ def declared_requirements(texto: str) -> list[dict]:
     for s in sorts(texto):
         if not s["restricted"]:
             ordena_de.setdefault(s["target"], (s["source"], s["mode"]))
+    # M36.2f: alvo -> fonte da contagem de linhas (a primeira por alvo)
+    conta_de: dict[str, str] = {}
+    for c in line_counts(texto):
+        conta_de.setdefault(c["target"], c["source"])
     for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
         # B3: a conversão é SEMPRE uma obrigação de conteúdo. Sem regra que a
@@ -854,6 +898,10 @@ def declared_requirements(texto: str) -> list[dict]:
             src, modo = ordena_de[nome]
             out.append({"kind": "content", "target": nome,
                         "text": f"ordenação {modo} de {src} em {nome}"})
+        # M36.2f: contagem de linhas, provada contra o snapshot da fonte
+        elif nome in conta_de:
+            out.append({"kind": "content", "target": nome,
+                        "text": f"contagem de linhas de {conta_de[nome]} em {nome}"})
         clausula = _clausula_de_conteudo(texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
@@ -1205,6 +1253,17 @@ def sort_source(texto: str) -> str:
     return m.group(3) if m else ""
 
 
+# M36.2f: «contagem de linhas de dados.txt em relatorio.txt». Mesmo contrato:
+# a fonte vai no `text` e é ancorada por snapshot antes da execução.
+_TEXTO_DE_CONTAGEM = re.compile(r"contagem de linhas de (\S+) em (\S+)")
+
+
+def line_count_source(texto: str) -> str:
+    """A fonte de uma obrigação de contagem de linhas (o `text`), ou ""."""
+    m = _TEXTO_DE_CONTAGEM.fullmatch(texto or "")
+    return m.group(1) if m else ""
+
+
 def _json_de(texto: str):
     """(dados, erro): o mesmo parse estrito de `_formato`."""
     import json
@@ -1371,6 +1430,41 @@ def _ordenado(modo: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
     return True, f"{len(obtido)} linha(s), mesmas da fonte, em ordem {modo}"
 
 
+# M36.2f: o alvo de uma contagem tem de ser UM inteiro e nada mais, com rótulo
+# opcional de uma lista fechada («Número de linhas: 4», «4 linhas»). Dois
+# números, prosa à volta, «cerca de», extenso: sem veredicto, nunca um número
+# escolhido por heurística.
+_VALOR_DE_CONTAGEM = re.compile(
+    r"\s*(?:(?:(?:o\s+)?(?:n[úu]mero|total|contagem)\s+de\s+linhas|linhas|"
+    r"(?:the\s+)?(?:number\s+of\s+lines|line\s+count)|lines)"
+    r"(?:\s+(?:de|em|of|in)\s+(?P<ref>[\w.\-/]+?))?\s*[:=]\s*)?"
+    r"(?P<n>[0-9]{1,15})(?:\s+(?:linhas?|lines?))?\s*\.?\s*", re.I)
+_MAX_ALVO_CONTAGEM = 256   # um inteiro com rótulo cabe; acima disto o fullmatch só arrisca backtracking
+
+
+def _contagem_de_linhas(nome_fonte: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
+    """Prova que `alvo` afirma exactamente o número de linhas de `fonte` (o
+    snapshot ancorado pelo chamador). Convenção única: `len(fonte.splitlines())`,
+    a mesma de `_ordenado`/`_conversao`, e só quando coincide com a contagem de
+    `\\n` (estilo `wc -l` com última linha sem terminador) e com a de linhas não
+    vazias (a régua de `min_lines`). Se divergem — linhas em branco, `\\r`
+    isolado, separadores Unicode — «número de linhas» é ambíguo: sem veredicto."""
+    linhas = fonte.splitlines()
+    esperado = len(linhas)
+    por_nl = fonte.count("\n") + (0 if not fonte or fonte.endswith("\n") else 1)
+    if esperado != por_nl or esperado != sum(1 for l in linhas if l.strip()):
+        return None, "fonte com linhas vazias ou separadores ambíguos: contagem sem veredicto"
+    if len(alvo) > _MAX_ALVO_CONTAGEM:
+        return None, "alvo demasiado longo para ser um único inteiro: contagem sem veredicto"
+    m = _VALOR_DE_CONTAGEM.fullmatch(alvo)
+    if not m or (m.group("ref") and m.group("ref") != nome_fonte):
+        return None, "alvo não é um único inteiro inequívoco: contagem sem veredicto"
+    obtido = int(m.group("n"))
+    if obtido != esperado:
+        return False, f"alvo afirma {obtido} linha(s), a fonte {nome_fonte} tem {esperado}"
+    return True, f"alvo afirma {obtido} linha(s), igual à fonte {nome_fonte}"
+
+
 def content_rule(req: dict) -> str:
     """A regra determinística que decide este requisito de conteúdo, ou "".
 
@@ -1408,6 +1502,13 @@ def content_rule(req: dict) -> str:
         if alv != alvo or not _CAMINHO_DE_FONTE.fullmatch(src) or ".." in Path(src).parts:
             return ""
         return f"sorted:{direc}-{kind}"
+    contagem = _TEXTO_DE_CONTAGEM.fullmatch(texto)
+    if contagem:
+        src, alv = contagem.groups()
+        if alv != alvo or not _CAMINHO_DE_FONTE.fullmatch(src) or ".." in Path(src).parts:
+            return ""
+        regra = f"line_count:{src}"
+        return regra if len(regra) <= _MAX_REGRA else ""
     regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
     if not regras:
         return ""
@@ -1491,6 +1592,11 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         if fonte is None:
             return None, "fonte da ordenação não lida: sem veredicto"
         return _ordenado(arg, fonte, texto)
+    if nome == "line_count":
+        # M36.2f: o esperado sai só da fonte ancorada, nunca do alvo nem do modelo
+        if fonte is None:
+            return None, "fonte da contagem não lida: sem veredicto"
+        return _contagem_de_linhas(arg, fonte, texto)
     if nome == "min_lines":
         n = _cardinal(arg)
         # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para
