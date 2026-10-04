@@ -3266,3 +3266,36 @@ cancel/reconcile são excepção declarada); (2) except-paths relêem do disco, 
 Fuzz 752 mutações sem chave: 0 aceites. E2E SIGKILL (run_e2e + delegation real): duplicate 0, UNKNOWN promovido 0.
 Fora do âmbito: `artifacts.py` compile só apanha SyntaxError; `_ID_RE` com `$` aceita `\n` final;
 `research_cli.py:172` grava fora do lock; `_acquire_worker_lock` devolve True em OSError.
+
+## Auditoria final recovery/liveness (2026-10-04)
+Base e812ec8. Fronteira inalterada (dono/uid dentro; modelo/tools fora). Corrigido, cada um com teste que falha
+em HEAD (`RecoveryLiveness` em test_l6_hardening, `test_run_segura_o_run_lock_durante_o_ciclo` em test_research_cli):
+- C2: cancel entre a leitura do resume e o arranque do run era apagado (6/6 COMPLETED com efeito). Sinal `cancel`
+  só se limpa cumprido ou em terminal (`_clear_unless_cancel`); pause não rebaixa cancel; pause/cancel transitam
+  sob `_exclusive` com releitura, TaskBusy → só sinal.
+- C3: `_resolve_if_worker_lost` sob `_exclusive` + releitura (lock ocupado → não toca); PAUSED/WAITING_CONFIRMATION
+  sem passo RUNNING nem rollback em voo só perde o `.worker` stale. Corrigia FAILED stale sobre COMPLETED, FAILED
+  transitório em run vivo e PAUSED destruído.
+- L: compile de fonte aninhada (MemoryError/RecursionError) → artefacto inválido (era crash do tm.run).
+  ValueError NÃO incluído: inalcançável com read_text(errors="replace") em 3.14 (nulos dão SyntaxError).
+- E: `scope_gate` revalida expiração por operação (SCOPE_EXPIRED → OUT_OF_SCOPE → WAITING_CONFIRMATION nos 4 call
+  sites). Antes: 6 writes ALLOW 2-18 s após expires_at. `scope_block.code` continua OUT_OF_SCOPE; o reason distingue.
+- H: `research run` corre ciclo+save sob `_exclusive` (antes apagava cancel/resume concorrente).
+Invariante (1) da entrada anterior deixa de ter excepções para pause/cancel/reconcile.
+Aceite: worker com excepção e lock alheio → RUNNING órfão (sai por `ai --resume`); `_acquire_worker_lock` fail-open
+em OSError dá 1 execução (provado), perde só detecção worker_lost; `.worker` stale ao lado de task terminal (inócuo).
+Arquitectural (doc corrigido): `--resume --budget` em INCOMPLETE sobe o tecto mas não continua (terminal por
+contrato); a frase L4.1 «novo ato humano alarga preservando consumo» só vale ao nível unitário (test_42 força
+RUNNING). `budget.consumed` fica null após isso.
+E2E reais (qwen via proxy contador, /tmp/luna-fin-e2e): expiração no resume/approve e a meio do run (pós-E: bloqueia,
+0 efeitos pós-expiração); esgotamento de budget sem chamadas extra; SIGKILL do worker com chamada em voo contada;
+f14: cancel de job vivo, 3× resume‖cancel → CANCELLED sem efeitos, SIGKILL + `--resume` com `job list` em ciclo →
+nunca FAILED, COMPLETED 6/6. Fronteira exacta now==expires_at: só unidade (precisa de relógio testável).
+Fora do âmbito, CRÍTICO (sec-review confirmou): bwrap deixa `/run/user/$UID` inteiro (systemd/private, varlink,
+gpg-agent, pipewire, bus) e herda DBUS_SESSION_BUS_ADDRESS/SSH_AUTH_SOCK; `systemd-run --user`, `systemctl --user
+start|enable`, gdbus, secret-tool são SAFE_WRITE/ALLOW em STANDARD → RCE no host, lê chave e escreve state. Anula a
+premissa da fronteira. Tapar só `bus` NÃO chega (systemd/private); blacklist de binários NÃO chega. Mínimo
+suficiente medido: `--tmpfs /run/user/$UID` em `_cred_blanks` + pop das vars no env. Não corrigido (isolamento);
+decisão do dono. Só exploráveis via este escape: `.ctrl`/`.worker` seguem symlinks; `expires_at` aceita nan/inf.
+`research run` não lê `.ctrl` no ciclo (cancel só sinaliza). Também: `watch.py:857-870` padrão de H com janela desprezável; archive deixa `.head`.
+Suite: 4650 passed, 1 failed pré-existente (test_broker forced_cap, catálogo de modelos), 25 skipped.
