@@ -1,6 +1,10 @@
 # LUNA — Fecho final de engenharia (M36.1 → M37.3 + supervisor)
 
-Data de fecho: 2026-09-24. HEAD funcional final de `main`: `163a1bc` (auditoria de fecho 2026-09-24, secção 4). O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
+Estado actual (closeout operacional 2026-10-05): branch `evolution/agentic-master-2026-09-28`,
+HEAD funcional `4d9682f` (validado pela suite), 122 commits à frente de `main` (`8c406f5`),
+seguido apenas do commit documental que fixa este texto. Sem remote nem push. Ver secções 4 e 9.
+
+Data de fecho de engenharia: 2026-09-24, com HEAD funcional `163a1bc` nessa data (auditoria de fecho 2026-09-24, secção 4); `163a1bc` é hoje ancestral de `main`. O fecho de engenharia base está em `b951e56`; `ec11cf8` registou esse estado em `main` e `9c00113` corrigiu o isolamento do teste da superfície `hack` descoberto no smoke real. A auditoria final
 partiu de `16c6bac` num worktree isolado e foi integrada em `main` por fast-forward;
 ver secção 9.
 
@@ -18,7 +22,7 @@ para o worker UM790 são opcionais: quando não estão disponíveis, o `ai docto
 reporta WARN e o RAG degrada de forma controlada (resultados vazios ou só
 densos) sem falhar a execução. O LLM local funciona sem eles.
 
-As limitações da secção 7 são fronteiras conhecidas da propriedade garantida,
+As limitações da secção 8 são fronteiras conhecidas da propriedade garantida,
 não defeitos por descobrir. Nenhuma produz falso DONE, duplicação automática de
 efeito ou reexecução cega.
 
@@ -122,7 +126,7 @@ Resultados da validação final (2026-09-24, fecho de engenharia `b951e56` + int
     `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
   - `bin/hack`: `[rota: SECURITY]`,
     `[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]`.
-- **`ai doctor`**: `OK` no estado operacional actual, com o túnel UM790 aberto.
+- **`ai doctor`**: `OK` no estado operacional nessa data, com o túnel UM790 aberto.
   - OK: LLM (16 modelos), MODELOS, EMBED (bge-m3), QDRANT (22 colecções),
     SPARSE, RERANK, ESTADO, TASKS, SECTOOLS (26), MCP, TÚNEL e ARTIFACTS.
   - O estado degradado anterior (QDRANT/TÚNEL WARN) foi recuperado nesta
@@ -182,6 +186,15 @@ Defeitos concretos encontrados e corrigidos, cada um com regressão:
   vazio para o único documento do projecto; deixou de resolver.
 
 Não foram corridos benchmarks neste fecho.
+
+### Closeout operacional 2026-10-05 (HEAD `4d9682f`)
+
+- **Suite completa** (`pytest -q tests`): **4753 passed, 25 skipped, 1386 subtests
+  passed**, rc=0, com o Ollama vazio (só `bge-m3` residente). Corrida sobre a
+  árvore idêntica a `4d9682f` (ficheiros rastreados inalterados entre a corrida e
+  os commits). Evidência: `experiments/closeout-ops-2026-10-05/evidence/suite-patched-run2*`.
+- Base `24b1f03`; commits do closeout na secção 9. Limitações medidas na secção 8,
+  "Closeout operacional 2026-10-05".
 
 ## 5. Pré-requisitos operacionais
 
@@ -263,7 +276,9 @@ estão levantados e não bloqueia os smoke checks.
 
 ## 8. Limitações conhecidas
 
-Todas documentadas em `.claude/NOTAS.md`. Nenhuma é blocker.
+As limitações do fecho de 2026-09-24 estão documentadas em `.claude/NOTAS.md`; as
+limitações identificadas no closeout operacional de 2026-10-05 estão registadas
+nesta secção e na evidência do closeout. Nenhuma é blocker.
 
 ### Auditoria de fecho 2026-09-24
 
@@ -421,10 +436,28 @@ nova, fora de M36/M37). Evidência em `experiments/closeout-ops-2026-10-05/`.
 - **`tests/luna-l44-*`:** `test_l4_4_fallback` cria o estado em `tests/` e
   limpa-o com `addCleanup`. Um pytest morto por SIGKILL ou SIGTERM deixa a pasta para
   trás (reproduzido); a corrida normal e o SIGINT não deixam. Remover à mão.
+- **Teste não hermético:** `test_broker::test_runtime_uses_forced_cap_from_context`
+  lê `/api/ps` do Ollama ao vivo. A primeira corrida da suite teve 1 failure por
+  causa do estado real do Ollama (`evidence/suite-patched.txt`); a run2 foi feita
+  com o Ollama vazio e é a suite final relevante: 4753 passed, 25 skipped, 1386
+  subtests, rc=0 (secção 4). O teste não foi alterado.
 
 ## 9. Estado Git no fecho
 
-HEAD funcional final de `main`: `163a1bc`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
+Estado actual (closeout operacional 2026-10-05): branch `evolution/agentic-master-2026-09-28`,
+HEAD funcional `4d9682f`, 122 commits à frente de `main` (`8c406f5`); o commit seguinte
+só altera este documento. Sem remote nem upstream configurado; nada foi enviado (push).
+Base do closeout `24b1f03`; commits do closeout:
+
+```
+4d9682f notas: invariantes do closeout operacional M36/M37
+1cb37ad docs: closeout operacional M36/M37 de 2026-10-05
+5532d2d tests: regressão do supervisor para sessão stopped/done sem status
+3c10fe3 luna-supervisor: tratar sessão terminada sem status como stall
+```
+
+Fecho de engenharia de 2026-09-24: HEAD funcional `163a1bc` nessa data, hoje
+ancestral de `main`. Este relatório é documentação de fecho posterior ao commit funcional. A auditoria final foi feita num worktree
 isolado (branch `worktree-final-closeout`, base `16c6bac`) e produziu o fecho de engenharia em
 `b951e56`, `fix: validate supervisor checkpoint status and isolate its lock`. `ec11cf8`
 registou esse estado em `main`; `9c00113` corrigiu o isolamento do teste da superfície
@@ -470,11 +503,20 @@ adicionados, alterados nem apagados como parte deste trabalho:
 
 ```
 .claude/test-cmd
-docs/STACK-ROUTING.md
-docs/architecture/
 experiments/media-worker-um790/artifacts/2165947bfa4eca8a.png
 remote_workers/
 ```
+
+(`docs/STACK-ROUTING.md` e `docs/architecture/` constavam desta lista e estão hoje
+rastreados.)
+
+Untracked no closeout operacional 2026-10-05, nenhum apagado:
+
+- evidência do closeout: `experiments/closeout-ops-2026-10-05/`;
+- artefactos de pytest morto a meio: `tests/luna-l44-*` (ver secção 8);
+- material não aplicado: `patches/`;
+- restantes (docs e experiments de auditorias anteriores, `ok.txt`): pré-existentes,
+  deixados como estavam.
 
 
 ## 10. Não reabrir, salvo mudança de âmbito
