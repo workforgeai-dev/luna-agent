@@ -3393,3 +3393,17 @@ Efeito explicado: C2 «Quantos ficheiros .txt existem neste diretório?» deixa 
 critério DATA (valor decidível exclui o D2 por desenho); test_h1 `test_c2_pergunta_passa_a_valor_decidivel_p6`.
 Limitações: «none»/«no» em inglês não normalizados; «nenhum» noutra frase da resposta pode torná-la indecidível;
 _MAX_ENTRADAS=10000. supports_learning não tocado. P6b não tocado. Testes: tests/test_p6_contagem_diretorio.py.
+
+## Closeout M36/M37: cobertura parcial de obrigações DATA (2026-10-05)
+Defeito (P6, pré-patch): `verify_criterion` só exigia `_cobre_obrigacoes_de_dados` a profundidade HIGH
+(`precisa_ind`). Contagens P6 correm em intent GENERAL (STANDARD → LOW): com 2 obrigações («conta .txt … e
+conta .md …»), um `check:dados` positivo dava o critério DATA VERIFIED e gate COMPLETE com a outra em
+limitação (fonte alterada pelo agente, resposta sem número). No base o mesmo pedido saía COMPLETED sem
+critério; o P6 passou-o a «verificado» (supports_learning «critérios verificados»). CSV não era afectado:
+DATA ∈ _EVIDENCE_DOMAINS → STRICT → HIGH.
+Patch: a qualquer profundidade, obrigações do pedido com cobertura PARCIAL (alguma vista, nem todas) → PARTIAL
+«falta obrigação DATA por decidir» (nunca FAILED). Helper `_obrigacoes_de_dados_vistas`. Origens sintéticas
+sem obrigação (testes M36.2 unitários) não são cobertura parcial: comportamento antigo.
+Limitação conhecida (não corrigida, seria gramática/NLP): «Conta quantos ficheiros .txt e quantos ficheiros .md
+existem…» extrai só a obrigação `.md`; resposta só com o .md → COMPLETED sem a parte .txt; resposta com as duas
+→ INCOMPLETE (indecidível 3/1). Teste: test_p6 `test_duas_contagens_uma_por_decidir_nao_completa`.

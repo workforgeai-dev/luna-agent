@@ -361,6 +361,26 @@ class TestRuntime(_Base):
         t = self.corre(p, [*acoes, _feito("3")])
         self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
 
+    def test_duas_contagens_uma_por_decidir_nao_completa(self):
+        # closeout: a profundidade LOW (intent GENERAL) uma contagem provada
+        # verificava o critério DATA com a outra obrigação em limitação
+        dois = ("Conta quantos ficheiros .txt existem neste diretório e "
+                "conta quantos ficheiros .md existem neste diretório.")
+        for nome, acoes in (
+                # o mesmo número nas duas: a contagem .txt decide-se sozinha
+                ("fonte alterada", [_escreve("y.md", "q"), _escreve("z.md", "q"),
+                                    _feito("Existem 3 ficheiros .txt e 3 ficheiros .md.")]),
+                ("sem número", [_feito("Existem 3 ficheiros .txt.")])):
+            with self.subTest(nome):
+                self.ws()
+                t = self.corre(dois, acoes)
+                self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
+                for n in ("y.md", "z.md"):
+                    (self.wd / n).unlink(missing_ok=True)
+        self.ws()
+        t = self.corre(dois, [_feito("Existem 3 ficheiros .txt e 1 ficheiro .md.")])
+        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+
     def test_b_csv_inalterado(self):
         csv = {"itens.csv": b"item,preco\ncaneta,12\nlivro,30\ncaderno,8\n"}
         t = self.corre("Qual é a soma da coluna preco em itens.csv?",

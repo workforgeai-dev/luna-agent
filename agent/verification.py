@@ -321,6 +321,11 @@ def _cobre_obrigacoes_de_dados(task, positivos: list) -> bool:
     """Todas as obrigações DATA do PEDIDO têm uma comparação positiva? Uma
     obrigação por decidir (ex.: a segunda fonte) impede a raiz única de cumprir
     HIGH; e um check sem obrigação no pedido não se auto-legitima."""
+    pedidas, vistas = _obrigacoes_de_dados_vistas(task, positivos)
+    return bool(pedidas) and pedidas <= vistas
+
+
+def _obrigacoes_de_dados_vistas(task, positivos: list) -> tuple[set, set]:
     from .executive import data_obligations
     pedidas = {f"check:dados:{o['source']}#{o['op']}:{o['column']}"
                for o in data_obligations(getattr(task, "request", "") or "")}
@@ -331,7 +336,7 @@ def _cobre_obrigacoes_de_dados(task, positivos: list) -> bool:
             if o.startswith(_REWRAP_VALIDACAO):
                 o = "check:" + o[len(_REWRAP_VALIDACAO):]
             vistas.add(o)
-    return bool(pedidas) and pedidas <= vistas
+    return pedidas, vistas
 
 
 def _compara_com_fonte(task, criterio: str, positivos: list) -> bool:
@@ -1209,7 +1214,11 @@ def verify_criterion(task, criterion: str, evidence: list, *,
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
         comparada = precisa_ind and (_cobre_obrigacoes_de_dados(task, positivos)
                                      or _compara_com_fonte(task, criterio, positivos))
-        if atinge and (not precisa_ind or v.independent or comparada):
+        # a qualquer profundidade: uma obrigação DATA provada não prova a
+        # outra que ficou por decidir (fonte alterada, resposta sem número)
+        pedidas, vistas = _obrigacoes_de_dados_vistas(task, positivos)
+        dados_por_decidir = bool(pedidas & vistas) and not pedidas <= vistas
+        if atinge and not dados_por_decidir and (not precisa_ind or v.independent or comparada):
             v.status = "VERIFIED"
             v.reason = f"{len(positivos)} evidência(s), nível {v.level}"
             if _LEVEL_RANK[tecto] < _LEVEL_RANK[_DEPTH_MIN_LEVEL[depth]]:
@@ -1221,6 +1230,8 @@ def verify_criterion(task, criterion: str, evidence: list, *,
             falta = [] if atinge else [f"nível {minimo}"]
             if precisa_ind and not v.independent:
                 falta.append("caminho independente")
+            if dados_por_decidir:
+                falta.append("obrigação DATA por decidir")
             v.reason = f"apoiado mas insuficiente para profundidade {depth}: falta " + \
                        " e ".join(falta)
     else:
