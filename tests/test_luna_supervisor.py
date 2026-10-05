@@ -5,6 +5,8 @@ from pathlib import Path
 
 import importlib.util
 
+import pytest
+
 path = Path(__file__).parents[1] / "bin" / "luna-supervisor"
 spec = importlib.util.spec_from_loader("luna_supervisor", importlib.machinery.SourceFileLoader("luna_supervisor", str(path)))
 assert spec and spec.loader
@@ -59,6 +61,35 @@ def test_missing_session_triggers_recovery_instead_of_done(tmp_path, monkeypatch
     assert mod.supervisor_run("phase-loss", "test", idle_seconds=1, stall_seconds=1, max_restarts=1) == 0
     assert starts == [("luna:phase-loss", "phase-loss"), ("luna:phase-loss:recovery1", "phase-loss")]
     state = mod.load_state("phase-loss")
+    assert state["status"] == "DONE"
+    assert state["restart_count"] == 1
+
+
+@pytest.mark.parametrize("ended", ["stopped", "done"])
+def test_ended_session_without_status_triggers_recovery(tmp_path, monkeypatch, ended):
+    # sessão terminada fica listada como {"state": "stopped"|"done"} sem "status": antes o
+    # supervisor via status "" e ficava em loop sem recovery (closeout 2026-10-05, CLOSEOUT-LH2);
+    # no arranque vem {"state": "working"} sem "status" e isso NÃO é stall (CLOSEOUT-LH3)
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    starts = []
+    checkpoints = iter([None, None, {"phase": "phase-stop", "status": "DONE"}])
+    agents = iter([{"id": "initial", "state": "working"}, {"id": "initial", "state": ended},
+                   {"id": "recovered", "pid": None, "status": "busy"}])
+
+    monkeypatch.setattr(mod, "start_claude", lambda prompt, *, name, phase: starts.append((name, phase)) or ("initial" if len(starts) == 1 else "recovered"))
+    monkeypatch.setattr(mod, "agents", lambda: [])
+    monkeypatch.setattr(mod, "find_agent", lambda sid: next(agents))
+    monkeypatch.setattr(mod, "read_checkpoint", lambda phase, kind="done": next(checkpoints) if kind == "done" else None)
+    monkeypatch.setattr(mod, "run_cmd", lambda argv, timeout=15.0: type("P", (), {"stdout": ""})())
+    monkeypatch.setattr(mod, "git_fingerprint", lambda: "git")
+    monkeypatch.setattr(mod, "process_snapshot", lambda pid: ("", ""))
+    monkeypatch.setattr(mod, "has_active_children", lambda pid: False)
+    monkeypatch.setattr(mod, "stop_claude", lambda sid: None)
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: None)
+
+    assert mod.supervisor_run("phase-stop", "test", idle_seconds=1, stall_seconds=1, max_restarts=1) == 0
+    assert starts == [("luna:phase-stop", "phase-stop"), ("luna:phase-stop:recovery1", "phase-stop")]
+    state = mod.load_state("phase-stop")
     assert state["status"] == "DONE"
     assert state["restart_count"] == 1
 
