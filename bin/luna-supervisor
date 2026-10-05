@@ -308,6 +308,10 @@ def supervisor_run(phase: str, prompt: str, *, idle_seconds: int, stall_seconds:
                 continue
 
             status = str(agent.get("status", ""))
+            if not status and agent.get("state") in {"done", "stopped"}:
+                # sessão terminada continua listada sem "status" nem pid (claude 2.1.280);
+                # no arranque vem {"state": "working"} sem "status" e não é stall
+                status = str(agent["state"])
             state["agent_status"] = status
             state["pid"] = pid
             state["process_stat"] = stat
