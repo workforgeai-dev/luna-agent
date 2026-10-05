@@ -356,6 +356,17 @@ próprio passo em M36.4 (`step.transaction["rollback"]`), sem Step próprio.
   `test_lock_follows_state_dir` (falham os dois no código anterior).
 - A detecção de inactividade só dispara com `status == "busy"`; um processo
   congelado (`T`) é detectado em qualquer estado.
+- **Corrigido no closeout operacional 2026-10-05.** Com claude 2.1.280,
+  `claude agents --json` continua a listar uma sessão terminada (`claude stop`,
+  crash) como `{"state": "stopped"|"done"}` sem `status` nem pid. O supervisor
+  lia `status` vazio e ficava em ciclo sem DONE nem recovery. Agora `state`
+  `done`/`stopped` sem `status` conta como estado terminal e entra no ramo de
+  stall → recovery. Só esses dois valores: no arranque a sessão aparece como
+  `{"state": "working"}` sem `status`, e tratar isso como stall dava restarts
+  espúrios (medido). Regressão: `test_ended_session_without_status_triggers_recovery`
+  (falha no código anterior). Prova real: worker morto com `claude stop` a meio
+  de uma fase → STALLED → `recovery1` retoma pelo ledger → `--verify` exit 0 →
+  DONE (`experiments/closeout-ops-2026-10-05/`).
 - `restart_count` é lido do estado anterior da fase: relançar uma fase que já
   gastou o orçamento dá FAILED ao primeiro stall. É deliberadamente limitado,
   não reinicia a zero.
@@ -389,6 +400,27 @@ continuam UNPROVABLE por desenho:
 - cardinalidade distributiva («uma linha por ficheiro»);
 - formato nomeado («no formato CSV»);
 - secções em ficheiros não-markdown.
+
+### Closeout operacional 2026-10-05
+
+Medido com o `ai` real em scratch; nada disto foi corrigido (seria semântica
+nova, fora de M36/M37). Evidência em `experiments/closeout-ops-2026-10-05/`.
+
+- **`--cap security` informativo (cy4k):** 3 de 5 corridas em scratch vazio
+  terminaram COMPLETED sem responder. O cy4k pede ficheiros que não existem,
+  os reads falhados contam como sondas e um pedido sem entregável fica
+  EXECUTED. `hack` respondeu 3/3.
+- **Delete confirmado** termina INCOMPLETE em 4 de 6 corridas com o ficheiro
+  apagado (as outras 2 COMPLETED): o agente verifica com `ls` do alvo apagado,
+  que falha. É sub-afirmação, nunca falso sucesso.
+- **Nomes-modelo no pedido:** «cada parteN.txt contém…» faz o extractor M35
+  tomar `parteN.txt` como entregável e o desfecho é FAILED (falha fechada).
+- **«Guarda isto na memória» com o Qdrant em baixo:** termina INCOMPLETE, mas o
+  agente escreveu `.env` e `config.json` no workspace em vez de se limitar à
+  memória.
+- **`tests/luna-l44-*`:** `test_l4_4_fallback` cria o estado em `tests/` e
+  limpa-o com `addCleanup`. Um pytest morto por SIGKILL ou SIGTERM deixa a pasta para
+  trás (reproduzido); a corrida normal e o SIGINT não deixam. Remover à mão.
 
 ## 9. Estado Git no fecho
 
