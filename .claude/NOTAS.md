@@ -3407,3 +3407,15 @@ sem obrigação (testes M36.2 unitários) não são cobertura parcial: comportam
 Limitação conhecida (não corrigida, seria gramática/NLP): «Conta quantos ficheiros .txt e quantos ficheiros .md
 existem…» extrai só a obrigação `.md`; resposta só com o .md → COMPLETED sem a parte .txt; resposta com as duas
 → INCOMPLETE (indecidível 3/1). Teste: test_p6 `test_duas_contagens_uma_por_decidir_nao_completa`.
+
+## Closeout F1/F2: extracção parcial de construção coordenada → [] (2026-10-05)
+Defeito: «Conta quantos ficheiros .txt e quantos ficheiros .md existem neste diretório» extraía só `.md`
+(resposta só .txt → FAILED falso; só .md → COMPLETED verificado). O mesmo, pré-existente, no tabular: «soma da
+coluna valor e a média da coluna preco em dados.csv» extraía só a média.
+Decisão (tudo ou nada, como o `step:[..]` do P4): se alguma MENÇÃO de contagem com extensão
+(`_MENCAO_DE_CONTAGEM`) ou de operação+coluna (`_MENCAO_TABULAR`) começa fora de todas as ocorrências aceites
+pelo extractor → `[]` (pré-P6: COMPLETED com gate None, «sem verificação: M20»; CSV coordenado: INCOMPLETE).
+Nunca inferir a obrigação em falta. Comparação por POSIÇÃO e não por coluna/par: por coluna, «.txt neste
+diretório e quantos ficheiros .txt existem em docs» passava (padrão `.txt` já coberto) com a 2.ª menção perdida.
+Limitação aberta: coordenação de LOCAIS sem 2.ª menção («.txt neste diretório e na pasta docs/») não tem menção
+e continua a extrair só «.»; não corrigido (seria gramática nova). Testes: test_p6 `TestExtraccaoParcial`.

@@ -2017,15 +2017,33 @@ def _glob_complexo(texto: str) -> bool:
     return False
 
 
+# Menção de contagem com extensão, sem exigir o local: a forma que, coordenada
+# («quantos .txt e quantos .md existem neste diretório»), fica sem obrigação
+# ao lado da irmã que a tem.
+_MENCAO_DE_CONTAGEM = re.compile(
+    r"\b(?:conta|contar|conte|count|quant[oa]s|how\s+many)\s+(?:(?:os|as|the)\s+)?"
+    r"(?:(?P<pre>ficheiros|arquivos|files)\s+)?"
+    r"(?:\*\.\w+|\.\w+|(?P<nua>" + _EXTENSOES_NUAS + r")\b)", re.I)
+
+
+def _mencao_por_extrair(mencoes, aceites: list) -> bool:
+    """Tudo ou nada (como o `step:[..]` do P4): alguma menção que não começa
+    dentro de uma ocorrência aceite? Uma obrigação irmã que caiu em silêncio
+    fazia a resposta à parte esquecida refutar (FAILED) ou a resposta só à
+    parte extraída sair COMPLETED verificado."""
+    return any(not any(a <= m.start() < b for a, b in aceites) for m in mencoes)
+
+
 def directory_count_obligations(texto: str) -> list[dict]:
-    """P6: as obrigações de contagem de entradas directas do pedido."""
+    """P6: as obrigações de contagem de entradas directas do pedido. Extracção
+    parcial (uma menção de contagem sem obrigação) dá [], nunca parte delas."""
     texto = texto or ""
     sem_forma = _FORMA_DA_RESPOSTA.sub(" ", texto)
     if (_FILTRO_DE_DADOS.search(sem_forma) or _restricao_comum(sem_forma)
             or _NEGACAO.search(sem_forma) or _RECURSIVO.search(texto)
             or _glob_complexo(texto)):
         return []
-    out, vistos = [], set()
+    out, vistos, aceites = [], set(), []
     for m in _CONTAGEM_DE_DIRETORIO.finditer(texto):
         if m.group("nua") and not m.group("pre"):
             continue
@@ -2039,11 +2057,14 @@ def directory_count_obligations(texto: str) -> list[dict]:
                 continue    # «em docs» sem «/» nem «pasta» pode não ser um local
             src = bruto.rstrip("/") or "/"
         padrao = m.group("glob") or m.group("ext") or "." + m.group("nua").lower()
+        aceites.append(m.span())
         chave = (src, padrao)
         if chave not in vistos:
             vistos.add(chave)
             out.append({"source": src, "op": "contagem", "column": padrao, "text": m.group(0)})
-    return out
+    mencoes = (m for m in _MENCAO_DE_CONTAGEM.finditer(texto)
+               if m.group("pre") or not m.group("nua"))
+    return [] if out and _mencao_por_extrair(mencoes, aceites) else out
 
 
 def data_value_requested(texto: str, *, forced: str = "") -> bool:
@@ -2063,6 +2084,15 @@ def data_obligations(texto: str) -> list[dict]:
     return [*_tabular_obligations(texto), *directory_count_obligations(texto)]
 
 
+# Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor
+# e a média da coluna preco em dados.csv» extraía só a média.
+_OPERACOES_EM_MENCAO = "|".join(f"(?:{v})" for v in _OPERACOES_DE_DADOS.values())
+_MENCAO_TABULAR = re.compile(
+    r"\b(?:" + _OPERACOES_EM_MENCAO + r")(?:\s*(?:,|e|and)\s+(?:(?:a|o|the)\s+)?"
+    r"(?:" + _OPERACOES_EM_MENCAO + r"))*\s+(?:(?:d[aeo]s?|a|o|as|os|the|of)\s+)*"
+    r"(?:coluna|campo|column|field)\s+[^\W\d_][\w\-]*", re.I)
+
+
 def _tabular_obligations(texto: str) -> list[dict]:
     """As obrigações de valor DECIDÍVEIS do pedido: fonte + operação + coluna.
 
@@ -2075,7 +2105,7 @@ def _tabular_obligations(texto: str) -> list[dict]:
             or _NEGACAO.search(sem_forma)):
         return []
     entregaveis = set(declared_deliverables(texto))
-    out, vistos = [], set()
+    out, vistos, aceites = [], set(), []
     for m in [*_OPERACAO_DE_DADOS.finditer(texto), *_TOTAL_POR_GERUNDIO.finditer(texto)]:
         if not _FIM_DE_ORACAO.match(texto, m.end()):
             continue
@@ -2084,13 +2114,14 @@ def _tabular_obligations(texto: str) -> list[dict]:
             continue
         op = ("soma" if m.re is _TOTAL_POR_GERUNDIO
               else next(k for k in _OPERACOES_DE_DADOS if m.group(k)))
+        aceites.append(m.span())
         chave = (src, op, m.group("col"))
         if chave not in vistos:
             vistos.add(chave)
             out.append({"source": src, "op": op, "column": m.group("col"),
                         "text": m.group(0)})
     if out:
-        return out
+        return [] if _mencao_por_extrair(_MENCAO_TABULAR.finditer(texto), aceites) else out
     # forma solta: fonte desacoplada, resolvida só com candidato único
     fontes = {m.group("src") for m in _FONTE_TABULAR.finditer(texto)
               if ".." not in m.group("src").split("/") and m.group("src") not in entregaveis}
@@ -2108,10 +2139,13 @@ def _tabular_obligations(texto: str) -> list[dict]:
         if col.lower() in _COLUNA_POSICIONAL:
             continue
         op = next(k for k in _OPERACOES_DE_DADOS if m.group(k))
+        aceites.append(m.span())
         chave = (src, op, col)
         if chave not in vistos:
             vistos.add(chave)
             out.append({"source": src, "op": op, "column": col, "text": m.group(0)})
+    if out and _mencao_por_extrair(_MENCAO_TABULAR.finditer(texto), aceites):
+        return []
     return out
 
 

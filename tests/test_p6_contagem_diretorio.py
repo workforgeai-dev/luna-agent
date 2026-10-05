@@ -388,5 +388,67 @@ class TestRuntime(_Base):
         self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
 
 
+# ---------------------------------------------------------------------------
+# Closeout F1/F2: extracção parcial de uma construção coordenada -> [].
+# A menção esquecida ficava sem obrigação e a resposta a ela era comparada com
+# a obrigação irmã: FAILED falso, ou COMPLETED verificado só com metade.
+# ---------------------------------------------------------------------------
+COORD = "Conta quantos ficheiros .txt e quantos ficheiros .md existem neste diretório."
+COORD_INV = "Conta quantos ficheiros .md e quantos ficheiros .txt existem neste diretório."
+DUAS = ("Conta quantos ficheiros .txt existem neste diretório e "
+        "conta quantos ficheiros .md existem neste diretório.")
+TAB = "Calcula a soma da coluna valor e a média da coluna preco em dados.csv."
+TAB_FONTES = ("Qual a soma da coluna valor de dados.csv e a média da coluna "
+              "preco de outros.csv?")
+CSV = {"dados.csv": b"valor,preco\n10,1\n20,2\n30,3\n"}      # soma 60, média 2
+
+
+class TestExtraccaoParcial(_Base):
+    def verificado(self, t) -> bool:
+        res = ((t.context.get("verification") or {}).get("results") or {}).values()
+        return (any(r["criterion"] == DATA and r["status"] == "VERIFIED" for r in res)
+                or any(c["check"].startswith("dados:") and c["ok"]
+                       for c in (t.validation or {}).get("checks", [])))
+
+    def test_extraccao(self):
+        for p in (COORD, COORD_INV, TAB,
+                  "Conta quantos ficheiros .txt existem neste diretório e quantos .md.",
+                  "Quantos ficheiros .md existem neste diretório? E quantos .txt?",
+                  "Calcula a soma e a média da coluna valor em dados.csv.",
+                  "Conta quantos ficheiros .txt e .md existem neste diretório."):
+            with self.subTest(p):
+                self.assertEqual([], _spec(p))
+        self.assertEqual([(".", "contagem", ".txt"), (".", "contagem", ".md")], _spec(DUAS))
+        self.assertEqual([("dados.csv", "soma", "valor"), ("outros.csv", "media", "preco")],
+                         _spec(TAB_FONTES))
+
+    def test_contagem_coordenada_nao_falha_nem_verifica(self):
+        self.ws()
+        for p in (COORD, COORD_INV):
+            for resp in ("Existem 3 ficheiros .txt.", "Existe 1 ficheiro .md.",
+                         "Existem 3 ficheiros .txt e 1 ficheiro .md."):
+                with self.subTest(p=p, resp=resp):
+                    t = self.corre(p, [_feito(resp)])
+                    self.assertNotEqual(TaskState.FAILED, t.status, self.resumo(t))
+                    self.assertFalse(self.verificado(t), self.resumo(t))
+
+    def test_controlo_duas_oracoes_completa_verificado(self):
+        self.ws()
+        t = self.corre(DUAS, [_feito("Existem 3 ficheiros .txt e 1 ficheiro .md.")])
+        self.assertEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+        self.assertTrue(self.verificado(t), self.resumo(t))
+
+    def test_tabular_coordenado_nao_falha_nem_verifica(self):
+        for resp in ("A soma é 60.", "A média é 2.", "A soma é 60 e a média é 2."):
+            with self.subTest(resp):
+                t = self.corre(TAB, [_feito(resp)], CSV)
+                self.assertNotEqual(TaskState.FAILED, t.status, self.resumo(t))
+                self.assertFalse(self.verificado(t), self.resumo(t))
+
+    def ws(self, ficheiros=WS):
+        for n, c in ficheiros.items():
+            (self.wd / n).write_bytes(c)
+
+
 if __name__ == "__main__":
     unittest.main()
