@@ -3419,3 +3419,13 @@ Nunca inferir a obrigação em falta. Comparação por POSIÇÃO e não por colu
 diretório e quantos ficheiros .txt existem em docs» passava (padrão `.txt` já coberto) com a 2.ª menção perdida.
 Limitação aberta: coordenação de LOCAIS sem 2.ª menção («.txt neste diretório e na pasta docs/») não tem menção
 e continua a extrair só «.»; não corrigido (seria gramática nova). Testes: test_p6 `TestExtraccaoParcial`.
+
+## Closeout operacional M36/M37 (2026-10-05)
+Checkpoint e evidência: `experiments/closeout-ops-2026-10-05/CHECKPOINT.md`.
+Invariante (claude 2.1.280): `claude agents --json --all` lista sessão TERMINADA como `{"state":"stopped"|"done"}`
+sem `status` nem pid; no ARRANQUE lista `{"state":"working"}` sem `status`. `bin/luna-supervisor` só mapeia
+done/stopped → status (fallback genérico status←state deu restarts espúrios, medido em CLOSEOUT-LH3).
+Beco: pedidos de teste com nomes-modelo («parteN.txt») viram entregáveis M35 → FAILED; usar nomes literais.
+Higiene: `pkill -f <padrão>` mata a própria shell da ferramenta quando o padrão está no comando; matar por pid.
+`tests/luna-l44-*` = pytest morto (SIGKILL/SIGTERM) a meio; sem fuga em corrida normal; não corrigido.
+Qdrant/UM790 ficaram em baixo de propósito: degradação provada com o `ai` real, sem arrancar nada.
