@@ -1981,17 +1981,89 @@ _COLUNA_POSICIONAL = frozenset({
     "primeira", "segunda", "terceira", "quarta", "quinta", "sexta", "ultima", "última",
     "first", "second", "third", "fourth", "fifth", "last", "next", "próxima", "proxima"})
 
+# P6: contagem das entradas DIRECTAS de um directório do workspace. Mesma forma
+# de obrigação DATA: `source` = directório relativo ("." = o próprio workspace),
+# `op` = "contagem", `column` = o padrão: "*.txt" (glob explícito, literal) ou
+# ".txt" (prosa). Forma estreita: verbo ou pergunta de contagem, padrão de UMA
+# extensão e o local nomeado. Recursão, globs complexos, filtros e restrições
+# ficam sem obrigação. Um local inválido (absoluto, `..`) mantém a obrigação: a
+# leitura recusa-o e fica limitação, nunca refutação.
+_EXTENSOES_NUAS = r"txt|md|csv|tsv|json|log|py|pdf|html|xml|yaml|yml|ini|cfg|sh|js|ts"
+_DIRETORIO = r"(?:diret[óo]rio|direct[óo]rio|pasta|directory|folder)"
+_CONTAGEM_DE_DIRETORIO = re.compile(
+    r"\b(?:(?:conta|contar|conte|count)(?:\s+(?:quant[oa]s|os|as|o\s+n[úu]mero\s+de|"
+    r"the\s+number\s+of|the|how\s+many))?|quant[oa]s|how\s+many)\s+"
+    r"(?:(?P<pre>ficheiros|arquivos|files)\s+)?"
+    r"(?:(?P<glob>\*\.\w+)|(?P<ext>\.\w+)|(?P<nua>" + _EXTENSOES_NUAS + r"))"
+    r"(?:\s+(?:ficheiros|arquivos|files))?"
+    r"(?:\s+(?:existem|exist|h[áa]|est[ãa]o|there\s+are|are\s+there|are))?\s+"
+    r"(?:(?P<aqui>(?:neste|nesta|deste|desta|in\s+this|of\s+this|from\s+this)\s+" + _DIRETORIO
+    + r"|(?:n[oa]|d[oa]|in\s+the|of\s+the|from\s+the)\s+" + _DIRETORIO
+    + r"\s+(?:atual|actual|corrente|current)|in\s+the\s+current\s+" + _DIRETORIO + r"|aqui|here)"
+    r"|(?:em|in|n[oa]|d[oa]|inside|within)\s+(?:(?:o|a|the)\s+)?(?:(?P<nome>" + _DIRETORIO
+    + r")\s+)?`?(?P<dir>(?:/|\.\.?/|[\w\-])[\w.\-/]*)`?)(?=[\s.,;:!?]|$)", re.I)
+_RECURSIVO = re.compile(
+    r"\brecursiv\w*|\bsub-?(?:pastas?|diret[óo]rios?|direct[óo]rios?|director(?:y|ies)|"
+    r"folders?|dirs?)\b|\*\*|\b(?:todas?\s+as\s+(?:pastas|subpastas)|[áa]rvore|tree|"
+    r"nested|aninhad\w*)\b", re.I)
+
+
+def _glob_complexo(texto: str) -> bool:
+    """Algum token com metacaracteres de glob que não seja `*.ext`?"""
+    for tok in re.findall(r"[^\s`'\"«»“”()]+", texto):
+        t = tok.rstrip(".,;:!?")
+        if re.search(r"[*\[\]{}?]", t) and not re.fullmatch(r"\*\.\w+", t):
+            return True
+    return False
+
+
+def directory_count_obligations(texto: str) -> list[dict]:
+    """P6: as obrigações de contagem de entradas directas do pedido."""
+    texto = texto or ""
+    sem_forma = _FORMA_DA_RESPOSTA.sub(" ", texto)
+    if (_FILTRO_DE_DADOS.search(sem_forma) or _restricao_comum(sem_forma)
+            or _NEGACAO.search(sem_forma) or _RECURSIVO.search(texto)
+            or _glob_complexo(texto)):
+        return []
+    out, vistos = [], set()
+    for m in _CONTAGEM_DE_DIRETORIO.finditer(texto):
+        if m.group("nua") and not m.group("pre"):
+            continue
+        if not _FIM_DE_ORACAO.match(texto, m.end()):
+            continue
+        if m.group("aqui"):
+            src = "."
+        else:
+            bruto = m.group("dir").rstrip(".")     # ponto final da oração
+            if not (bruto.endswith("/") or m.group("nome")):
+                continue    # «em docs» sem «/» nem «pasta» pode não ser um local
+            src = bruto.rstrip("/") or "/"
+        padrao = m.group("glob") or m.group("ext") or "." + m.group("nua").lower()
+        chave = (src, padrao)
+        if chave not in vistos:
+            vistos.add(chave)
+            out.append({"source": src, "op": "contagem", "column": padrao, "text": m.group(0)})
+    return out
+
 
 def data_value_requested(texto: str, *, forced: str = "") -> bool:
     """O pedido exige um VALOR de dados? Autoridade: o pedido (e o domínio
     forçado, que é a mesma chave que o runtime usa para o encaminhar), nunca o
-    critério persistido no checkpoint."""
+    critério persistido no checkpoint. P6: uma contagem de directório decidível
+    exige-o em qualquer rota."""
     from .routing import route
-    return (route(texto, forced=forced).intent == "DATA"
-            and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
+    return ((route(texto, forced=forced).intent == "DATA"
+             and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
+            or bool(directory_count_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
+    """As obrigações DATA decidíveis do pedido: as tabulares e (P6) as de
+    contagem de directório."""
+    return [*_tabular_obligations(texto), *directory_count_obligations(texto)]
+
+
+def _tabular_obligations(texto: str) -> list[dict]:
     """As obrigações de valor DECIDÍVEIS do pedido: fonte + operação + coluna.
 
     [] quando o pedido não as declara na forma estreita, quando tem filtros, ou
@@ -2122,6 +2194,8 @@ def data_value(op: str, coluna: str, fonte: str):
     import csv
     import io
     from decimal import Decimal
+    if op == "contagem":
+        return _directory_count(coluna, fonte)
     if op not in _OPERACOES_DE_DADOS:
         raise ValueError(f"operação de dados desconhecida: {op!r}")
     try:
@@ -2156,6 +2230,30 @@ def data_value(op: str, coluna: str, fonte: str):
     return valor, f"{op}({coluna}) = {valor.normalize():f} em {len(valores)} registo(s)"
 
 
+def _directory_count(padrao: str, entradas) -> tuple:
+    """P6: `(valor, detalhe)` da contagem sobre `entradas`, a listagem lstat
+    `[(nome, tipo)]` (tipo f ficheiro regular, d directório, l symlink, o outro).
+    Só contam ficheiros regulares; um symlink é uma entrada própria e não conta.
+    `*.ext`: glob literal, sensível à caixa, sem ocultos. `.ext` (prosa): o
+    mesmo, mas se ocultos ou outra caixa mudam o número não há valor (None)."""
+    ext = padrao[1:] if padrao.startswith("*") else padrao
+    regulares = [n for n, t in entradas if t == "f"]
+    literal = [n for n in regulares if not n.startswith(".") and n.endswith(ext)]
+    if not padrao.startswith("*"):
+        alargada = [n for n in regulares if n.lower().endswith(ext.lower())]
+        if len(alargada) != len(literal):
+            return None, (f"contagem({padrao}) ambígua: {len(literal)} literal, "
+                          f"{len(alargada)} com ocultos ou outra caixa")
+    return Decimal(len(literal)), (f"contagem({padrao}) = {len(literal)} ficheiro(s) "
+                                   f"regular(es) em {len(entradas)} entrada(s) directa(s)")
+
+
+# P6: na resposta a uma contagem, nomes de ficheiro («3.txt») não são valores e
+# «zero/nenhum/nenhuma» são 0. Só para a contagem; nada de números por extenso.
+_NOME_DE_FICHEIRO = re.compile(r"[\w\-.*]*\.[^\W\d_]\w*")
+_ZERO_POR_EXTENSO = re.compile(r"\b(?:zero|nenhum|nenhuma)\b", re.I)
+
+
 def data_rule_result(op: str, coluna: str, fonte: str, resposta: str, *,
                      ignorar=()) -> tuple:
     """`(veredicto, detalhe, esperado)`. Veredicto tri-estado, como em
@@ -2175,6 +2273,8 @@ def data_rule_result(op: str, coluna: str, fonte: str, resposta: str, *,
     esperado, detalhe = data_value(op, coluna, fonte)
     if esperado is None:
         return None, detalhe, None
+    if op == "contagem":
+        resposta = _ZERO_POR_EXTENSO.sub("0", _NOME_DE_FICHEIRO.sub(" ", resposta or ""))
     ignorados = set()
     for i in ignorar:
         if isinstance(i, Decimal):
@@ -2572,6 +2672,12 @@ def establish_goal(task, route) -> dict:
     _forcado = (task.context.get("forced_cap") or "") if isinstance(task.context, dict) else ""
     valor_decidivel = (data_value_requested(task.request, forced=_forcado)
                        and bool(data_obligations(task.request)))
+    # P6: a contagem de directório é um valor DATA em qualquer rota. O critério
+    # DATA (o mesmo que `verification.required_criteria` exige) liga-a a
+    # `check:dados:`; na rota DATA já veio da tabela do domínio.
+    for c in (_SUCCESS_CRITERIA_BY_DOMAIN["DATA"] if valor_decidivel else ()):
+        if c not in st["success_criteria"]:
+            st["success_criteria"].append(c)
     # H1/P2: um intent FACTUAL (SECURITY/OSINT/RESEARCH/STUDY) sem entregável é,
     # por definição, um pedido cujo produto é a RESPOSTA. Os critérios desses
     # domínios caem quase sempre por não terem via de prova (M35), e a task

@@ -3366,3 +3366,30 @@ em 2/3 corridas H2b (resultado «executados N passos.»). Runtime real: qwen3.6 
 (declara folhas já DONE → registo satisfied=false, inofensivo) e `step:[..]` em passos redundantes; P4/P5 não
 mudaram nenhum desfecho real em 12 corridas. `declare_synthesis` é idempotente: o `done` da revisão (após FAIL)
 redeclarava e apagava satisfied/reason sem novo fecho (H2-2 real). Testes: tests/test_h2_p4_p5.py.
+
+## P6 v1 «contagem de entradas directas de directório» como valor decidível (2026-10-05)
+Sem classe nova: reutiliza o pipeline DATA. `executive.directory_count_obligations` → obrigação
+`{"source": dir, "op": "contagem", "column": padrão}` (padrão `*.txt` glob ou `.txt` prosa); `data_obligations` =
+tabular (corpo antigo, `_tabular_obligations`, intacto) + contagem. Activa em QUALQUER rota só com operação de
+contagem reconhecida (conta/quantos/how many + padrão + local «neste diretório»/«aqui»/«em docs/»);
+`establish_goal` acrescenta o critério DATA quando `valor_decidivel` fora da rota DATA (sem isto o critério
+ficava sem resultado → INCOMPLETE). verification.py, contracts.py, team.py, delegation.py intocados: os
+consumidores (`_compara_com_resposta`, `_cobre_obrigacoes_de_dados`) já eram genéricos.
+Fora (sem obrigação): recursivo/subpastas/**, globs complexos (`?[]{}`, multi-extensão), filtro/restrição,
+negação, sem padrão, sem local, «há 27 ficheiros, escreve isso em n.txt».
+INVARIANTE expected: vem SÓ da listagem lstat (`validation._directory_entries`, scandir follow_symlinks=False)
+comparada com a âncora de `data_sources_snapshot` (antes do 1.º passo; resume mantém). Âncora = sha16 das
+entradas RELEVANTES (nome.lower() endswith ext, qualquer tipo, incl. ocultos/caixa): ficheiro irrelevante criado
+não a altera; relevante criado/apagado → «fonte alterada» (limitação, nunca VERIFIED). Sem âncora / âncora ""
+(fonte criada pelo agente, ausente, ilegível) → limitação, nunca prova (H1: o agente cria docs/ com 27 → nunca
+COMPLETED). Fonte inválida (absoluto, `..`, componente symlink via realpath≠normpath, dentro de state_root) →
+limitação, nunca FAILED. Destinos declarados no mesmo dir: se não existiam na âncora saem da contagem (saída
+do agente); se já existiam contam (testa hash sem/com destinos contra a âncora).
+Valor (`executive._directory_count`): só ficheiros regulares; symlink e dir `x.txt` não contam. Glob literal
+case-sensitive e sem ocultos. Prosa: se a leitura alargada (ocultos+caixa) diferir da literal → expected None
+(ambígua), nunca conjuntos admissíveis. Na resposta a contagem: retira nomes de ficheiro (`3.txt`) e
+zero/nenhum/nenhuma → 0.
+Efeito explicado: C2 «Quantos ficheiros .txt existem neste diretório?» deixa de ter o D2 (H1/P2) e passa a
+critério DATA (valor decidível exclui o D2 por desenho); test_h1 `test_c2_pergunta_passa_a_valor_decidivel_p6`.
+Limitações: «none»/«no» em inglês não normalizados; «nenhum» noutra frase da resposta pode torná-la indecidível;
+_MAX_ENTRADAS=10000. supports_learning não tocado. P6b não tocado. Testes: tests/test_p6_contagem_diretorio.py.

@@ -468,8 +468,83 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     if not data_value_requested(pedido, forced=forced):
         return {}
     raiz = working_directory.resolve()
-    return {ob["source"]: _content_source(working_directory / ob["source"], raiz)[1]
-            for ob in data_obligations(pedido)}
+    out = {}
+    for ob in data_obligations(pedido):
+        if ob["op"] == "contagem":
+            entradas, motivo = _directory_entries(ob["source"], raiz)
+            out[_chave_de_contagem(ob)] = "" if motivo else _count_anchor(entradas, ob["column"])
+        else:
+            out[ob["source"]] = _content_source(working_directory / ob["source"], raiz)[1]
+    return out
+
+
+# P6: a fonte de uma contagem é a listagem de UM directório do workspace, lida
+# por lstat (nada de seguir symlinks, nem no caminho nem nas entradas).
+_MAX_ENTRADAS = 10000
+
+
+def _chave_de_contagem(ob: dict) -> str:
+    return f"{ob['source']}#contagem:{ob['column']}"
+
+
+def _directory_entries(src: str, raiz: Path) -> tuple[list, str]:
+    """`([(nome, tipo)], motivo)`; com `motivo` não há fonte legível."""
+    from .config import AgentConfig
+    rel = Path(src)
+    if rel.is_absolute() or ".." in rel.parts:
+        return [], "fora do workspace"
+    p = raiz / rel
+    try:
+        if os.path.realpath(p) != os.path.normpath(p):
+            return [], "caminho com ligação simbólica"
+        if p.is_relative_to(AgentConfig().state_root.resolve()):
+            return [], "infraestrutura interna do LUNA"
+        if not p.is_dir():
+            return [], "ausente ou não é um directório"
+        entradas = []
+        with os.scandir(p) as it:
+            for e in it:
+                if len(entradas) >= _MAX_ENTRADAS:
+                    return [], f"mais de {_MAX_ENTRADAS} entradas"
+                tipo = ("l" if e.is_symlink() else "f" if e.is_file(follow_symlinks=False)
+                        else "d" if e.is_dir(follow_symlinks=False) else "o")
+                entradas.append((e.name, tipo))
+    except OSError as e:
+        return [], f"ilegível ({type(e).__name__})"
+    return sorted(entradas), ""
+
+
+def _count_anchor(entradas: list, padrao: str) -> str:
+    """sha das entradas que alguma leitura do padrão pode contar (qualquer
+    tipo, ocultos e outra caixa incluídos). Um ficheiro irrelevante criado
+    durante a task não a altera; um relevante altera."""
+    ext = (padrao[1:] if padrao.startswith("*") else padrao).lower()
+    relevantes = [[n, t] for n, t in entradas if n.lower().endswith(ext)]
+    return hashlib.sha256(json.dumps(relevantes).encode()).hexdigest()[:16]
+
+
+def _anchored_count_source(ob: dict, raiz: Path, inicial: dict,
+                           destinos: list[str]) -> tuple[list, str, str]:
+    """P6: `(entradas, âncora, motivo)` da contagem, só se a listagem relevante
+    for a da âncora. Um destino declarado no próprio directório que não existia
+    na âncora é saída do agente e sai da contagem; um que já existia conta."""
+    entradas, motivo = _directory_entries(ob["source"], raiz)
+    if motivo:
+        return [], "", motivo
+    chave = _chave_de_contagem(ob)
+    ancora = inicial.get(chave)
+    if not ancora:
+        return [], "", ("sem listagem anterior à execução" if chave not in inicial
+                        else "directório ausente ou ilegível antes da execução")
+    pasta = os.path.normpath(ob["source"])
+    meus = {Path(d).name for d in destinos
+            if os.path.normpath(os.path.dirname(d) or ".") == pasta}
+    sem_destinos = [e for e in entradas if e[0] not in meus]
+    for candidata in (sem_destinos, entradas):
+        if _count_anchor(candidata, ob["column"]) == ancora:
+            return candidata, ancora, ""
+    return [], "", (f"fonte alterada durante a task (âncora {ancora}, actual "
+                    f"{_count_anchor(sem_destinos, ob['column'])})")
 
 
 def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
@@ -950,27 +1025,33 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
         return [], ["valor de dados pedido sem especificação decidível "
                     "(fonte, operação, coluna): não verificado"]
     raiz = working_directory.resolve()
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    destinos = data_destinations(pedido)
     lidos: dict[str, tuple[str, str, str]] = {}
+    fontes = []
     for ob in obrigacoes:
+        if ob["op"] == "contagem":
+            # P6: âncora obrigatória; sem ela, ou com a listagem mudada, não há fonte
+            fontes.append(_anchored_count_source(ob, raiz, inicial, destinos))
+            continue
         if ob["source"] not in lidos:
             lidos[ob["source"]] = _content_source(working_directory / ob["source"], raiz)
+        fontes.append(lidos[ob["source"]])
     esperados = []
-    for ob in obrigacoes:
-        texto, _, motivo = lidos[ob["source"]]
+    for ob, (texto, _, motivo) in zip(obrigacoes, fontes):
         esperados.append(None if motivo else data_value(ob["op"], ob["column"], texto)[0])
     checks: list[dict] = []
     limitacoes: list[str] = []
-    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
-    inicial = inicial if isinstance(inicial, dict) else {}
     # superfícies onde o valor é afirmado: a resposta e cada ficheiro para onde
     # o pedido mandou escrever o valor
     superficies = [("resposta", getattr(task, "result", "") or "", "")]
-    for dst in data_destinations(pedido):
+    for dst in destinos:
         conteudo, _, motivo = _content_source(working_directory / dst, raiz)
         superficies.append((dst, conteudo, motivo))
     for i, ob in enumerate(obrigacoes):
         src, regra = ob["source"], f"{ob['op']}:{ob['column']}"
-        texto, sha, motivo = lidos[src]
+        texto, sha, motivo = fontes[i]
         if motivo:
             limite = f"dados de {src} não verificados: {motivo}"
             if limite not in limitacoes:

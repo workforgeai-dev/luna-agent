@@ -105,8 +105,13 @@ class TestP2Obrigacao(_H1):
         # valor decidível é P6; «Conta…» não é factual nem pergunta
         self.assertIsNone(self.criterio_resposta(self.corre_real(C, result="3")))
 
-    def test_c2_pergunta_mantem_o_d2(self):
-        self.assertIsNotNone(self.criterio_resposta(self.corre_real(C2, result="3")))
+    def test_c2_pergunta_passa_a_valor_decidivel_p6(self):
+        # P6: a pergunta tem valor decidível (contagem de directório); a prova
+        # é o critério DATA, não o D2 (que exigiria um 2.º caminho independente)
+        t = self.corre_real(C2, result="3")
+        self.assertIsNone(self.criterio_resposta(t))
+        self.assertIn("cálculo/validação de dados confirmado de forma independente",
+                      exec_state(t)["success_criteria"])
 
     def test_conversa_continua_sem_obrigacao(self):
         for pedido in ("Olá, tudo bem?",
