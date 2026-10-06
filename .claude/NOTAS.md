@@ -4046,11 +4046,19 @@ Erros `_etapa` em COMPLETED não afectam o resultado (directiva explícita de me
 falhada já despromove a INCOMPLETE em runtime). O oráculo `research_web` do bench
 passou a aceitar `porque acede à rede` (o token `[EXTERNAL]` saiu do modo normal).
 
-**Validação**: suite 4909 passed/25 skipped. Bench `fase7b-full` n=31 real_ok=27
-false_completion=0; `fase7b-check` n=10 real_ok=9 false_completion=0 (diferenças de
-estado vs FASE 6 = não-determinismo do LLM; o render não toca no estado). Re-render
-das 41 tasks reais com checks determinísticos: 0 problemas. Evidência fase7b deixada
-untracked, como a das fases 5/6.
+**Validação (sobre o HEAD `6d01a5c`)**: suite 4911 passed/25 skipped. Bench
+`fase7b-final-full` n=31 real_ok=24 false_completion=0 false_failure=7;
+`fase7b-final-check` n=10 real_ok=8 false_completion=0 false_failure=6. As corridas
+`fase7b-full`/`fase7b-check` (27/31, 9/10) foram feitas antes da última alteração ao
+`cli.py`; a descida de real_ok vem de o planner escolher `python3 -c` (PRIVILEGED →
+WAITING) em compara_txt/filtro_csv, mesmo mecanismo do `data_sum` da 7A, não do render.
+Re-render das 41 tasks de cada par de corridas com checks determinísticos: 0 problemas.
+Evidência fase7b deixada untracked, como a das fases 5/6.
+
+**Armadilha de ambiente**: `test_broker.py::test_runtime_uses_forced_cap_from_context`
+falha (`Foundation-Sec-8B` em vez de `cy4k`) se a suite correr em paralelo com o bench,
+e também no commit pré-7B nessas condições; passa isolado com o bench parado. Não
+correr suite e bench em simultâneo.
 
 **Limitações**: qualidade linguística subjectiva não medida; `mem_store` mostra
 `KnowledgeUnavailable`+URL no Porquê (vem da razão do runtime, §7 admite em falhas);
