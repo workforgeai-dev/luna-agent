@@ -14,7 +14,12 @@ class TestSecretProse(unittest.TestCase):
         for t in ("o token de acesso é abc123def456",
                   "a password é SuperSecret99",
                   "the secret is abc123def9",
-                  "a senha do deploy: ghp_abcdefghijklmnopqrstuvwxyz1234"):
+                  "a senha do deploy: ghp_abcdefghijklmnopqrstuvwxyz1234",
+                  # sec-review 2026-10-06: iam para a memória e para o task.context
+                  "a minha palavra-passe é Hunter2024x", "a palavra passe do wifi é Gato99Preto",
+                  "a chave privada é AAAAB3NzaC1yc2EAAAADAQAB", "a credencial do servidor é adm1nP4ss!",
+                  # opevo 2026-10-06: o símbolo nos primeiros 8 chars cortava o valor
+                  "a minha password é Xk9#mq2Lr", "a senha do wifi é P@ss!w0rd", "the password is H#llo2024"):
             self.assertTrue(looks_secret(t), t)
 
     def test_credential_envvars(self):
@@ -42,7 +47,12 @@ class TestSecretFalsePositives(unittest.TestCase):
                   "password policy updated",
                   "A password foi alterada com sucesso.",
                   "a chave do problema é a memória",
-                  "que token devo usar para o deploy?"):
+                  "a palavra-passe é obrigatória", "a chave primária é user_id2",
+                  "a credencial é guardada no keyring",
+                  "que token devo usar para o deploy?",
+                  # hashtags: os 16+ chars sem dígito não atravessam o `#`
+                  "The real secret is happiness#nofilter, not money.",
+                  "O segredo é disciplina#motivacao todos os dias."):
             self.assertFalse(looks_secret(t), t)
 
     def test_redact_prose(self):

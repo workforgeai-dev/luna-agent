@@ -124,10 +124,16 @@ _SECRET = re.compile(
     # conta sempre; com conector verbal (é/e/is) exige dígito, maiúscula
     # interna (CorrectHorseBattery) ou 16+ chars. Perda aceite: «senha é
     # palavrapasse» (minúsculas, <16) deixa de ser apanhada.
-    r'|(?:password|passwd|senha|secret|segredo|token|api\s*key|chave\s+de\s+acesso)'
+    # «chave» sozinha não: «a chave primária é user_id2» é documentação
+    r'|(?:password|passwd|senha|secret|segredo|token|api\s*key|chave\s+de\s+acesso'
+    r'|palavra[\s-]?passe|chave\s+(?:privada|secreta)|credencia(?:l|is))'
     r'[^.\n]{0,40}?\s(?:[:=]\s' + _EXPR + r'[\'"]?|(?:é|e|is)\s[\'"]?'
-    r'(?=[A-Za-z0-9/_+-]*(?:\d|(?-i:[a-z][A-Z]))|[A-Za-z0-9/_+-]{16,}))'
-    r'([A-Za-z0-9][A-Za-z0-9/_+-]{7,})'
+    # símbolos contam como parte do valor: «a minha password é Xk9#mq2Lr» parava
+    # no `#` e ia para a memória em claro (opevo 2026-10-06). Os 16+ chars
+    # sem dígito nem maiúscula interna não atravessam símbolos: «the secret is
+    # happiness#nofilter» é uma hashtag (verifier 2026-10-06)
+    r'(?=[A-Za-z0-9/_+#!@$%^&*~-]*(?:\d|(?-i:[a-z][A-Z]))|[A-Za-z0-9/_+-]{16,}))'
+    r'([A-Za-z0-9][A-Za-z0-9/_+#!@$%^&*~-]{7,})'
     # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
     #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
     r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*' + _EXPR + r'[\'"]?\S{8,}'
