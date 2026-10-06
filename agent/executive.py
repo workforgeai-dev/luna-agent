@@ -795,6 +795,10 @@ _NAO_E_LITERAL = (r"(?:do|da|dos|das|de|sobre|que|seguinte|um|uma|o|a|os|as|"
                   r"of|about|the|an|following)")
 _FIM_DE_LITERAL = r"(?:e|ou|and|or|com|with|que|para|then|depois)"
 _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s+|just\s+)?"
+# palavra do literal sem aspas: com símbolos dentro («store=1», «admin@host»,
+# «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
+# `[\w'-]` o símbolo anulava o requisito e conteúdo errado dava COMPLETED
+_PALAVRA_LITERAL = r"[^\W_](?:\S*[^\s.,;:!?)\"'»”])?"
 _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
@@ -802,8 +806,10 @@ _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content))\s*:?\s+"
                rf"(?!{_NAO_E_LITERAL}\b)"
-               rf"(?P<lit>[^\W_][\w'-]*(?:[ \t]+(?!{_FIM_DE_LITERAL}\b)[^\W_][\w'-]*){{0,7}})"
-               rf"(?=[ \t]*(?:$|[.,;:!?\n)]|{_FIM_DE_LITERAL}\b))", re.I),
+               rf"(?P<lit>{_PALAVRA_LITERAL}(?:[ \t]+(?!{_FIM_DE_LITERAL}\b){_PALAVRA_LITERAL}){{0,7}})"
+               # a conjunção que fecha o literal é uma palavra: sem o espaço,
+               # o «e» final de «Europe/Lisbon» fechava-o em «Europ» (opevo 2026-10-06)
+               rf"(?=[ \t]*(?:$|[.,;:!?\n)])|[ \t]+{_FIM_DE_LITERAL}\b)", re.I),
 )
 _REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA + _TEXTO_LITERAL
 # Obrigação NEGATIVA de texto literal, espelho fechado de `_TEXTO_LITERAL`: «Não

@@ -141,6 +141,33 @@ class TextoLiteral(_Base):
         self.assertEqual(regras("Cria a.txt com o texto ola mundo e depois lista a pasta"),
                          ["has_text:ola_mundo"])
 
+    def test_conjuncao_nao_corta_a_meio_da_palavra(self):
+        # opevo 2026-10-06: o «e» final de «Europe» passava por conjunção, o
+        # literal saía «europ» e o ficheiro certo dava FAILED
+        def regras(p):
+            return [o["rule"] for o in content_obligations(p)]
+        self.assertEqual(regras("Cria fuso.txt com o texto Europe/Lisbon."), ["has_text:europe_lisbon"])
+        self.assertEqual(regras("Cria cfg.txt com o texto timezone=Europe e lista a pasta"),
+                         ["has_text:timezone_europe"])
+        self.assertEqual(regras("Cria a.txt com o texto Europe e lista a pasta"),
+                         ["has_text:europe"])
+        t = self.corre("Cria o ficheiro fuso.txt com o texto Europe/Lisbon.",
+                       [_escreve("fuso.txt", "Europe/Lisbon\n"), _feito("Feito.")])
+        self.assertEqual(t.status.value, "COMPLETED", self.resumo(t))
+
+    def test_literal_com_simbolos_e_requisito(self):
+        # opevo 2026-10-06: o símbolo anulava o requisito e o conteúdo errado
+        # dava COMPLETED; a régua de `has_text` ignora a pontuação
+        for pedido, certo, errado in (("Cria a.txt com o conteúdo store=1", "store=1", "store=2"),
+                                      ("Cria a.txt com o conteúdo admin@host", "admin@host", "root@host"),
+                                      ("Cria a.txt com o texto Online*", "Online*", "Offline"),
+                                      ("Cria a.txt com o conteúdo 10%.", "10%", "20%")):
+            with self.subTest(pedido=pedido):
+                t = self.corre(pedido, [_escreve("a.txt", certo), _feito("Feito.")])
+                self.assertEqual(t.status.value, "COMPLETED", self.resumo(t))
+                t = self.corre(pedido, [_escreve("a.txt", errado), _feito("Feito.")])
+                self.assertEqual(t.status.value, "FAILED", self.resumo(t))
+
 
 class SeccaoCoordenada(_Base):
     PEDIDO = "Cria RELATORIO.md com a secção Riscos e a secção Mitigações."
