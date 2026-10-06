@@ -100,6 +100,12 @@ ACTION_SYSTEM = (
     'concluir) e não precisa de ferramenta declara-se em "done", sem dispensar "result": '
     '{{"thought":"...","done":[7],"result":"<resposta>"}}.\n'
     "Regras: usa caminhos relativos ao projeto; inspeciona antes de alterar; "
+    "prefere SEMPRE a ferramenta dedicada ao `run`/python: dados tabulares "
+    "(CSV/Parquet/JSON) com data_query (SELECT, read-only); ler documentos "
+    "(PDF/DOCX/XLSX/…) com doc_read; escrever um documento Word com doc_write e "
+    "uma folha de cálculo com sheet_write (input estruturado, nunca gerar o "
+    "ficheiro por script); investigar na web, quando disponível, com web_search/"
+    "web_fetch/research; reserva `run` para quando NENHUMA ferramenta dedicada serve; "
     "prefere a MENOR alteração que corrige o problema — não reescrevas ficheiros "
     "inteiros nem mudes contratos que os testes já assumem; "
     "não repitas uma ação já feita; quando o objetivo estiver cumprido e validável, termina.\n"
