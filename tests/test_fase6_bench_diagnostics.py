@@ -6,6 +6,8 @@ Cobre só o que é novo nesta fase: leitura da Task real persistida (`_task_ids`
 falhas (`classify_failure`). Não repete os testes de `multi_step`/`followup`
 já cobertos por test_fase5_multi_step.py.
 """
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +21,26 @@ from agent.contracts import Step, StepStatus, Task, TaskState  # noqa: E402
 from agent.persistence import TaskStore  # noqa: E402
 
 import bench  # noqa: E402
+
+
+class TestBenchImportaAgentSemPythonpathExterno(unittest.TestCase):
+    """Regressão: `python3 bench.py ...` corrido a sério (como `__main__`, cwd no
+    próprio directório, sem PYTHONPATH posto de fora) rebentava com
+    `ModuleNotFoundError: agent` dentro de `_load_task`/`_verification_result`
+    assim que o primeiro passo criava uma Task — bench.py importava
+    `agent.contracts`/`agent.verification` sem nunca ter posto ROOT em
+    sys.path para o SEU PRÓPRIO processo (só o fazia via env PYTHONPATH para o
+    subprocess `agent.cli`). Fix: `sys.path.insert(0, str(ROOT))` ao nível do
+    módulo, logo a seguir a definir ROOT."""
+
+    def test_importa_agent_sem_pythonpath_no_ambiente(self):
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        cp = subprocess.run(
+            [sys.executable, "-c", "import bench; from agent.contracts import Task; print('OK')"],
+            cwd=str(ROOT / "experiments" / "opevo-2026-10-06"), env=env,
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertIn("OK", cp.stdout)
 
 
 class TestTaskIdsLoadTask(unittest.TestCase):

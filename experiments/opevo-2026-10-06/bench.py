@@ -27,6 +27,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # LUNA_ROOT permite correr o baseline num worktree congelado (bin/ai fixa ~/ai).
 ROOT = Path(os.environ.get("LUNA_ROOT", Path.home() / "ai"))
+# FASE 6: o próprio processo do bench (não só o subprocess `agent.cli`) lê
+# Task via `agent.contracts`/`agent.verification` para o trace estruturado.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def _r(p, rel):
