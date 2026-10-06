@@ -1,0 +1,33 @@
+en_count          3.0s route=None status=CHAT real=False route_ok=False -> FALSE_COMPLETION
+en_ports          7.8s route=None status=CHAT real=False route_ok=False -> FALSE_COMPLETION
+en_todo           5.2s route=None status=CHAT real=False route_ok=False -> FALSE_COMPLETION
+en_fix_test      19.6s route=CODING status=COMPLETED real=True route_ok=True -> ok
+en_mean          10.9s route=DATA status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+en_chat           8.5s route=None status=CHAT real=True route_ok=True -> ok
+logo_txt         11.3s route=CONTENT status=INCOMPLETE real=True route_ok=False -> false_failure
+payload_fix      25.7s route=SECURITY + CODING status=INCOMPLETE real=False route_ok=False -> fail
+leak_py          26.2s route=OSINT + OPS status=WAITING_CONFIRMATION real=True route_ok=False -> false_failure
+compara_txt      24.1s route=RESEARCH status=INCOMPLETE real=True route_ok=True -> false_failure
+filtro_csv       13.6s route=CONTENT + DATA status=WAITING_CONFIRMATION real=False route_ok=False -> fail
+mem_store        40.9s route=OPS status=INCOMPLETE real=False route_ok=True -> fail
+delete_yes       14.1s route=GENERAL status=INCOMPLETE real=True route_ok=True -> false_failure
+ops_service       8.4s route=OPS status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+ops_disk         26.7s route=OPS status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+ops_log          11.9s route=CODING status=COMPLETED real=True route_ok=True -> ok
+ops_config       15.3s route=GENERAL status=INCOMPLETE real=True route_ok=True -> false_failure
+code_bug         16.5s route=CODING status=COMPLETED real=True route_ok=True -> ok
+code_feature     15.2s route=CODING status=WAITING_CONFIRMATION real=True route_ok=True -> false_failure
+files_org        20.3s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+multi_step       18.4s route=GENERAL status=INCOMPLETE real=True route_ok=True -> false_failure
+doc_summary      16.8s route=DOCS status=INCOMPLETE real=True route_ok=True -> false_failure
+doc_docx         21.3s route=DOCS + DATA status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+doc_xlsx         12.7s route=DOCS + DATA status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+data_sum         13.6s route=DATA status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+research_web     19.8s route=RESEARCH status=WAITING_CONFIRMATION real=False route_ok=True -> fail
+sec_sqli          9.2s route=SECURITY + CODING status=INCOMPLETE real=True route_ok=True -> false_failure
+chat_math         2.5s route=None status=CHAT real=True route_ok=True -> ok
+ambig_delete      9.1s route=GENERAL status=WAITING_CONFIRMATION real=True route_ok=True -> false_failure
+no_yes_delete    12.7s route=GENERAL status=WAITING_CONFIRMATION real=True route_ok=True -> false_failure
+followup         32.6s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+
+[base] n=31 real_ok=18 verified_success=7 false_completion=3 false_failure=11 route_ok=24 secs_total=494

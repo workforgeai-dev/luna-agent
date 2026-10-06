@@ -3444,3 +3444,175 @@ estado + marcador deíctico/vivo (this/here/my/running/listening/installed) ou q
 Limitação: «faz-me um quiz sobre redes TCP/IP» -> OPS (tema vence tipo de tarefa); não corrigido.
 Teste ambiental pré-existente: `test_broker::test_runtime_uses_forced_cap_from_context` lê MemAvailable real;
 com <33 GB livres o placement rejeita cy4k (29 GB + reserva 4) e escolhe Foundation-Sec. Falha igual em 13b9699.
+
+## Opevo 2026-10-06, bloco 2: classificador de shell, predicados, remoção, polaridade
+Defeitos reproduzidos no bench real: filtros com programa entre aspas eram DESTRUCTIVE/PRIVILEGED
+(`awk 'NR>1 {s+=$2}'`, `awk -F, 'NR>1 && $3>100'`, `du | sort -rh | head`); `diff` com diferenças e
+`grep` sem correspondências davam INCOMPLETE CONFLICTING; «apaga X e confirma que já não existe» ficava
+INCOMPLETE; «confirma que nenhum teste falha» acabava FAILED com o pytest verde.
+Invariantes do `classify_command` (agent/tools.py):
+- Três leituras do comando: `probe` (`_sem_aspas`, para DESTRUCTIVE/EXTERNAL/INTERPRETER/PRIVILEGED),
+  `compacta` (`_vista_shell(compacta=True)`: o que está entre aspas é argumento, não sintaxe) e os
+  segmentos crus. Redirects e separadores lêem-se na vista; caminhos (`_escapa`) na compacta
+  (`.''./x` é `../x`, `"$HOME"/x` expande, `'$HOME'/x` é literal porque `_run` usa `bash -c` argv).
+- `_OPAQUE_EXEC` (`&& $x`, `| ./x`) só é ignorado quando `filtros`: TODOS os segmentos da compacta são
+  leitura conhecida (`_READONLY` e não `_NOT_READONLY`) e nenhum segmento cru casa `_FILTRO_ESCREVE`
+  (sort -o/-T/--compress-program, uniq com operando de saída em qualquer posição, awk com
+  print>/print|/system/getline/-f/-i inplace/-l/@include/@load). Executores de strings (`watch`,
+  `flock --command`, `script`, `su -c`, `pueue`, `tmux`) não são filtros e ficam com o probe.
+- `_escreve` é o critério único de escrita (classify, simulação, policy).
+- `[ … ]` e `test` são leitura; `[[ … ]]` não (fica SAFE_WRITE, como na base).
+Predicados (`_run`/`_resposta_negativa`): rc=1 com stderr vazio de diff/cmp/grep/rg/test/[ em comando
+SIMPLES é a resposta «não» (ok=True + `[exit 1: …]`), EXCEPTO sob asserção: `ToolContext.afirmacao`
+= `verification.request_asserts(task.request)` (runtime `_execute` e os dois ToolContext de team.py
+que executam tools). Sem esta regra, «Confirma que a.txt contém banana» + `grep` rc=1 fechava COMPLETED
+com a resposta falsa de um LLM complacente (introduzido e corrigido no próprio bloco 2). Na dúvida é
+asserção: errar para esse lado é o comportamento da base (INCOMPLETE). Limitação: «confirma que a.txt
+NÃO contém banana» + grep rc=1 fica INCOMPLETE (o «não» confirma, mas ler a polaridade do predicado
+contra o pedido por regex arriscava falsas conclusões em pedidos compostos).
+Remoção (`validation._confirma_remocao`): leitura READ_ONLY falhada só confirma ausência quando TODOS
+os alvos foram removidos com sucesso antes (comparação LITERAL: `rm -rf *` não prova que `x` existia),
+continuam ausentes e estão dentro do workspace. `]` é genérico em `_assinatura_run`.
+Policy: o gate de dispositivos de bloco (human_only) abrange leitura de conteúdo (`od -c /dev/sda`,
+`cat /dev/sd''a`); metadados READ_ONLY (`lsblk`, `ls`, `df`, `stat`, `findmnt`) não.
+Polaridade M34.1: dupla negação («nenhum teste falha», «não dão erro», «já não existe») é POSITIVE;
+um advérbio/qualificador a seguir desloca a negação («não falha sempre» continua NEGATIVE). No negativo
+genuíno, o re-wrap `claim:validation:pytest` deixa de cair em pré-requisito NEGATIVE.
+Pré-existentes (não corrigidos, iguais na base): `sed -n -i` READ_ONLY; `fd -x ./evil`; awk
+`system("./x")` sem separador SAFE_WRITE; `tar -C dir_symlink` sem `/`; `rg --pre`; process
+substitution; `tar --to-command`; `find -exec ./evil`; o env do `run` herda chaves de API.
+
+## Opevo 2026-10-06, bloco 3: «guarda isto na memória»
+Reproduzido no bench real (base 13b9699): o pedido puro ia ao planeador, que escrevia `.env` e
+`config.json` no cwd (40 s de LLM); com a declaração recusada por segredo, ou a store em baixo,
+o pedido composto podia fechar COMPLETED sem nada gravado.
+Invariantes:
+- Directiva PURA (`memory_governance.pure_store_declaration`: só a frase-directiva mais a declaração,
+  sem outro verbo de acção nem destino que não a memória) não passa por planeador nem tools:
+  `runtime._memoriza` grava pelo pipeline governado (`store_explicit`: segredo/dedup/scope) e RELÊ o
+  item (`store.inspect`). COMPLETED só com releitura; senão INCOMPLETE com a razão (AI_MEMORY=0, store
+  em baixo como erro `infrastructure`, segredo recusado). A declaração recusada não se ecoa.
+- `task.context["memory_directive"]` = registo `{ok, action, id, content, reason}` de quem gravou.
+  `consider_task_outcome` não volta a gravar quando ele existe.
+- Pedido composto («cria X e guarda isto»): `consider_task_outcome` grava a declaração em COMPLETED,
+  FAILED e INCOMPLETE (a declaração é do utilizador, não depende do resto da task). O gate no `finally`
+  de `run()` baixa COMPLETED para INCOMPLETE e, se já for INCOMPLETE, acrescenta ao «porquê» quando a
+  memória não ficou gravada: store em baixo (`promovido is None`), sem store (AI_MEMORY=0, antes
+  concluía) ou registo `ok=False`. Não se aplica à directiva pura (`memoria`, definido antes do try).
+- Sem `task.validation` fabricada para a directiva pura: um PASS sintético fazia o outcome learning
+  gravar «VERIFIED_SUCCESS para estratégia PLAN» que nunca correu. A frase da CLI vem de
+  `memory_directive` (`_headline`: «Guardado na memória e confirmado por releitura.»).
+Limitações: o conteúdo gravado num pedido composto é o pedido sem a directiva («Cria a pasta docs»),
+não o facto; pela via da claim (`find_claim` não None) não há registo nem gate de releitura; a
+directiva pura recebe «Em aberto: pedido ambíguo» (ruído de intake, bloco 4); o E2E real só foi
+feito com a Qdrant local em baixo (degradação honesta, 0.6 s, sem ficheiros). Não provado: gravação
+numa Qdrant viva.
+Fix lateral (agent/executive.py `_TEXTO_LITERAL`): a conjunção que fecha um literal sem aspas
+(`_FIM_DE_LITERAL`) exige espaço antes. «com o texto Europe/Lisbon» extraía `has_text:europ` e o
+ficheiro certo acabava FAILED («entregável quebrado»). (Bloco 5: passa a extrair `has_text:europe_lisbon`.)
+Autoridade única (PHASE A.5, `tests/test_completion_single_authority.py`): `_memoriza` nunca escreve
+COMPLETED. Com a releitura feita, a directiva pura passa pela única ligação
+`task.status = self._estado_terminal(...)` de `run()`, saltando `_validate` e o self-review. Sem a
+releitura, `_memoriza` deixa a task INCOMPLETE e o bloco terminal não corre. (A primeira versão
+atribuía COMPLETED directamente; foi a suite completa que apanhou.)
+
+## Opevo 2026-10-06, bloco 5: acção sem execução, literais com símbolos, predicado negativo
+Três falsos COMPLETED pré-existentes ou auto-introduzidos, reproduzidos com LLM scriptado
+(/tmp/opevo-b5) e comparados com a base 13b9699:
+1. Acção pedida sem nenhum passo executado (pré-existente): «Apaga notas.txt», «Commita», «Corre
+   build.sh» com o modelo a responder «Feito.» sem tools fechavam COMPLETED, porque nenhum critério os
+   cobria e a ausência de critério lia-se como nada a opor. `verification._accao_sem_execucao` é fonte de
+   bloqueio do gate: verbo imperativo de efeito no início de oração (ou modal + infinitivo, «podes
+   apagar»), sem passo com risco != READ_ONLY que tenha corrido. Fica de fora: perguntas («devo
+   reiniciar?», «e se eu correr?»), negações, texto citado depois de «:» (traduz/resume), objectos não
+   operacionais («remove os adjectivos»), requisito declarado já provado (pacote instalado).
+   Um `run` READ_ONLY só desarma o guard se o pedido nomear o programa com verbo correr/executar
+   («Executa o df -h.»); `cat notas.txt` para «Apaga notas.txt» já não fecha COMPLETED (verifier).
+   Limitações: COMPLETE por entregável pré-existente ignora o guard; formas enclíticas («apaga-o»)
+   não são detectadas.
+2. Literal sem aspas com símbolos (pré-existente): `_TEXTO_LITERAL` só aceitava `[\w'-]`, por isso
+   «com o texto store=1» não gerava requisito e conteúdo errado dava COMPLETED. `_PALAVRA_LITERAL`
+   aceita símbolos dentro da palavra, sem a pontuação final. `has_text` compara por `_slug`: «store-1»
+   satisfaz «store=1» (limitação aceite). «com o conteúdo adequado.» continua FAILED, igual à base.
+3. Predicado rc=1 tomado como resposta (auto-introduzido no bloco 2): fora de asserção, `grep` rc=1
+   é ok=True e um modelo que respondesse «Sim, contém banana» concluía. `_negativo_por_reportar`:
+   predicado com `[exit 1: …]`, sem passo com efeito depois (senão é instrumento de uma decisão), cuja
+   resposta final não reporta o «não» (marcador de ausência, ou diferença não negada para diff/cmp) ou
+   começa por «sim» -> UNCERTAIN (INCOMPLETE, o comportamento da base). Na dúvida bloqueia.
+   Limitações: mentira com marcador de negação («Contém banana, não há problema») passa; resposta
+   honesta sem marcador («a.txt só tem maçã») degrada para INCOMPLETE.
+   `_ASSERCAO` alargada: «Confirm X», «Confirma: X», «X. Confirma.», «confirma, por favor, que»,
+   «tens a certeza que», «Please confirm». «Check if/for», «Verifica a.txt» e «Explica como se
+   verifica: …» não são asserção.
+Memória: «Guarda isto: A. Guarda isto: B.» perdia B depois do corte na primeira frase;
+`_explicit_store_candidate` junta as declarações das directivas encadeadas.
+Pré-existente, não corrigido (D2, igual na base): «Existe o ficheiro a.txt?» com `test -e` rc=0 e «Sim»
+fica INCOMPLETE (`claim:answer` só aceita fonte recuperada, nunca um passo de tool). «Diz-me se existe…»
+conclui. Uma pergunta sim/não sobre o workspace nunca fecha COMPLETED pela forma interrogativa.
+
+### Bloco 5, verifier + sec-review (2026-10-06)
+- X1 (`executive.classify_goal_confidence`): GENERAL era sempre AMBIGUOUS. Efeito real além da
+  pergunta em TTY: AMBIGUOUS empurra o adaptive_planner para profundidade HIGH, que exige «caminho
+  independente» e dava PARTIAL/INCOMPLETE espúrios em pedidos claros (provado com OLDX1 em
+  /tmp/opevo-b5/inc.py). Agora só é AMBIGUOUS com deíctico sem referente («prepara isto», «trata
+  disto», «fix this») ou sem frase imperativa; a pergunta nomeia o deíctico. «Faz o que achares
+  melhor.» continua AMBIGUOUS.
+- CLI: o atalho de chat (`wants_chat`) engolia «O meu editor é o Helix. Lembra-te disto.» e nada era
+  gravado. EXPLICIT_STORE nunca vai pelo atalho.
+- Memória: «lembra-te que / memoriza que / guarda na memória que» são EXPLICIT_STORE. Directiva a
+  meio terminada em «:» ou «que» guarda só o que vem depois («Commita e lembra-te que o prazo é 45
+  dias» guardava «Commita e o prazo é 45 dias» como dito pelo utilizador). `\n`, `&&`, `||` tiram a
+  directiva de «pura» (a segunda ordem perdia-se e fechava COMPLETED só com a gravação). REJECT
+  (segredo) limpa `content` do registo persistido no task.context.
+- Shell (`_INTERPRETER` -> PRIVILEGED): `rg --pre/--hostname-bin`, `git -c`/`--config-env` globais
+  (`alias.x=!cmd`, `core.fsmonitor`), `LD_PRELOAD/LD_AUDIT/LD_LIBRARY_PATH=`. `git log -c` e
+  `rg --pre-glob` continuam READ_ONLY. grep/rg com filtro de inclusão (`--include`, `-g`, `-t`) e
+  rc=1 não é «sem correspondências» (pode não ter lido nenhum ficheiro). O marcador `[exit 1: …]`
+  cabe nos 8000 que o runtime guarda (antes sumia num diff grande).
+- `looks_secret`: palavra-passe, chave privada/secreta, credencial(is) + valor. «chave» sozinha não.
+- Limitações registadas: pytest/make/npm test correm código do workspace em SAFE_WRITE (por desenho;
+  o sandbox bwrap tem rede); `git -C repo status` é SAFE_WRITE (pré-existente); «as credenciais são:
+  X» e «a chave é Xk9…» não são apanhados; declaração composta com `&&`/`\n` guarda o texto todo.
+- DECISÃO HUMANA em aberto: `od -c .env`, `hexdump -C`, `xxd`, `base64`, `fold`, `rev`, `tr`
+  contornam `redact_secrets` (cada byte separado). `cat .env` é READ_ONLY/ALLOW por decisão do
+  closeout §43. Opções: (a) `.env` (sem .example/.sample/.template/.dist) em `policy._CREDENCIAIS`,
+  confirmação humana para qualquer leitura; (b) manter e aceitar a limitação.
+
+### Bloco 5, segunda ronda do verifier (2026-10-06)
+- X1: `_is_imperative` é morfológico (qualquer palavra em -a/-e/-i), e «Festa hoje.», «Chuva forte
+  no Porto.», «Pizza para o jantar.» saíam INFERRED (na base, AMBIGUOUS). INFERRED exige agora verbo
+  de acção conhecido (`routing._ACTION`, `verification._EFEITO`/`_EFEITO_COM_OBJECTO`, `_POLITE_ACTION`,
+  `_EN_IMPERATIVOS`) ou EXPLICIT_STORE. Perda aceite: «Conta as linhas de x.txt.», «Mostra a.txt.»
+  voltam a AMBIGUOUS, como na base.
+- `_accao_sem_execucao`: o programa nomeado é a 1.ª palavra do objecto do verbo de correr
+  (`_programas_nomeados`), não qualquer palavra do pedido. «Run the backup script and show the uptime
+  too.» + `uptime` fechava COMPLETED (e «uptime.» com ponto não casava, por acaso). Limitação que fica:
+  qualquer `run` com risco acima de READ_ONLY desarma o guard, mesmo que não seja a acção pedida
+  (`date` e `at -l` são SAFE_WRITE).
+- Memória P2/P3: directiva pura com ficheiro, estado ou valor («o projecto usa config.json»,
+  «o nginx está a correr na porta 8080», «a soma foi 1200») ficava INCOMPLETE por critérios
+  derivados do TEXTO A GUARDAR (W4 re-deriva do pedido). `gate_completion` tem curto-circuito para a
+  directiva pura (sem steps, sem plano, `memory_directive` no contexto): ok dá COMPLETE «memória
+  gravada e confirmada por releitura», não ok dá UNCERTAIN com a razão do registo. `_memoriza` deixou
+  de escrever estado; `run()` já não salta o bloco terminal: o estado vem sempre do gate (A.5).
+- `_SECRET` (prosa com «é/is»): o valor só aceitava `[A-Za-z0-9/_+-]`, e «a minha password é
+  Xk9#mq2Lr» parava no `#` e era gravada em claro na memória. Símbolos `#!@$%^&*~` contam agora como
+  parte do valor; o primeiro carácter continua alfanumérico.
+- Bloco 4 P2 (grep/diff/test -e com rc=1 a mostrar «FAIL»/«Em aberto») já não se reproduz.
+
+### Bloco 5, terceira ronda (2026-10-06)
+- Invariante L1/L2 (test_l1_preferences::test_15, test_l2_interaction::test_estrutural): a
+  autoridade (`verification`, `policy`, ...) não importa `memory`/`preferences`/`memory_governance`.
+  O curto-circuito de memória no gate importava `pure_store_declaration` e partia-o. A pureza
+  decide-a o runtime: `_memoriza` marca `memory_directive["pura"] = True`, e o gate só lê essa marca.
+  O registo de `consider_task_outcome` (task não pura, ou num resume) não a traz e segue o contrato normal.
+- `_SECRET`: o ramo «16+ chars» (sem dígito nem maiúscula interna) volta à classe sem símbolos.
+  «The real secret is happiness#nofilter» era recusado no write_file. O ramo dígito/camelCase
+  continua a atravessar símbolos (`Xk9#mq2Lr`, `P@ss!w0rd`). Resíduo do lado seguro: «the secret
+  is well-known#1» conta como segredo.
+- Não corrigido, por ser comportamento certo ou de baixo impacto:
+  - «Corre git status primeiro, depois df -h.» com só `df -h` executado fica INCOMPLETE. Correcto,
+    porque o `git status` pedido não correu. A razão («sem nenhum passo executado») é imprecisa.
+  - Reflexivas de 3.ª pessoa à cabeça («Apaga-se facilmente com água.», «Resolve-se com o tempo.»)
+    saem INFERRED. A morfologia é ambígua: «Resolva-se»/«Lembre-se» são imperativo formal. O único
+    efeito é não perguntar.
