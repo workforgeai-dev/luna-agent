@@ -4071,3 +4071,69 @@ limitação "projeto não-Python" aparece em tarefas de txt (ruído da validatio
 linha de progresso "✗ passo N:" com summary vazio; false_failure de `delete_yes`
 (rc=1 de `ls | grep` em cadeia) e os VERIFICATION_GAP são problemas de estado, fora
 da 7B.
+
+## 2026-10-06 — Auditoria final de capacidade (veredicto A)
+
+Doc: `docs/LUNA-CAPABILITY-AUDIT.md`. Veredicto A: operacional para trabalho local
+(código/dados/documentos/memória/análise), lacunas delimitadas e aditivas, sem redesenho.
+
+Estado real provado hoje:
+- Memória OPERACIONAL: Qdrant local `ai_memory` 162 pontos; add/search/inspect/forget.
+- `data_query` (DuckDB SELECT read-only) e `doc_read` OPERACIONAIS (receita=64; md parseado).
+- RAG PARTIAL: provedor `QdrantKnowledge` ligado+honesto, mas coleção `kb_hybrid` NÃO EXISTE
+  no Qdrant local e rerank 8091 DOWN; `search`/`recall` devolvem 0 sem erro. Embed bge-m3
+  (11434) UP. Corpus vive no servidor remoto UM790Pro; localmente devolve nada.
+- Web research MISSING: `research.py:402 _WEB_PROVIDERS={}` (registo vazio).
+- Deep/dark web BLOCKED (sem isolamento seguro).
+
+Achado modelo de segurança (NÃO corrigir autonomamente, decisão de routing material):
+`test_broker::test_runtime_uses_forced_cap_from_context` falha porque o runtime completo
+resolve cap SECURITY para o SECONDARY `Foundation-Sec-8B-Instruct-Q8_0-GGUF` em vez do
+PRIMARY `cy4k:latest`. Catálogo isolado e runtime inline (sem sonda placement) resolvem cy4k;
+a sonda de residentes/instalados no caminho completo desce ao SECONDARY. Invariante de
+segurança INTACTA (sempre cadeia SECURITY), só o alvo exato do catálogo não é determinístico.
+Dependente de ambiente (residentes: bge-m3, qwen3.6:35b-a3b).
+
+Alteração única desta sessão: `planner.py` ACTION_SYSTEM — nudge para preferir `data_query`
+(tabular) e `doc_read` (documentos) em vez de `run`/python. Causa-raiz do "python conservador"
+era seleção de ferramenta no planner, NÃO a policy. Positivo para segurança (menos CONFIRM
+PRIVILEGED). Zero regressões (provado por stash sobre HEAD limpo).
+
+Suite: 3 failed, 4933 passed, 1793 subtests. As 3 falhas pré-existentes, independentes do
+edit: (1) broker security acima; (2) `test_l1_preferences::test_11` lacuna de isolamento (só
+faz stub de memory_store, não de skills/goals; com Qdrant populado injeta skill real
+`cria a.txt com ola` 251 reutil. + GOAL — evidência positiva de injeção com fence); (3)
+`test_m19 auto-repair` flake de ordenação (passa isolado, `repairs 3!=1` na suite).
+
+Código morto confirmado: `_doc_read` tem caminho `openpyxl` com `except: pass` e openpyxl
+não instalado (documents.py é stdlib-only). Geração Office binária MISSING.
+
+Debris no Qdrant local (não removido): `ai_memtest_52be7025`, `ai_memtest_6e795f39`,
+`luna_isolation_probe_1791024202`.
+
+## 2026-10-06 — Bloco de conclusão (Fase 2)
+
+### Obj 1 — routing SECURITY RESOLVIDO (não era bug de produção)
+O "achado" acima estava mal diagnosticado: o cy4k→Foundation-Sec NÃO é indeterminismo,
+é placement L4.2 legítimo. cy4k:latest (29GB) não cabe na RAM disponível real (~25.8GB);
+a sonda `resource_aware_placement` desce ao SECONDARY da MESMA cadeia SECURITY (9GB). É uma
+função pura de (capability, broker, memória, catálogo): determinística e explicável. O teste
+`test_runtime_uses_forced_cap_from_context` é que não era hermético — lia a RAM ambiente via
+`world.snapshot`. Correcção: tornar o teste hermético (mock snapshot com 50GB de folga) +
+regressão `test_security_placement_primary_vs_secondary_by_memory` que cobre os ramos
+(folga→PRIMARY cy4k; apertado→SECONDARY com downgrade+insufficient_memory; nenhum→UNAVAILABLE
+hard_blocked; snapshot None→LOW→PRIMARY). Zero alterações a produção. Commit 695196e.
+Invariante confirmada: nunca sai da cadeia SECURITY; Policy/autorização/risk intactos.
+
+### Obj 2 — RAG: bloqueador exacto + degradação honesta provada
+Estado real local hoje (sondado, não assumido): Qdrant 6333 UP (`ai_memory`, `ai_skills` +
+debris); embed bge-m3 11434 UP; sparse 8092 e rerank 8091 DOWN; `kb_hybrid` AUSENTE local.
+Bloqueador: o corpus `kb_hybrid` (25703 pontos, 1024-dim) vive no UM790Pro; túnel fechado;
+SSH como erico falha (publickey). UM790 é sistema protegido (read-only, política de
+preservação) — NÃO reconstruir stack RAG localmente sem necessidade: a maquinaria RAG local
+funciona (provado por colecção efémera), só falta o corpus. Recuperar > reindexar.
+E2E novo `tests/test_rag_e2e_degradation.py` (9 testes) prova, contra a infra REAL:
+(1) corpus disponível→recuperação real via `gather()`, com proveniência e valla anti-injection;
+(2) servidor vivo + colecção ausente→vazio honesto (available=True, n=0, bloco vazio) — o
+estado EXACTO do bloqueador, sem fabricar; (3) servidor em baixo→`KnowledgeUnavailable` na
+busca + degradação (available=False) na camada de contexto. Nunca fabrica recall.
