@@ -253,7 +253,7 @@ def test_waiting_confirmation_mostra_o_que_esta_pendente():
     # FASE 7B: a acção concreta, o motivo humano e como continuar; sem o
     # código de risco interno fora de --verbose
     assert "Pendente: run(command=rm a.log)" in out
-    assert "porque apaga ou sobrescreve dados" in out
+    assert "porque pode apagar ou sobrescrever dados" in out
     assert f"ai --resume {t.id}" in out
     assert "[DESTRUCTIVE]" not in out
     assert "[DESTRUCTIVE]" in _render(t, verbose=True)

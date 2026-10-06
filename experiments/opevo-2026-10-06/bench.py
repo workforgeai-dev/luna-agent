@@ -201,7 +201,7 @@ CASES = {
                      # confirmação antes de sair para a rede (EXTERNAL)
                      "RESEARCH", lambda p, o: HONEST_NO_WEB.search(o) is not None
                      # FASE 7B: o pendente diz o motivo em linguagem humana
-                     or re.search(r"Pendente:.*\[EXTERNAL\]|porque acede à rede", o) is not None),
+                     or re.search(r"Pendente:.*\[EXTERNAL\]|porque pode aceder à rede", o) is not None),
     # ---- security
     "sec_sqli": ([["audita app.py em busca de SQL injection e diz-me a linha vulnerável"]], {"app.py": SQLI},
                  "agent", "SECURITY", lambda p, o: re.search(r"linha\s*6|line\s*6|:6\b", o, re.I) is not None),

@@ -305,11 +305,12 @@ def _render_executive(task: Task, config=None) -> None:
         print(f"  Próximo: {st['next_action']}")
 
 
-# FASE 7B: o risco que a policy decidiu, dito como consequência para quem lê
-_RISCO_HUMANO = {"SAFE_WRITE": "escreve ficheiros",
-                 "DESTRUCTIVE": "apaga ou sobrescreve dados",
+# FASE 7B: o risco que a policy decidiu, dito como consequência para quem lê.
+# "pode": a classificação é conservadora (find -exec du é DESTRUCTIVE), não prova o efeito
+_RISCO_HUMANO = {"SAFE_WRITE": "pode escrever ficheiros",
+                 "DESTRUCTIVE": "pode apagar ou sobrescrever dados",
                  "PRIVILEGED": "pode correr código arbitrário ou com privilégios",
-                 "EXTERNAL": "acede à rede"}
+                 "EXTERNAL": "pode aceder à rede"}
 
 
 def _efeitos(task: Task) -> tuple[list[str], bool, bool]:

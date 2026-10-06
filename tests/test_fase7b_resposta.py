@@ -93,7 +93,7 @@ def test_c_waiting_confirmation_nada_executado():
     out = _render(t)
     assert "À espera da tua confirmação. Nada foi alterado ainda." in out
     assert "Pendente: run(command=curl -s http://example.org)" in out
-    assert "porque acede à rede" in out and f"ai --resume {t.id}" in out
+    assert "porque pode aceder à rede" in out and f"ai --resume {t.id}" in out
     _sem_internos(out)
 
 
