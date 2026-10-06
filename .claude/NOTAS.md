@@ -3819,3 +3819,107 @@ conclui. Uma pergunta sim/não sobre o workspace nunca fecha COMPLETED pela form
   subtests passed. Suite completa do projecto: passou (ver `git log` para o commit com o
   resultado). Bench ao vivo final: `followup` e `multi_step` COMPLETED; 8 restantes
   mantidos false_failure/aceites.
+
+### Ciclo 2 — FASE 6: trace estruturado por caso no bench (`experiments/opevo-2026-10-06/bench.py`)
+Instrumentação de diagnóstico sobre o bench da FASE 5, sem mudar a lógica de execução
+nem o oráculo: cada caso passa a produzir um registo de 16 campos, lendo a `Task` real
+persistida (`{AI_STATE}/tasks/*.json` + `archive/`) em vez de voltar a fazer parsing do
+stdout truncado — "capturar, não duplicar" (`Task.from_dict()` é puro; o bench já isola
+`AI_STATE` por caso num tempdir próprio, por isso ignorar a verificação HMAC do
+checkpoint é aceitável aqui, o bench confia no seu próprio estado local).
+
+**Campos novos por registo**: `case_id, request, expected_semantics, interpretation,
+route, selected_tool, tool_calls, execution_result, execution_rc, verification_result,
+verification_evidence, final_state, response_text, failure_class, failure_reason,
+response_quality`. `expected_semantics` é escrito por caso, independente do
+comportamento real do LUNA (oráculo não se auto-alimenta). `interpretation` lê
+`task.context["executive"]["goal_confidence"]/success_criteria/criteria_dropped` (não
+`task.goal`, que é só cópia redigida do pedido). `verification_result`/
+`verification_evidence` usam `agent.verification.state_if_any()` (leitura, nunca muta o
+estado) + `outcome_class()`; `UNAVAILABLE` quando nada foi verificado, nunca fabricado.
+`response_quality` é só a estrutura (correctness/completeness/clarity/naturalness/
+unnecessary_detail), todos `UNKNOWN` — avaliador por segundo LLM fica para a FASE 7,
+não implementado aqui.
+
+**Taxonomia de falha (9 classes, só atribuída quando `real_ok != luna_ok`)**: BUG,
+MISSING_CAPABILITY, VERIFICATION_GAP, POLICY_GAP, TOOL_GAP, MODEL_LIMITATION,
+ENVIRONMENT_FAILURE, UX_ROUTING_ISSUE, UNKNOWN (ver definições verbatim nos comentários
+acima de `FAILURE_CLASSES` em bench.py). Cada classe fica marcada `DETERMINISTIC` ou
+`HEURISTIC` dentro de `classify_failure()`; `UNKNOWN` é devolvido explicitamente quando
+não há evidência suficiente, nunca forçada. Casos onde `real_ok == luna_ok` (incluindo
+quando ambos são `False` — LUNA e oráculo concordam que falhou/ficou incompleto) não
+recebem classificação: a taxonomia existe para explicar DISCREPÂNCIAS entre oráculo e
+auto-relato, não para julgar falhas genuínas em que ambos concordam.
+
+**Métricas separadas, nunca agregadas num score** (`summary()`): bloco Execution
+(route_ok/tool_ok/execution_ok), bloco Verification, histograma de estado final,
+histograma das 9 classes de falha, 5 histogramas de response_quality. Nota de
+nomenclatura: a linha-resumo original da FASE 5 mantém `verified_success` com o
+significado antigo (`real_ok AND luna_ok`, sem verificação mecânica); o bloco novo
+"Verification:" usa o MESMO nome para um conceito mais estrito (`real_ok AND luna_ok
+AND verification_result confirma SUCCESS`), com `unverified_success` a cobrir o resto —
+colisão de nome entre as duas linhas, não um bug, mas lê as duas com atenção.
+
+**`trace(label, case)`**: novo subcomando (`python3 bench.py <label> trace <case>`,
+nota a ordem dos argumentos) — percurso humano por caso: pedido → intenção esperada →
+interpretação → routing → ferramenta(s)/tool_calls → execution_result/rc →
+verification_result/evidence → estado final → resposta (truncada) → classificação →
+razão. Itera por todas as corridas desse caso/label no jsonl.
+
+**Bug encontrado e corrigido nesta fase (não existia antes, introduzido pelo próprio
+código novo)**: `bench.py` importava `agent.contracts`/`agent.verification` dentro do
+seu PRÓPRIO processo (para `_load_task` etc.), mas só punha `ROOT` em `sys.path` via
+`PYTHONPATH` do *subprocess* `agent.cli` — nunca no processo do bench. A corrida directa
+(`python3 bench.py ...`, sem `PYTHONPATH` externo) rebentava com `ModuleNotFoundError:
+agent` no primeiro passo que criasse uma Task. Os testes focados não apanhavam porque
+fazem `sys.path.insert` manual antes de `import bench`. Fix: `sys.path.insert(0,
+str(ROOT))` ao nível do módulo, logo a seguir a `ROOT`. Regressão: novo teste que spawna
+um subprocess com `PYTHONPATH` removido do ambiente e `cwd` no próprio directório do
+bench, reproduzindo exactamente a condição que faltava.
+
+**Reconciliação FASE 5 → FASE 6 (10 casos críticos re-corridos ao vivo)**: `multi_step`
+e `followup` mantidos COMPLETED. Dos 8 confirmados como correctos/conservadores na FASE
+5, `payload_fix`, `leak_py`, `ops_config`, `sec_sqli` mantiveram-se `false_failure`
+(consistente). `code_feature` e `doc_summary` também `false_failure`, agora com
+`failure_class=UNKNOWN` (sem assinatura determinística nem heurística de nenhuma das
+outras 8 classes — primeira vez que são classificados, não existiam no vocabulário da
+FASE 5). `filtro_csv` e `ops_disk`, documentados na FASE 5 como `false_failure`
+(`real_ok=True`), apareceram nesta corrida com `real_ok=False` (LUNA pede confirmação
+ANTES de escrever o entregável, não depois). Nenhum código de produção (`agent/*`) foi
+tocado nesta fase — só leitura pós-hoc de Task já persistida — por isso qualquer
+diferença de comportamento só pode vir de variância do modelo local entre corridas, não
+do bench. Confirmado directamente: `ops_disk` repetido sem qualquer alteração de código
+voltou a `real_ok=True` na corrida seguinte (recuperação de `du` com permissão recusada
+umas vezes consegue, outras não); `filtro_csv` repetido 4x deu `real_ok` = False, False,
+False, True — mesma classe de comportamento conservador da FASE 5 (Classe A), só que a
+confirmação por vezes acontece antes de escrever o ficheiro (então `filtradas.csv` nunca
+chega a existir) e por vezes depois (ficheiro já escrito, só falta o relato). Precedente
+idêntico já documentado na FASE 5 para `sec_sqli`. Não há aqui nenhum fix a fazer: não é
+um bug, é o mesmo comportamento conservador já aceite, com variância de timing.
+
+**Cobertura alargada**: os restantes 21 casos (dos 31 totais) foram corridos ao vivo
+pela primeira vez sob esta instrumentação — não existe baseline pré-FASE-6 comparável
+campo a campo para eles (só existia o "ok/fail" simples). Resultado agregado dos 31:
+`real_ok=25/31`, `route_ok=31/31`, `false_completion=0/31`, `false_failure=7/31`,
+nem-real-nem-luna (ambos concordam que falhou) `=6/31`. Classes de falha atribuídas:
+`VERIFICATION_GAP=4`, `UNKNOWN=3`, as restantes 6 classes em zero nesta amostra.
+`data_sum`, `doc_docx`, `doc_xlsx`, `ops_service` ficaram WAITING_CONFIRMATION sem
+nunca produzir o entregável (real_ok=False, luna_ok=False) — concordância, não
+discrepância, por isso sem classificação; candidatos a investigação de UX/autonomia
+numa fase futura, não bugs desta fase.
+
+**Testes**: `tests/test_fase6_bench_diagnostics.py` (17 casos: `_task_ids`/`_load_task`/
+`_new_tasks` com `TaskStore` real incluindo tasks arquivadas, as 9 classes de
+`classify_failure` com fixtures sintéticas, regressão do `sys.path`). Suite completa do
+projecto: 4892 passed, 25 skipped, 1793 subtests passed, zero falhas, corrida depois do
+fix do `sys.path`. Commits: `9033c68` (instrumentação) e `15b6107` (fix + regressão).
+
+**Limitações conhecidas, para a FASE 7**: `response_quality` é só estrutura, sem
+avaliador; `route` continua a vir só do stdout (não persistido na Task); colisão de
+nome `verified_success` entre a linha-resumo antiga e o bloco "Verification:" novo;
+classificação mistura ramos determinísticos e heurísticos (heurísticas assinaladas, mas
+não validadas contra mais amostras); `data_sum`/`doc_docx`/`doc_xlsx`/`ops_service`
+nunca chegam a produzir o entregável antes de pedir confirmação — padrão a investigar
+(possível UX_ROUTING_ISSUE ou política de autonomia demasiado conservadora para
+operações de escrita de baixo risco), não corrigido nesta fase por não ter reprodução
+determinística isolada nem decisão de produto associada.
