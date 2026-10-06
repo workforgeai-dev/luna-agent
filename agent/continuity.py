@@ -119,14 +119,22 @@ class FollowupResolution:
 
 
 def compose_followup(prior_request: str, current_request: str) -> str:
-    """Combina o pedido anterior (operação/intenção a herdar) com o pedido
+    r"""Combina o pedido anterior (operação/intenção a herdar) com o pedido
     actual (alvo/argumentos que substituem os do anterior), deixando ao
     próprio planeador — que já resolve toda a intenção em texto livre — a
     substituição concreta, tal como X1 já incorpora a resposta de
-    clarificação no pedido (`cli._maybe_clarify`)."""
+    clarificação no pedido (`cli._maybe_clarify`).
+
+    Os rótulos terminam em «: », não em quebra de linha: `classify_goal_confidence`
+    (executive.py) corta frases em `[.!?;:\n]\s+` e testa o verbo com `.match()`
+    a partir do início de cada frase. Com «]\n» o rótulo e o pedido ficam na
+    MESMA frase, o verbo deixa de estar no início, e o pedido composto do X4
+    caía sempre em AMBIGUOUS (profundidade HIGH imerecida). Com «]: » o rótulo
+    fecha a frase e o pedido real começa a sua própria, como seria escrito à
+    mão (opevo 2026-10-06, caso `followup`)."""
     return (f"[pedido anterior — herda a operação e a intenção, mas o "
-            f"alvo/argumentos deste pedido substituem os do anterior]\n"
-            f"{prior_request}\n\n[pedido actual]\n{current_request}")
+            f"alvo/argumentos deste pedido substituem os do anterior]: "
+            f"{prior_request}\n\n[pedido actual]: {current_request}")
 
 
 def operation_followup(request: str, tasks: list[Task]) -> Optional[FollowupResolution]:
