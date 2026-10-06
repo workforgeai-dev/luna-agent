@@ -196,7 +196,10 @@ def test_7_completed_mostra_prova_real():
     out = _render(_task(TaskState.COMPLETED, "PASS", _CONTENT))
     assert "● COMPLETED  Concluído e verificado." in out
     assert "Validação: PASS (conteúdo verificado)" in out
-    assert "✓ conteudo:a.txt#has_text:x [content]" in out
+    # FASE 7B: a lista de checks que passaram (ids internos) é diagnóstico
+    assert "conteudo:a.txt#has_text:x" not in out
+    assert "✓ conteudo:a.txt#has_text:x [content]" in _render(
+        _task(TaskState.COMPLETED, "PASS", _CONTENT), verbose=True)
     assert "Resultado reportado" not in out
 
 
@@ -242,10 +245,18 @@ def test_cabecalho_depende_do_estado_nao_do_texto_do_modelo():
 
 def test_waiting_confirmation_mostra_o_que_esta_pendente():
     t = _task(TaskState.WAITING_CONFIRMATION,
-              pending_confirmation={"tool": "run", "risk": "DESTRUCTIVE", "reason": "rm"})
+              pending_confirmation={"tool": "run", "risk": "DESTRUCTIVE",
+                                    "reason": "DESTRUCTIVE: exige confirmação explícita",
+                                    "args": {"command": "rm a.log"}})
     out = _render(t)
-    assert "À espera da tua confirmação." in out
-    assert "Pendente: run [DESTRUCTIVE]" in out
+    assert "À espera da tua confirmação. Nada foi alterado ainda." in out
+    # FASE 7B: a acção concreta, o motivo humano e como continuar; sem o
+    # código de risco interno fora de --verbose
+    assert "Pendente: run(command=rm a.log)" in out
+    assert "porque apaga ou sobrescreve dados" in out
+    assert f"ai --resume {t.id}" in out
+    assert "[DESTRUCTIVE]" not in out
+    assert "[DESTRUCTIVE]" in _render(t, verbose=True)
 
 
 def test_11_artefactos_so_quando_o_runtime_os_regista():

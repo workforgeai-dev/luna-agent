@@ -305,6 +305,73 @@ def _render_executive(task: Task, config=None) -> None:
         print(f"  Próximo: {st['next_action']}")
 
 
+# FASE 7B: o risco que a policy decidiu, dito como consequência para quem lê
+_RISCO_HUMANO = {"SAFE_WRITE": "escreve ficheiros",
+                 "DESTRUCTIVE": "apaga ou sobrescreve dados",
+                 "PRIVILEGED": "pode correr código arbitrário ou com privilégios",
+                 "EXTERNAL": "acede à rede"}
+
+
+def _efeitos(task: Task) -> tuple[list[str], bool, bool]:
+    """FASE 7B: o que a task JÁ fez com possível efeito, a partir dos passos
+    registados (tool, risco decidido pela policy, ok, rollback) — nunca do
+    texto do modelo. Devolve (passos feitos, alterou, incerto). Só
+    write_file/delete contam como alteração certa: o risco de um `run` é
+    conservador (`netstat` é SAFE_WRITE), por isso dele só se diz que correu.
+    `incerto` quando um passo com efeito falhou, ficou a meio, foi compensado
+    ou não tem risco registado: aí não se afirma nem que houve nem que não."""
+    from .contracts import StepStatus
+    from .effect_lock import MUTATING_TOOLS
+    from .knowledge import redact_secrets
+    feitos, alterou, incerto = [], False, task.worker_lost()
+    for s in task.steps:
+        if not s.tool or s.status not in (StepStatus.DONE, StepStatus.FAILED, StepStatus.RUNNING):
+            continue
+        risco = getattr(s.risk, "value", s.risk)
+        if risco == "READ_ONLY" and s.tool not in MUTATING_TOOLS:
+            continue
+        if risco is None or (s.transaction or {}).get("rollback") \
+                or s.status != StepStatus.DONE or s.ok is not True:
+            incerto = True
+            continue
+        a = s.args or {}
+        if s.tool == "write_file":
+            feitos.append(f"escrevi {a.get('path', '')}")
+            alterou = True
+        elif s.tool == "delete":
+            feitos.append(f"apaguei {a.get('path', '')}")
+            alterou = True
+        elif s.tool == "run":
+            cmd = str(a.get("command", ""))
+            feitos.append(f"corri `{cmd[:60] + ('...' if len(cmd) > 60 else '')}`")
+        else:
+            feitos.append(f"usei {s.tool}")
+    # o mesmo ficheiro reescrito várias vezes é um efeito, não vários
+    return list(dict.fromkeys(redact_secrets(f) for f in feitos)), alterou, incerto
+
+
+def _frase_efeitos(task: Task) -> str:
+    """FASE 7B: fora de COMPLETED, distinguir «executado sem prova» de «nada
+    foi feito» de «indeterminado» (§4/§5). Directiva pura de memória não tem
+    passos: o Porquê já diz o que falhou, sem afirmação extra."""
+    feitos, alterou, incerto = _efeitos(task)
+    md = task.context.get("memory_directive") if isinstance(task.context, dict) else None
+    if not task.steps and md:
+        return ""
+    partes = []
+    if feitos:
+        mais = f" e mais {len(feitos) - 3}" if len(feitos) > 3 else ""
+        frase = "; ".join(feitos[:3]) + mais + "."
+        partes.append(frase[0].upper() + frase[1:])
+    if incerto:
+        partes.append("Não consegui determinar com segurança se houve "
+                      + ("mais alterações." if alterou else "alteração."))
+    if not partes:
+        partes.append("Nada foi alterado ainda." if task.status == TaskState.WAITING_CONFIRMATION
+                      else "Nada foi alterado.")
+    return " ".join(partes)
+
+
 def _headline(task: Task) -> str:
     """X4: frase humana do desfecho, DERIVADA de task.status + veredicto de
     validação + proof_note — nunca do texto do modelo. Não promove nada:
@@ -327,11 +394,13 @@ def _headline(task: Task) -> str:
                 "PARTIAL": "Executado, sem verificações aplicáveis.",
                 "FAIL": "Concluído, mas a validação falhou.",
                 }.get(v, "Concluído, sem validação.")
-    return {"INCOMPLETE": "Incompleto: o objectivo não ficou provado.",
-            "FAILED": "Falhou.",
-            "WAITING_CONFIRMATION": "À espera da tua confirmação.",
-            "PAUSED": "Em pausa.",
-            "CANCELLED": "Cancelado."}.get(status, "")
+    frase = {"INCOMPLETE": "Incompleto: o objectivo não ficou provado.",
+             "FAILED": "Falhou.",
+             "WAITING_CONFIRMATION": "À espera da tua confirmação.",
+             "PAUSED": "Em pausa.",
+             "CANCELLED": "Cancelado."}.get(status, "")
+    efeitos = _frase_efeitos(task) if frase else ""
+    return f"{frase} {efeitos}" if efeitos else frase
 
 
 def _explain(task: Task) -> None:
@@ -421,8 +490,17 @@ def _render_final(task: Task, *, verbose: bool = False, config=None, mode: str =
             print(YEL("Em aberto: ") + redact_secrets(q))
         pc = task.pending_confirmation or {}
         if pc:
-            print(YEL("Pendente: ") + f"{pc.get('tool', '')} [{pc.get('risk', '')}] "
-                  + DIM(pc.get("reason", "")))
+            # FASE 7B: a acção concreta (args já redigidos pelo runtime), o
+            # motivo em linguagem humana e como continuar; risco/razão crus da
+            # policy só em --verbose
+            risco, razao = pc.get("risk", ""), pc.get("reason", "")
+            if not razao or razao.startswith(f"{risco}:"):
+                razao = _RISCO_HUMANO.get(risco, "exige confirmação")
+            print(YEL("Pendente: ") + redact_secrets(f"{pc.get('tool', '')}({_fmt_args(pc.get('args') or {})})"))
+            print(f"  Preciso da tua confirmação porque {razao}. "
+                  f"Para continuar: ai --resume {task.id}")
+            if verbose:
+                print(DIM(f"  [{risco}] {pc.get('reason', '')}"))
     if task.result:
         if status != "COMPLETED":
             # o texto do modelo não é prova: fora de COMPLETED fica rotulado
@@ -440,14 +518,34 @@ def _render_final(task: Task, *, verbose: bool = False, config=None, mode: str =
         nota = proof_note(v, task.validation.get("checks", []))
         print(BOLD("\nValidação: ") + vc(v) + DIM(nota))
         for c in task.validation.get("checks", []):
+            # FASE 7B: checks que passaram já estão resumidos no cabeçalho e
+            # na nota; a lista completa (ids internos) é detalhe de diagnóstico
+            if c["ok"] and not (verbose or mode == "EXPLANATORY"):
+                continue
             m = GRN("✓") if c["ok"] else RED("✗")
             lvl = DIM(f" [{c.get('level', 'execution')}]")
             print(f"  {m} {c['check']}{lvl}")
         for lim in task.validation.get("limitations", []):
             print(DIM(f"  ! {lim}"))
-    if task.errors:
+    erros = task.errors
+    if not verbose:
+        # FASE 7B: o que já está no Porquê não se repete em Erros
+        porque = (task.context.get("executive", {}) if isinstance(task.context, dict) else {}) \
+            .get("verification_reason", "") if status != "COMPLETED" else ""
+        erros = [e for e in erros if not (porque and e.split(": ", 1)[-1] in porque)]
+        if status == "COMPLETED":
+            # etapas pós-tarefa do runtime (_etapa: «<etapa> falhou: ...»):
+            # memória/skills/aprendizagem em baixo não tocam no resultado
+            # verificado acima — quando tocam (pedido explícito para guardar)
+            # a task já não é COMPLETED. Nota curta; detalhe em --verbose.
+            infra = [e for e in erros if e.startswith("[infrastructure]") and " falhou: " in e]
+            erros = [e for e in erros if e not in infra]
+            if infra:
+                print(DIM(f"\nNota: falharam {len(infra)} registo(s) internos de memória/aprendizagem; "
+                          "não afectam este resultado. Detalhe com --verbose."))
+    if erros:
         print(RED("\nErros:"))
-        for e in task.errors[:5]:
+        for e in erros[:5]:
             print(f"  {e}")
     if mode == "EXPLANATORY":
         _explain(task)
