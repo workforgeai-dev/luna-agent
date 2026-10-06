@@ -791,9 +791,15 @@ _ESTRUTURA_EXIGIDA = (
 # voltava a só-existência — o falso COMPLETED que esta regra existe para matar.
 # Fica no slot estreito antes da âncora, por isso não alarga a captura do
 # literal nem cria falso positivo (o `_NAO_E_LITERAL` seguinte continua a guarda).
-_NAO_E_LITERAL = (r"(?:do|da|dos|das|de|sobre|que|seguinte|um|uma|o|a|os|as|"
+_NAO_E_LITERAL = (r"(?:do|da|dos|das|de|sobre|que|seguinte|o|a|os|as|"
                   r"of|about|the|an|following)")
 _FIM_DE_LITERAL = r"(?:e|ou|and|or|com|with|que|para|then|depois)"
+# «um»/«uma» são ambíguos: artigo indefinido («um relatório», descritivo) ou
+# o próprio valor literal («com o texto um», numeral exacto). Só bloqueiam
+# como artigo quando a palavra continua antes do fecho do literal; sozinhos
+# até à conjunção/pontuação são o valor, não descrição (opevo 2026-10-06:
+# «escreve a.txt com o texto um e b.txt com o texto dois» perdia a.txt).
+_NUMERAL_ARTIGO = r"(?:um|uma)"
 _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s+|just\s+)?"
 # palavra do literal sem aspas: com símbolos dentro («store=1», «admin@host»,
 # «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
@@ -806,6 +812,7 @@ _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content))\s*:?\s+"
                rf"(?!{_NAO_E_LITERAL}\b)"
+               rf"(?!{_NUMERAL_ARTIGO}\b(?![ \t]*(?:$|[.,;:!?\n)])|[ \t]+{_FIM_DE_LITERAL}\b))"
                rf"(?P<lit>{_PALAVRA_LITERAL}(?:[ \t]+(?!{_FIM_DE_LITERAL}\b){_PALAVRA_LITERAL}){{0,7}})"
                # a conjunção que fecha o literal é uma palavra: sem o espaço,
                # o «e» final de «Europe/Lisbon» fechava-o em «Europ» (opevo 2026-10-06)

@@ -438,6 +438,25 @@ def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
     return texto, hashlib.sha256(bruto).hexdigest()[:16], ""
 
 
+def _localizar_alvo(alvo: str, working_directory: Path, raiz: Path) -> Path:
+    """Mesma recursão do check `entregavel:<alvo>` (cenário F, ver `_quality_gates`
+    acima): um alvo nomeado só pela base («b.txt») pode ter sido escrito numa
+    subpasta criada pelo mesmo pedido («out/b.txt»). Sem isto, `_content_source`
+    dava o ficheiro por ausente mesmo com o entregável provado e com conteúdo
+    correcto no disco (opevo 2026-10-06, caso multi_step). Se o pedido já
+    declarou a pasta no nome, não recorre: o caminho exacto é o requisito."""
+    p = working_directory / alvo
+    if p.is_file() or "/" in alvo or "\\" in alvo:
+        return p
+    for cand in sorted(working_directory.rglob(alvo)):
+        try:
+            if cand.resolve().is_relative_to(raiz) and cand.is_file():
+                return cand
+        except OSError:
+            continue
+    return p
+
+
 def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """Checks de conteúdo para os requisitos decidíveis declarados no pedido.
 
@@ -464,7 +483,7 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     for ob in content_obligations(getattr(task, "request", "") or ""):
         alvo, regra = ob["target"], ob["rule"]
         if alvo not in lidos:
-            lidos[alvo] = _content_source(working_directory / alvo, raiz)
+            lidos[alvo] = _content_source(_localizar_alvo(alvo, working_directory, raiz), raiz)
         texto, sha, motivo = lidos[alvo]
         if motivo:
             limite = f"conteúdo de {alvo} não verificado: {motivo}"
@@ -916,7 +935,19 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     destinos = {_rel(t, wd) for t in data_destinations(getattr(task, "request", "") or "")}
     for a in artefactos:
         alvo = a["target"]
-        prova = conteudo.get(alvo, [])
+        chave = alvo
+        base = alvo.rsplit("/", 1)[-1]
+        # §42 apanha «a.txt»/«b.txt» como fontes só por terem forma de caminho
+        # no pedido, mesmo quando SÃO os próprios alvos declarados e resolvidos
+        # numa subpasta criada pela task («cria out, escreve lá a.txt...» ->
+        # out/a.txt): fica "derivado de a.txt, b.txt" e exige uma 2.ª prova sob
+        # `out/a.txt` que `content_checks` nunca produz (usa o nome declarado,
+        # com a mesma recursão de `_localizar_alvo`). Só recorre ao basename
+        # quando já existe prova real lá e o exacto não tem — não isenta nada
+        # que ainda esteja por provar (opevo 2026-10-06, caso multi_step).
+        if base != alvo and base in a["sources"] and alvo not in conteudo:
+            chave = base
+        prova = conteudo.get(chave, [])
         if prova and all(c.get("ok") is True for c in prova):
             continue
         if alvo in destinos and dados and all(c.get("ok") is True for c in dados):
