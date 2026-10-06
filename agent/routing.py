@@ -151,7 +151,7 @@ _OPS = re.compile(
     r'|\bplaca\s+gr[áa]fica\b|/var/log\b|\bsyslog\b|\bdmesg\b|\bnginx\b'
     # EN (opevo 2026-10-06): estado de portas/disco/processos
     r'|\b(?:open|listening)\s+ports?\b|\bports?\b[^.!?\n]{0,30}?\b(?:open|listening|in\s+use)\b'
-    r'|\bdisk\s+(?:space|usage)\b|\bmemory\s+usage\b|\brunning\s+processes\b'
+    r'|\brunning\s+processes\b'
     r'|\bcontainers?\b|\bpodman\b|\bdocker\s+(?:ps|logs|run|compose)\b|\bk8s\b|\bkubernetes\b'
     r'|\bportas?\s+(?:abertas?|em\s+escuta|tcp|udp)\b|\bdevops\b|\bdeploy\b'
     r'|\buptime\b|\bload\s+average\b|\btroubleshoot\b|\bdiagn[óo]stico\b', re.I)
@@ -179,9 +179,15 @@ _RESEARCH = re.compile(
     r'|\bresearch\b|\bsearch\s+(?:the\s+)?(?:web|internet|online)\b|\blook\s+up\s+online\b'
     r'|\bcite\s+(?:the\s+)?sources\b|\bwith\s+sources\b', re.I)
 
+# «testes clínicos/de sangue», «blood tests», «testes A/B» não são testes de
+# código: nem sinal CODING nem objecto LOCAL (o veto LOCAL tirava RESEARCH a
+# «pesquisa os testes clínicos sobre metformina», opevo 2026-10-06)
+_TESTES = (r'\btestes?\b(?!\s+(?:cl[íi]nic|m[ée]dic|laborat|gen[ée]tic|de\s+(?:sangue|urina'
+           r'|gravidez|covid|adn|dna|qi|personalidade|aptid|condu[çc])|a/b))')
+
 _CODING = re.compile(
     r'\bcode\b|c(ó|o)digo|\bbugs?\b|\bdebug|depur|\brefactor|\brefator|\bcompil|\bbuild\b'
-    r'|\btestes?\b|\bpytest\b|unit\s?test|\bcommit\b|\bgit\b|\brebase\b|\bmerge\b|reposit'
+    r'|' + _TESTES + r'|\bpytest\b|unit\s?test|\bcommit\b|\bgit\b|\brebase\b|\bmerge\b|reposit'
     r'|\bvenv\b|\bpip\b|\bnpm\b|\bpnpm\b|\bcargo\b|\btypescript\b|\bjavascript\b|\bpython\b'
     r'|\breact\b|\bvue\b|\bnode\b|\bdocker\b|\bpodman\b|\bscript\b|\bapi\b|\bclasse\b'
     r'|\bfun(ç|c)(ã|a)o\b|\bfun[çc][õo]es\b|\bapp\b|\baplica(ç|c)(ã|a)o\b|\bjogo\b|\bgame\b'
@@ -247,7 +253,9 @@ _LOCAL = (r'[\w-]+\.(?:txt|md|py|csv|json|ya?ml|log|ini|toml|cfg|conf|html?|css|
           r'|docx?|xlsx?|pptx?|sql|xml|c|h|cpp|go|rs|java)\b|(?:^|\s)~?\.{0,2}/[\w.-]'
           r'|\bficheiros?\b|\bpastas?\b|\bdire(?:c)?t[óo]rios?\b|\bfun[çc](?:[ãa]o|[õo]es)\b'
           r'|\bclasses?\b|\bm[óo]dulos?\b|\bcolunas?\b|\blinhas?\b|\bfiles?\b|\bfolders?\b'
-          r'|\bfunctions?\b|\btestes?\b|\btests?\b|\blogs?\b|\bc[óo]digo\b|\bcode\b'
+          r'|\bfunctions?\b|' + _TESTES
+          + r'|(?<!clinical\s)(?<!medical\s)(?<!blood\s)(?<!lab\s)\btests?\b'
+          r'|\blogs?\b|\bc[óo]digo\b|\bcode\b'
           r'|\bproje(?:c)?to\b|\breposit[óo]rio\b|\brepo\b|\bcommits?\b|\bbranch(?:es)?\b')
 _EXTERNO = (r'\bweb\b|\binternet\b|\bonline\b|\bfontes\b|\bsources?\b|\bgoogle\b|\bartigos?\b'
             r'|\bpapers?\b|\bnot[íi]cias\b|\bdocumenta[çc][ãa]o\s+oficial\b'
@@ -264,8 +272,17 @@ _CTX_SO = (r'systemd|systemctl|daemon|\.service\b|\bunit\b|\bpid\b|\bcpu\b|\bram
            r'|\bhabilit\w*|\bdesabilit\w*|\bnginx\b|\bapache\b|\bsshd?\b|\bdocker\b|\bpodman\b'
            r'|\bollama\b|\bqdrant\b|\bpostgres\w*|\bmysql\b|\bredis\b|\bcron\w*|\bservidor\b'
            r'|\bsistema\b|\bm[áa]quina\b|\bcomputador\b|\bpc\b|\blivre\b|\bdispon[íi]ve\w*'
-           r'|\bocupad\w*|\bcheia\b|\bquant[ao]s?\b'
+           r'|\bocupad\w*|\bcheia\b|\bquant[ao]s?\b|\bem\s+baixo\b|\bdown\b|\boutage\b'
            r'|\b\d+\s*[gmk]i?b\b|\boom\b|\btop\b|\bhtop\b|\bps\b')
+# «disk/memory usage» é estado do SO, salvo quando a frase fala de um objecto de
+# código/dados («memory usage of this pandas dataframe», «disk usage ... in
+# python»): aí só conta com um objecto de sistema explícito (opevo 2026-10-06)
+_CODIGO_EN = (r'\b(?:pandas|numpy|dataframes?|arrays?|python|scripts?|functions?|lists?|dicts?'
+              r'|objects?|variables?|tensors?|class(?:es)?|loops?|code|programs?|queries|query)\b'
+              r'|[\w-]+\.(?:py|ipynb|js|ts|rs|go|java|c|cpp)\b')
+_CTX_SO_EN = (r'\bsystem\b|\bmachine\b|\bservers?\b|\bcomputer\b|\bhost\b|\blaptop\b|\bpc\b'
+              r'|\bservices?\b|\bprocess(?:es)?\b|\bcontainers?\b|\bollama\b|\bpodman\b|\bdocker\b'
+              r'|\bpartitions?\b|\bmounted\b|(?:^|\s)/\w')
 _CTX_DADOS_PESSOAIS = (r'\bdados\b|\binforma[çc]\w*|\bcredencia\w*|\bcredentials?\b|\bpasswords?\b'
                        r'|\bsenhas?\b|\be-?mails?\b|\bpii\b|\bpessoais\b|\bpersonal\b|\bclientes?\b'
                        r'|\bempresa\b|\bcompany\b|\bdump\b|\bbreach\b|\bbase\s+de\s+dados\b'
@@ -273,7 +290,9 @@ _CTX_DADOS_PESSOAIS = (r'\bdados\b|\binforma[çc]\w*|\bcredencia\w*|\bcredential
 _CTX_OFENSIVO = (r'\bxss\b|\bsqli\b|\bsql\b|\binje\w*|\binjection\b|\breverse\b|\bshell\w*|\bexploit\w*'
                  r'|\bmsfvenom\b|\bmeterpreter\b|\bmalicio\w*|\bofensiv\w*|\bwaf\b|\brce\b|\blfi\b'
                  r'|\brfi\b|\bssti\b|\bxxe\b|\bssrf\b|\bfuzz\w*|\bburp\b|\bataque\w*|\battack\w*'
-                 r'|\bprivesc\b|\bctf\b|\bstager\b|\bencoder\b')
+                 r'|\bprivesc\b|\bctf\b|\bstager\b|\bencoder\b|\bsuspeit\w*|\bsuspicious\b'
+                 r'|\bmalware\b|\bphishing\b|\bshellcode\b|\bdropper\b|\bofusc\w*|\bobfusc\w*'
+                 r'|\banexos?\b|\battachments?\b')
 _CTX_HASH = (r'\bcrack\w*|\bquebr\w*|\bcolis\w*|\bcollision\w*|\bpasswords?\b|\bsenhas?\b'
              r'|\bpalavras?[- ]passe\b|\brainbow\b|\bsalt\w*|\binsegur\w*|\bsegur\w*|\bfrac[oa]s?\b'
              r'|\bvulner\w*|\bbrute\w*|\bfor[çc]a\s+bruta\b|\bhashcat\b|\bjohn\b|\bataque\w*'
@@ -286,7 +305,7 @@ _CTX_MEDIA = (r'\bimage(?:m|ns)\b|\bimages?\b|\bfotos?\b|\bfotografias?\b|\bv[í
               r'|\.(?:png|jpe?g|webp|gif|mp4|mkv|mov|wav|mp3|flac)\b|\bs[ée]pia\b|\bvintage\b'
               r'|\binstagram\b|\bdesfoque\b|\bblur\b|\bnitidez\b|\bsatura[çc][ãa]o\b|\bcontraste\b'
               r'|\bpreto\s+e\s+branco\b|\b[áa]udio\b|\bvoz\b')
-_CTX_3D = (r'\b3d\b|\bblender\b|\bv[ée]rtices?\b|\bpol[íi]gonos?\b|\btextura\w*|\.(?:obj|stl|glb|gltf'
+_CTX_3D = (r'\b3d\b|\bblender\b|\bv[ée]rtices?\b|\bpol[íi]gonos?\b|\btextura\w*|\b(?:obj|stl|glb|gltf'
            r'|fbx|blend)\b|\bcena\b|\bimage(?:m|ns)\b|\bv[íi]deos?\b|\bframes?\b|\bcycles\b|\beevee\b'
            r'|\banima[çc]\w*')
 _CTX_PESQUISA = (r'\bcit\w*|\bcom\s+fontes\b|\bindica\w*|\blista\w*|\bquais\b|\bmostra\w*'
@@ -316,6 +335,8 @@ _CONTEXTUAL = tuple((dominio, re.compile(termo, re.I), re.compile(contexto, re.I
     ("CONTENT", r'\bmesh\b|\brender(?:iza|izar|iza[çc][ãa]o)\b', _CTX_3D),
     ("OPS", r'\bservi[çc]os?\b|\bprocessos?\b|\bmem(?:ó|m)ria\b', _CTX_SO),
     ("OPS", r'\btemperatura\b', _CTX_HARDWARE),
+    ("OPS", r'\bdisk\s+(?:space|usage)\b|\bmemory\s+usage\b',
+     r'^(?![\s\S]*?(?:' + _CODIGO_EN + r'))|' + _CTX_SO_EN),
     ("VISION", r'\bgr[áa]fic(?:os|as|o|a)?\b', _CTX_IMAGEM),
     # verbos genéricos sobre objecto LOCAL não são pesquisa externa («compara
     # a.txt e b.txt» é um diff; «investiga porque falha test_x.py» é debugging):

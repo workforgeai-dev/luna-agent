@@ -108,6 +108,51 @@ class GateIngles(unittest.TestCase):
                 self.assertEqual(route(pedido).intent, "OPS")
 
 
+class RegressoesDoContexto(unittest.TestCase):
+    """Bloco 1b (opevo 2026-10-06): o contexto exigido aos termos polissémicos
+    tirava domínios que a base 13b9699 acertava, ou dava-os sem razão."""
+
+    CASOS = [
+        # «memory/disk usage» de um objecto de código não é estado do SO
+        ("reduce the memory usage of this pandas dataframe in analysis.py", "DATA", "OPS"),
+        ("check disk usage of the data folder in python", "CODING", "OPS"),
+        ("why is my numpy array memory usage so high", "GENERAL", "OPS"),
+        # «testes clínicos» não são testes de código nem objecto local
+        ("pesquisa os testes clínicos sobre metformina", "RESEARCH", "CODING"),
+        ("investiga os testes clínicos da vacina X", "RESEARCH", "CODING"),
+        # indisponibilidade é estado de serviço
+        ("há um outage no serviço de email", "OPS", None),
+        ("o serviço de email está em baixo", "OPS", None),
+        # payload analisado como suspeito é segurança
+        ("analisa este payload suspeito", "SECURITY", None),
+        # formato 3D nomeado sem ponto
+        ("converte o mesh para obj", "CONTENT", None),
+    ]
+
+    def test_dominio(self):
+        for pedido, esperado, proibido in self.CASOS:
+            with self.subTest(pedido=pedido):
+                r = route(pedido)
+                self.assertEqual(esperado, r.intent)
+                if proibido:
+                    self.assertNotIn(proibido, r.capabilities)
+
+    def test_estado_do_sistema_em_ingles_continua_ops(self):
+        for pedido in ("how much free disk space do I have?",
+                       "how much disk space is used on /home?",
+                       "show memory usage",
+                       "check disk usage on this machine",
+                       "which process has the highest memory usage?"):
+            with self.subTest(pedido=pedido):
+                self.assertEqual("OPS", route(pedido).intent)
+
+    def test_testes_de_codigo_continuam_locais(self):
+        for pedido in ("investiga porque falham os testes",
+                       "pesquisa porque é que os testes falham no CI"):
+            with self.subTest(pedido=pedido):
+                self.assertEqual(["CODING"], route(pedido).capabilities)
+
+
 class CasosLegitimosPreservados(unittest.TestCase):
     CASOS = [
         ("analisa os logs do nginx em /var/log/nginx e diz-me os erros", "OPS", False),
