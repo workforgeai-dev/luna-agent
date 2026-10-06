@@ -76,7 +76,12 @@ _DESCODIFICA = re.compile(r'b64decode|base64\s+(?:-\w*d|--decode)|xxd\s+-\w*r|\\
                           r'|openssl\b[^|;&\n]*\s-d\b|Buffer\.from\([^)]*[\'"](?:base64|hex)|\bpack\W+H\*', re.I)
 _CREDENCIAIS = re.compile(r'(?<![\w-])\.(?:ssh|gnupg|aws|azure|kube|password-store|netrc|pgpass'
                           r'|git-credentials|pypirc)(?![\w.-])|\bid_(?:rsa|ed25519|ecdsa|dsa)\b'
-                          r'|/etc/(?:g?shadow|sudoers)\b', re.I)
+                          r'|/etc/(?:g?shadow|sudoers)\b'
+                          # `.env` real (`.env`, `.env.local`, `.env.production`, ...) exige
+                          # confirmação; `.env.example/.sample/.template/.dist` não têm segredo
+                          # (mesma exclusão de routing.py §43, FASE 3 ciclo 2).
+                          r'|(?<![\w.])\.env\b(?!\.(?:example|sample|template|dist)\b)',
+                          re.I)
 _FORA = re.compile(r'(?:^|(?<=[\s=:(<>,]))(?:~|/)\S*|\S*\.\.\S*')
 
 
