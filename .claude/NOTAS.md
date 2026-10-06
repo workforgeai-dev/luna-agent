@@ -3429,3 +3429,18 @@ Beco: pedidos de teste com nomes-modelo («parteN.txt») viram entregáveis M35 
 Higiene: `pkill -f <padrão>` mata a própria shell da ferramenta quando o padrão está no comando; matar por pid.
 `tests/luna-l44-*` = pytest morto (SIGKILL/SIGTERM) a meio; sem fuga em corrida normal; não corrigido.
 Qdrant/UM790 ficaram em baixo de propósito: degradação provada com o `ai` real, sem arrancar nada.
+
+## Opevo 2026-10-06, bloco 1: routing polissémico e gate EN (commit 5cdd7c3)
+Bench real: `experiments/opevo-2026-10-06/` (bench.py, evidence/bench-base.*).
+Invariante: termo polissémico (logo, payload, leak, compara, filtro, serviço, memória, gráfico, vendas, fontes,
+rede social, processo, previsão) só conta para um domínio com qualificador NA MESMA FRASE (`_CONTEXTUAL`,
+frases partidas por `_FIM_DE_FRASE`). `_LOCAL` («código do projeto», ficheiro com extensão) veta RESEARCH;
+`_EXTERNO` (web, fontes, internet, recência: «recentes», «últimas versões», latest, CVE) desfaz o veto.
+Uma rota errada não é cosmética: muda modelo, verificação STRICT, placement e job de media.
+Gate EN: imperativo só por lista FECHADA de verbos (`_EN_IMPERATIVOS`) na 1.ª palavra, depois de cortesia
+(`please/can you/could you/I want you to`); «show me how» é explicação. `_STATEQ_EN` exige substantivo de
+estado + marcador deíctico/vivo (this/here/my/running/listening/installed) ou quantidade ADJACENTE
+(free/used/left/available/full); «best way to free memory in Python» fica no chat.
+Limitação: «faz-me um quiz sobre redes TCP/IP» -> OPS (tema vence tipo de tarefa); não corrigido.
+Teste ambiental pré-existente: `test_broker::test_runtime_uses_forced_cap_from_context` lê MemAvailable real;
+com <33 GB livres o placement rejeita cy4k (29 GB + reserva 4) e escolhe Foundation-Sec. Falha igual em 13b9699.
