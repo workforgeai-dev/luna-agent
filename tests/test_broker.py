@@ -173,7 +173,15 @@ def test_runtime_persists_exec_plan_and_surface():
 def test_runtime_uses_forced_cap_from_context():
     # --cap security (superfície hack): a rota forçada da CLI chega ao broker do
     # runtime via context['forced_cap'] -> modelo SECURITY (cy4k), não o geral.
+    # Hermeticidade: o placement L4.2 desta task DEEP lê o WorldSnapshot real
+    # (memória disponível da máquina); com RAM apertada rejeitaria o PRIMARY
+    # cy4k (29GB) por insufficient_memory e cairia no SECONDARY. Fixa-se o
+    # snapshot com folga para o alvo ser SÓ a intenção de routing (cap SECURITY
+    # -> modelo SECURITY), não o estado de memória do runner. A semântica
+    # PRIMARY/SECONDARY por memória é coberta por
+    # test_security_placement_primary_vs_secondary_by_memory.
     import tempfile
+    from unittest import mock
     from agent.config import AgentConfig
     from agent.contracts import Task, TaskState
     from agent.taskmanager import TaskManager
@@ -191,7 +199,9 @@ def test_runtime_uses_forced_cap_from_context():
             tm = TaskManager(cfg)
             task = tm.create("audita este projecto", working_directory=td,
                              context={"forced_cap": "SECURITY", "surface": "hack"})
-            done = tm.run(task, confirm=lambda step, decision: True)
+            with mock.patch("agent.world.snapshot",
+                            return_value=_snap_with_headroom(50.0)):
+                done = tm.run(task, confirm=lambda step, decision: True)
             # H1: SECURITY sem entregável tem obrigação de resposta; sem
             # observação nenhuma fica INCOMPLETE. O alvo aqui é o modelo.
             assert done.status in (TaskState.COMPLETED, TaskState.FAILED,
@@ -201,6 +211,50 @@ def test_runtime_uses_forced_cap_from_context():
             assert done.context["surface"] == "hack"
     finally:
         rt_mod.make_plan, rt_mod.next_action = orig
+
+
+def test_security_placement_primary_vs_secondary_by_memory():
+    """Semântica determinística e explicável do caminho SECURITY (Objectivo 1
+    da conclusão LUNA). A rota forçada SECURITY resolve SEMPRE para a cadeia de
+    capability SECURITY; dentro dela o placement L4.2 é função PURA da memória
+    disponível (catálogo real cy4k PRIMARY 29GB > Foundation-Sec SECONDARY 9GB):
+      - folga        -> PRIMARY cy4k (SELECTED, sem downgrade);
+      - RAM apertada -> PRIMARY não cabe, SECONDARY cabe -> downgrade LEGÍTIMO
+                        para Foundation-Sec, AINDA na cadeia SECURITY;
+      - nada cabe    -> modelo do broker (cy4k) mantido, falha VISÍVEL
+                        (UNAVAILABLE/hard_blocked), nunca escolha às cegas;
+      - requisito LOW (snap=None) -> sem gate de memória -> PRIMARY cy4k.
+    Regressão contra routing SECURITY dependente da RAM do runner: a escolha
+    PRIMARY/SECONDARY é uma função dos sinais, não aleatória. Não toca
+    classificação SECURITY, Policy, autorização nem risk (cap==SECURITY em todos
+    os ramos)."""
+    from agent.broker import resource_aware_placement
+    SECONDARY = "hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF"
+    r = route("audita este projecto", forced="SECURITY")
+    p = decide(r, general=GEN, security=SEC, coding=GEN,
+               text="audita este projecto", surface="hack")
+    assert p.capabilities == ["SECURITY"] and p.model == SEC
+
+    def place(gb_snap):
+        return resource_aware_placement(
+            p, gb_snap, capability="SECURITY", installed=None,
+            resident=None, required_ctx=8192)
+
+    amplo = place(_snap_with_headroom(50.0))
+    assert amplo.model == SEC and amplo.outcome == "SELECTED"
+    assert not amplo.downgraded and amplo.capability == "SECURITY"
+
+    apertado = place(_snap_with_headroom(25.0))
+    assert apertado.model == SECONDARY and apertado.downgraded
+    assert "insufficient_memory" in apertado.reason
+    assert apertado.capability == "SECURITY"
+
+    nenhum = place(_snap_with_headroom(8.0))
+    assert nenhum.model == SEC and nenhum.outcome == "UNAVAILABLE"
+    assert nenhum.hard_blocked and nenhum.capability == "SECURITY"
+
+    low = place(None)
+    assert low.model == SEC and low.outcome == "SELECTED" and low.capability == "SECURITY"
 
 
 # --- catalog -> broker (fecho de dívida técnica: catalog.py deixou de ser só ---
