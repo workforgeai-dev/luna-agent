@@ -4021,3 +4021,40 @@ segundo LLM/avaliador de linguagem; a FASE 7B (response_quality) deve continuar
 deferida até estas três decisões de produto serem tomadas, para não medir qualidade de
 resposta sobre tarefas que nunca chegam a produzir o entregável por razões alheias à
 resposta em si.
+
+## FASE 7B (ciclo 2) — resposta final derivada do estado
+
+Pedida explicitamente apesar da recomendação acima; âmbito limitado à camada de
+apresentação (`agent/cli.py:_headline`/`_render_final`). Sem LLM novo, sem scoring,
+sem tocar em policy/runtime/sandbox. Invariante §13: o render nunca muda
+`status`/`validation`/`errors`/`context` (testado em `tests/test_fase7b_resposta.py`).
+
+**Defeitos corrigidos**: (1) headline de INCOMPLETE/FAILED/WAITING não dizia se algo
+foi alterado → `_frase_efeitos` diz o que foi feito, "Nada foi alterado", ou "Não
+consegui determinar com segurança se houve alteração"; (2) pendente em código de
+risco (`run [EXTERNAL] EXTERNAL: exige...`) → acção concreta + motivo humano
+(`_RISCO_HUMANO`) + `ai --resume <id>`, código de risco só em `--verbose`; (3) erros
+pós-tarefa `_etapa` (`[infrastructure] ... falhou:`) em COMPLETED → nota curta, detalhe
+em verbose; (4) checks ✓ só em verbose/EXPLANATORY (✗ e limitações sempre); (5) erro
+repetido do Porquê deixa de aparecer em "Erros:".
+
+**Invariantes não óbvios**: só `write_file`/`delete` DONE+ok contam como alteração
+certa. `run` diz só "Corri `x`": a policy dá SAFE_WRITE a comandos desconhecidos
+(`netstat`), por isso o risco não prova escrita (regressão en_ports, teste d3).
+Incerteza = passo com efeito FAILED/RUNNING/compensado/risco None, ou `worker_lost`.
+Erros `_etapa` em COMPLETED não afectam o resultado (directiva explícita de memória
+falhada já despromove a INCOMPLETE em runtime). O oráculo `research_web` do bench
+passou a aceitar `porque acede à rede` (o token `[EXTERNAL]` saiu do modo normal).
+
+**Validação**: suite 4909 passed/25 skipped. Bench `fase7b-full` n=31 real_ok=27
+false_completion=0; `fase7b-check` n=10 real_ok=9 false_completion=0 (diferenças de
+estado vs FASE 6 = não-determinismo do LLM; o render não toca no estado). Re-render
+das 41 tasks reais com checks determinísticos: 0 problemas. Evidência fase7b deixada
+untracked, como a das fases 5/6.
+
+**Limitações**: qualidade linguística subjectiva não medida; `mem_store` mostra
+`KnowledgeUnavailable`+URL no Porquê (vem da razão do runtime, §7 admite em falhas);
+limitação "projeto não-Python" aparece em tarefas de txt (ruído da validation);
+linha de progresso "✗ passo N:" com summary vazio; false_failure de `delete_yes`
+(rc=1 de `ls | grep` em cadeia) e os VERIFICATION_GAP são problemas de estado, fora
+da 7B.
