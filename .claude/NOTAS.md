@@ -3616,3 +3616,29 @@ conclui. Uma pergunta sim/não sobre o workspace nunca fecha COMPLETED pela form
   - Reflexivas de 3.ª pessoa à cabeça («Apaga-se facilmente com água.», «Resolve-se com o tempo.»)
     saem INFERRED. A morfologia é ambígua: «Resolva-se»/«Lembre-se» são imperativo formal. O único
     efeito é não perguntar.
+
+### Bench E2E final (2026-10-06, HEAD 3523cba, `bench.py final all`)
+- 31 casos reais via `ai` (qwen3.6:35b-a3b local). O bench.py foi editado depois da corrida base
+  (oráculos e `STOP_OK`), e os campos guardados no jsonl usam o oráculo da altura. Os números da
+  base reclassificam-se com o oráculo actual sobre os mesmos scratch dirs e o mesmo stdout.
+  Comparar os `[label]` impressos directamente exagera a melhoria (false_failure 11 vs 9 não é real).
+- Base → final, com o mesmo oráculo: real_ok 19→27, verified_success 10→18,
+  false_completion 4→1, false_failure 9→9 (composição diferente). route_ok 24→31.
+- FALSE_COMPLETION restante: `followup` («agora faz o mesmo para b.txt com o texto dois»). O modelo
+  escreveu «texto dois» e o LUNA disse COMPLETED «não totalmente verificado». Na base o modelo
+  acertou por acaso: `content_obligations` dá [] nas duas versões, porque M35.2 só ancora requisitos
+  num verbo de criação explícito. Ficou por corrigir de propósito:
+  - `has_text` é contenção por desenho, por isso «texto dois» passaria na mesma;
+  - «faz o mesmo para X com o texto Y» herda o verbo do turno anterior. Depois de «apaga as linhas
+    de a.txt com o texto um», o mesmo pedido quer dizer «que contêm». Ancorar aí uma criação
+    daria falsas falhas.
+  - A correcção certa é resolver a anáfora com o pedido anterior da sessão. Não existe resolver de
+    follow-ups: o 2.º turno chega cru a `establish_goal`.
+- Lacuna relacionada: «cria a.txt com o texto um» não gera literal, porque «um» está em
+  `_NAO_E_LITERAL` (artigo vs numeral).
+- false_failure restantes (INCOMPLETE com o trabalho certo, o lado seguro): payload_fix, leak_py,
+  filtro_csv, ops_disk, ops_config, code_feature, multi_step, doc_summary, sec_sqli. Três
+  (filtro_csv, ops_disk, payload_fix) paravam antes em WAITING_CONFIRMATION/fail: agora executam,
+  mas não provam.
+- mem_store: INCOMPLETE honesto, com «memória indisponível: KnowledgeUnavailable … Connection
+  refused» (Qdrant 6333 em baixo, por decisão).
