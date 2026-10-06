@@ -180,6 +180,21 @@ class AgentConfig:
     # ferramentas continuam a existir no PATH como sempre estiveram.
     sectools_enabled: bool = field(default_factory=lambda: os.environ.get("AI_SECTOOLS", "1") != "0")
 
+    # --- Investigação web (Objectivo 3). Preferir local/self-hosted: o motor de
+    # pesquisa por omissão é um SearXNG local (o container `osint-searxng` em
+    # 127.0.0.1:8888), nunca um fornecedor externo com chave. Desligado por
+    # omissão (AI_WEB=0): as tools web são EXTERNAL e ficam na mesma gated pela
+    # PolicyEngine via allow_external, mas o interruptor evita até registá-las
+    # quando não há motor. O endpoint de pesquisa é CONFIÁVEL (operador define-o);
+    # as páginas que ele devolve são CONTEÚDO NÃO CONFIÁVEL e passam todas pela
+    # guarda SSRF/timeout/tecto de agent/webfetch.py. Sem chaves aqui: um motor
+    # que exija segredo lê-o do ambiente no provider, nunca fica no código/estado.
+    web_enabled: bool = field(default_factory=lambda: os.environ.get("AI_WEB", "0") == "1")
+    searxng_url: str = field(default_factory=lambda: os.environ.get("AI_SEARXNG_URL", "http://127.0.0.1:8888"))
+    web_timeout: float = float(os.environ.get("AI_WEB_TIMEOUT", "15"))
+    web_max_bytes: int = int(os.environ.get("AI_WEB_MAX_BYTES", "2000000"))
+    web_results: int = int(os.environ.get("AI_WEB_RESULTS", "5"))
+
     def __post_init__(self):
         # coerção defensiva: aceitar strings nos campos de caminho
         self.state_root = Path(self.state_root).expanduser()

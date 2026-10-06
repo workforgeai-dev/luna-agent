@@ -129,6 +129,19 @@ class AgentRuntime:
             self.sectools_registered = register_sectools(self.local_registry)
         else:
             self.sectools_registered = []
+        # Objectivo 3 (investigação web REAL): tools web (web_search/web_fetch/
+        # research) — registo ADITIVO pelo mesmo padrão; só quando AI_WEB=1.
+        # São EXTERNAL (gated por allow_external na policy) e read-only. Registar
+        # também liga o provedor web no slot de research.py, para que um ciclo de
+        # investigação passe a FULL em vez de LOCAL_ONLY. Sem motor configurado o
+        # provedor degrada com honestidade (provider_error), nunca inventa.
+        if config.web_enabled:
+            from .webtools import register_webtools
+            from .webresearch import register_web
+            self.webtools_registered = register_webtools(self.local_registry, config, llm=self.llm)
+            register_web(config)
+        else:
+            self.webtools_registered = []
         # M23.2: a GERAÇÃO de media (tool de imagem + worker remoto UM790)
         # foi retirada do core — não há registo condicional nenhum aqui. O que
         # fica é PERCEPÇÃO (probe/convert/transcribe/frames/image_describe),
