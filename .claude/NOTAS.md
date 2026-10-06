@@ -3642,3 +3642,105 @@ conclui. Uma pergunta sim/não sobre o workspace nunca fecha COMPLETED pela form
   mas não provam.
 - mem_store: INCOMPLETE honesto, com «memória indisponível: KnowledgeUnavailable … Connection
   refused» (Qdrant 6333 em baixo, por decisão).
+
+### Ciclo 2 (2026-10-06, HEAD fbd17cd → d177c43) — X4: herança de operação em follow-up
+- Resolve exactamente a lacuna apontada acima («não existe resolver de follow-ups: o 2.º turno
+  chega cru a `establish_goal`»). `agent/continuity.py` ganha `operation_followup()`: detecta o
+  marcador («faz/faça o mesmo», «o mesmo para/com/em», «da mesma forma», …), localiza a Task
+  antecedente reaproveitando `_hints`/`_matches_hints`/`last_activity` já existentes em X3 (sem
+  filtrar por `not status.terminal` — ao contrário de X3, aqui o antecedente normal já está
+  COMPLETED) e compõe pedido-anterior + pedido-actual em texto. Não há DSL/parser de operação: a
+  substituição de alvo/argumentos fica a cargo do mesmo LLM planeador que já resolve o resto da
+  intenção em texto livre. Puro e determinístico (regex + filtragem sobre Tasks já listadas), tal
+  como X3 — zero LLM/rede/I/O nesta camada.
+- Integração em `agent/cli.py::main()`: chama-se logo a seguir ao X3 (`_maybe_resume_by_reference`)
+  e antes de chat/X1/routing, para que o pedido composto atravesse todo o pipeline normal
+  (`_route_line` → `route()` → `decide()` → `tm.create()`) como se tivesse sido escrito assim pelo
+  utilizador. Ambíguo (pistas apontam para >1 Task): com TTY pergunta e resolve via
+  `continuity.select_answer` (mesmo padrão do X3); sem TTY devolve `None` — nunca escolhe em
+  silêncio nem inventa antecedente quando não há nenhuma Task.
+- Validado via bench E2E real (`bench.py x4-fix followup`): deixa de escrever o literal «texto
+  dois» — `b.txt` passa a conter exactamente «dois». `false_completion` eliminado para este caso.
+  Mas fica `false_failure` (INCOMPLETE apesar do conteúdo certo): `classify_goal_confidence` marca
+  AMBIGUOUS porque o pedido composto não ancora no início da frase (prefixo «agora»/pedido anterior
+  colado), o que sobe a verification depth exigida para HIGH e 2/3 critérios PARTIAL não chega.
+  Reclassifica-se para o lado seguro (como os outros 9 false_failure), não é regressão de
+  segurança — mas é a MESMA família de causa-raiz do caso `multi_step` já listado acima. Decisão:
+  não corrigir aqui ad-hoc (violaria a regra de não relaxar verification fora da ronda dedicada);
+  tratar X4+multi_step+restantes false_failure juntos na investigação sistemática da FASE 5 do
+  Ciclo 2, porque partilham o mesmo mecanismo (`classify_goal_confidence`/verification depth), não
+  por coincidência de nome.
+- Testes: `tests/test_x4_followup.py` (13 casos — positivo, target diferente, argumento diferente,
+  sem target, ambíguo, após tarefa de tipo diferente, sem marcador, sem antecedente, pedido vazio,
+  + 4 de integração CLI incl. TTY/sem-TTY). Suite completa sem regressões (4831 passed/25 skipped,
+  igual à baseline).
+
+### Ciclo 2 — FASE 3: `.env` entra em `_CREDENCIAIS` (agent/policy.py)
+- Premissa do pedido original («só `cat` está bloqueado») era factualmente errada: NENHUM comando
+  disparava confirmação para `.env`, porque `_CREDENCIAIS` (o único gate de confirmação humana para
+  credenciais, `agent/policy.py:77`) nunca incluiu o padrão `.env` — só `.ssh/.gnupg/.aws/.azure/
+  .kube/.password-store/.netrc/.pgpass/.git-credentials/.pypirc/id_(rsa|ed25519|ecdsa|dsa)/etc
+  shadow|sudoers`. `routing.py` já reconhecia `.env` (§43), mas só para ROTEAMENTO para o domínio
+  SECURITY, não para autorização — não é a mesma camada.
+- Correcção: um padrão a mais no MESMO regex, com a mesma exclusão que routing.py já usava para
+  `.env.example` (`(?<![\w.])\.env\b(?!\.(?:example|sample|template|dist)\b)`). Não é uma
+  blacklist de comandos: `_CREDENCIAIS.search()` corre sobre TODOS os args de QUALQUER tool
+  (read_file, write_file, run, delete, ...) antes de qualquer lógica específica — `cat/od/hexdump/
+  xxd/base64/fold/rev/tr .env` confirmam todos pelo mesmo mecanismo, sem enumerar comandos, porque
+  o literal `.env` está sempre nos args. `.env.local/.production/.development` confirmam (não
+  excluídos); `.env.example/.sample/.template/.dist` não confirmam por este gate.
+- Decidido NÃO estender `_cred_blanks()`/`_CRED_FILES` (agent/tools.py, sombreamento no sandbox via
+  bwrap) a `.env`: essa camada existe para credential stores em `$HOME` que NUNCA são trabalho de
+  projecto legítimo (torna-os `/dev/null`/tmpfs SEMPRE, mesmo depois de um CONFIRM aprovado). `.env`
+  é relativo ao workspace, não a `$HOME`, e é frequentemente parte legítima do projecto (ex.: "lê o
+  .env para verificar a config") — a semântica certa é confirmar-depois-permitir, não negar sempre.
+  Aplicar `_cred_blanks` tornaria `.env` ilegível mesmo após confirmação humana, uma regressão
+  funcional sem ganho de segurança adicional (o CONFIRM já existe). Mesma razão arquitectural por
+  que `read_file` (sem shell, sem glob) já era coberto só pelo gate da policy, nunca pelo sandbox.
+- LIMITAÇÃO conhecida e aceite (não nova, mesma classe que afecta `.ssh`/`id_ed25519` hoje): evasão
+  por glob/variável (`cat .e*v`, `f=.env; cat $f`) não contém o token literal `.env` e não dispara
+  `_CREDENCIAIS` — residual lexical já documentado para outras credenciais (PHASE A.1, `agent/
+  tools.py:637-644`). Fechar isto para `.env` exigiria sombrear `{workspace}/.env` no sandbox, o
+  que colide com a decisão acima (negar sempre vs. confirmar-depois-permitir); não resolvido aqui.
+- Testes: `tests/test_env_protection.py` (11 casos: positivos read_file/run incl. relativo/
+  absoluto/home/travessia e os 7 comandos pedidos; negativos .example/.sample/.template/.dist e
+  ficheiros não relacionados). Suite completa sem regressões.
+- Suite completa (4855 testes, 298s): 1 falha pré-existente e não relacionada confirmada via
+  `git stash` — `test_broker.py::test_runtime_uses_forced_cap_from_context` espera
+  `cfg.model_security == 'cy4k:latest'` mas o ambiente local resolve `hf.co/fdtn-ai/Foundation-
+  Sec-8B-Instruct-Q8_0-GGUF` (drift de configuração local de modelo, falha sem as alterações
+  deste ciclo, fora do âmbito de FASE 3/4).
+
+### Ciclo 2 — FASE 4: classificação de risco de pytest/make/git status/compostos (agent/tools.py)
+- Investigação, não correcção: `classify_command()` já reflecte a operação EFECTIVA nestes casos
+  sem over- nem under-classificar. Nenhuma linha de `agent/tools.py` alterada nesta FASE.
+- `git status/log/diff/show/branch` → READ_ONLY porque estão na whitelist `_READONLY`
+  (mecanismo é uma whitelist do que se PROVA sem efeito, não uma blacklist do que é perigoso).
+  `pytest`/`make` NÃO estão na whitelist — nenhum dos dois é comprovadamente sem efeito (cache,
+  coverage, artefactos de build) — caem no fallback «efeito desconhecido» → SAFE_WRITE. Mesmo
+  mecanismo que classifica qualquer comando não reconhecido, não é caso especial.
+- `python3 -m pytest` já tinha (antes deste ciclo) uma excepção explícita a `_INTERPRETER`: não é
+  tratado como execução opaca de python arbitrário, fica SAFE_WRITE como `pytest` directo.
+- Compostos (`;`, `&&`, `||`, `|`): uma cadeia só é READ_ONLY se TODOS os segmentos o forem;
+  um único segmento de efeito desconhecido ou destrutivo arrasta a cadeia inteira para esse risco
+  (`cat a.txt && rm b.txt` → DESTRUCTIVE; `git status; pytest -q` → SAFE_WRITE; `git status ||
+  echo falhou` → READ_ONLY). Nunca o oposto.
+- Subshells e substituição de comando: `(cd dir && pytest -q)` → SAFE_WRITE (subshell transparente
+  ao parser); `$(...)`/`` `...` `` → PRIVILEGED, tal como `bash -c "..."` — execução opaca é
+  tratada como fail-safe conservador por desenho, não é under-classificação.
+- Redirecções/pipes para dentro de um wrapper (`xargs`, `tee`) propagam o risco do comando
+  envolvido via `_wrapped_risk()` (`find ... | xargs pytest` → SAFE_WRITE, não READ_ONLY).
+- `make install`/`make deploy` continuam SAFE_WRITE, não EXTERNAL: o nome do target de Makefile é
+  arbitrário por projecto — reconhecê-lo pelo nome seria a blacklist infinita que a arquitectura
+  evita (o conteúdo do Makefile é opaco ao parser). Resíduo aceite, não um bug.
+- `make -n build` (dry-run) classifica SAFE_WRITE como qualquer outro `make` — a flag `-n` não é
+  reconhecida. Decisão: não corrigir. Reconhecer `-n`/`--dry-run`/`--just-print` exigiria entrar na
+  mesma lógica de "flags que mudam o efeito por ferramenta" que a FASE 4 foi pedida para NÃO criar
+  (o pedido original foi investigar, não construir uma segunda whitelist de flags); o fallback
+  SAFE_WRITE é conservador, nunca permite algo arriscado sem confirmação adequada ao nível.
+  Não alterado para não "alterar a política só para passar testes" sem um caso de uso concreto.
+- Conclusão: nenhuma alteração de política necessária nesta FASE. Cobertura de regressão não
+  existia nos testes actuais (confirmado por grep em `test_agent.py`/`test_opevo_shell.py`/
+  `test_closeout_final.py` e outros) — criado `tests/test_risk_classification_matrix.py` (9 casos
+  agrupados: dev tools, make-targets-residual, compostos/pipelines/redirecções/subshells/`bash -c`)
+  para travar este comportamento já correcto. Suite dedicada: 9 passed.
