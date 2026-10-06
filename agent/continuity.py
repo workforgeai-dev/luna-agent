@@ -94,6 +94,80 @@ def _hints(text: str) -> tuple[str, ...]:
     return tuple(seen)
 
 
+# X4 — marcador de follow-up que pretende herdar a OPERAÇÃO de uma Task
+# anterior, substituindo apenas alvo/argumentos ("faz o mesmo para b.txt com
+# o texto dois"). Distinto do X3: aqui o antecedente típico já está COMPLETED
+# (não há "trabalho a retomar"), por isso não filtra por `not status.terminal`.
+_FOLLOWUP_MARKER = re.compile(
+    r"\b(?:fa[çz]\w*|fiz\w*|fez)\s+(?:o\s+mesm[oa]|a\s+mesma|igual)\b"
+    r"|\bo\s+mesm[oa]\s+(?:para|com|em)\b"
+    r"|\bda\s+mesma\s+(?:forma|maneira)\b"
+    r"|\bigual\s+(?:mas\s+)?para\b",
+    re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class FollowupResolution:
+    """Resultado da resolução de um follow-up de operação. Com `status`
+    "resolved", `request` é o pedido já combinado (pronto a entrar no
+    planeador). Com "ambiguous", `question`/`candidates` descrevem as Tasks
+    plausíveis para uma pergunta de desambiguação (ver `select_answer`)."""
+    status: str                      # "resolved" | "ambiguous"
+    request: str = ""
+    question: str = ""
+    candidates: tuple[Task, ...] = field(default_factory=tuple)
+
+
+def compose_followup(prior_request: str, current_request: str) -> str:
+    """Combina o pedido anterior (operação/intenção a herdar) com o pedido
+    actual (alvo/argumentos que substituem os do anterior), deixando ao
+    próprio planeador — que já resolve toda a intenção em texto livre — a
+    substituição concreta, tal como X1 já incorpora a resposta de
+    clarificação no pedido (`cli._maybe_clarify`)."""
+    return (f"[pedido anterior — herda a operação e a intenção, mas o "
+            f"alvo/argumentos deste pedido substituem os do anterior]\n"
+            f"{prior_request}\n\n[pedido actual]\n{current_request}")
+
+
+def operation_followup(request: str, tasks: list[Task]) -> Optional[FollowupResolution]:
+    """X4 — Herança de Operação em Follow-up. Detecta pedidos do tipo "faz o
+    mesmo para b.txt com o texto dois", que pretendem herdar a operação e a
+    intenção de uma Task anterior (independentemente do seu estado — ao
+    contrário do X3, aqui o antecedente típico já está COMPLETED), deixando o
+    alvo/argumentos do pedido actual substituir os do anterior. Não
+    interpreta a operação simbolicamente (sem DSL/parser de operação): compõe
+    texto e delega a substituição no mesmo LLM que já interpreta o resto.
+
+    Sem marcador de follow-up: None, fluxo normal (nunca herda indevidamente
+    uma operação anterior). Marcador presente mas sem nenhuma Task anterior:
+    None também — "não inventar" quando não há antecedente. Pistas de
+    projeto (reaproveitando `_hints`/`_matches_hints` do X3) que apontem para
+    mais do que uma Task plausível: ambíguo, pede clarificação em vez de
+    escolher em silêncio."""
+    text = request.strip()
+    if not text or not _FOLLOWUP_MARKER.search(text):
+        return None
+    if not tasks:
+        return None
+    ordered = sorted(tasks, key=last_activity, reverse=True)
+    hints = _hints(text)
+    narrowed = [t for t in ordered if _matches_hints(t, hints)] if hints else []
+    if len(narrowed) > 1:
+        return FollowupResolution(status="ambiguous",
+                                  question=_ambiguous_question(narrowed),
+                                  candidates=tuple(narrowed[:6]))
+    prior = narrowed[0] if narrowed else ordered[0]
+    return FollowupResolution(status="resolved",
+                              request=compose_followup(prior.request, text))
+
+
+def _ambiguous_question(cands: list[Task]) -> str:
+    opts = "; ".join(f"{i}. {t.project} · {(t.title or t.request)[:60]}"
+                     for i, t in enumerate(cands[:6], 1))
+    return (f'"o mesmo" pode referir-se a mais do que um trabalho recente: '
+            f'{opts}. A qual te referes?')
+
+
 def last_activity(task: Task) -> float:
     """Instante semântico da última actividade da Task. `updated_at` é escrito
     a cada transição de estado (pause/cancel/runtime); só quando nunca foi

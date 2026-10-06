@@ -630,6 +630,32 @@ def _maybe_resume_by_reference(request, tm, confirm, progress, args, config):
                       label=_task_label(chosen))
 
 
+def _maybe_followup_operation(request, tm):
+    """X4 — ver `continuity.operation_followup`. Combina o pedido com o
+    anterior quando inequívoco; pergunta (só TTY) quando há mais do que uma
+    Task plausível; devolve None (pedido original segue inalterado) quando
+    não há marcador, não há antecedente, ou a ambiguidade não é resolvida."""
+    from . import continuity
+    res = continuity.operation_followup(request, tm.list())
+    if res is None:
+        return None
+    if res.status == "resolved":
+        return res.request
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None               # ambíguo sem TTY: não escolhe em silêncio
+    print()
+    print(res.question)
+    try:
+        answer = input("> qual trabalho? (número ou nome) ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+    chosen = continuity.select_answer(answer, list(res.candidates))
+    if chosen is None:
+        return None
+    return continuity.compose_followup(chosen.request, request)
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # `ai agent ...` == `ai --agent ...` (compatibilidade com a superfície antiga)
@@ -822,6 +848,16 @@ def main(argv=None) -> int:
         rc = _maybe_resume_by_reference(request, tm, confirm, progress, args, config)
         if rc is not None:
             return rc
+
+    # -- X4: herança de operação em follow-up ("faz o mesmo para b.txt com o
+    # texto dois") ANTES de chat/X1/routing, para que a operação herdada do
+    # pedido anterior chegue ao planeador como parte do pedido actual. Sem
+    # marcador, sem antecedente, ou ambíguo sem TTY: pedido original inalterado
+    # (nunca inventa, nunca herda em silêncio).
+    if not args.resume and args.cap is None:
+        followed = _maybe_followup_operation(request, tm)
+        if followed is not None:
+            request = followed
 
     # -- chat one-shot (default): perguntas puras respondem-se directamente,
     # sem loop de tools nem gasto de ferramentas (friction minimization).
