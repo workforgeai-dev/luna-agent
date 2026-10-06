@@ -91,6 +91,10 @@ class FakeMemoryStore:
     def count_expired(self, project_id):
         return 0
 
+    def inspect(self, mem_id, *, project_id):
+        pl = self._items.get(mem_id)
+        return pl if pl and pl["project_id"] == project_id else None
+
 
 def _confirm_yes(step, decision):
     return True

@@ -2536,23 +2536,61 @@ def _is_verifiable_question(request: str) -> bool:
     return r.endswith("?") or bool(_QUESTION_WORD.match(r))
 
 
+# X1 (opevo 2026-10-06): GENERAL sem sinal era sempre AMBIGUOUS, e «Apaga
+# notas.txt.», «Escreve um poema…» ou «guarda isto na memória: X» recebiam a
+# pergunta genérica de clarificação e subiam a MODERATE/PLAN. Ambíguo é o que
+# o texto não diz: o deíctico sem referente («prepara isto», «trata disto») ou
+# nenhuma frase com verbo de acção («mercado IA», «faz o que achares melhor»).
+_DEICTICO = re.compile(
+    r"\b(?:isto|isso|aquilo|disto|disso|daquilo|nisto|nisso|naquilo)\b"
+    r"|\b(?:this|that|it)(?=\s*(?:$|[.!?;,]|\s(?:for|to|in|on|at|with|by|from)\b))", re.I)
+# referente no próprio pedido: dados depois de «:», outra frase, citação,
+# caminho ou nome de ficheiro
+_REFERENTE = re.compile(r":\s*\S|[.!?;]\s+\S|[«\"`]|[~/\\]|[^\s.]\.[A-Za-z]")
+_POR_FAVOR = re.compile(r"^\s*(?:por\s+favor|please)\s*,?\s*", re.I)
+
+
+def _deictico_sem_referente(request: str) -> str:
+    m = _DEICTICO.search(request or "")
+    return m.group(0) if m and not _REFERENTE.search(request.strip()) else ""
+
+
 def classify_goal_confidence(route, request: str) -> str:
     """M10/X1: confiança no objetivo só a partir do sinal de routing e do texto.
     Determinística, sem LLM. Fonte única, partilhada por establish_goal e pelo
     intake de clarificação (X1) — os dois têm de classificar do mesmo modo."""
+    from .memory_governance import interpret_memory_directive
+    from .routing import _ACTION, _EN_IMPERATIVOS, _POLITE_ACTION, _is_imperative
+    from .verification import _EFEITO, _EFEITO_COM_OBJECTO
     if route.forced or route.matched:
         return "KNOWN"          # sinal textual ou domínio forçado explícito
     if route.intent and route.intent != "GENERAL":
         return "INFERRED"       # capability implícita, sem sinal literal
-    if (request or "").strip():
-        return "AMBIGUOUS"      # GENERAL sem nenhum sinal: pedido em aberto
-    return "UNKNOWN"
+    if not (request or "").strip():
+        return "UNKNOWN"
+    if _deictico_sem_referente(request):
+        return "AMBIGUOUS"
+    if interpret_memory_directive(request) == "EXPLICIT_STORE":
+        return "INFERRED"       # «O meu editor é o Helix. Lembra-te disto.»
+    # _is_imperative é morfológico (qualquer palavra em -a/-e/-i): «Festa hoje.»
+    # ou «Chuva forte no Porto.» passavam por ordem; aqui o verbo tem de ser
+    # um verbo de acção conhecido (verifier 2026-10-06)
+    for f in re.split(r"[.!?;:\n]\s+", request.strip()):
+        f = _POR_FAVOR.sub("", f)
+        if _is_imperative(f) and (_ACTION.match(f) or _EFEITO.match(f) or _EFEITO_COM_OBJECTO.match(f)
+                                  or _POLITE_ACTION.match(f)
+                                  or f.split()[0].lower() in _EN_IMPERATIVOS):
+            return "INFERRED"   # GENERAL com verbo de acção e objecto no texto
+    return "AMBIGUOUS"          # GENERAL sem nenhum sinal: pedido em aberto
 
 
 def _ambiguity_open_question(goal_confidence: str, request: str) -> str:
     """A open_question de um pedido AMBÍGUO/UNKNOWN (M10 Fase 9). Vazia quando
     não se aplica. Fonte única partilhada por establish_goal e intake_signals."""
     if goal_confidence in ("AMBIGUOUS", "UNKNOWN") and (request or "").strip():
+        deictico = _deictico_sem_referente(request) if goal_confidence == "AMBIGUOUS" else ""
+        if deictico:
+            return f"pedido ambíguo — «{deictico}» sem referente no pedido"
         return ("pedido " + ("ambíguo" if goal_confidence == "AMBIGUOUS" else "vazio") +
                 " — sem sinal de domínio claro; a interpretar com a informação disponível")
     return ""

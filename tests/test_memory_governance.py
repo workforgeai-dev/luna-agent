@@ -84,6 +84,10 @@ class FakeMemoryStore:
     def count_expired(self, project_id):
         return sum(1 for pl in self.list(project_id, status=ACTIVE, limit=1000) if is_expired(pl))
 
+    def inspect(self, mem_id, *, project_id):
+        pl = self._items.get(mem_id)
+        return pl if pl and pl["project_id"] == project_id else None
+
 
 def make_task(request="qual é a versão estável do runtime?", project="proj-a") -> Task:
     t = Task(request=request, working_directory="/tmp")

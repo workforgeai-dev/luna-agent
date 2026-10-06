@@ -2197,6 +2197,19 @@ def gate_completion(task) -> Optional[dict]:
     `None`. UNPROVABLE vem de um requisito por cobrir, que bloqueia; UNPROVEN
     ou não tem resultado, e bloqueia aqui, ou tem um resultado não-VERIFIED,
     e então a agregação existe e já não é COMPLETE."""
+    # Directiva pura de memória (runtime._memoriza): o texto a guardar é dado,
+    # não obrigação. Os critérios derivados dele («entregável config.json
+    # existe», «estado real observado», DATA) deixavam INCOMPLETE uma gravação
+    # relida; a única prova que se aplica é o registo da releitura. A pureza
+    # vem marcada pelo runtime (`pura`): a autoridade não importa
+    # memory_governance (L1/L2).
+    directiva = (task.context or {}).get("memory_directive") if isinstance(
+        getattr(task, "context", None), dict) else None
+    if isinstance(directiva, dict) and directiva.get("pura") and not task.steps and not task.plan:
+        if directiva.get("ok"):
+            return {"completion_state": "COMPLETE", "verified": 1, "total": 1,
+                    "reason": "memória gravada e confirmada por releitura"}
+        return _bloqueio("UNCERTAIN", [str(directiva.get("reason") or "memória por confirmar")])
     gaps = completion_gaps(task)
     por_cobrir = uncovered_requirements(task)
     conflito = _conflito_por_resolver(task)

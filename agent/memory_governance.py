@@ -79,9 +79,35 @@ _PROJECT_ONLY_PHRASES = ("só para este projeto", "so para este projeto", "apena
                          "só neste projeto", "so neste projeto")
 _TEMPORARY_PHRASES = ("isto é temporário", "isto e temporario", "só para esta tarefa",
                       "so para esta tarefa", "não precisa de ficar guardado", "nao precisa de ficar guardado")
-_EXPLICIT_STORE_PHRASES = ("guarda isto", "lembra-te disto", "memoriza isto", "grava isto na memória")
+# «Lembra-te que X» / «Guarda na memória que X»: com «que» o resto é uma
+# proposição, não um objecto a ler («guarda na memória o conteúdo de a.txt»)
+_EXPLICIT_STORE_PHRASES = ("guarda isto", "lembra-te disto", "memoriza isto", "grava isto na memória",
+                           "lembra-te disso", "lembra-te que", "memoriza que",
+                           "guarda na memória que", "grava na memória que")
+# «guarda isto na memória: X» gravava «na memória: X» (opevo 2026-10-06)
 _DIRECTIVA_EXPLICITA = re.compile(
-    "(?:" + "|".join(map(re.escape, _EXPLICIT_STORE_PHRASES)) + r")\s*[:;,.-]?\s*", re.I)
+    "(?:" + "|".join(map(re.escape, _EXPLICIT_STORE_PHRASES)) + r")"
+    r"(?:\s+n[ao]\s+(?:tua\s+|minha\s+)?mem[óo]ria)?\s*[:;,.-]?\s*", re.I)
+# Directiva PURA: só guardar, nada para executar. Um segundo verbo de acção
+# ou um destino que não é a memória («guarda isto em fuso.txt») tira-a daqui
+# e o pedido segue para o agente («Guarda isto: X. Escreve-o em fuso.txt.»).
+_POR_FAVOR = re.compile(r"^\s*(?:por\s+favor\s*,?\s*)", re.I)
+_DESTINO = re.compile(r"(?:(?:tamb[ée]m|s[óo]|ainda)\s+)?(?:em|no|na|nos|nas|num|numa|para|dentro)\b", re.I)
+# «X em notas.txt»: destino ficheiro no fim da declaração
+_DESTINO_FICHEIRO = re.compile(r"\s(?:em|no|na|para)\s+(?:[oa]\s+)?[\w./-]*\w\.[A-Za-z]\w{0,7}$", re.I)
+_OUTRA_ACCAO = re.compile(
+    r"(?:^|[.;!?:]\s*|\be\s+|,\s*)(?:(?:depois|a\s+seguir|em\s+seguida|tamb[ée]m|logo|ainda)\s*,?\s+)?"
+    r"(?:cria|escreve|corre|executa|apaga|remove|elimina|instala|abre|envia|commita|adiciona"
+    r"|acrescenta|insere|faz|gera|mostra|pesquisa|procura|lista|actualiza|atualiza|edita|altera"
+    r"|muda|copia|move|descarrega|configura|diz|explica|responde|resume|verifica|confirma|testa"
+    r"|calcula|traduz|p[õo]e|quero\s+que|preciso\s+que|podes|consegues)\b", re.I)
+# segunda frase («X. Commita.», «X; a seguir corre os testes»): a lista de verbos
+# nunca é completa; mais do que uma frase não é directiva pura. Abreviaturas
+# («Dr. Silva») caem do lado seguro: seguem para o agente, como na base.
+_OUTRA_FRASE = re.compile(r"[.;!?]\s+\S")
+# «guarda isto: X\nrm -rf docs», «X && commita»: a segunda ordem perdia-se e a
+# task fechava COMPLETED só com a gravação (sec-review 2026-10-06)
+_OUTRA_LINHA = re.compile(r"\n\s*\S|&&|\|\|")
 
 
 def interpret_memory_directive(text: str) -> Optional[str]:
@@ -101,6 +127,27 @@ def interpret_memory_directive(text: str) -> Optional[str]:
     if any(p in t for p in _TEMPORARY_PHRASES):
         return "TEMPORARY"
     return None
+
+
+def pure_store_declaration(text: str) -> str:
+    """A declaração a guardar quando o pedido é SÓ uma directiva EXPLICIT_STORE
+    («guarda isto na memória: X», «X. Lembra-te disto.»); "" caso contrário.
+    Pedido puro não precisa de planeador nem de tools: escrever .env ou
+    config.json no cwd não é guardar na memória (opevo 2026-10-06)."""
+    t = _POR_FAVOR.sub("", text or "").strip()
+    if interpret_memory_directive(t) != "EXPLICIT_STORE":
+        return ""
+    inicio = _DIRECTIVA_EXPLICITA.match(t)
+    fim = t.rstrip(" \t\n.!")
+    no_fim = [m for m in _DIRECTIVA_EXPLICITA.finditer(fim)
+              if m.end() == len(fim) and fim[:m.start()].rstrip()[-1:] in tuple(".;!?,:")]
+    if inicio and _DESTINO.match(t, inicio.end()) or not (inicio or no_fim):
+        return ""
+    declaracao = _DIRECTIVA_EXPLICITA.sub("", t).strip(" \t\n:;,.-")
+    if (not declaracao or _OUTRA_ACCAO.search(declaracao) or _OUTRA_FRASE.search(declaracao)
+            or _OUTRA_LINHA.search(declaracao) or _DESTINO_FICHEIRO.search(declaracao)):
+        return ""
+    return declaracao
 
 
 @dataclass
@@ -417,10 +464,11 @@ def consider_task_outcome(task, store: Optional[MemoryStore]) -> list[dict]:
     if store is None or not isinstance(getattr(task, "context", None), dict):
         return []
     from .contracts import TaskState
-    if task.status not in (TaskState.COMPLETED, TaskState.FAILED):
+    if task.status not in (TaskState.COMPLETED, TaskState.FAILED, TaskState.INCOMPLETE):
         return []
     directive = interpret_memory_directive(task.request)
-    if directive == "DO_NOT_STORE":
+    if directive == "DO_NOT_STORE" or "memory_directive" in task.context:
+        # directiva pura: o runtime já a gravou e releu (_memoriza)
         return []
     promoted = []
 
@@ -428,6 +476,12 @@ def consider_task_outcome(task, store: Optional[MemoryStore]) -> list[dict]:
         for candidate in _promotable_candidates_on_success(task, directive=directive):
             decision = evaluate_candidate(candidate, store, directive=directive)
             item = promote(decision, store)
+            if item is not None:
+                promoted.append(item.payload())
+        from .epistemic import find_claim
+        if directive == "EXPLICIT_STORE" and find_claim(task, subject=task.request) is None:
+            registo, item = store_explicit(task, store)
+            task.context["memory_directive"] = registo
             if item is not None:
                 promoted.append(item.payload())
         lesson = _lesson_candidate_if_repaired(task)
@@ -438,12 +492,10 @@ def consider_task_outcome(task, store: Optional[MemoryStore]) -> list[dict]:
                 promoted.append(item.payload())
     elif task.status == TaskState.FAILED:
         if directive == "EXPLICIT_STORE":
-            explicit = _explicit_store_candidate(task)
-            if explicit is not None:
-                decision = evaluate_candidate(explicit, store, directive=directive)
-                item = promote(decision, store)
-                if item is not None:
-                    promoted.append(item.payload())
+            registo, item = store_explicit(task, store)
+            task.context["memory_directive"] = registo
+            if item is not None:
+                promoted.append(item.payload())
         if _failure_worth_remembering(task):
             summary = "; ".join(task.errors[-2:]) if task.errors else "validação FAIL sem recuperação"
             candidate = candidate_from_task_failure(task, summary=summary)
@@ -452,6 +504,15 @@ def consider_task_outcome(task, store: Optional[MemoryStore]) -> list[dict]:
                 item = promote(decision, store)
                 if item is not None:
                     promoted.append(item.payload())
+    elif directive == "EXPLICIT_STORE":
+        # INCOMPLETE: a declaração é do utilizador e não depende do resto da
+        # task (Fase 23). Ficava por gravar, com o modelo a dizer «guardado»
+        # (opevo 2026-10-06: «cria fuso.txt … e guarda isto», conteúdo
+        # derivado por verificar → INCOMPLETE → memória vazia)
+        registo, item = store_explicit(task, store)
+        task.context["memory_directive"] = registo
+        if item is not None:
+            promoted.append(item.payload())
 
     return promoted
 
@@ -473,7 +534,36 @@ def _explicit_store_candidate(task) -> Optional[MemoryCandidate]:
     o facto («o prazo é 45 dias» virava «prazo.txt criado com '45 dias'») e
     rotulava texto do modelo como dito pelo utilizador (closeout f-mem-cross)."""
     project_id = getattr(task, "project", "") or ""
-    declaracao = _DIRECTIVA_EXPLICITA.sub("", task.request or "").strip(" \t\n:;,.-")
+    t = _POR_FAVOR.sub("", task.request or "").strip()
+    inicio = _DIRECTIVA_EXPLICITA.match(t)
+    meio = _DIRECTIVA_EXPLICITA.search(t)
+    if not inicio and meio and re.search(r"(?:que|:)\s*$", meio.group(0), re.I):
+        # «Commita e lembra-te que o prazo é 45 dias»: a declaração é o que
+        # vem depois; guardava-se «Commita e o prazo é 45 dias» como dito pelo
+        # utilizador. «X e guarda isto.» continua a guardar X
+        inicio = meio
+    if inicio:
+        # «guarda isto[ também em notas.txt]: X. Commita.»: o «isto» é X, até à
+        # primeira outra frase ou acção; o resto é trabalho para o agente e não
+        # entra na memória como facto dito pelo utilizador (verifier 2026-10-06)
+        # «Guarda isto: A. Guarda isto: B.»: a frase que abre com outra directiva
+        # também é declaração
+        partes, resto = [], t[inicio.end():]
+        while True:
+            if _DESTINO.match(resto) and ":" in resto:
+                resto = resto.split(":", 1)[1]
+            cortes = [m.start() for m in (_OUTRA_FRASE.search(resto), _OUTRA_ACCAO.search(resto)) if m]
+            fim = min(cortes, default=len(resto))
+            partes.append(resto[:fim].strip(" \t\n:;,.-"))
+            seguinte = _DIRECTIVA_EXPLICITA.search(resto, fim)
+            if not seguinte or resto[fim:seguinte.start()].strip(" \t\n.;!?,:"):
+                break
+            resto = resto[seguinte.end():]
+        declaracao = ". ".join(p for p in partes if p)
+    else:
+        declaracao = _DIRECTIVA_EXPLICITA.sub("", t).strip(" \t\n:;,.-")
+    # «cria fuso.txt … e guarda isto» deixava «… e» pendurado na memória
+    declaracao = re.sub(r"[\s,;]+(?:e|and)$", "", declaracao, flags=re.I)
     if not project_id or not declaracao:
         return None
     return MemoryCandidate(
@@ -482,16 +572,45 @@ def _explicit_store_candidate(task) -> Optional[MemoryCandidate]:
         rationale="utilizador pediu explicitamente para guardar (Fase 23)")
 
 
+def store_explicit(task, store: MemoryStore) -> tuple[dict, Optional[MemoryItem]]:
+    """Fase 23 com desfecho: grava a declaração de um pedido EXPLICIT_STORE pelo
+    pipeline governado e RELÊ o item. O registo vai para
+    task.context["memory_directive"] e é o que impede o runtime de concluir
+    «guardado» sem prova: um REJECT por segredo devolvia [] como o caso normal
+    e a task saía COMPLETED (opevo 2026-10-06). Erros da store sobem."""
+    candidate = _explicit_store_candidate(task)
+    if candidate is None:
+        return {"ok": False, "action": "NONE", "id": "", "content": "",
+                "reason": "o pedido não diz o que guardar"}, None
+    decision = evaluate_candidate(candidate, store, directive="EXPLICIT_STORE")
+    registo = {"ok": False, "action": decision.action, "id": decision.existing_id,
+               "content": candidate.content, "reason": decision.reason}
+    if decision.action == "SKIP":
+        # com EXPLICIT_STORE só o dedup dá SKIP: a cópia activa acabou de ser lida
+        registo["ok"] = bool(decision.existing_id)
+        return registo, None
+    if decision.action == "REJECT":
+        # o registo é persistido no task.context: uma declaração recusada
+        # (segredo) não vai para lá (sec-review 2026-10-06, caminho composto)
+        registo["content"] = ""
+        return registo, None
+    item = promote(decision, store)
+    if item is None:
+        registo["reason"] = "a store recusou a escrita"
+        return registo, None
+    registo["id"] = item.id
+    registo["ok"] = store.inspect(item.id, project_id=candidate.project_id) is not None
+    if not registo["ok"]:
+        registo["reason"] = "escrita sem confirmação na releitura"
+    return registo, item
+
+
 def _promotable_candidates_on_success(task, *, directive: Optional[str] = None) -> list[MemoryCandidate]:
     from .epistemic import find_claim, state as epi_state
     out = []
     answer = find_claim(task, subject=task.request)
     if answer is not None:
         c = candidate_from_claim(task, answer["id"])
-        if c is not None:
-            out.append(c)
-    elif directive == "EXPLICIT_STORE":
-        c = _explicit_store_candidate(task)
         if c is not None:
             out.append(c)
     for claim in epi_state(task)["claims"].values():

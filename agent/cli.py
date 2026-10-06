@@ -318,6 +318,11 @@ def _headline(task: Task) -> str:
             if proof_note(v, val.get("checks", [])) == " (conteúdo verificado)":
                 return "Concluído e verificado."
             return "Concluído; só a existência foi verificada, não o conteúdo."
+        # directiva pura de memória: sem passos nem validate(); a prova é a
+        # releitura que o runtime registou (runtime._memoriza)
+        md = task.context.get("memory_directive") if isinstance(task.context, dict) else None
+        if not v and not task.steps and md and md.get("ok"):
+            return "Guardado na memória e confirmado por releitura."
         return {"EXECUTED": "Executado, mas não totalmente verificado.",
                 "PARTIAL": "Executado, sem verificações aplicáveis.",
                 "FAIL": "Concluído, mas a validação falhou.",
@@ -820,8 +825,11 @@ def main(argv=None) -> int:
 
     # -- chat one-shot (default): perguntas puras respondem-se directamente,
     # sem loop de tools nem gasto de ferramentas (friction minimization).
+    # «X. Lembra-te disto.» lia-se como conversa e `_chat` não grava: o modelo
+    # respondia «vou lembrar-me» e a memória ficava vazia (opevo 2026-10-06)
     if not args.agent and not args.resume and args.cap is None:
-        if wants_chat(request):
+        from .memory_governance import interpret_memory_directive
+        if wants_chat(request) and interpret_memory_directive(request) != "EXPLICIT_STORE":
             return _chat(request, config, project=args.project,
                          working_directory=Path(args.cwd).expanduser().resolve() if args.cwd else None)
 

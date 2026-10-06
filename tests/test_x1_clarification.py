@@ -68,6 +68,32 @@ class IntakeSignalsDeterministic(unittest.TestCase):
         self.assertEqual(conf, "AMBIGUOUS")
         self.assertTrue(questions)
 
+    def test_general_claro_nao_e_ambiguo(self):
+        # opevo 2026-10-06: GENERAL era sempre AMBIGUOUS e estes pediam
+        # clarificação genérica em TTY e subiam a MODERATE/PLAN
+        for req in ("Apaga notas.txt.", "Cria a pasta docs.", "Escreve um poema curto sobre o mar.",
+                    "Por favor, apaga notas.txt.",
+                    "guarda isto na memória: o meu fuso horário é Europe/Lisbon",
+                    "O meu editor é o Helix. Lembra-te disto.", "Resume isto: o gato subiu ao telhado."):
+            with self.subTest(req=req):
+                conf, questions = intake_signals(req, route(req))
+                self.assertEqual(conf, "INFERRED")
+                self.assertEqual(questions, [])
+
+    def test_deictico_sem_referente_e_nomeado(self):
+        for req, deictico in (("prepara isto para entregar ao cliente", "isto"), ("trata disto", "disto"),
+                              ("Lembra-te disto.", "disto"), ("Prepare this for the client.", "this")):
+            with self.subTest(req=req):
+                conf, questions = intake_signals(req, route(req))
+                self.assertEqual(conf, "AMBIGUOUS")
+                self.assertIn(f"«{deictico}» sem referente", questions[0])
+        # sem verbo de acção continua em aberto; um substantivo em -a/-e/-i à
+        # cabeça («Festa», «Chuva») não é ordem (verifier 2026-10-06)
+        for req in ("mercado IA", "Faz o que achares melhor.", "Festa hoje.", "Chuva forte no Porto.",
+                    "Pizza para o jantar.", "Greve geral na sexta."):
+            with self.subTest(req=req):
+                self.assertEqual(intake_signals(req, route(req))[0], "AMBIGUOUS")
+
     def test_pedido_forcado_e_known_sem_open_questions(self):
         conf, questions = intake_signals("qualquer coisa", _r("SECURITY", forced=True))
         self.assertEqual(conf, "KNOWN")

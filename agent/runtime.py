@@ -194,6 +194,7 @@ class AgentRuntime:
         # volta a esgotar se o consumo cumulativo o justificar
         task.context.pop("_budget_exhausted", None)
         manager = None
+        memoria = False   # directiva pura de memória (_memoriza); lida no finally
         try:
             # modelo por capability (broker): fio no slot `model` da task p/
             # observabilidade. A decisão vive em self._exec_route (estado do
@@ -464,10 +465,16 @@ class AgentRuntime:
             # reusa este MESMO runtime (llm/registry/policy/tools) por papel —
             # o caminho single-agent abaixo (else) fica byte-a-byte inalterado,
             # sem risco de regressão para quem nunca activa team_mode.
+            from .memory_governance import pure_store_declaration
+            memoria = not task.steps and not task.plan and bool(pure_store_declaration(task.request))
             try:
                 if task.context.get("_budget_exhausted"):
                     raise LLMError("budget esgotado", kind="budget_exhausted")   # L4.5: no resume
-                if task.context.get("team_mode"):
+                if memoria:
+                    # opevo 2026-10-06: directiva pura de memória não vai ao
+                    # planeador (escrevia .env/config.json no cwd e concluía)
+                    self._memoriza(task, log)
+                elif task.context.get("team_mode"):
                     from .team import TeamCoordinator
                     TeamCoordinator(self, log).run(task, log)
                 else:
@@ -514,9 +521,13 @@ class AgentRuntime:
             # refutação do entregável.
             budget_stop = (task.context.pop("_budget_exhausted", None)
                            if isinstance(task.context, dict) else None)
+            # directiva pura de memória: sem passos a validar nem a reparar.
+            # Conclui ou não pelo mesmo contrato abaixo (autoridade única,
+            # PHASE A.5), que lê o registo da releitura (gate_completion)
             if task.status not in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION,
                                    TaskState.CANCELLED, TaskState.FAILED):
-                self._validate(task, log)
+                if not memoria:
+                    self._validate(task, log)
                 # B1: numa desistência do planeador não há ronda de reparação —
                 # o planeador acabou de falhar o contrato 3x seguidas, invocá-lo
                 # de novo em self-review só gastaria uma chamada LLM sem via de
@@ -524,7 +535,7 @@ class AgentRuntime:
                 # L5: numa task delegada a reparação é das subtarefas (L4.3/L4.4);
                 # uma ronda single-agent por cima correria fora da árvore
                 from . import delegation as _dlg
-                if not giveup and not budget_stop and not _dlg.active(task):
+                if not memoria and not giveup and not budget_stop and not _dlg.active(task):
                     try:
                         self._self_review(task, log)  # QUALITY CONTROL: uma ronda de reparação
                     except LLMError as e:
@@ -651,16 +662,38 @@ class AgentRuntime:
             # utilizador, não aprendizagem automática. Com a store em baixo a
             # gravação não aconteceu, e COMPLETED diria o contrário (medido:
             # Qdrant offline, fuso.txt escrito, memória não, COMPLETED).
-            if (promovido is None and task.status == TaskState.COMPLETED
-                    and interpret_memory_directive(task.request) == "EXPLICIT_STORE"):
-                motivo = "memória indisponível: o pedido explícito para guardar não foi gravado"
+            # O mesmo com o registo de store_explicit a dizer que não gravou
+            # (segredo recusado, escrita sem releitura): [] não é «guardado».
+            # Sem store (AI_MEMORY=0) consider_task_outcome devolve [] e o
+            # pedido composto concluía. Já INCOMPLETE por outra razão, o
+            # «porquê» passa a dizer também que a memória ficou por gravar
+            # (o texto do modelo diz «guardado»). A directiva pura (_memoriza)
+            # já escreveu o seu próprio desfecho.
+            directiva = task.context.get("memory_directive") if isinstance(task.context, dict) else None
+            if (not memoria and task.status in (TaskState.COMPLETED, TaskState.INCOMPLETE)
+                    and interpret_memory_directive(task.request) == "EXPLICIT_STORE"
+                    and (promovido is None or self.memory_store is None
+                         or directiva is not None and not directiva["ok"])):
+                motivo = ("memória indisponível: o pedido explícito para guardar não foi gravado"
+                          if promovido is None else
+                          "memória desactivada (AI_MEMORY=0): o pedido explícito para guardar "
+                          "não foi gravado" if self.memory_store is None else
+                          f"o pedido explícito para guardar não foi gravado: {directiva['reason']}")
+                concluida = task.status == TaskState.COMPLETED
                 task.status = TaskState.INCOMPLETE
                 if isinstance(task.context, dict) and "executive" in task.context:
                     from .executive import state as _exec_state
                     _st = _exec_state(task)
-                    _st["completion_state"] = "PARTIAL"
-                    _st["verification_reason"] = motivo
-                log.emit("task.incomplete", completion_state="PARTIAL", reason=motivo)
+                    if concluida:
+                        _st["completion_state"] = "PARTIAL"
+                        _st["verification_reason"] = motivo
+                    else:
+                        _st["verification_reason"] = "; ".join(
+                            r for r in (_st.get("verification_reason", ""), motivo) if r)
+                if concluida:
+                    log.emit("task.incomplete", completion_state="PARTIAL", reason=motivo)
+                else:
+                    log.emit("memory.directive", ok=False, reason=motivo[:200])
             # M19: mesmo ponto único — reparações VALIDADAS (REPAIR_CONFIRMED/
             # REPAIR_SUPPORTED) podem gerar um candidato EPISODIC governado
             # pelo MESMO pipeline acima; nunca um segundo escritor de memória.
@@ -967,6 +1000,39 @@ class AgentRuntime:
                  budget=self._budget_view(task))
         self.store.save(task)
         return d.model
+
+    def _memoriza(self, task: Task, log: EventLog) -> None:
+        """«Guarda isto na memória: X» sem mais nada: grava X pelo pipeline
+        governado e relê-o, sem planeador nem tools. O estado diz o que
+        aconteceu na store, não o que o modelo afirma (opevo 2026-10-06)."""
+        from .memory_governance import store_explicit
+        task.started_at = task.started_at or time.time()
+        if self.memory_store is None:
+            registo = {"ok": False, "action": "NONE", "id": "", "content": "",
+                       "reason": "memória desactivada (AI_MEMORY=0)"}
+        else:
+            try:
+                registo, _ = store_explicit(task, self.memory_store)
+            except Exception as e:  # noqa: BLE001 - store externa em baixo (M34)
+                detalhe = redact_secrets(f"{type(e).__name__}: {e}")[:300]
+                task.record_error("infrastructure", f"memória: {detalhe}")
+                registo = {"ok": False, "action": "NONE", "id": "", "content": "",
+                           "reason": f"memória indisponível: {detalhe}"}
+        if not registo["ok"]:
+            registo["content"] = ""   # uma declaração recusada (segredo) não se ecoa
+        # a pureza decide-se aqui: a verificação é autoridade e não importa
+        # memory_governance (invariante L1/L2)
+        registo["pura"] = True
+        task.context["memory_directive"] = registo
+        # o estado terminal é decidido em run() pelo contrato de conclusão
+        # (autoridade única, PHASE A.5), que lê este registo
+        if registo["ok"]:
+            prefixo = "Já estava guardado" if registo["action"] == "SKIP" else "Guardado"
+            task.result = f"{prefixo} na memória: {registo['content']}"
+        else:
+            task.result = f"Não guardei na memória: {registo['reason']}"
+        log.emit("memory.directive", ok=registo["ok"], action=registo["action"],
+                 id=registo["id"], reason=str(registo["reason"])[:200])
 
     def _plan(self, task: Task, log: EventLog, *, replan_block: str = "") -> None:
         task.status = TaskState.PLANNING
