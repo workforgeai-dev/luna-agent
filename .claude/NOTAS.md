@@ -4055,6 +4055,11 @@ WAITING) em compara_txt/filtro_csv, mesmo mecanismo do `data_sum` da 7A, não do
 Re-render das 41 tasks de cada par de corridas com checks determinísticos: 0 problemas.
 Evidência fase7b deixada untracked, como a das fases 5/6.
 
+**Correcção pós-bench**: o pendente dizia "porque apaga ou sobrescreve dados" para
+`find /home ... -exec du` (DESTRUCTIVE conservador). O motivo humano passou a "pode
+..." em todos os riscos: o risco da policy é cota superior, não prova do efeito.
+Suite 4911 passed; research_web/ops_disk re-corridos (`fase7b-final-rw`) ok.
+
 **Armadilha de ambiente**: `test_broker.py::test_runtime_uses_forced_cap_from_context`
 falha (`Foundation-Sec-8B` em vez de `cy4k`) se a suite correr em paralelo com o bench,
 e também no commit pré-7B nessas condições; passa isolado com o bench parado. Não
