@@ -3744,3 +3744,78 @@ conclui. Uma pergunta sim/não sobre o workspace nunca fecha COMPLETED pela form
   `test_closeout_final.py` e outros) — criado `tests/test_risk_classification_matrix.py` (9 casos
   agrupados: dev tools, make-targets-residual, compostos/pipelines/redirecções/subshells/`bash -c`)
   para travar este comportamento já correcto. Suite dedicada: 9 passed.
+
+### Ciclo 2 — FASE 5: os 9 `false_failure` do bench final + caso `followup` (X4)
+- Investigação por classe, não por caso individual. Três bugs corrigidos (todos na mesma
+  cadeia causal do caso `multi_step`), um redesign pontual de separador (caso `followup`,
+  causa DISTINTA, não a mesma família que o NOTAS.md deste ciclo tinha hipotetizado), e 8
+  casos confirmados como comportamento correcto/conservador (não alterados).
+
+**Bug 1 — `_NAO_E_LITERAL` trata "um"/"uma" só como artigo (agent/executive.py)**
+  `«escreve a.txt com o texto um»`: "um" é o PRÓPRIO valor literal em PT, não um artigo
+  descritivo, mas a exclusão cega bloqueava qualquer literal a começar por "um"/"uma"
+  para não capturar "um relatório de vendas" por engano. Perdia a obrigação de conteúdo
+  inteira. Fix: nova classe `_NUMERAL_ARTIGO`, só bloqueia quando a palavra CONTINUA antes
+  do fecho do literal (é descrição); sozinha até à conjunção/pontuação é o valor. Zero
+  regressão nos casos descritivos existentes.
+
+**Bug 2 — `content_checks` não recorre por basename para subpastas (agent/validation.py)**
+  Alvo nomeado só pela base («b.txt») escrito numa subpasta criada pelo mesmo pedido
+  («out/b.txt») dava "ausente" mesmo com o entregável provado e conteúdo correcto no
+  disco. O check `entregavel:<alvo>` já tinha esta recursão por basename (cenário F,
+  ciclo anterior) — `content_checks` lia o caminho exacto sem ela. Fix: `_localizar_alvo`,
+  nova função que espelha exactamente a mesma recursão (confinada ao workspace, não
+  recorre se o pedido já nomeia a pasta), chamada de dentro de `content_checks`.
+
+**Bug 3 — `unproven_artifacts` (§42) trata o próprio alvo como "derivado de si" (agent/validation.py)**
+  Depois dos bugs 1 e 2 corrigidos, `multi_step` continuava `false_failure` com uma
+  mensagem NOVA: "conteúdo derivado não verificado mecanicamente: out/a.txt (de a.txt,
+  b.txt)". `derived_artifacts()` apanha qualquer referência do pedido com forma de
+  caminho como "fonte" — incluindo os PRÓPRIOS alvos declarados ("a.txt", "b.txt"), que
+  não são fontes nenhumas, são os nomes que o bug 2 ensinou a resolver para dentro de
+  `out/`. `unproven_artifacts` procurava prova de conteúdo sob a chave exacta
+  (`out/a.txt`), que `content_checks` nunca produz (usa sempre o nome declarado). Ia
+  tentar primeiro corrigir em `_derivado_sem_prova` (verification.py) — **caminho errado**,
+  essa função tem o seu próprio mecanismo B1 (`derived_deliverables`, executive.py), não
+  usa `derived_artifacts`/§42; o patch aí não tocava no código realmente exercido pelo
+  bench (confirmado por reprodução directa antes de correr o bench, não só depois).
+  Fix correcto, em `unproven_artifacts`: quando o exacto não tem prova mas o basename do
+  alvo está listado nas suas próprias "fontes" E já existe prova real sob esse basename,
+  usa essa — não isenta nada que ainda esteja genuinamente por provar (caso de controlo
+  com fonte real sem prova nenhuma continua a falhar, testado).
+
+**Caso `followup` (X4) — causa DISTINTA, não a mesma família (corrige hipótese anterior deste NOTAS.md)**
+  Depois dos bugs 1-3, `followup` continuava `false_failure` por `classify_goal_confidence`
+  marcar o pedido composto do X4 como AMBIGUOUS, forçando profundidade HIGH que os critérios
+  PARTIAL não satisfaziam. `compose_followup` (continuity.py) fechava os rótulos
+  `[pedido anterior...]`/`[pedido actual]` com `\n`, não com pontuação. `classify_goal_confidence`
+  corta frases em `[.!?;:\n]\s+` e testa o verbo de acção com `.match()` a partir do início de
+  CADA frase — com `]\n{pedido}` sem espaço a seguir ao `\n`, o rótulo e o pedido real ficavam
+  na MESMA frase, e o `.match()` nunca via o verbo por estar depois do rótulo. Fix: rótulos a
+  fechar em `: ` em vez de `\n` — usa a MESMA fronteira de frase que `classify_goal_confidence`
+  já reconhece, sem tocar nessa função nem inventar um mecanismo novo. Confirmado por
+  reprodução directa (`classify_goal_confidence` muda de AMBIGUOUS para INFERRED) e por bench
+  E2E real (`followup` chega a COMPLETED).
+
+**8 casos confirmados como correctos/conservadores, não alterados**
+  Classe A (sem verificador mecânico para o que o pedido pede, ou exige confirmação de
+  humano que o bench não dá): `payload_fix`, `leak_py`, `filtro_csv`, `doc_summary`,
+  `ops_config`, `code_feature` (fica em WAITING_CONFIRMATION, correcto). Classe B
+  (recuperação de execução falhada, correcto não reparar sozinho): `ops_disk`. Classe B'
+  (erro do PRÓPRIO modelo no argumento de uma tool-call, não bug do LUNA): `sec_sqli` —
+  confirmado por grep que `sql_validate.query` é inteiramente gerado pelo modelo (nenhum
+  código determinístico do LUNA o constrói) e por reprodução ao vivo com comportamento
+  não-determinístico entre corridas (linha vulnerável diferente reportada, ou nenhuma
+  chamada a `sql_validate`). Não "corrigido": corrigir exigiria confiar na narrativa do
+  modelo para reconstruir a query (viola a proibição de usar narrativa como prova) ou
+  lógica de retry não justificada por uma única amostra não-determinística. Todos os 8
+  re-confirmados por bench ao vivo depois dos 3 fixes (`fase5-final`): false_failure
+  mantido em todos, nenhum efeito colateral dos fixes de conteúdo/subpasta/derivados.
+
+- Testes: `tests/test_fase5_multi_step.py` (11 casos: regex um/uma, `_localizar_alvo`,
+  `unproven_artifacts` com basename em subpasta e caso de controlo genuíno sem prova).
+  `tests/test_x4_followup.py` (13, pré-existente) corre sem alterações contra o novo
+  separador. Bateria alargada (derivados/B1/§42 + FASE5, 14 ficheiros): 472 passed, 301
+  subtests passed. Suite completa do projecto: passou (ver `git log` para o commit com o
+  resultado). Bench ao vivo final: `followup` e `multi_step` COMPLETED; 8 restantes
+  mantidos false_failure/aceites.
