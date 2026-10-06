@@ -127,11 +127,25 @@ def assert_public_host(host: str) -> list[str]:
     return candidates
 
 
+# Redes de anonimato (Tor/I2P): BLOQUEADAS neste bloco, por decisão, não por
+# incapacidade. Alcançá-las em segurança exige um research worker com
+# isolamento dedicado (proxy Tor, rede/DNS segregados, política própria) que
+# NÃO existe aqui — deixá-las passar pela porta normal daria uma falsa
+# sensação de capacidade e misturaria tráfego. Bloqueio explícito e cedo, antes
+# de qualquer resolução, e em cada salto de redireccionamento (este é o gate
+# não-confiável, chamado por hop em fetch()).
+_BLOCKED_TLDS = (".onion", ".i2p")
+
+
 def _check_url(url: str) -> tuple[str, str]:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         raise WebFetchError(f"esquema não permitido: {parts.scheme or '(vazio)'}://")
     host = parts.hostname or ""
+    if any(host == t[1:] or host.endswith(t) for t in _BLOCKED_TLDS):
+        raise WebFetchError(
+            f"rede de anonimato bloqueada: {host} (dark web requer research "
+            "worker com isolamento dedicado, fora do âmbito deste bloco)")
     assert_public_host(host)
     return parts.scheme, host
 

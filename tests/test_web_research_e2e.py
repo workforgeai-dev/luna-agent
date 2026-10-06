@@ -344,6 +344,17 @@ class TestWebfetchGuardsUnit(unittest.TestCase):
         # literal público não resolve DNS e passa a guarda
         self.assertEqual(webfetch._check_url("http://93.184.216.34/")[0], "http")
 
+    def test_dark_web_blocked_explicitly(self):
+        # .onion/.i2p bloqueadas por decisão (não por DNS): mensagem accionável
+        for url in ("http://expyuzz4wqqyqhjn.onion/", "https://stats.i2p/"):
+            with self.assertRaises(webfetch.WebFetchError) as cm:
+                webfetch._check_url(url)
+            self.assertIn("rede de anonimato bloqueada", str(cm.exception))
+        # host que só CONTÉM 'onion' não é falso-positivo (passa o gate de TLD)
+        with self.assertRaises(webfetch.WebFetchError) as cm:
+            webfetch._check_url("http://notonion.example.test/")
+        self.assertNotIn("rede de anonimato", str(cm.exception))
+
     def test_extract_html_title_text_date(self):
         html = (b"<html><head><title>T</title>"
                 b"<meta property='article:published_time' content='2021-03-04T10:00:00Z'>"
