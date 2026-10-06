@@ -3923,3 +3923,101 @@ nunca chegam a produzir o entregável antes de pedir confirmação — padrão a
 (possível UX_ROUTING_ISSUE ou política de autonomia demasiado conservadora para
 operações de escrita de baixo risco), não corrigido nesta fase por não ter reprodução
 determinística isolada nem decisão de produto associada.
+
+## FASE 7A (ciclo 2) — auditoria da confirmação prematura nos 4 casos da FASE 6
+
+**Pergunta**: `data_sum`, `doc_docx`, `doc_xlsx`, `ops_service` ficam em
+`WAITING_CONFIRMATION` sem produzir o entregável. A confirmação era mesmo necessária?
+Investigação pura, sem tocar em código antes de entender a cadeia completa — conforme
+pedido. Conclusão para os 4: **nenhum bug de policy**. Nenhum código de produção
+alterado nesta fase.
+
+**Cadeia confirmada por leitura directa** (não assumida): `PolicyEngine.decide()`
+(`agent/policy.py:257`) é a única autoridade de confirmação — chamada em
+`agent/runtime.py:1658`. `Broker` (`agent/launcher.py`/`launcher_cli.py`) é routing de
+*modelo*, não autorização; não participa desta decisão. Para `run`, `effective_risk()`
+(`agent/tools.py:1277`) delega em `classify_command()` (`agent/tools.py:376`), que
+resolve por RANK do vector mais severo encontrado no comando. Em `Autonomy.STANDARD`
+(a de todos os 4 casos), `_CONFIRM_STANDARD = {PRIVILEGED, DESTRUCTIVE, EXTERNAL}`
+(`policy.py:40`) exige confirmação sem exceção, salvo UM precedente já existente:
+DESTRUCTIVE + `delete` de ficheiro criado pela própria task → ALLOW (`_task_created`,
+`policy.py:126`, usado em `policy.py:322`). Não há precedente equivalente para
+PRIVILEGED nem para EXTERNAL.
+
+**`data_sum`** (step1 `read_file` ALLOW → step2 `run python -c "...soma..."` CONFIRM
+PRIVILEGED): `_INTERPRETER` (`tools.py:153`) apanha `python`/`python3` em qualquer
+invocação (só exclui `-m py_compile`/`-m pytest`) e força PRIVILEGED
+incondicionalmente — classificação correcta e deliberada (comentário M37 em
+`tools.py:618`: parsing textual não é a fronteira de segurança, o bwrap é; e a rede do
+host fica preservada mesmo dentro de `run`, logo um script "inocente" pode mesmo assim
+contactar rede real — não há forma de provar o que um interpretador vai fazer sem o
+correr). **Caso 2**: confirmação correcta para a ferramenta escolhida. Observação
+adjacente, fora do âmbito desta fase (não é bug de confirmação, é escolha de
+ferramenta): existe `data_query` (`RiskLevel.READ_ONLY`, DuckDB SELECT-only,
+`tools.py:1269`), confirmado funcional neste ambiente (`duckdb 1.5.5` importável no
+venv do projecto) — `SELECT SUM(valor) FROM read_csv('vendas.csv')` responderia sem
+qualquer confirmação. O modelo não o escolheu. Recomendação para fase futura (NÃO
+implementada agora, é mudança de planeamento/selecção de ferramenta, não de policy):
+reforçar a descrição do `data_query` para cobrir explicitamente agregações simples
+(soma/média/contagem), para o planner o preferir a `run`+python nestes casos.
+
+**`doc_docx` / `doc_xlsx`** (step1 `read_file` ALLOW → step2 `write_file` do SCRIPT
+gerador ALLOW/SAFE_WRITE → step3 `run python generate_report.py` /
+`run python convert_csv_to_excel.py` CONFIRM PRIVILEGED): mesmo mecanismo do
+`data_sum` (`_INTERPRETER` apanha `python <ficheiro>` tal como `python -c`). A escrita
+do script-gerador em si já corre sem confirmação (SAFE_WRITE, correcto); só a EXECUÇÃO
+do script pára. **Caso 2** quanto à confirmação em si — pela mesma razão do `data_sum`
+(opacidade do que o interpretador vai fazer é indistinguível entre "script de 3 linhas
+que escreve um .xlsx local" e "script que também abre ligação de rede", e a rede do
+host está acessível de dentro do `run`). A causa real de os dois nunca produzirem o
+entregável é outra, anterior à policy: **não existe nenhuma ferramenta registada para
+gerar DOCX/XLSX** (`doc_read` em `tools.py:1155` é só leitura; grep confirmado a zero
+hits de `python-docx`/escrita de `openpyxl` fora de leitura em todo o `agent/`). O
+modelo contorna a lacuna escrevendo um script Python ad-hoc — e esse contorno é
+exactamente o tipo de execução opaca que a policy correctamente trava. Classe correcta
+para isto: `MISSING_CAPABILITY`/`TOOL_GAP` (já existe no vocabulário do `classify_failure`
+desde a FASE 6), não `POLICY_GAP`. Não é tocado nesta fase — implementar um
+`doc_write`/`sheet_write` de baixo risco é uma decisão de produto (que operações
+suportar, que risco atribuir-lhes) fora do âmbito "investigar a cadeia de confirmação".
+
+**`ops_service`** (step1 `run systemctl ...` FAILED — sandbox sem systemd/PID1, erro de
+ambiente, não de policy; step2 `run` fallback OK, READ_ONLY; step3
+`run curl -s http://localhost:11434/api/tags` CONFIRM EXTERNAL): mecanismo
+DIFERENTE dos outros 3 — não é interpretador, é `_EXTERNAL` (`tools.py:141`) a apanhar
+`curl` sem distinguir o destino. Não há contaminação da falha do step1 (categoria E
+rejeitada: step3 é classificado de novo, do zero, a falha de systemd não propaga
+risco). Aqui a confirmação é mais discutível: o destino (`http://localhost:11434`) é
+**estático e legível na própria string do comando** — ao contrário do caso dos
+scripts Python, não exige executar nada opaco para saber que o destino é loopback, e o
+comentário M37 confirma que a rede do host é preservada precisamente para casos como
+"Ollama 127.0.0.1" funcionar sem fricção. Isto é uma assimetria real: `_task_created`
+já é precedente de que a policy aceita exceções baseadas em propriedade PROVADA do
+alvo (não no nome da ferramenta) — aqui a propriedade provável seria "o destino é
+loopback", não "a ferramenta é curl". **Não implementado nesta fase** — fica como
+**Caso 3** (ponto arquitectural isolado, decisão para o humano, sem redesign): a favor
+de criar essa excepção, zero fricção para um padrão OPS comum (verificar serviço
+local) sem abrir superfície real de exfiltração; contra, detecção de "loopback" por
+regex sobre a string é frágil a bypass (`--resolve evil.com:80:127.0.0.1`, DNS
+rebinding, metadata endpoints tipo `169.254.169.254` que não são loopback mas também
+não deviam ser EXTERNAL-gated da mesma forma) — exactamente o tipo de risco de SSRF que
+justifica não fazer esta mudança de forma apressada dentro desta fase.
+
+**Testes / benchmark**: nenhum código alterado ⇒ nenhuma regressão possível, suite não
+re-corrida por não haver diff para validar; os números da FASE 6 (`real_ok=25/31`,
+`false_failure=7/31`, os 4 casos em concordância `real_ok=False`/`luna_ok=False`)
+mantêm-se como estão, antes e depois desta fase são idênticos por construção.
+
+**Impacto em segurança**: nulo — não houve alteração de `agent/policy.py` nem
+`agent/tools.py`. As 3 confirmações por interpretador (`data_sum`/`doc_docx`/
+`doc_xlsx`) continuam fail-safe tal como estavam. A única excepção candidata
+(`ops_service`/loopback) foi isolada mas não implementada, precisamente para não
+introduzir uma superfície SSRF nova sem revisão explícita.
+
+**Recomendação para a FASE 7B**: a instrumentação e este diagnóstico confirmam que a
+causa dos "falsos fracassos" nestes 4 casos não é a geração de resposta nem o LLM de
+avaliação de qualidade — é tooling (data_query mal aproveitado, doc/sheet writer
+inexistente) e um ponto de policy isolado (loopback). Nenhum destes se resolve com um
+segundo LLM/avaliador de linguagem; a FASE 7B (response_quality) deve continuar
+deferida até estas três decisões de produto serem tomadas, para não medir qualidade de
+resposta sobre tarefas que nunca chegam a produzir o entregável por razões alheias à
+resposta em si.
