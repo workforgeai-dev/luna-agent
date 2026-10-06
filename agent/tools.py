@@ -1150,6 +1150,283 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Escrita de documentos estruturados (Objectivo 4): doc_write (DOCX) e
+# sheet_write (XLSX). Ferramentas DEDICADAS e seguras, para não empurrar
+# `run`+python como solução de escrita de documentos. Input ESTRUTURADO
+# (blocos / linhas), caminho confinado (ctx.resolve), recusa de segredo ANTES
+# de tocar o disco, neutralização de injecção de fórmula (XLSX) e de
+# caracteres de controlo (DOCX), e verificação por REABERTURA do ficheiro.
+#
+# Dependências: python-docx (`docx`) e openpyxl, ambas puro-Python, locais,
+# sem serviço externo. Ausência de uma delas é degradação honesta: erro
+# claro, nunca um stub silencioso.
+# ---------------------------------------------------------------------------
+def _write_bytes_atomic(ctx: ToolContext, p: Path, data: bytes) -> None:
+    """Escreve bytes em `p` com a MESMA dança endurecida de _write_file:
+    temporário + os.replace relativo ao fd do directório (inode, não nome),
+    para um documento binário (DOCX/XLSX) nunca ser aberto pelo nome nem
+    escapar por um symlink trocado a meio. Preserva o modo do ficheiro
+    anterior. Levanta OSError/ToolError em falha."""
+    _mkdir_confinado(ctx, p)
+    tmp = f".{p.name}.luna-{uuid.uuid4().hex[:8]}"
+    dfd = _dir_confinado(ctx, p)
+    try:
+        try:
+            modo = os.stat(p.name, dir_fd=dfd, follow_symlinks=False).st_mode & 0o7777
+        except FileNotFoundError:
+            modo = None
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=dfd)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                if modo is not None:
+                    os.fchmod(f.fileno(), modo)
+                f.write(data)
+            os.replace(tmp, p.name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except FileNotFoundError:
+                pass
+            raise
+    finally:
+        os.close(dfd)
+
+
+# --- XLSX -------------------------------------------------------------------
+_FORMULA_TRIGGERS = ("=", "+", "-", "@")
+
+
+def _xlsx_cell(v):
+    """Normaliza UMA célula para escrita segura, devolvendo (valor, is_trigger).
+    Só escalares (str/número/bool/None); dict/list não são célula e são
+    recusados. Uma string que começa por `= + - @` ou por tab/CR/LF é DADO,
+    nunca fórmula: `is_trigger=True` sinaliza ao escritor para a forçar a texto
+    e ao verificador para confirmar que não ficou fórmula."""
+    if v is None or isinstance(v, bool) or isinstance(v, (int, float)):
+        return v, False
+    if isinstance(v, str):
+        trigger = bool(v) and (v[0] in _FORMULA_TRIGGERS or v[0] in "\t\r\n")
+        return v, trigger
+    raise ToolError(f"célula não é escalar (str/número/bool/None): {type(v).__name__}")
+
+
+def _sheet_plan(args: dict) -> tuple[str, list[list]]:
+    """(nome_da_folha, grelha) a partir do input estruturado. Partilhado por
+    _sheet_write e pelo verificador, para a reabertura comparar contra o que
+    foi MESMO pedido (mesma normalização dos dois lados)."""
+    name = (str(args.get("sheet_name") or "Dados").strip()) or "Dados"
+    if len(name) > 31 or any(ch in name for ch in r"[]:*?/\\"):
+        raise ToolError("nome de folha inválido (máx 31 chars, sem []:*?/\\)")
+    header = args.get("header")
+    rows_in = args.get("rows")
+    if header is None and rows_in is None:
+        raise ToolError("sheet_write exige `rows` (lista de linhas) e/ou `header`")
+    grid: list[list] = []
+    if header is not None:
+        if not isinstance(header, list):
+            raise ToolError("`header` tem de ser uma lista de células")
+        grid.append(list(header))
+    if rows_in is not None:
+        if not isinstance(rows_in, list):
+            raise ToolError("`rows` tem de ser uma lista de linhas")
+        for r in rows_in:
+            if not isinstance(r, list):
+                raise ToolError("cada linha de `rows` tem de ser uma lista de células")
+            grid.append(list(r))
+    if not grid:
+        raise ToolError("nada para escrever (sem header nem linhas)")
+    return name, grid
+
+
+def _sheet_write(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    try:
+        import openpyxl
+    except ImportError:
+        return False, "", ("openpyxl não instalado (dependência de sheet_write; "
+                           "pip install openpyxl no venv do projeto)")
+    try:
+        p = ctx.resolve(args["path"])
+    except ToolError as e:
+        return False, "", str(e)
+    if p.suffix.lower() != ".xlsx":
+        return False, "", "sheet_write só escreve .xlsx"
+    try:
+        name, grid = _sheet_plan(args)
+        cells = [[_xlsx_cell(c) for c in row] for row in grid]
+    except ToolError as e:
+        return False, "", str(e)
+    # recusa-antes-de-escrever: segredo em qualquer célula de texto (ou no nome
+    # da folha) nunca toca o disco — mesma porta que _write_file.
+    flat = "\n".join([name] + [v for row in cells for v, _ in row if isinstance(v, str)])
+    if looks_secret(flat):
+        return False, "", ("conteúdo parece conter um segredo; escrita recusada "
+                           "(usa um cofre, não um ficheiro do projeto)")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = name
+    for ri, row in enumerate(cells, start=1):
+        for ci, (val, trigger) in enumerate(row, start=1):
+            cell = ws.cell(row=ri, column=ci)
+            cell.value = val
+            if trigger:
+                cell.data_type = "s"   # força TEXTO: não é executada como fórmula
+    import io
+    buf = io.BytesIO()
+    wb.save(buf)
+    try:
+        _write_bytes_atomic(ctx, p, buf.getvalue())
+    except (OSError, ToolError) as e:
+        return False, "", str(e)
+    ncols = max((len(r) for r in cells), default=0)
+    ctx.emit("sheet_write", path=str(p.relative_to(ctx.working_directory.resolve())),
+             sheet=name, rows=len(cells), cols=ncols)
+    return True, f"escrito {p} (folha '{name}', {len(cells)} linhas x {ncols} colunas)", ""
+
+
+def _verify_sheet_write(args: dict, ctx: ToolContext) -> dict:
+    try:
+        import openpyxl
+    except ImportError:
+        return {"ok": False, "detail": "openpyxl não instalado"}
+    try:
+        p = ctx.resolve(args.get("path", ""))
+        name, grid = _sheet_plan(args)
+        expected = [[_xlsx_cell(c) for c in row] for row in grid]
+    except ToolError as e:
+        return {"ok": False, "detail": str(e)}
+    if not p.is_file():
+        return {"ok": False, "detail": "ficheiro não existe após execução"}
+    try:
+        wb = openpyxl.load_workbook(p, data_only=False)
+    except Exception as e:  # noqa: BLE001 - reabertura falhada é resultado, não crash
+        return {"ok": False, "detail": f"reabertura falhou (XLSX inválido?): {e}"}
+    if name not in wb.sheetnames:
+        return {"ok": False, "detail": f"folha '{name}' ausente no ficheiro reaberto"}
+    ws = wb[name]
+    for ri, row in enumerate(expected, start=1):
+        for ci, (val, trigger) in enumerate(row, start=1):
+            cell = ws.cell(row=ri, column=ci)
+            if cell.value != val:
+                return {"ok": False,
+                        "detail": f"célula {cell.coordinate}: esperava {val!r}, leu {cell.value!r}"}
+            if trigger and cell.data_type == "f":
+                return {"ok": False,
+                        "detail": f"célula {cell.coordinate} escrita como FÓRMULA (injecção não neutralizada)"}
+    return {"ok": True, "detail": f"reaberto: folha '{name}', {len(expected)} linhas verificadas"}
+
+
+# --- DOCX -------------------------------------------------------------------
+_XML_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _xml_clean(s: str) -> str:
+    """Remove caracteres de controlo inválidos em XML 1.0 (0x00-0x1F excepto
+    \\t \\n \\r). python-docx levanta ValueError neles; limpá-los produz um
+    documento válido em vez de uma excepção."""
+    return _XML_CTRL.sub("", s)
+
+
+def _doc_blocks(args: dict) -> list[dict]:
+    """Lista normalizada de blocos {kind, text, level} a partir do input.
+    Aceita `blocks` estruturado E/OU `content` (texto dividido em parágrafos
+    por linhas em branco). Partilhado por _doc_write e pelo verificador."""
+    out: list[dict] = []
+    blocks = args.get("blocks")
+    if blocks is not None:
+        if not isinstance(blocks, list):
+            raise ToolError("`blocks` tem de ser uma lista")
+        for b in blocks:
+            if not isinstance(b, dict):
+                raise ToolError("cada bloco tem de ser um objecto {type, text}")
+            kind = str(b.get("type") or "paragraph").lower()
+            if kind not in ("heading", "paragraph", "bullet"):
+                raise ToolError(f"tipo de bloco desconhecido: {kind}")
+            try:
+                level = max(1, min(9, int(b.get("level", 1))))
+            except (TypeError, ValueError):
+                level = 1
+            out.append({"kind": kind, "text": _xml_clean(str(b.get("text", ""))), "level": level})
+    content = args.get("content")
+    if content is not None:
+        for para in str(content).split("\n\n"):
+            para = _xml_clean(para.strip())
+            if para:
+                out.append({"kind": "paragraph", "text": para, "level": 1})
+    if not out:
+        raise ToolError("doc_write exige `blocks` (lista) e/ou `content` (texto)")
+    return out
+
+
+def _doc_write(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
+    try:
+        from docx import Document
+    except ImportError:
+        return False, "", ("python-docx não instalado (dependência de doc_write; "
+                           "pip install python-docx no venv do projeto)")
+    try:
+        p = ctx.resolve(args["path"])
+    except ToolError as e:
+        return False, "", str(e)
+    if p.suffix.lower() != ".docx":
+        return False, "", "doc_write só escreve .docx"
+    try:
+        blocks = _doc_blocks(args)
+    except ToolError as e:
+        return False, "", str(e)
+    title = _xml_clean(str(args.get("title", "")).strip())
+    flat = "\n".join([title] + [b["text"] for b in blocks])
+    if looks_secret(flat):
+        return False, "", ("conteúdo parece conter um segredo; escrita recusada "
+                           "(usa um cofre, não um ficheiro do projeto)")
+    doc = Document()
+    if title:
+        doc.add_heading(title, level=0)
+    for b in blocks:
+        if b["kind"] == "heading":
+            doc.add_heading(b["text"], level=b["level"])
+        elif b["kind"] == "bullet":
+            doc.add_paragraph(b["text"], style="List Bullet")
+        else:
+            doc.add_paragraph(b["text"])
+    import io
+    buf = io.BytesIO()
+    try:
+        doc.save(buf)
+    except ValueError as e:
+        return False, "", f"conteúdo inválido para DOCX: {e}"
+    try:
+        _write_bytes_atomic(ctx, p, buf.getvalue())
+    except (OSError, ToolError) as e:
+        return False, "", str(e)
+    ctx.emit("doc_write", path=str(p.relative_to(ctx.working_directory.resolve())),
+             blocks=len(blocks), title=bool(title))
+    return True, f"escrito {p} ({len(blocks)} bloco(s){', com título' if title else ''})", ""
+
+
+def _verify_doc_write(args: dict, ctx: ToolContext) -> dict:
+    try:
+        from docx import Document
+    except ImportError:
+        return {"ok": False, "detail": "python-docx não instalado"}
+    try:
+        p = ctx.resolve(args.get("path", ""))
+        blocks = _doc_blocks(args)
+    except ToolError as e:
+        return {"ok": False, "detail": str(e)}
+    if not p.is_file():
+        return {"ok": False, "detail": "ficheiro não existe após execução"}
+    try:
+        doc = Document(p)
+    except Exception as e:  # noqa: BLE001 - reabertura falhada é resultado, não crash
+        return {"ok": False, "detail": f"reabertura falhou (DOCX inválido?): {e}"}
+    texts = [par.text for par in doc.paragraphs]
+    for b in blocks:
+        if b["text"] and b["text"] not in texts:
+            return {"ok": False, "detail": f"bloco ausente no ficheiro reaberto: {b['text'][:40]!r}"}
+    return {"ok": True, "detail": f"reaberto: {len(doc.paragraphs)} parágrafos, {len(blocks)} blocos verificados"}
+
+
+# ---------------------------------------------------------------------------
 # Registo
 # ---------------------------------------------------------------------------
 def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
@@ -1238,7 +1515,8 @@ def build_registry() -> dict[str, ToolSpec]:
     # nível do módulo) só para tornar explícito que agent/simulation.py lê
     # ToolSpec, nunca o contrário — tools.py continua a FROZEN CORE que não
     # depende de simulation.py para correr sem M18.
-    from .simulation import _preview_delete, _preview_run, _preview_write_file
+    from .simulation import (_preview_delete, _preview_doc_write, _preview_run,
+                             _preview_sheet_write, _preview_write_file)
     specs = [
         ToolSpec("read_file", "Lê um ficheiro de texto do projeto.", RiskLevel.READ_ONLY,
                  True, _read_file, input_schema={"path": "str"}, idempotent=True),
@@ -1270,6 +1548,26 @@ def build_registry() -> dict[str, ToolSpec]:
                                "(DuckDB; read-only; resultados limitados a 200 linhas).",
                  RiskLevel.READ_ONLY, True, _data_query,
                  input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}, idempotent=True),
+        ToolSpec("doc_write", "Escreve um documento Word (.docx) a partir de input "
+                              "ESTRUTURADO: `blocks` ([{type: heading|paragraph|bullet, text, "
+                              "level}]) e/ou `content` (texto, parágrafos por linha em branco); "
+                              "`title` opcional. Caminho confinado ao projeto, recusa segredos, "
+                              "verifica por reabertura. Usa isto em vez de `run`+python para gerar .docx.",
+                 RiskLevel.SAFE_WRITE, False, _doc_write,
+                 input_schema={"path": "str (.docx)", "title": "str?",
+                               "blocks": "list?", "content": "str?"},
+                 preview=_preview_doc_write, postcondition_verifier=_verify_doc_write,
+                 idempotent=True),
+        ToolSpec("sheet_write", "Escreve uma folha de cálculo (.xlsx) a partir de input "
+                                "ESTRUTURADO: `rows` (lista de linhas), `header` e `sheet_name` "
+                                "opcionais. Células com `= + - @` à cabeça entram como TEXTO, "
+                                "nunca fórmula (anti-injecção). Caminho confinado, recusa segredos, "
+                                "verifica por reabertura. Usa isto em vez de `run`+python para gerar .xlsx.",
+                 RiskLevel.SAFE_WRITE, False, _sheet_write,
+                 input_schema={"path": "str (.xlsx)", "sheet_name": "str?",
+                               "header": "list?", "rows": "list (lista de listas)"},
+                 preview=_preview_sheet_write, postcondition_verifier=_verify_sheet_write,
+                 idempotent=True),
     ]
     return {s.name: s for s in specs}
 

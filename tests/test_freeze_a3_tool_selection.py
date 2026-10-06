@@ -13,7 +13,8 @@ from agent.sectools import register_sectools
 from agent.tools import ToolSpec, build_registry, select_tools
 
 CORE = {"read_file", "list_dir", "grep", "find_files", "run",
-        "write_file", "delete", "sql_validate", "doc_read", "data_query"}
+        "write_file", "delete", "sql_validate", "doc_read", "data_query",
+        "doc_write", "sheet_write"}
 MEDIA = {"media_probe", "media_convert", "media_transcribe",
          "media_frames", "image_describe", "image_ocr"}
 

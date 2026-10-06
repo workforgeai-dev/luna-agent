@@ -129,6 +129,15 @@ def classify_transaction(spec, args: dict, ctx) -> TransactionClass:
         if p.is_file() and _small_readable_text(p, ctx) is not None:
             return TransactionClass.COMPENSATABLE
         return TransactionClass.NON_TRANSACTIONAL   # directório, ficheiro grande/binário/secreto
+    if spec.name in ("doc_write", "sheet_write"):
+        try:
+            p = ctx.resolve(str(args.get("path", "")))
+        except ToolError:
+            return TransactionClass.UNKNOWN
+        # NOVO: apagar o que foi criado desfaz (verificável por exists()).
+        # EXISTENTE: documento binário; o mecanismo de compensação por texto não
+        # o restaura — NON_TRANSACTIONAL é a resposta honesta, não COMPENSATABLE.
+        return TransactionClass.REVERSIBLE if not p.exists() else TransactionClass.NON_TRANSACTIONAL
     # `run` (shell arbitrário) e qualquer tool MCP/futura: sem semântica de
     # rollback estabelecível a partir do contrato — nunca adivinhado por
     # padrão de comando (git/systemctl/etc. ficariam frágeis e dariam falsa
@@ -221,6 +230,76 @@ def _preview_delete(args: dict, ctx) -> SimulationResult:
         expected_postconditions=[{"name": "já não existe", "check": "not Path.exists()"}],
         uncertainty=["irreversível salvo compensação de melhor esforço (ver TransactionClass)"],
         warnings=warnings)
+
+
+def _preview_doc_write(args: dict, ctx) -> SimulationResult:
+    from .tools import ToolError, _doc_blocks, _xml_clean
+    path = str(args.get("path", ""))
+    try:
+        p = ctx.resolve(path)
+    except ToolError as e:
+        return _fail("doc_write", str(e))
+    if p.suffix.lower() != ".docx":
+        return _fail("doc_write", "doc_write só escreve .docx")
+    try:
+        blocks = _doc_blocks(args)
+    except ToolError as e:
+        return _fail("doc_write", str(e))
+    title = _xml_clean(str(args.get("title", "")).strip())
+    if looks_secret("\n".join([title] + [b["text"] for b in blocks])):
+        return SimulationResult(
+            operation="doc_write", ok=False, confidence="HIGH",
+            preconditions=[{"name": "conteúdo sem segredo", "ok": False,
+                            "detail": "conteúdo parece conter um segredo — a escrita real recusaria isto"}],
+            warnings=["mesma recusa que _doc_write aplicaria; simulação nunca chega a tocar o disco"])
+    exists = p.exists()
+    predicted = ([f"sobrescreve DOCX existente: {path} ({len(blocks)} blocos)"]
+                 if exists else [f"cria DOCX: {path} ({len(blocks)} blocos)"])
+    return SimulationResult(
+        operation="doc_write", ok=True, confidence="HIGH",
+        preconditions=[{"name": "caminho dentro do projeto", "ok": True, "detail": str(p)},
+                       {"name": "extensão .docx", "ok": True, "detail": ""},
+                       {"name": "conteúdo sem segredo", "ok": True, "detail": ""}],
+        predicted_effects=predicted, affected_resources=[path],
+        expected_postconditions=[{"name": "ficheiro reabre como DOCX", "check": "docx.Document(p)"},
+                                 {"name": "blocos presentes", "check": "texto de cada bloco nos parágrafos"}],
+        uncertainty=["disco real não foi tocado — espaço/permissões só se confirmam na execução real"])
+
+
+def _preview_sheet_write(args: dict, ctx) -> SimulationResult:
+    from .tools import ToolError, _sheet_plan
+    path = str(args.get("path", ""))
+    try:
+        p = ctx.resolve(path)
+    except ToolError as e:
+        return _fail("sheet_write", str(e))
+    if p.suffix.lower() != ".xlsx":
+        return _fail("sheet_write", "sheet_write só escreve .xlsx")
+    try:
+        name, grid = _sheet_plan(args)
+    except ToolError as e:
+        return _fail("sheet_write", str(e))
+    flat = "\n".join([name] + [c for row in grid for c in row if isinstance(c, str)])
+    if looks_secret(flat):
+        return SimulationResult(
+            operation="sheet_write", ok=False, confidence="HIGH",
+            preconditions=[{"name": "conteúdo sem segredo", "ok": False,
+                            "detail": "conteúdo parece conter um segredo — a escrita real recusaria isto"}],
+            warnings=["mesma recusa que _sheet_write aplicaria; simulação nunca chega a tocar o disco"])
+    ncols = max((len(r) for r in grid), default=0)
+    exists = p.exists()
+    predicted = ([f"sobrescreve XLSX existente: {path} (folha '{name}', {len(grid)}x{ncols})"]
+                 if exists else [f"cria XLSX: {path} (folha '{name}', {len(grid)}x{ncols})"])
+    return SimulationResult(
+        operation="sheet_write", ok=True, confidence="HIGH",
+        preconditions=[{"name": "caminho dentro do projeto", "ok": True, "detail": str(p)},
+                       {"name": "extensão .xlsx", "ok": True, "detail": ""},
+                       {"name": "conteúdo sem segredo", "ok": True, "detail": ""}],
+        predicted_effects=predicted, affected_resources=[path],
+        expected_postconditions=[{"name": "ficheiro reabre como XLSX", "check": "openpyxl.load_workbook(p)"},
+                                 {"name": "células conferem", "check": "grelha reaberta == grelha pedida"},
+                                 {"name": "sem fórmula injectada", "check": "células-gatilho com data_type != 'f'"}],
+        uncertainty=["disco real não foi tocado — espaço/permissões só se confirmam na execução real"])
 
 
 def _preview_run(args: dict, ctx) -> SimulationResult:
