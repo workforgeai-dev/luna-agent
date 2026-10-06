@@ -244,12 +244,16 @@ class TestIsolatedVsContextual:
         "cruza com legislação",
         "sintetiza recomendação",
         "apresenta slide deck",
+        # opevo 2026-10-06: «research» é imperativo EN reconhecido; em chat o
+        # modelo respondia de memória sem fontes (era o fallback por falta de
+        # detector EN, não uma decisão sobre o pedido)
+        "research mercado IA",
     ]
 
-    # Fragmentos NÃO-imperativos (tópico/anglicismo sem verbo PT reconhecido):
-    # genuinamente ambíguos, chat é o fallback honesto.
+    # Fragmentos NÃO-imperativos (tópico sem verbo): genuinamente ambíguos,
+    # chat é o fallback honesto.
     ISOLATED_AMBIGUOUS = [
-        "research mercado IA",
+        "mercado IA",
     ]
 
     CONTEXTUAL_EQUIVALENTS = [
