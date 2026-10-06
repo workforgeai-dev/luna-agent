@@ -1938,6 +1938,103 @@ def _derivado_sem_prova(task) -> str:
             + "; ".join(sem_prova[:4]))[:200]
 
 
+# Pedido de ACÇÃO operacional (opevo 2026-10-06): com um modelo que respondia
+# «Feito.» sem executar nada, «Apaga notas.txt», «Cria a pasta docs», «Commita
+# as alterações» ou «Corre os testes» acabavam COMPLETED, porque nenhum critério
+# declarado os cobria e a ausência de critério lia-se como nada a opor.
+# Verbo de efeito no início de uma oração (imperativo, ou infinitivo depois de
+# «podes/consegues/por favor»); a negação («não apagues») não abre oração.
+_ORACAO = (r"(?:^|[.:;!?]\s+|\n\s*|,\s*|\b(?:e|and|then|depois|a\s+seguir|em\s+seguida|tamb[ée]m|logo)\s+)"
+           r"(?:(?:por\s+favor|please)\s*,?\s+)?")
+# o infinitivo só depois de um pedido explícito: «e se eu correr os testes?» é pergunta
+_MODAL = r"(?:podes|pode|consegues|consegue|can\s+you|could\s+you)\s+"
+
+
+def _verbo(imperativo: str, infinitivo: str) -> str:
+    return rf"{_ORACAO}(?:(?:{_MODAL})?(?:{imperativo})|{_MODAL}(?:{infinitivo}))"
+
+
+_GIT = r"\s+(?:o\s+|um\s+)?(?:commit|push|pull|deploy|merge|rebase|build|backup|checkout|clone|upload|download)"
+# efeito seja qual for o objecto. `corre` intransitivo («corre bem?», «corre na
+# porta 80?») e `push`/`deploy` como substantivo ficam de fora
+_EFEITO = re.compile(_verbo(
+    r"commit(?:a|e)?|instal(?:a|e)|desinstal(?:a|e)|install|uninstall|reinici(?:a|e)|restart"
+    r"|renomei(?:a|e)|rename|descarreg(?:a|ue)|download|compil(?:a|e)|clon(?:a|e)"
+    r"|(?:push|deploy)(?=\s+(?:the|it|this|all|my|to)\b)"
+    r"|(?:corr(?:e|a)|execut(?:a|e)|lan[çc]a|lance|run)"
+    r"(?!\s+(?:me\s+)?(?:bem|mal|tudo|como|risco|perigo|through|by|na|no|nos|nas|num|numa|em|on|in|at)\b)"
+    r"|fa(?:z|ça)" + _GIT,
+    r"commitar|instalar|desinstalar|reiniciar|renomear|descarregar|compilar|clonar|correr|executar"
+    r"|lan[çc]ar|fazer" + _GIT) + r"\b", re.I)
+# verbos que também se aplicam a texto («remove os adjectivos»): só com objecto
+# operacional na mesma frase
+_EFEITO_COM_OBJECTO = re.compile(_verbo(
+    r"apag(?:a|ue)|remov(?:e|a)|elimin(?:a|e)|mov(?:e|a)|copi(?:a|e)|cri(?:a|e)|delete|copy|create",
+    r"apagar|remover|eliminar|mover|copiar|criar") + r"\b(?P<obj>(?:[^.;!?\n]|\.(?=\w)){0,80})", re.I)
+_OBJECTO_OPERACIONAL = re.compile(
+    r"\b(?:ficheiros?|arquivos?|pastas?|diret[óo]rios?|direct[óo]rios?|directorias?|diretorias?"
+    r"|branch(?:es)?|ramos?|reposit[óo]rios?|repos?|venv|ambiente\s+virtual|containers?|contentores?"
+    r"|volumes?|symlinks?|tags?|cache|logs?|processos?|pacotes?|packages?|backups?|files?|folders?"
+    r"|director(?:y|ies)|repositor(?:y|ies))\b", re.I)
+# «Traduz: apaga o ficheiro», «Guarda isto na memória: corre sempre…»: depois
+# dos dois pontos vêm dados, não ordens
+_DADOS_A_SEGUIR = re.compile(
+    r"\b(?:traduz\w*|translat\w*|resum\w*|summari[sz]\w*|reescrev\w*|rewrit\w*|rev[êe]|revis\w*"
+    r"|guard\w*|lembr\w*|memoriz\w*|remember|explic\w*|explain\w*|analis\w*|analy[sz]\w*|comenta\w*)\b", re.I)
+_EXECUTAR = re.compile(r"\b(?:corr|execut|lan[çc]|run)", re.I)
+_GENERICO = frozenset("o a os as um uma the an this comando command programa program script ferramenta tool me"
+                      .split())
+
+
+def _programas_nomeados(pedido: str) -> set:
+    """O programa que o pedido manda correr: 1.ª palavra do objecto do verbo
+    («Executa o df -h» → df, «Corre o script ./build.sh» → build.sh). Qualquer
+    palavra do pedido servia, e «Run the backup script at midnight» fechava com
+    um `at -l` só de leitura (verifier 2026-10-06)."""
+    nomes = set()
+    for m in _EFEITO.finditer(pedido):
+        if not _EXECUTAR.search(m.group(0)):
+            continue
+        objecto = re.match(r"(?:[^.;!?\n]|\.(?=[\w/])){0,80}", pedido[m.end():]).group(0)
+        palavra = next((w for w in re.findall(r"[\w.+/-]+", objecto.lower()) if w not in _GENERICO), "")
+        if palavra:
+            nomes.add(palavra.rsplit("/", 1)[-1])
+    return nomes
+
+
+def _accao_sem_execucao(task) -> str:
+    """O pedido manda FAZER algo e nenhum passo com efeito chegou a correr.
+
+    Passo que correu: risco acima de READ_ONLY (um `run` de `cat notas.txt` não
+    apaga nada) e terminou ok ou com exit code (pytest vermelho correu). Pedido
+    para correr um programa nomeado («executa o df -h»): o `run` desse programa
+    conta mesmo sendo só leitura. A resposta do modelo nunca é prova de que a
+    acção aconteceu."""
+    from .contracts import RiskLevel
+    pedido = getattr(task, "request", "") or ""
+    antes, dois_pontos, _ = pedido.partition(":")
+    if dois_pontos and _DADOS_A_SEGUIR.search(antes):
+        pedido = antes
+    pede = _EFEITO.search(pedido) or next(
+        (m for m in _EFEITO_COM_OBJECTO.finditer(pedido)
+         if _OBJECTO_OPERACIONAL.search(m.group("obj")) or _MENCAO_DE_FICHEIRO.search(m.group("obj"))),
+        None)
+    if not pede:
+        return ""
+    nomeados = _programas_nomeados(pedido)
+    for s in getattr(task, "steps", None) or []:
+        if not (s.ok is True or s.exit_code is not None):
+            continue
+        if s.risk not in (None, RiskLevel.READ_ONLY):
+            return ""
+        if s.tool == "run" and nomeados & {seg.split()[0].rsplit("/", 1)[-1].lower()
+                                           for seg in re.split(r"&&|\|\||[;|]", str(s.args.get("command") or ""))
+                                           if seg.split()}:
+            return ""
+    return (f"pedido de acção («{pede.group(0).strip(' .,;:')[:60]}») sem nenhum passo "
+            "executado; a resposta do modelo não prova que aconteceu")
+
+
 # O rc=1 de um predicado (`tools._resposta_negativa`) é a resposta «não» do
 # mundo e só conclui com a resposta final a reportá-lo (opevo 2026-10-06): sem
 # isto «Verifica se a.txt contém banana» com o `grep` vazio e «Sim, contém»
@@ -2180,6 +2277,11 @@ def gate_completion(task) -> Optional[dict]:
     derivado = _derivado_sem_prova(task)
     if derivado:
         bloqueios.append(("UNCERTAIN", derivado))
+    # acção pedida e nada executado. Com os requisitos declarados provados no
+    # estado final («instala requests» já instalado) não há o que opor
+    sem_execucao = _accao_sem_execucao(task)
+    if sem_execucao and not (ag and ag["completion_state"] == "COMPLETE"):
+        bloqueios.append(("UNCERTAIN", sem_execucao))
     negativo = _negativo_por_reportar(task)
     if negativo:
         bloqueios.append(("UNCERTAIN", negativo))
