@@ -37,6 +37,7 @@ from .knowledge import redact_secrets
 from .planner import next_action, validate_action
 from .tools import ToolContext
 from .validation import validate
+from .verification import request_asserts
 
 # runtime.py só importa team.py dentro de run() (lazy, quando team_mode está
 # activo), nunca ao carregar o módulo — por isso este import não fecha ciclo.
@@ -401,7 +402,8 @@ class TeamCoordinator:
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
-            tctx = ToolContext(wd, self.rt.config.tool_timeout, run_mark=task.id)
+            tctx = ToolContext(wd, self.rt.config.tool_timeout, run_mark=task.id,
+                               afirmacao=request_asserts(task.request))
             from . import simulation as sim
             # M37.3: policy e confirmação só sob `self._lock` (uma confirmação de
             # cada vez), NUNCA sob o lock do alvo: um humano a decidir não segura
@@ -977,7 +979,8 @@ class TeamCoordinator:
         placed = sub["placement"].get("model", "")
         request = f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] {task.request}"
         wd = Path(task.working_directory).resolve()
-        tctx = ToolContext(wd, rt.config.tool_timeout, run_mark=task.id)
+        tctx = ToolContext(wd, rt.config.tool_timeout, run_mark=task.id,
+                           afirmacao=request_asserts(task.request))
         planner_violations = 0
         max_planner_violations = fi.planner_violation_limit(rt.config)
         repair = None

@@ -224,11 +224,11 @@ def _preview_delete(args: dict, ctx) -> SimulationResult:
 
 
 def _preview_run(args: dict, ctx) -> SimulationResult:
-    from .tools import classify_command, _WRITE_REDIRECT, _WRITE_COMMAND
+    from .tools import classify_command, _escreve
     cmd = str(args.get("command", ""))
     risk = classify_command(cmd)
     warnings = []
-    if _WRITE_REDIRECT.search(cmd) or _WRITE_COMMAND.search(cmd):
+    if _escreve(cmd):
         warnings.append("comando parece escrever no filesystem (redirect/tee/cp/mv/…)")
     return SimulationResult(
         operation="run", ok=True, confidence="LOW",

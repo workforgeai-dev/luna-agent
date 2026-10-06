@@ -947,6 +947,38 @@ _NEGATIVE_CRITERION = re.compile(
     re.I)
 
 
+# Dupla negação: negar uma falha, um erro ou a existência é pedir o estado
+# POSITIVO (opevo 2026-10-06). "confirma que nenhum teste falha" lido como
+# NEGATIVE fazia o pytest a PASSAR desmentir o critério e a task acabava
+# FAILED; "apaga X e confirma que já não existe" ficava INCOMPLETE para sempre.
+# É o mesmo princípio de "corrigir a falha" (ver criterion_polarity): o que se
+# pede é que a falha, ou a coisa, deixe de existir.
+# Um qualificador a seguir ao termo negado desloca a negação para o
+# qualificador: "não falha sempre" (às vezes falha), "não falha completamente",
+# "não falha silenciosamente" continuam NEGATIVE, como na base.
+_DUPLA_NEGACAO = re.compile(
+    r"\b(?:n[ãa]o|nenhum\w*|nunca)\s+(?:\S+\s+){0,2}?(?:falh\w*|erros?|exist\w*)\b"
+    r"(?!\s+(?:sempre|\w+mente|s[óo]|apenas|por\s+(?:completo|vezes)|[àa]s\s+vezes"
+    r"|de\s+(?:vez|forma|modo|maneira)|em\s+sil[êe]ncio|sem)\b)", re.I)
+_SEGUINTES = re.compile(r"(?:\s+[^\s.,;:!?]+){0,2}")
+_ANTERIOR = re.compile(r"\S+\s+$")
+
+
+def _negativa(texto: str):
+    """Primeira cláusula de condição negativa que não seja dupla negação. A
+    janela leva a palavra anterior ("não deve falhar": o padrão casa só "deve
+    falhar") e as duas seguintes (`não\\s+\\w+` pára em "não há" e o que se
+    nega, "erros", vem a seguir)."""
+    texto = (texto or "")[:_MAX_TEXT]
+    for m in _NEGATIVE_CRITERION.finditer(texto):
+        antes = _ANTERIOR.search(texto, 0, m.start())
+        janela = ((antes.group(0) if antes else "") + m.group(0)
+                  + _SEGUINTES.match(texto, m.end()).group(0))
+        if not _DUPLA_NEGACAO.search(janela):
+            return m
+    return None
+
+
 @lru_cache(maxsize=512)
 def criterion_polarity(criterion: str) -> tuple:
     """(polaridade, razão). POSITIVE por omissão, sempre.
@@ -959,7 +991,7 @@ def criterion_polarity(criterion: str) -> tuple:
     utilizador, que não são critérios e não têm de passar em
     `sanitise_criterion()` (um pedido de duas letras é legítimo). Classificar
     não verifica nada — quem verifica continua a sanitizar."""
-    m = _NEGATIVE_CRITERION.search((criterion or "")[:_MAX_TEXT])
+    m = _negativa(criterion)
     if not m:
         return ("POSITIVE", "")
     return ("NEGATIVE", f"condição negativa declarada: {m.group(0)[:60]}")
@@ -978,8 +1010,34 @@ def negative_clause(text: str) -> str:
     pedido que mencionava `calculo.py` fazia o critério exigir evidência de
     cálculo de dados, e o veredicto saía CONFLICTING por causa de palavras
     que nada tinham que ver com a condição esperada."""
-    m = _NEGATIVE_CRITERION.search((text or "")[:_MAX_TEXT])
+    m = _negativa(text)
     return m.group(0).strip() if m else ""
+
+
+# Asserção: o pedido afirma um facto a confirmar («confirma que a.txt contém
+# banana», «make sure that…»), não pergunta («verifica se», «diz-me se»,
+# «compara»). Sob asserção o rc=1 de um predicado (grep/diff/test) desmente o
+# pedido e continua a ser falha (ver tools._run): tomado como resposta, um LLM
+# complacente fechava COMPLETED a afirmar o contrário (opevo 2026-10-06). Na
+# dúvida é asserção: errar para esse lado é o comportamento da base 13b9699
+# (INCOMPLETE), errar para o outro é uma falsa conclusão.
+_ASSERCAO = re.compile(
+    r"\b(?:confirm|garant|assegur|certific|verific|valid|prov|demonstr|mostr|test)\w*"
+    r"(?:-\w+)*(?:\s+(?:também|ainda|agora|sempre|bem|\w+mente))?"
+    r"(?:\s*,\s*(?:por\s+favor|please)\s*,)?\s+(?:de\s+)?que\b"
+    r"|\b(?:confirm|verif|ensur|check|prov|show|assert|validat|test)\w*\s+that\b"
+    r"|\bmake\s+sure\b|\bensure\b"
+    # «Confirma: X», «X. Confirma.», «tens a certeza que X», «Verify X»
+    r"|(?:^|[.!?;]\s+|\n)(?:(?:por\s+favor|please)\s*,?\s*)?"
+    r"(?:confirm|garant|assegur|certific|verific|verify|check|assert)\w*(?:-\w+)*\s*:"
+    r"|(?:^|[.!?;]\s+)(?:confirm\w*|verifica|verify|check)(?:-\w+)*\s*[.!?]?\s*$"
+    r"|\bten(?:s|ho|des)\s+(?:a\s+)?certeza\b|\bare\s+you\s+sure\b"
+    r"|(?:^|[.!?;:]\s+|\n)(?:please\s*,?\s+)?(?:confirm|verify|check|assert|validate)\s+"
+    r"(?!(?:whether|if|which|what|how|why|when|where|who|for)\b)\w", re.I | re.M)
+
+
+def request_asserts(text: str) -> bool:
+    return bool(_ASSERCAO.search((text or "")[:4000]))
 
 
 def task_expects_negative(task) -> list:
@@ -1139,7 +1197,12 @@ def verify_criterion(task, criterion: str, evidence: list, *,
             return (e.get("method") in _OBSERVA_NEGATIVO
                     and not str(e.get("origin", "")).startswith("claim:"))
         observa = [e for e in directa if _observa(e)]
-        prereq = prereq + [e for e in directa if not _observa(e)]
+        # `claim:validation:X` é a MESMA observação que `check:X` (M36.2), não
+        # um pré-requisito dela: com ok=False (valor FAIL) o pytest falhado que
+        # satisfaz "confirma que o teste falha" bloqueava-se a si próprio e o
+        # critério ficava INSUFFICIENT (opevo 2026-10-06, já na base 13b9699).
+        prereq = prereq + [e for e in directa if not _observa(e)
+                           and not str(e.get("origin", "")).startswith(_REWRAP_VALIDACAO)]
         directa = observa
     positivos = [e for e in directa if e.get("ok") is satisfaz_ok]
     negativos = [e for e in directa if e.get("ok") is (not satisfaz_ok)]
@@ -1875,6 +1938,52 @@ def _derivado_sem_prova(task) -> str:
             + "; ".join(sem_prova[:4]))[:200]
 
 
+# O rc=1 de um predicado (`tools._resposta_negativa`) é a resposta «não» do
+# mundo e só conclui com a resposta final a reportá-lo (opevo 2026-10-06): sem
+# isto «Verifica se a.txt contém banana» com o `grep` vazio e «Sim, contém»
+# acabava COMPLETED. Na dúvida não reporta: errar para aí é o INCOMPLETE da base
+# 13b9699, onde o rc=1 era sempre falha.
+_PREDICADO_NEGATIVO = re.compile(r"\[exit 1: (os ficheiros diferem|sem correspondências|condição falsa)\]\s*$")
+_RESPOSTA_SIM = re.compile(
+    r"^\W*(?:sim|yes|yep|yeah|confirmad[oa]|confirmo|corre(?:c)?t[oa]|certo|exa(?:c)?t[oa]|verdade|true|indeed)\b",
+    re.I)
+_REPORTA_AUSENCIA = re.compile(
+    r"\b(?:n[ãa]o|nenhum\w*|nada|nunca|not|none|nothing|never|\w+n't|falso|false|zero"
+    r"|no\s+(?:match\w*|occurrences?|results?|lines?|such|instances?|mentions?)"
+    r"|sem\s+(?:correspond\w*|ocorr\w*|resultad\w*|men[çc]\w*)"
+    r"|0\s+(?:ocorr\w*|correspond\w*|resultad\w*|linhas?|match\w*))(?!\w)", re.I)
+_DIFERENCA = r"(?:diferem|diferen[çc]as?|diferentes?|differ\w*|distint\w*)"
+_REPORTA_DIFERENCA = re.compile(rf"\b{_DIFERENCA}\b", re.I)
+_NEGA_DIFERENCA = re.compile(
+    rf"\b(?:n[ãa]o|sem|nenhuma?|no|not|zero)\s+(?:[^\s.,;:!?]+\s+){{0,2}}?{_DIFERENCA}\b", re.I)
+
+
+def _negativo_por_reportar(task) -> str:
+    """Predicado que respondeu «não» (rc=1 aceite como resposta, sem escrita
+    depois que o torne instrumento) e resposta final que não o diz."""
+    from .contracts import RiskLevel
+    steps = list(getattr(task, "steps", None) or [])
+    resposta = (getattr(task, "result", "") or "")[:4000]
+    for i, s in enumerate(steps):
+        m = s.tool == "run" and s.ok is True and s.exit_code == 1 and _PREDICADO_NEGATIVO.search(s.output or "")
+        if not m:
+            continue
+        if any(d.ok is True and d.risk not in (None, RiskLevel.READ_ONLY) for d in steps[i + 1:]):
+            continue
+        if m.group(1) == "os ficheiros diferem":
+            reporta = lambda t: _REPORTA_DIFERENCA.search(t) and not _NEGA_DIFERENCA.search(t)
+        else:
+            reporta = _REPORTA_AUSENCIA.search
+        # «Sim, a.txt contém banana.» desmente; «Sim, verifiquei: não contém» não:
+        # o «sim» só fica desmentido pela própria frase
+        primeira = re.split(r"[.!?](?:\s|$)|\n", resposta.strip(), maxsplit=1)[0]
+        if not reporta(resposta) or (_RESPOSTA_SIM.search(resposta) and not reporta(primeira)):
+            comando = str((s.args or {}).get("command", ""))[:60]
+            return (f"`{comando}` respondeu «{m.group(1)}» (exit 1) e a resposta "
+                    "não o reporta")
+    return ""
+
+
 def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
     """M36.2d: liga um critério de sucesso em LINGUAGEM NATURAL que afirma
     ORDENAÇÃO a uma obrigação de conteúdo DECLARADA e já VERIFICADA cuja prova
@@ -2071,6 +2180,9 @@ def gate_completion(task) -> Optional[dict]:
     derivado = _derivado_sem_prova(task)
     if derivado:
         bloqueios.append(("UNCERTAIN", derivado))
+    negativo = _negativo_por_reportar(task)
+    if negativo:
+        bloqueios.append(("UNCERTAIN", negativo))
     if ag is None:
         if not bloqueios:
             return None

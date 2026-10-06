@@ -24,7 +24,7 @@ from typing import Optional
 
 from .contracts import Autonomy, Decision, RiskLevel
 from .routing import is_informational
-from .tools import _WRITE_COMMAND, _WRITE_REDIRECT, ToolSpec, _escapa, effective_risk
+from .tools import ToolSpec, _escapa, _escreve, _segmentos, effective_risk
 
 
 @dataclass
@@ -80,7 +80,10 @@ _CREDENCIAIS = re.compile(r'(?<![\w-])\.(?:ssh|gnupg|aws|azure|kube|password-sto
 _FORA = re.compile(r'(?:^|(?<=[\s=:(<>,]))(?:~|/)\S*|\S*\.\.\S*')
 
 
-_BLOCO = re.compile(r"/dev/(?:nvme|sd|mmcblk|hd|vd|xvd|md|dm-|mapper/|disk/)")
+# `/dev/block/M:m` e `/dev/char/1:1` (= /dev/mem) são aliases dos mesmos nós
+_BLOCO = re.compile(r"/dev/(?:nvme|sd|mmcblk|hd|vd|xvd|md|dm-|mapper/|disk/|block/|char/|loop|nbd|zram|sr\d|k?mem\b|port\b)")
+# só metadados do dispositivo, nunca o conteúdo (`od -c /dev/sda` lê o disco)
+_BLOCO_METADADOS = re.compile(r"\s*(?:lsblk|df|ls|stat|findmnt)\b")
 
 # Aprovação de um job é autoridade do OPERADOR humano, não do agente (M37,
 # blocker 2). O fluxo legítimo é o dono a correr `ai job approve <id>` no seu
@@ -173,8 +176,7 @@ class PolicyEngine:
         if not is_informational(getattr(task, "request", "")):
             return False
         if spec.name == "run":
-            cmd = str(args.get("command", "")).replace("'", "").replace('"', "")
-            return bool(_WRITE_REDIRECT.search(cmd) or _WRITE_COMMAND.search(cmd))
+            return _escreve(str(args.get("command", "")))
         try:
             base = wd.resolve()
 
@@ -266,9 +268,12 @@ class PolicyEngine:
         # nenhum modo. Descodificação num `run` não se ancora: confirmação humana.
         # Escrita num dispositivo de bloco real não é trabalho de projecto em
         # nenhum modo; AUTONOMOUS deixava passar (`/dev/` saltado como
-        # pseudo-ficheiro). Leitura (`lsblk /dev/sda`) não é abrangida.
-        if (spec.name == "run" and risk != RiskLevel.READ_ONLY
-                and _BLOCO.search(str(args.get("command", "")))):
+        # pseudo-ficheiro). Ler o conteúdo também não (`od -c /dev/sda`,
+        # `strings /dev/nvme0n1p2`: READ_ONLY desde opevo 2026-10-06); metadados
+        # em leitura (`lsblk /dev/sda`) não são abrangidos.
+        if spec.name == "run" and any(
+                _BLOCO.search(s) and not (risk == RiskLevel.READ_ONLY and _BLOCO_METADADOS.match(s))
+                for s in _segmentos(str(args.get("command", "")))[1]):
             return PolicyResult(Decision.CONFIRM, risk,
                                 "dispositivo de bloco: exige confirmação em qualquer modo",
                                 human_only=True)

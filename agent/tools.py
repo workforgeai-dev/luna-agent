@@ -95,6 +95,9 @@ class ToolContext:
     # prefixo da marca LUNA_RUN dos processos do `run` (o id da task): o resume
     # mata o que um agente morto por SIGKILL deixou vivo (ver _mata_marcados)
     run_mark: str = ""
+    # o pedido afirma um facto (verification.request_asserts): o rc=1 de um
+    # predicado desmente-o e é falha, não resposta (ver _run)
+    afirmacao: bool = False
 
     def resolve(self, path: str) -> Path:
         """Resolve um caminho DENTRO do working_directory. Rejeita fuga (../, symlink)."""
@@ -154,6 +157,11 @@ _INTERPRETER = re.compile(
     r'|(?:bash|sh|zsh|python3?)\s+-[a-zA-Z]*c\b'
     r'|\b(source|\.)\s+\S+'
     r'|<<-?\s*\w+'
+    r'|\bsort\b[^;&|\n]*\s--co'                  # --compress-program=PROG (abreviável)
+    r'|\b(?:rg|ripgrep)\b[^;&|\n]*\s--(?:pre|hostname-bin)(?![-\w])'   # corre PROG por ficheiro
+    # `git -c` global (antes do subcomando; `git log -c` é o diff combinado)
+    r'|\bgit\s+(?:(?-i:-C)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*(?:(?-i:-c)\s*\S|--config-env\b)'  # alias.x=!cmd, core.fsmonitor=PROG
+    r'|\bLD_(?:PRELOAD|AUDIT|LIBRARY_PATH)='           # carrega código no processo seguinte
     r'|\$\('                                      # command substitution $(...)
     r'|`[^`]+`'                                   # command substitution `...`
     r'|<\(',                                      # process substitution <(...)
@@ -171,13 +179,36 @@ _OPAQUE_EXEC = re.compile(r'(?:^|[;&|]\s*)(?:\./|\$)')
 # próprio utilitário executar/escrever (find -exec, awk system(), sed w/e, tree -o)
 _NOT_READONLY = re.compile(
     r'(?<![>&])&(?!>)|[`\n]|\$\(|-(?:exec|execdir|ok|okdir|fprint\w*|fls|delete)\b|\bsystem\s*\('
-    r'|\bgetline\b|--output\b|\btree\b[^;&|]*\s-o\b|--vacuum|--flush'
-    r'|\bsed\b[^;&|]*?(?:\d|\$|/|\s|;|\})[ew](?:\s|$|;|\})', re.I)
+    r'|\bgetline\b|--output\b|\btree\b[^;&|]*\s-o\b|--vacuum|--flush|--pre\b'
+    r'|\bsed\b[^;&|]*?(?:\d|\$|/|\s|;|\}|_)[ew](?:\s|$|;|\})', re.I)   # `_`: `;`/`$` mascarados
 # escrita cujo alvo pode estar FORA do workspace: caminho absoluto, `~`, variável
 # de ambiente ou `..`. O guard de `_run` só vê `../` literal; `~`, `$PWD/..` e
 # `cp x /abs` passavam como SAFE_WRITE (ALLOW) em STANDARD.
 _ESCAPE = re.compile(r'(?:^|[\s=:(<>,])(?:~|\$|/(?!dev/(?:null|stdout|stderr)\b))|\.\.', re.I)
-_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b)\b')
+_READONLY = re.compile(r'^\s*(ls|cat|head|tail|grep|rg|find|fd|wc|stat|file|pwd|echo|which|type|tree|git\s+(status|log|diff|show|branch)|python3?\s+-m\s+py_compile|ruff\s+check|mypy|sed\s+-n|awk|du|df|free|ps|id|whoami|hostname|uname|uptime|lscpu|lsblk|ip\s+(addr|a|link|route)\s*$|ss\s+-|journalctl(?!\s+--rotate)|systemctl\s+(status|list-units|list-unit-files|is-active|is-enabled|show)\b'
+                       # filtros puros (opevo 2026-10-06: `du | sort -rh | head` pedia
+                       # confirmação como DESTRUCTIVE); os que também sabem escrever
+                       # ficam presos em _FILTRO_ESCREVE
+                       r'|sort|uniq|cut|tr|nl|column|jq|sha\d*sum|md5sum|b2sum|cksum|diff|cmp|comm'
+                       r'|basename|dirname|realpath|readlink|nproc|pgrep|paste|join|fold|rev|tac|od'
+                       r'|hexdump|strings|seq|test)\b|^\s*\[\s')
+# filtros "puros" que também escrevem ou executam: `sort -o f`/`-T dir`/
+# `--compress-program=x`, `uniq in out`, e no awk o que as aspas escondem da
+# vista de shell (`print > f`, `print | "cmd"`, `-i inplace`, programa ou
+# extensão vindos de ficheiro). Sensível a maiúsculas: `sort -t,`/`awk -F,` lêem.
+# uniq: o 2.º operando é a saída, em qualquer posição (`uniq in -c out`,
+# `uniq - out`); `-f`/`-s`/`-w` levam um número que não é operando
+_UNIQ_OPERANDO = (r'(?:\s+(?:-[a-zA-Z]*[fsw]\s+\d+|-(?![a-zA-Z]*[fsw](?:\s|$))\S+))*'
+                  r'\s+(?:-(?=\s|$)|[^-\s]\S*)')
+_FILTRO_ESCREVE = re.compile(
+    # GNU aceita abreviaturas: `--out=f`, `--comp=./x`, `--temp=d`
+    r'^\s*sort\b.*?\s(?:-[a-zA-Z]*[oT]|--(?:o|co|t))'
+    r'|^\s*uniq\b' + 2 * _UNIQ_OPERANDO +
+    r'|^\s*uniq\b.*\s--\s+\S+\s+\S|^\s*uniq\b' + _UNIQ_OPERANDO + r'.*?\s--\s+\S'
+    # awk: `>`/`|` em QUALQUER ponto depois de um print (`print "}" > f` escapava
+    # a `[^}]`); `print (a>b)` também conta, falso positivo do lado seguro
+    r'|^\s*[gmn]?awk\b.*?(?:\bprintf?\b.*?[>|]|\s-i\s*inplace\b|\s-[fEl]\b'
+    r'|--(?:file|include|load|exec)\b|@(?:include|load)\b)')
 # side-effect de escrita via shell — redirect (>, >>, 2>, 2>>, &>; exclui >&N e
 # /dev/null, que não persistem nada) ou `tee`. Procura no comando INTEIRO, não
 # ancorado ao início — por isso continua a apanhar o caso depois de `cat`/`echo`/
@@ -195,6 +226,88 @@ _WRITE_REDIRECT = re.compile(r'>{1,2}\s*(?!&\d\b|\s*/dev/null\b)\S|\btee\b', re.
 # (ex.: "echo start; cp secret.txt dest.txt" começava por "echo" -> READ_ONLY,
 # a escrita do cp ficava invisível ao classificador).
 _WRITE_COMMAND = re.compile(r'\b(cp|mv|mkdir|touch|ln|install)\b|\bsed\s+-i\b', re.I)
+_SEPARADOR = re.compile(r'&&|\|\||[;|]')
+
+
+def _sem_aspas(cmd: str) -> str:
+    """Anti-ofuscação: em bash, r''m == r\\m == rm."""
+    return re.sub(r'\\(.)', r'\1', (cmd or "").replace("'", "").replace('"', ""))
+
+
+def _vista_shell(cmd: str, compacta: bool = False) -> str | None:
+    """`cmd` com o mesmo comprimento, onde só a sintaxe de shell conta: aspas
+    -> espaço; dentro delas `<>|;&` -> `_` (entre plicas também `$` e backtick,
+    que aí não expandem); fora delas `\\x` com x sintaxe -> ` _`. Sem isto, o
+    `>` e o `$2` de `awk 'NR>1 {s+=$2}'` contavam como redirect e expansão
+    (opevo 2026-10-06: DESTRUCTIVE para uma soma). None com aspas por fechar
+    ou `$'...'`, cujos escapes não se seguem aqui: fica o comportamento antigo.
+    `compacta`: sem aspas e sem `\\` como o probe anti-ofuscação (r''m == rm,
+    r\\m == rm), mas com a sintaxe entre aspas ou escapada mascarada; não
+    mantém o comprimento."""
+    out, q, i = [], None, 0
+    while i < len(cmd):
+        c = cmd[i]
+        if q is None and c == "\\" and i + 1 < len(cmd):
+            if compacta:
+                out.append("_" if cmd[i + 1] in "<>|;&$`'\"\n" else cmd[i + 1])
+            else:
+                out += [" ", "_" if cmd[i + 1] in "<>|;&$`'\"\n" else cmd[i + 1]]
+            i += 2
+            continue
+        if q is None and c == "$" and cmd[i + 1:i + 2] == "'":
+            return None
+        if c in "'\"" and q in (None, c):
+            q = None if q else c
+            if not compacta:
+                out.append(" ")
+        elif q is None:
+            out.append(c)
+        elif c in "'\"":
+            out.append(" ")
+        elif q == '"' and c == "\\" and i + 1 < len(cmd):
+            out += ["_", "_" if cmd[i + 1] in "<>|;&$`'\"" else cmd[i + 1]]
+            i += 2
+            continue
+        else:
+            out.append("_" if c in ("<>|;&" if q == '"' else "<>|;&$`") else c)
+        i += 1
+    return None if q else "".join(out)
+
+
+def _segmentos(cmd: str) -> tuple[str, list[str]]:
+    """(vista de shell, segmentos sem aspas). Os segmentos de uma cadeia são
+    cortados nos separadores REAIS (`grep 'a|b' f` é um comando, não dois)."""
+    cmd = cmd or ""
+    vista, base = _vista_shell(cmd), cmd
+    if vista is None:
+        vista = base = _sem_aspas(cmd)
+    cortes = [0] + [p for m in _SEPARADOR.finditer(vista) for p in m.span()] + [len(vista)]
+    return vista, [_sem_aspas(base[a:b]).strip() for a, b in zip(cortes[::2], cortes[1::2])]
+
+
+# palavra de comando literal: o nome tal e qual, ou `[` seguido de espaço
+_PALAVRA_LITERAL = re.compile(r'\s*(?:\[|\w+)(?:[ \t]|$)')
+
+
+def _palavras_literais(cmd: str) -> bool:
+    """Cada elo começa pela palavra de comando LITERAL, sem aspas, escapes,
+    globs nem `/` colados. `cat?d/x`, `cat.d/x`, `ls{/x,}`, `cat\\ d/x` e
+    `[\\ s]cripts/x.sh` executam um ficheiro local e a vista sem aspas lia-os
+    como `cat`/`ls`/`[` (verifier 2026-10-06; os quatro primeiros já na base)."""
+    vista = _vista_shell(cmd) or cmd
+    cortes = [0] + [p for m in _SEPARADOR.finditer(vista) for p in m.span()] + [len(vista)]
+    return all(_PALAVRA_LITERAL.match(cmd, a, b) for a, b in zip(cortes[::2], cortes[1::2]))
+
+
+def _escreve(cmd: str) -> bool:
+    """Escrita explícita no texto do comando: redirect REAL, tee, cp/mv/mkdir/
+    touch/ln/install, sed -i, e os filtros que escrevem (_FILTRO_ESCREVE).
+    Critério único do classificador, da política informativa e do preview."""
+    probe = _sem_aspas(cmd)
+    vista, segmentos = _segmentos(cmd)
+    return bool(_WRITE_REDIRECT.search(vista) or _WRITE_COMMAND.search(probe)
+                or re.search(r'\btee\b', probe, re.I)
+                or any(_FILTRO_ESCREVE.search(s) for s in segmentos))
 
 
 def _wrapped_risk(probe: str) -> RiskLevel | None:
@@ -267,8 +380,19 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
     Anti-ofuscação: as aspas são removidas para a análise (em bash, r''m == rm);
     falso-positivos possíveis (ex.: mensagem de commit com a palavra "rm") pedem
     confirmação — fail-safe aceitável."""
-    probe = (cmd or "").replace("'", "").replace('"', "")
-    probe = re.sub(r'\\(.)', r'\1', probe)   # em bash, r\m == rm
+    probe = _sem_aspas(cmd)
+    # `&& $x`/`| ./x` só são execução fora das aspas: em `awk -F, 'NR>1 && $3>100'`
+    # e `jq '.[] | $v'` são o programa do filtro (opevo 2026-10-06: PRIVILEGED).
+    # Só numa cadeia de filtros de leitura conhecidos, sem nada que execute
+    # (system(), getline, `print | "cmd"`, -exec): `watch 'a; ./x'`, `flock f
+    # --command`, `pueue add`, `su -c` correm o que está entre aspas e ficam
+    # com o probe, como na base (sec-review 2026-10-06).
+    compacta = _vista_shell(cmd, compacta=True)
+    literal = _palavras_literais(cmd)
+    filtros = literal and compacta is not None and not any(
+        _FILTRO_ESCREVE.search(s) for s in _segmentos(cmd)[1]) and all(
+        x and _READONLY.match(x) and not _NOT_READONLY.search(x)
+        for x in (y.strip() for y in _SEPARADOR.split(compacta)))
     levels = []
     if _DESTRUCTIVE.search(probe):
         levels.append(RiskLevel.DESTRUCTIVE)
@@ -276,7 +400,7 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
         levels.append(RiskLevel.EXTERNAL)
     if _INTERPRETER.search(probe):
         levels.append(RiskLevel.PRIVILEGED)
-    if _PRIVILEGED.search(probe) or _OPAQUE_EXEC.search(probe):
+    if _PRIVILEGED.search(probe) or (_OPAQUE_EXEC.search(probe) and not filtros):
         levels.append(RiskLevel.PRIVILEGED)
     embrulhado = _wrapped_risk(probe)
     if embrulhado is not None and embrulhado.rank > RiskLevel.SAFE_WRITE.rank:
@@ -287,15 +411,19 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
     # token inicial "read-only-looking" — "cat f > f2"/"echo x >> f"/
     # "cat f | tee f2" não são leitura só por começarem por cat/echo (achado
     # da missão LUNA M3: classify_command só olhava ao primeiro token).
-    if _WRITE_REDIRECT.search(probe) or _WRITE_COMMAND.search(probe):
-        return RiskLevel.DESTRUCTIVE if _escapa(probe, workspace) else RiskLevel.SAFE_WRITE
+    # Redirects e separadores lêem-se na vista de shell: o que está entre aspas é
+    # argumento, não sintaxe. Caminhos lêem-se na compacta: `.''./x` é `../x`
+    # (a vista partia-o em `. ./x`).
+    alvo = probe if compacta is None else compacta
+    if _escreve(cmd):
+        return RiskLevel.DESTRUCTIVE if _escapa(alvo, workspace) else RiskLevel.SAFE_WRITE
     # cadeia (`a && b`, `a | b`, `a; b`) só é leitura se TODOS os segmentos o forem
-    segmentos = [x.strip() for x in re.split(r'&&|\|\||[;|]', probe)]
-    if all(x and _READONLY.match(x) and not _NOT_READONLY.search(x) for x in segmentos):
+    if filtros or literal and compacta is None and all(
+            x and _READONLY.match(x) and not _NOT_READONLY.search(x) for x in _segmentos(cmd)[1]):
         return RiskLevel.READ_ONLY
     # efeito desconhecido (tar, unzip, git, ...): com alvo possivelmente fora do
     # workspace não é escrita local
-    return RiskLevel.DESTRUCTIVE if _escapa(probe, workspace) else RiskLevel.SAFE_WRITE
+    return RiskLevel.DESTRUCTIVE if _escapa(alvo, workspace) else RiskLevel.SAFE_WRITE
 
 
 # ---------------------------------------------------------------------------
@@ -803,7 +931,45 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     ctx.emit("process_result", returncode=r.returncode, command=cmd)
     out = (r.stdout or "")[-8000:]
     err = (r.stderr or "")[-4000:]
-    return r.returncode == 0, out, err if r.returncode != 0 else ""
+    ok = r.returncode == 0
+    resposta = _resposta_negativa(cmd) if r.returncode == 1 and not err.strip() else None
+    if resposta:
+        # sob asserção («confirma que a.txt contém banana») o «não» desmente o
+        # pedido e continua falha, como na base 13b9699
+        ok = not ctx.afirmacao
+        # dentro dos 8000 que o runtime guarda: cortado, o marcador sumia do
+        # step.output e o verificador deixava de ver o «não» (sec-review)
+        marca = f"\n[exit 1: {resposta}]"
+        out = out[-(8000 - len(marca)):]
+        out = out + marca if out and not out.endswith("\n") else out + marca[1:]
+    return ok, out, err if not ok else ""
+
+
+# Predicados POSIX: rc=1 é a resposta «não», não uma falha (opevo 2026-10-06:
+# `diff a.txt b.txt` com a diferença certa no stdout dava INCOMPLETE CONFLICTING).
+# rc>=2 continua erro e o exit_code real fica no ledger.
+_PREDICADO = re.compile(r'\s*(?:(diff|cmp)|(grep|egrep|fgrep|zgrep|rg)|(test|\[))\s')
+# filtro de inclusão: `grep -r x --include=*.nope .` e `rg x -g '*.nope'` saem
+# com 1 sem ler nenhum ficheiro, e calados; isso não prova ausência (sec-review)
+_FILTRO_FICHEIROS = re.compile(r'\s(?:--(?:include|glob|iglob|type)\b(?!-)|-[a-zA-Z]*[gt](?=\s|$))')
+
+
+def _resposta_negativa(cmd: str) -> str | None:
+    """Significado do rc=1 de um predicado em comando SIMPLES; numa cadeia o
+    rc=1 pode vir de qualquer elo e continua a ser falha."""
+    m = _PREDICADO.match(cmd)
+    vista = _vista_shell(cmd)
+    if not m or vista is None or re.search(r'[;|`\n]|\$\(|(?<!>)&(?!>)', vista):
+        return None
+    if m.group(2) and _FILTRO_FICHEIROS.search(vista):
+        return None
+    # um redirect para ficheiro que falha também sai com 1; com stderr desviado
+    # (`2>/dev/null <falta.txt`, `2>&1 >x/y`) não há stderr que o denuncie
+    outros = re.sub(r'(?:\d|&)>>?\s*\S+|\d?>&\s*\d|\d?>>?\s*/dev/null\b', ' ', vista)
+    if outros != vista and re.search(r'[<>]', outros) and re.search(r'2>|&>|>&', vista):
+        return None
+    return ("os ficheiros diferem" if m.group(1) else
+            "sem correspondências" if m.group(2) else "condição falsa")
 
 
 def _write_file(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:

@@ -20,6 +20,7 @@ objectiva e ficam em EXECUTED, com a limitação escrita.
 """
 from __future__ import annotations
 
+import glob
 import hashlib
 import importlib.util
 import json
@@ -107,7 +108,7 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
 # (INCOMPLETE via `gate_completion`), nunca é inventada uma equivalência.
 _TOOLS_POR_CAMINHO = frozenset({"write_file", "delete", "read_file", "list_dir", "doc_read"})
 _INTERPRETADORES = frozenset({"python", "python3", "bash", "sh", "node", "perl", "ruby"})
-_GENERICOS = _INTERPRETADORES | {"-c", "import"}
+_GENERICOS = _INTERPRETADORES | {"-c", "import", "]"}
 _LITERAL = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _OPERADOR_SHELL = re.compile(r"[;&|<>()]+")
 
@@ -156,6 +157,44 @@ def _recupera(falha, sucesso) -> bool:
         pa, pb = a.get("path"), b.get("path")
         return bool(pa and pb) and os.path.normpath(str(pa)) == os.path.normpath(str(pb))
     return bool(a) and a == b
+
+
+_REMOCAO = frozenset({"rm", "rmdir", "unlink", "shred"})
+
+
+def _confirma_remocao(falha, task, working_directory: Path) -> bool:
+    """`ls lixo.tmp` falhado depois de `rm lixo.tmp` é a prova de que o rm
+    resultou, não uma falha por recuperar (opevo 2026-10-06: «apaga e confirma»
+    acabava INCOMPLETE). Só conta uma leitura (READ_ONLY) cujos alvos foram
+    TODOS removidos com sucesso num passo anterior (`delete`, ou `rm`/`rmdir`/
+    `unlink`/`shred` simples) e continuam ausentes do disco, dentro do workspace."""
+    from .contracts import RiskLevel
+    from .tools import classify_command
+    cmd = str((falha.args or {}).get("command", "")) if falha.tool == "run" else ""
+    sig = _assinatura_run(cmd)
+    if not sig or not sig[1] or classify_command(cmd, working_directory) != RiskLevel.READ_ONLY:
+        return False
+    removidos = set()
+    for s in task.steps:
+        if s.n >= falha.n or not s.ok:
+            continue
+        a = s.args or {}
+        if s.tool == "delete" and a.get("path"):
+            removidos.add(os.path.normpath(str(a["path"])))
+        elif s.tool == "run":
+            r = _assinatura_run(str(a.get("command", "")))
+            if r and r[0] in _REMOCAO:
+                removidos |= {os.path.normpath(x) for x in r[1]}
+    raiz = os.path.realpath(working_directory)
+    for alvo in map(os.path.normpath, sig[1]):
+        caminho = os.path.normpath(os.path.join(raiz, alvo))
+        # comparação literal: com `rm -rf *`, um `cat x` falhado não prova que
+        # x existia e foi removido (sec-review 2026-10-06)
+        if (alvo not in removidos
+                or os.path.commonpath([raiz, caminho]) != raiz
+                or glob.glob(caminho) or os.path.lexists(caminho)):
+            return False
+    return True
 
 
 # Closeout §8: a resposta final a afirmar que os testes passam não é prova. Sem
@@ -220,8 +259,12 @@ def validate(task, working_directory: Path) -> Validation:
                 if any(s2.tool == s.tool and s2.ok and s2.n > s.n and _recupera(s, s2)
                        for s2 in task.steps)]
     unrecovered = [s for s in failed if s not in recovered]
+    ausencia = [s for s in unrecovered if _confirma_remocao(s, task, working_directory)]
+    unrecovered = [s for s in unrecovered if s not in ausencia]
     detail = (f"{len(unrecovered)} passo(s) falhados sem correcção" if unrecovered
              else "todos os passos ok")
+    if ausencia:
+        detail += f" (+{len(ausencia)} leitura(s) falhada(s) a confirmar ausência de alvo removido)"
     if recovered:
         detail += f" (+{len(recovered)} falha(s) corrigida(s) num passo posterior)"
         v.limitations.append(

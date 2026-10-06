@@ -1258,8 +1258,9 @@ class AgentRuntime:
             update_phase(task, "EXECUTING")
         from . import execution_controller as execctl
         from . import hierarchy as hier
+        from .verification import request_asserts
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
-                           run_mark=task.id)
+                           run_mark=task.id, afirmacao=request_asserts(task.request))
         # M36.3a: fechar primeiro qualquer passo em voo deixado por um crash —
         # a reconstrução abaixo tem de ver um estado sem RUNNING.
         self._reconcile_inflight(task, tctx, log)
