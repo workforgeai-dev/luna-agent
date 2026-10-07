@@ -4575,3 +4575,31 @@ endpoint numa porta morta falham 5 testes de resume (capability_readiness vê o 
 baixo → stale). Não corrigido (fora de âmbito).
 
 Regressão: 5136 passed, 1922 subtests (4 min 11 s).
+
+## 2026-10-07 — §15 tamanhos de contexto (medido, /api/chat nativo)
+
+`/tmp/bench_ctx.py`: para cada (modelo, num_ctx), descarregar o modelo, carregá-lo com
+esse num_ctx e enviar um prompt sintético a ~85% do ctx, com uma agulha a 50% de
+profundidade, temp 0 e think off. Uma corrida por ponto.
+
+| modelo | ctx | GiB | prefill tok/s | decode tok/s | agulha |
+|---|---|---|---|---|---|
+| qwen3.6:35b-a3b | 8192 / 16384 / 32768 | 20.53 / 20.54 / 20.59 | 1152 / 1046 / 890 | 93 / 94 / 78 | 6/6 |
+| cy4k | 8192 / 16384 / 32768 | 19.81 / 19.98 / 20.33 | 1075 / 1084 / 832 | 73 / 71 / 62 | 6/6 |
+
+Os pontos intermédios (12k/20k/24k) estão no JSON e são monotónicos. No cy4k, 16k e 20k
+foram repetidos: a 1.ª corrida foi contaminada por um cliente externo desconhecido que
+carregou outro modelo via `/api/generate` às 21:38, o que provocou eviction e loads de
+38 a 60 s.
+
+**Decisão:** manter o ctx servido em 32768, que é o que já corre de facto via
+OLLAMA_CONTEXT_LENGTH.
+- Custo face a 8192: +0.06 GiB no 35b-a3b e +0.52 GiB no cy4k.
+- Recuperação da agulha: 100% a 85% de enchimento.
+- A perda de velocidade só aparece quando o contexto está de facto cheio.
+- Telemetria real (150 runs), prompt médio por chamada: p50 2.7k, p90 3.5k, máx 4.8k
+  tokens, ou seja, folga de ~7×. O novo campo `prompt_tokens_max` em `llm.telemetry`
+  passa a medir o pior caso real.
+
+Limites: agulha única, prompt sintético, uma corrida. Modelos com atenção completa pagam o
+KV inteiro (qwen3:4b passa de 3.61 para 7.03 GiB), mas não são default.

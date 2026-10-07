@@ -138,6 +138,8 @@ class LLM:
             "errors": sum(1 for r in recs if not r["ok"]),
             "latency_ms": _sum("latency_ms"),
             "prompt_tokens": _sum("prompt_tokens"),
+            # maior prompt de UMA chamada: é o que tem de caber no ctx servido (§15)
+            "prompt_tokens_max": max((r.get("prompt_tokens", 0) for r in recs), default=0),
             "completion_tokens": _sum("completion_tokens"),
             "total_tokens": _sum("total_tokens"),
             "governor_wait_ms": _sum("governor_wait_ms"),
