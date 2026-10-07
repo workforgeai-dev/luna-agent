@@ -1496,6 +1496,15 @@ def _doc_blocks(args: dict) -> list[dict]:
             if not isinstance(b, dict):
                 raise ToolError("cada bloco tem de ser um objecto {type, text}")
             kind = str(b.get("type") or "paragraph").lower()
+            if kind == "table":
+                # mesma validação de header/rows que sheet_write; células em texto
+                _, grid = _sheet_plan({"header": b.get("header"), "rows": b.get("rows")})
+                grid = [[_xml_clean("" if c is None else str(c)) for c in r] for r in grid]
+                if not any(grid):
+                    raise ToolError("tabela sem células")
+                out.append({"kind": "table", "rows": grid, "level": 1,
+                            "text": "\n".join("\t".join(r) for r in grid)})
+                continue
             if kind not in ("heading", "paragraph", "bullet"):
                 raise ToolError(f"tipo de bloco desconhecido: {kind}")
             try:
@@ -1543,6 +1552,12 @@ def _doc_write(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
             doc.add_heading(b["text"], level=b["level"])
         elif b["kind"] == "bullet":
             doc.add_paragraph(b["text"], style="List Bullet")
+        elif b["kind"] == "table":
+            t = doc.add_table(rows=len(b["rows"]), cols=max(len(r) for r in b["rows"]) or 1)
+            t.style = "Table Grid"
+            for ri, r in enumerate(b["rows"]):
+                for ci, v in enumerate(r):
+                    t.cell(ri, ci).text = v
         else:
             doc.add_paragraph(b["text"])
     import io
@@ -1577,9 +1592,16 @@ def _verify_doc_write(args: dict, ctx: ToolContext) -> dict:
     except Exception as e:  # noqa: BLE001 - reabertura falhada é resultado, não crash
         return {"ok": False, "detail": f"reabertura falhou (DOCX inválido?): {e}"}
     texts = [par.text for par in doc.paragraphs]
+    tabelas = [b["rows"] for b in blocks if b["kind"] == "table"]
     for b in blocks:
-        if b["text"] and b["text"] not in texts:
+        if b["kind"] != "table" and b["text"] and b["text"] not in texts:
             return {"ok": False, "detail": f"bloco ausente no ficheiro reaberto: {b['text'][:40]!r}"}
+    lidas = [[[c.text for c in r.cells] for r in t.rows] for t in doc.tables]
+    largura = [max(len(r) for r in g) for g in tabelas]
+    esperadas = [[(r + [""] * w)[:w] for r in g] for g, w in zip(tabelas, largura)]
+    if lidas != esperadas:
+        return {"ok": False, "detail": f"tabelas reabertas diferem do pedido "
+                                       f"({len(lidas)} lida(s), {len(esperadas)} pedida(s))"}
     return {"ok": True, "detail": f"reaberto: {len(doc.paragraphs)} parágrafos, {len(blocks)} blocos verificados"}
 
 
@@ -1715,7 +1737,8 @@ def build_registry() -> dict[str, ToolSpec]:
                  input_schema={"query": "str (SELECT ... FROM 'ficheiro.csv' ...)"}, idempotent=True),
         ToolSpec("doc_write", "Escreve um documento Word (.docx) a partir de input "
                               "ESTRUTURADO: `blocks` ([{type: heading|paragraph|bullet, text, "
-                              "level}]) e/ou `content` (texto, parágrafos por linha em branco); "
+                              "level}] ou {type: table, header, rows (lista de linhas)}) e/ou "
+                              "`content` (texto, parágrafos por linha em branco); "
                               "`title` opcional. Caminho confinado ao projeto, recusa segredos, "
                               "verifica por reabertura. Usa isto em vez de `run`+python para gerar .docx.",
                  RiskLevel.SAFE_WRITE, False, _doc_write,

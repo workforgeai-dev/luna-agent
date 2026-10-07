@@ -141,6 +141,40 @@ class TestDocWrite(_Base):
         self.assertFalse(ok)
         self.assertIn("desconhecido", err)
 
+    def test_table_block_written_and_verified(self):
+        # bench opevo doc_docx: sem bloco de tabela o modelo caía em `run`+python
+        spec = self.reg["doc_write"]
+        args = {"path": "rel.docx", "title": "Vendas",
+                "blocks": [{"type": "table", "header": ["item", "valor"],
+                            "rows": [["a", 50], ["b", 150.5], ["c"]]}]}
+        ok, out, err = spec.run(args, self.ctx)
+        self.assertTrue(ok, err)
+        v = spec.postcondition_verifier(args, self.ctx)
+        self.assertTrue(v["ok"], v["detail"])
+        doc = docx.Document(self._p("rel.docx"))
+        self.assertEqual([["item", "valor"], ["a", "50"], ["b", "150.5"], ["c", ""]],
+                         [[c.text for c in r.cells] for r in doc.tables[0].rows])
+
+    def test_table_verifier_detects_divergence(self):
+        spec = self.reg["doc_write"]
+        args = {"path": "t.docx", "blocks": [{"type": "table", "rows": [["a", "1"]]}]}
+        self.assertTrue(spec.run(args, self.ctx)[0])
+        outro = dict(args, blocks=[{"type": "table", "rows": [["a", "2"]]}])
+        self.assertFalse(spec.postcondition_verifier(outro, self.ctx)["ok"])
+
+    def test_table_invalid_rows_rejected(self):
+        spec = self.reg["doc_write"]
+        for bloco in ({"type": "table"}, {"type": "table", "rows": "a,b"},
+                      {"type": "table", "rows": [[]]}):
+            self.assertFalse(spec.run({"path": "x.docx", "blocks": [bloco]}, self.ctx)[0], bloco)
+
+    def test_table_secret_rejected(self):
+        spec = self.reg["doc_write"]
+        ok, _, err = spec.run({"path": "s.docx", "blocks": [{"type": "table", "rows": [
+            ["k", "AKIAIOSFODNN7EXAMPLE"]]}]}, self.ctx)
+        self.assertFalse(ok)
+        self.assertFalse(self._p("s.docx").exists())
+
 
 @unittest.skipUnless(_LIBS, _WHY)
 class TestSecurityShared(_Base):
