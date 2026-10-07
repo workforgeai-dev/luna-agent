@@ -1619,6 +1619,7 @@ class AgentRuntime:
             if spec is None:
                 step.status = StepStatus.FAILED
                 step.ok = False
+                step.attempted = False
                 step.error = f"tool desconhecida: {tool_name}"
                 task.steps.append(step)
                 history.append(self._hist(step))

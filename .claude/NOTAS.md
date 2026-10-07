@@ -4453,3 +4453,42 @@ testes agora travam esta semântica. Re-pontuei o JSONL live offline (scoring pu
 o modelo — benefício directo do desenho pure/stubbable.
 
 **Commits.** `fd87e63` (runner Fase 2), correção de scoring no commit seguinte.
+
+### Fix do false_failure de leitura (tool desconhecida alucinada) — 2026-10-07
+
+**Defeito.** Tarefas triviais de leitura terminavam INCOMPLETE: o modelo alucina um
+nome de tool inexistente (`fs_ls`), o runtime rejeita-o com efeito ZERO (`continue`
+antes de executar), e a seguir usa a tool real (`list_dir`). A detecção de recuperação
+em `validation.py::_recupera` exigia o MESMO nome de tool, por isso o passo morto
+condenava o objectivo provado. `passos sem falha` é o gate decisivo nessas tarefas.
+
+**Correcção (equivalência).** `_recupera` passa a creditar a recuperação de um passo
+`attempted=False` por um sucesso cross-tool com os MESMOS args, SEM inspeccionar o nome
+alucinado. Justificação: um passo de efeito zero seguido de um sucesso com args idênticos
+é equivalente, em efeito no mundo e em resultado provável, a ter corrido SÓ esse sucesso
+(execução sempre alcançável). Logo não cria nenhum COMPLETED novo — quem decide é o mesmo
+gate (`_accao_sem_execucao`, entregáveis M35/§42) que decidiria o sucesso sozinho.
+Invariante testada: `gate_completion([halluc, sucesso]) == gate_completion([sucesso])`.
+
+**INVARIANTE não óbvia (2 rondas de verifier adversarial).** A precondição «efeito zero»
+NÃO pode ser inferida de conteúdo nem de ausência de campo:
+- O prefixo `"tool desconhecida:"` em `step.error` é forjável — `step.error` também
+  carrega stderr real de `run` (runtime.py:1825) e o corpo de respostas HTTP de tools
+  como `http_post`. Um script/servidor de terceiros imprime o prefixo e finge efeito zero.
+- `exit_code is None` é VÁCUO fora de `run`: só `run` emite `process_result` (tools.py:1085),
+  por isso toda a família de tools não-`run` (`write_file`, `http_post`, MCP) tem sempre
+  `exit_code=None`, falhe ou não, tenha efeito ou não.
+- Sinal fiável = `Step.attempted: bool` (contracts.py), `False` SÓ nos 3 sites de rejeição
+  (runtime.py:1622, team.py:423/1088), nunca tocado por nenhuma tool. É o único marcador
+  estrutural de «nunca despachado». `_tool_desconhecida` exige `attempted is False`.
+
+**Residual conhecido (NOTA, não bloqueador).** No ramo cross-tool, `_recupera` compara
+`args` já REDIGIDOS; dois alvos diferentes podem colidir no placeholder. Não é
+false_completion: creditar a recuperação só remove o bloqueio do passo morto (efeito zero),
+nunca afirma nada sobre o alvo do sucesso, por isso a equivalência a `[sucesso]` mantém-se.
+Afeta só a legibilidade do ledger (pode associar "corrigido" a um sucesso não relacionado).
+
+**Ficheiros.** `agent/validation.py` (`_recupera`, `_tool_desconhecida`, `recovered`),
+`agent/contracts.py` (campo `attempted`), `agent/runtime.py`+`agent/team.py` (3 sites de
+rejeição marcam `attempted=False`), `tests/test_tool_desconhecida_recovery.py` (9 testes:
+3 de equivalência + exploits run/http_post do verifier). Regressão: 5101 passed, exit 0.

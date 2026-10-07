@@ -118,6 +118,12 @@ class Step:
     # que distingue um `pytest` vermelho (rc=1, resultado de validação) de um
     # `pytest` que nem chegou a correr (rc=2/4/5), indistinguíveis por stderr.
     exit_code: Optional[int] = None
+    # O passo chegou a ser despachado para uma tool? `False` SÓ nos três sítios
+    # que rejeitam um nome de tool inexistente ANTES de executar (runtime.py:1622,
+    # team.py:423/1087) — efeito ZERO garantido. Nenhuma tool real lhe toca, por
+    # isso é o único sinal estrutural fiável de "nunca correu"; `exit_code` não
+    # serve (fica `None` por desenho em toda a família de tools que não é `run`).
+    attempted: bool = True
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
     # missão M18: resultado de simulação (agent/simulation.py::SimulationResult

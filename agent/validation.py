@@ -137,6 +137,29 @@ def _assinatura_run(comando: str):
     return programa, alvos
 
 
+_PREFIXO_TOOL_DESCONHECIDA = "tool desconhecida:"
+
+
+def _tool_desconhecida(s) -> bool:
+    """Passo rejeitado por nome de tool inexistente. O runtime rejeita-o com
+    `continue` ANTES de qualquer execução (runtime.py:1622, team.py:423/1087),
+    por isso tem efeito zero — nunca tocou no mundo.
+
+    O prefixo do erro sozinho NÃO basta: `step.error` também transporta stderr
+    REAL de uma tool que executou (runtime.py:1825, team.py:531/1167), e esse
+    texto não é fiável — um script de terceiros ou o corpo de uma resposta HTTP
+    pode imprimir exactamente este prefixo e forjar «efeito zero» para um passo
+    que teve efeito irreversível (achado do verifier, §17). `exit_code` também
+    não serve de guarda: fica `None` por desenho em toda a família de tools que
+    não é `run` (tools.py:1085 é o único emissor de `process_result`), logo um
+    `http_post`/`write_file` com efeito real passaria à mesma. O ÚNICO sinal
+    estrutural fiável é `attempted`, escrito a `False` SÓ nas três rejeições e
+    nunca tocado por nenhuma tool real (contracts.py). Garante a precondição de
+    efeito zero de que depende a invariante de equivalência."""
+    return (s.attempted is False and bool(s.error)
+            and str(s.error).startswith(_PREFIXO_TOOL_DESCONHECIDA))
+
+
 def _recupera(falha, sucesso) -> bool:
     """`sucesso` corrige `falha`? Mesma tool e mesmo alvo operacional
     normalizado: o mesmo caminho nas tools de ficheiro (o conteúdo é da prova
@@ -144,6 +167,19 @@ def _recupera(falha, sucesso) -> bool:
     programa com os alvos da falha todos presentes no sucesso; nas restantes,
     os mesmos argumentos."""
     if falha.tool != sucesso.tool:
+        # Uma tool DESCONHECIDA alucinada é rejeitada com efeito ZERO (runtime.py
+        # :1622, team.py:423/1087 rejeitam com `continue` antes de executar). Um
+        # passo morto de efeito zero seguido de um `sucesso` com os MESMOS args é,
+        # em efeito no mundo e em resultado provável, igual a ter corrido só esse
+        # `sucesso` — execução sempre alcançável. Creditar a recuperação NÃO cria
+        # nenhum estado de conclusão novo: quem decide COMPLETED é o mesmo gate
+        # (`_accao_sem_execucao`, entregáveis M35/§42) que decidiria o sucesso
+        # sozinho. Por isso NÃO se inspecciona o nome alucinado (input não fiável,
+        # classificar por verbo é frágil entre línguas). Invariante testada: o
+        # gate de halluc+sucesso é igual ao gate de sucesso sozinho.
+        if _tool_desconhecida(falha):
+            a, b = falha.args or {}, sucesso.args or {}
+            return bool(a) and a == b
         return False
     a, b = falha.args or {}, sucesso.args or {}
     if falha.tool == "run":
@@ -256,7 +292,7 @@ def validate(task, working_directory: Path) -> Validation:
     # FAIL isolado; qualquer verificação de conteúdo continua a aplicar-se à
     # mesma (achado real, missão M9 §investigação data workload).
     recovered = [s for s in failed
-                if any(s2.tool == s.tool and s2.ok and s2.n > s.n and _recupera(s, s2)
+                if any(s2.ok and s2.n > s.n and _recupera(s, s2)
                        for s2 in task.steps)]
     unrecovered = [s for s in failed if s not in recovered]
     ausencia = [s for s in unrecovered if _confirma_remocao(s, task, working_directory)]

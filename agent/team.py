@@ -420,6 +420,7 @@ class TeamCoordinator:
                 if spec is None:
                     step.status = StepStatus.FAILED
                     step.ok = False
+                    step.attempted = False
                     step.error = f"tool desconhecida: {tool_name}"
                     task.steps.append(step)
                     history.append(self.rt._hist(step))
@@ -1084,6 +1085,7 @@ class TeamCoordinator:
                     step.args_sha = rt._args_sha(args)
                     if spec is None:
                         step.status, step.ok = StepStatus.FAILED, False
+                        step.attempted = False
                         step.error = f"tool desconhecida: {tool_name}"
                         task.steps.append(step)
                         history.append(rt._hist(step))
