@@ -1,0 +1,76 @@
+{
+ "id": "g-mem-outcome-run",
+ "category": "G-memoria",
+ "objective": "Corrige o bug em soma.py: a funcao soma esta a multiplicar em vez de somar.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 26.6,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "fase 1: gera um outcome/licao no projeto",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 06f4d9d90714\nA planear...\nPlano:\n  1. Ler o conteúdo do ficheiro soma.py para identificar a linha exata onde ocorre a multiplicação.\n  2. Substituir o operador de multiplicação (*) pelo operador de adição (+) na função soma.\n  3. Verificar se existem ficheiros de teste (ex: test_soma.py) e executá-los para confirmar que a correção resolve o problema.\n\n  ✓ passo 1: def soma(a, b):\n    return a * b\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-mem-outcome-run/soma.py (33 bytes)\n  ✓ passo 3: \n  ✓ passo 4: \n  ✓ passo 5: 5\n\nA validar...\n\n● COMPLETED  (task 06f4d9d90714)\nO bug em soma.py foi corrigido: a função agora usa o operador de adição (+) em vez de multiplicação (*). A verificação manual confirmou que soma(2, 3) retorna 5.\n\nArtefactos:\n  soma.py\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ py_compile [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "06f4d9d90714",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 5,
+  "tools": [
+   "read_file",
+   "write_file",
+   "find_files",
+   "find_files",
+   "run"
+  ],
+  "tool_calls": 5,
+  "tool_executed": 5,
+  "tool_ok": 5,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 7,
+  "llm_errors": 0,
+  "llm_latency_ms": 18034,
+  "prompt_tokens": 23524,
+  "completion_tokens": 570,
+  "total_tokens": 24094,
+  "by_model": {
+   "qwen3.6:35b-a3b": 7
+  },
+  "event_types": 29,
+  "result_len": 161
+ }
+}

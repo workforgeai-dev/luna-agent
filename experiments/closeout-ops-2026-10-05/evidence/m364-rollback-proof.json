@@ -1,0 +1,134 @@
+{
+ "normal": {
+  "base": "/tmp/luna-m364-normal-ide16q0u",
+  "setup": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_setup": {
+   "rollback_status": null,
+   "verified_by": null,
+   "inflight": null,
+   "tx_rollback_status": "",
+   "alvo": "novo",
+   "alvo_ino": 77817,
+   "alvo_mtime_ns": 1791221119989656477,
+   "eventos_inflight_rollback": 0
+  },
+  "compensa": {
+   "rc": -9,
+   "stderr": ""
+  },
+  "pos_crash": {
+   "rollback_status": "RUNNING",
+   "verified_by": null,
+   "inflight": null,
+   "tx_rollback_status": "pending",
+   "alvo": "original",
+   "alvo_ino": 77825,
+   "alvo_mtime_ns": 1791221120120385109,
+   "eventos_inflight_rollback": 0
+  },
+  "reconcilia": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_reconcilia": {
+   "rollback_status": "CONFIRMED",
+   "verified_by": "recovery:observed_state",
+   "inflight": true,
+   "tx_rollback_status": "ok",
+   "alvo": "original",
+   "alvo_ino": 77825,
+   "alvo_mtime_ns": 1791221120120385109,
+   "eventos_inflight_rollback": 1
+  },
+  "rele": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_rele": {
+   "rollback_status": "CONFIRMED",
+   "verified_by": "recovery:observed_state",
+   "inflight": true,
+   "tx_rollback_status": "ok",
+   "alvo": "original",
+   "alvo_ino": 77825,
+   "alvo_mtime_ns": 1791221120120385109,
+   "eventos_inflight_rollback": 1
+  },
+  "alvo_inalterado_pela_recuperacao": true
+ },
+ "externo": {
+  "base": "/tmp/luna-m364-externo-d6i__iiq",
+  "setup": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_setup": {
+   "rollback_status": null,
+   "verified_by": null,
+   "inflight": null,
+   "tx_rollback_status": "",
+   "alvo": "novo",
+   "alvo_ino": 77837,
+   "alvo_mtime_ns": 1791221120480638102,
+   "eventos_inflight_rollback": 0
+  },
+  "compensa": {
+   "rc": -9,
+   "stderr": ""
+  },
+  "pos_crash": {
+   "rollback_status": "RUNNING",
+   "verified_by": null,
+   "inflight": null,
+   "tx_rollback_status": "pending",
+   "alvo": "original",
+   "alvo_ino": 77845,
+   "alvo_mtime_ns": 1791221120609801480,
+   "eventos_inflight_rollback": 0
+  },
+  "pos_externo": {
+   "rollback_status": "RUNNING",
+   "verified_by": null,
+   "inflight": null,
+   "tx_rollback_status": "pending",
+   "alvo": "outro escritor",
+   "alvo_ino": 77845,
+   "alvo_mtime_ns": 1791221120611665517,
+   "eventos_inflight_rollback": 0
+  },
+  "reconcilia": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_reconcilia": {
+   "rollback_status": "UNKNOWN",
+   "verified_by": "",
+   "inflight": true,
+   "tx_rollback_status": "unknown",
+   "alvo": "outro escritor",
+   "alvo_ino": 77845,
+   "alvo_mtime_ns": 1791221120611665517,
+   "eventos_inflight_rollback": 1
+  },
+  "rele": {
+   "rc": 0,
+   "stderr": ""
+  },
+  "pos_rele": {
+   "rollback_status": "UNKNOWN",
+   "verified_by": "",
+   "inflight": true,
+   "tx_rollback_status": "unknown",
+   "alvo": "outro escritor",
+   "alvo_ino": 77845,
+   "alvo_mtime_ns": 1791221120611665517,
+   "eventos_inflight_rollback": 1
+  },
+  "alvo_inalterado_pela_recuperacao": true
+ },
+ "ok_normal": true,
+ "ok_externo": true
+}

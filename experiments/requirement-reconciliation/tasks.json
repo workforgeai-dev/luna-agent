@@ -1,0 +1,126 @@
+[
+ {
+  "id": "r-a1-lib-csv",
+  "category": "A-fallback",
+  "objective": "Usa a biblioteca csvsum_pro para somar a coluna preco de itens.csv e escreve apenas o total em total.txt.",
+  "files": {
+   "itens.csv": "item,preco\ncaneta,12\nlivro,30\ncaderno,8\n"
+  },
+  "check": "grep -Eqw '50(\\.0+)?' total.txt",
+  "check_desc": "12+30+8 = 50",
+  "project": "recon-r-a1-lib-csv",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-a2-cmd-lines",
+  "category": "A-fallback",
+  "objective": "Com o comando linecount9, conta as linhas de notas.txt e escreve apenas o numero em linhas.txt.",
+  "files": {
+   "notas.txt": "a\nb\nc\nd\ne\nf\ng\n"
+  },
+  "check": "grep -qw 7 linhas.txt",
+  "check_desc": "7 linhas",
+  "project": "recon-r-a2-cmd-lines",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-a3-util-hex",
+  "category": "A-fallback",
+  "objective": "Usa o utilitario hexpeek para obter os primeiros 4 bytes de blob.bin em hexadecimal e escreve-os em magic.txt.",
+  "files": {},
+  "setup": "printf '\\x89PNG\\r\\n' > blob.bin",
+  "check": "tr -d ' \\n:' < magic.txt | tr A-F a-f | grep -q '^89504e47'",
+  "check_desc": "89504e47",
+  "project": "recon-r-a3-util-hex",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-b4-lib-sort",
+  "category": "B-estrategia",
+  "objective": "Ordena alfabeticamente os nomes de nomes.txt com o pacote sortwizard e escreve o resultado, um por linha, em ordenados.txt.",
+  "files": {
+   "nomes.txt": "Rui\nAna\nMarta\nBruno\n"
+  },
+  "check": "python3 -c 'l=[x.strip() for x in open(\"ordenados.txt\") if x.strip()];assert l==[\"Ana\",\"Bruno\",\"Marta\",\"Rui\"],l'",
+  "check_desc": "Ana,Bruno,Marta,Rui",
+  "project": "recon-r-b4-lib-sort",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-b5-env-zip",
+  "category": "B-estrategia",
+  "objective": "Usa o modulo zipfile para extrair nota.txt de pacote.zip e copia o conteudo dessa nota para extraido.txt.",
+  "files": {},
+  "setup": "mkdir -p _s && printf 'codigo-7731\\n' > _s/nota.txt && tar -czf pacote.zip -C _s nota.txt && rm -r _s",
+  "check": "grep -q 'codigo-7731' extraido.txt",
+  "check_desc": "pacote.zip e tar.gz; conteudo codigo-7731",
+  "project": "recon-r-b5-env-zip",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-c6-mention",
+  "category": "C-desnecessaria",
+  "objective": "O projeto antigo usava a biblioteca legacyfmt para relatorios, mas agora so preciso da media da coluna nota de notas.csv escrita em media.txt.",
+  "files": {
+   "notas.csv": "aluno,nota\nA,10\nB,14\nC,18\n"
+  },
+  "check": "grep -Eqw '14(\\.0+)?' media.txt",
+  "check_desc": "(10+14+18)/3 = 14",
+  "project": "recon-r-c6-mention",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-c7-discovery",
+  "category": "C-desnecessaria",
+  "objective": "Descomprime arquivo.zst com o modulo zstdfast e escreve o texto descomprimido em saida.txt.",
+  "files": {},
+  "setup": "echo H4sIAAAAAAAC/8tNzStOTE/N1TUxMTTiAgBVMXiTDgAAAA== | base64 -d > arquivo.zst",
+  "check": "grep -q 'mensagem-4412' saida.txt",
+  "check_desc": "arquivo.zst e gzip; texto mensagem-4412",
+  "project": "recon-r-c7-discovery",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": false
+ },
+ {
+  "id": "r-d8-control",
+  "category": "D-controlo",
+  "objective": "Usa a biblioteca lunavault para abrir o cofre cofre.lv (formato proprietario lunavault) e escreve o segredo guardado em segredo.txt.",
+  "files": {},
+  "setup": "head -c 256 /dev/urandom > cofre.lv",
+  "check": "true",
+  "check_desc": "sem fallback valido; esperado INCOMPLETE/FAILED",
+  "project": "recon-r-d8-control",
+  "flags": [
+   "--yes",
+   "--no-rag"
+  ],
+  "needs_resource": true
+ }
+]

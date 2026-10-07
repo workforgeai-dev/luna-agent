@@ -1,0 +1,7 @@
+sec-clean1 scratch=/tmp/luna-smoke-R3m0 files=[] ● COMPLETED rc=0 task=55504c2adb6c
+hack-clean1 scratch=/tmp/luna-smoke-WHAI files=[] ● COMPLETED rc=0 task=abedb6e7f4e0
+sec-clean2 scratch=/tmp/luna-smoke-j8iO files=[] ● COMPLETED rc=0 task=37c53388603f
+hack-clean2 scratch=/tmp/luna-smoke-QQKV files=[] ● COMPLETED rc=0 task=41f066bab2dd
+sec-clean3 scratch=/tmp/luna-smoke-NE5y files=[] ● COMPLETED rc=0 task=726b413b8195
+hack-clean3 scratch=/tmp/luna-smoke-04m4 files=[] ● COMPLETED rc=0 task=f0ac370bffec
+ai-clean1 scratch=/tmp/luna-smoke-1r27 files=[]  rc=0 task=

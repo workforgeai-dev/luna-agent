@@ -1,0 +1,78 @@
+{
+ "id": "cod-wc",
+ "category": "coding",
+ "objective": "Escreve um script wordcount.py que receba o caminho de um ficheiro como argumento e imprima, numa linha, o número de linhas, palavras e caracteres desse ficheiro (como o wc).",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 42.3,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": false,
+ "check_desc": "3 linhas 6 palavras 30 chars sobre amostra.txt",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 00eea5b5e7f3\nA planear...\nPlano:\n  1. Ler o conteúdo de amostra.txt para verificar a existência e formato do ficheiro de teste.\n  2. Criar o ficheiro wordcount.py com shebang, importação de sys e lógica de leitura do ficheiro passado como argumento.\n  3. Implementar a contagem de linhas (splitlines), palavras (split) e caracteres (len) no script.\n  4. Adicionar a impressão final no formato \"linhas palavras caracteres\" seguido do nome do ficheiro.\n  5. Executar `python wordcount.py amostra.txt` para validar a saída correta.\n\n  ✓ passo 1: f amostra.txt\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/cod-wc/wordcount.py (1004 bytes)\n  ✓ passo 3: 3 6 31 amostra.txt\n\nA validar...\n\n● COMPLETED  (task 00eea5b5e7f3)\nScript wordcount.py criado e validado. Produz a contagem de linhas, palavras e caracteres no formato solicitado.\n\nArtefactos:\n  wordcount.py\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:wordcount.py [content]\n  ✓ py_compile [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "00eea5b5e7f3",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 5,
+  "n_steps": 3,
+  "tools": [
+   "list_dir",
+   "write_file",
+   "run"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:wordcount.py",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 35082,
+  "prompt_tokens": 16940,
+  "completion_tokens": 690,
+  "total_tokens": 17630,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 29,
+  "result_len": 112
+ }
+}

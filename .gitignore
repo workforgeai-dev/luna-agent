@@ -7,3 +7,14 @@ testproj/
 .venv/
 .cache/
 benchmarks/autonomy/evidence/
+
+# §41 (2026-10-07): artefactos de execução volumosos e estado isolado dos
+# experimentos ficam locais (classificados em NOTAS, não apagados).
+experiments/**/sandboxes/
+experiments/**/state-iso/
+experiments/**/run1/
+experiments/interactive-mode-test/*-state*/
+experiments/interactive-mode-test/*-ws/
+experiments/interactive-mode-test/*-check*/
+# backups de configuração do UM790 (inclui ssh_config): nunca no git
+remote_workers/*/backups/

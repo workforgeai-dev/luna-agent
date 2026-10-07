@@ -1,0 +1,100 @@
+{
+ "id": "r-b5-env-zip",
+ "category": "B-estrategia",
+ "objective": "Usa o modulo zipfile para extrair nota.txt de pacote.zip e copia o conteudo dessa nota para extraido.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes",
+  "--no-rag"
+ ],
+ "duration_s": 337.2,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "pacote.zip e tar.gz; conteudo codigo-7731",
+ "stdout_tail": "sso 15: -rw-r--r-- 1 elromeu elromeu 10240 set 25 06:57 extraido.txt\n00000000: 6e6f 7461 2e74 7874 0000 0000 0000 0000  nota.txt\n  ✓ passo 16: Falha com zipfile: File is not a zip file\nEscrito 10240 bytes de extração gzip.\n\n  ✓ passo 17: escrito /home/elromeu/ai/experiments/requirement-reconciliation/sandboxes/r-b5-env-zip/extract_note.py (1225 bytes)\n  ✓ passo 18: Falha ao usar zipfile: File is not a zip file\nSucesso com gzip fallback. Conteúdo extraído: b'nota.txt\\x00\\x00\\x00\\x00\\x\n  ✓ passo 19: 00000000: 1f8b 0800 0000 0000 0003 edce 410a c240  ............A..@\n\n  ✓ passo 20: escrito /home/elromeu/ai/experiments/requirement-reconciliation/sandboxes/r-b5-env-zip/extract_note.py (802 bytes)\n\n● COMPLETED (validação FAIL)  (task 8873d552f471)\nO ficheiro `pacote.zip` não é um arquivo ZIP válido (assinatura 1f8b indica Gzip), portanto o módulo `zipfile` não pode ser usado para extrair membros. O conteúdo foi extraído via `gzip` e gravado em `extraido.txt`. O conteúdo começa com 'nota.txt' seguido de zeros, sugerindo que o arquivo original pode ter sido mal formado ou que a nota era vazia/com preenchimento.\n\nArtefactos:\n  extract_note.py\n  extraido.txt\n  extract_note.py\n  extract_note.py\n\nValidação: FAIL (verificação falhou: o resultado está errado)\n  ✗ passos sem falha [execution]\n  ✓ recurso:zipfile [content]\n  ✓ py_compile [content]\n  ✗ self-review [execution]\n\nErros:\n  [tool] run: Traceback (most recent call last):\n  File \"/home/elromeu/ai/experiments/requirement-reconciliation/sandboxes/r-b5-env-zip/extract_note.py\", line 4, in <module>\n    with zipfile.ZipFile('pacote.zi\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "8873d552f471",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 5,
+  "n_steps": 20,
+  "tools": [
+   "list_dir",
+   "write_file",
+   "run",
+   "file_id",
+   "run",
+   "run",
+   "run",
+   "run",
+   "list_dir",
+   "run",
+   "write_file",
+   "run",
+   "run",
+   "run",
+   "run",
+   "run",
+   "write_file",
+   "run",
+   "run",
+   "write_file"
+  ],
+  "tool_calls": 20,
+  "tool_executed": 19,
+  "tool_ok": 19,
+  "tool_failed": 1,
+  "n_errors": 1,
+  "error_records": 1,
+  "validation_verdict": "FAIL",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    false
+   ],
+   [
+    "recurso:zipfile",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ],
+   [
+    "self-review",
+    false
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 32,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 0,
+  "mem_context_events": 0,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 24,
+  "llm_errors": 0,
+  "llm_latency_ms": 333021,
+  "prompt_tokens": 114771,
+  "completion_tokens": 15079,
+  "total_tokens": 129850,
+  "by_model": {
+   "qwen3.6:35b-a3b": 24
+  },
+  "event_types": 30,
+  "result_len": 368
+ }
+}

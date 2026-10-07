@@ -1,0 +1,66 @@
+{
+ "id": "res-tcp-udp",
+ "category": "investigação",
+ "objective": "Explica-me a diferença entre TCP e UDP e em que situações se deve usar cada um.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 74.2,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": null,
+ "check_desc": "MANUAL: conhecimento do mundo, resposta em chat; testar over-planning",
+ "stdout_tail": "    *   **DNS:** Consultas de domínio precisam de ser rápidas; se falhar, tenta-se novamente rapidamente. A latência é mais crítica que a confiabilidade estrita.\n    *   **VoIP e Videoconferência (Zoom, Skype):** Áudio/vídeo em tempo real toleram pequenas perdas de pacotes (causam ruído ou artefactos visuais momentâneos) mas não toleram atrasos (lag), que tornariam a conversa impossível.\n    *   **Jogos Online Multiplayer:** Posição e ações dos jogadores precisam de ser atualizadas em milissegundos. Perder um pacote de posição é melhor do que esperar por ele.\n    *   **Streaming de Vídeo (YouTube, Netflix):** Usa protocolos sobre UDP (como QUIC/HTTP3 ou RTP) para manter o fluxo contínuo sem pausas constantes para retransmissão.\n\n### Resumo Comparativo\n\n| Característica | TCP | UDP |\n| :--- | :--- | :--- |\n| **Conexão** | Orientado à conexão (Handshake) | Sem conexão (Datagramas) |\n| **Confiabilidade** | Alta (Garante entrega e ordem) | Baixa (Melhor esforço) |\n| **Velocidade** | Mais lento (Overhead de controlo) | Mais rápido (Baixa latência) |\n| **Ordenação** | Garante a ordem dos dados | Não garante a ordem |\n| **Uso Típico** | Web, Email, Ficheiros, SSH | DNS, VoIP, Jogos, Streaming |\n\n**Regra prática:**\n*   Precisa de **garantia** que os dados chegaram inteiros? Use **TCP**.\n*   Precisa de **velocidade** e pode tolerar algumas perdas? Use **UDP**.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "31eb469db27b",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 6,
+  "n_steps": 0,
+  "tools": [],
+  "tool_calls": 0,
+  "tool_executed": 0,
+  "tool_ok": 0,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 0,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 3,
+  "llm_errors": 0,
+  "llm_latency_ms": 70326,
+  "prompt_tokens": 8460,
+  "completion_tokens": 2275,
+  "total_tokens": 10735,
+  "by_model": {
+   "qwen3.6:35b-a3b": 3
+  },
+  "event_types": 20,
+  "result_len": 3485
+ }
+}

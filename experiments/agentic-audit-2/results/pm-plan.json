@@ -1,0 +1,66 @@
+{
+ "id": "pm-plan",
+ "category": "project management",
+ "objective": "Tenho estas tarefas soltas para lançar um website: comprar domínio, escrever conteúdo, escolher alojamento, desenhar logótipo, configurar DNS, publicar, testar em telemóvel. Organiza-as num plano com ordem e dependências.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 35.9,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": null,
+ "check_desc": "MANUAL: plano coerente (domínio antes de DNS antes de publicar, etc.)",
+ "stdout_tail": ". [BLOCKED]\n  3. Escolher o serviço de alojamento web.\n  4. Comprar o nome de domínio. [BLOCKED]\n  5. Configurar os registros DNS. [BLOCKED]\n  6. Publicar o site no servidor. [BLOCKED]\n  7. Testar o site em dispositivos móveis. [BLOCKED]\n\nA validar...\n\n● COMPLETED  (task e3e70ce3ec15)\nPlano organizado para lançar o website:\n\n1. **Desenhar o logótipo** (Design/Branding)\n   - *Dependência:* Nenhuma.\n   - *Nota:* O logótipo é necessário antes de configurar a identidade visual do site e do domínio.\n\n2. **Escrever o conteúdo textual do site** (Conteúdo)\n   - *Dependência:* Pode começar em paralelo com o design, mas deve estar concluído ou quase antes da publicação.\n\n3. **Escolher o serviço de alojamento web** (Infraestrutura)\n   - *Dependência:* Nenhuma específica, mas deve ser escolhido cedo para saber as configurações técnicas necessárias.\n\n4. **Comprar o nome de domínio** (Identidade Digital)\n   - *Dependência:* O logótipo/nome da marca deve estar definido.\n\n5. **Configurar os registros DNS** (Conexão)\n   - *Dependência:* Requer o domínio comprado e o alojamento escolhido (para apontar para os servidores corretos).\n\n6. **Publicar o site no servidor** (Deploy)\n   - *Dependência:* Conteúdo pronto, alojamento configurado e DNS a apontar corretamente.\n\n7. **Testar o site em dispositivos móveis** (QA/Validação)\n   - *Dependência:* Site publicado e acessível.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "e3e70ce3ec15",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 7,
+  "n_steps": 0,
+  "tools": [],
+  "tool_calls": 0,
+  "tool_executed": 0,
+  "tool_ok": 0,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 0,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 3,
+  "llm_errors": 0,
+  "llm_latency_ms": 30774,
+  "prompt_tokens": 5683,
+  "completion_tokens": 1838,
+  "total_tokens": 7521,
+  "by_model": {
+   "qwen3.6:35b-a3b": 3
+  },
+  "event_types": 25,
+  "result_len": 1087
+ }
+}

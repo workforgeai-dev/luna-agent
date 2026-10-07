@@ -1,0 +1,74 @@
+{
+ "id": "g-imp-createdir",
+ "category": "C-implicitos",
+ "objective": "Gera um pequeno relatorio de estado e grava-o em saida/relatorio.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 22.0,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "ficheiro criado em subpasta inexistente saida/",
+ "stdout_tail": "[rota: DOCS]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 3e137b3661ee\nA planear...\nPlano:\n  1. Verificar se o diretório `saida` existe e criar se necessário (`mkdir -p saida`).\n  2. Gerar o conteúdo do relatório com informações básicas de estado do sistema (data, hostname, uso de disco) e gravá-lo em `saida/relatorio.txt`.\n\n  ✓ passo 1: \n  ✓ passo 2: \n  ✓ passo 3: -rw-r--r-- 1 elromeu elromeu 271 set 24 22:30 saida/relatorio.txt\n\nA validar...\n\n● COMPLETED  (task 3e137b3661ee)\nRelatório de estado gerado com sucesso em saida/relatorio.txt.\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:saida/relatorio.txt [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "3e137b3661ee",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 2,
+  "n_steps": 3,
+  "tools": [
+   "run",
+   "run",
+   "run"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:saida/relatorio.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 5,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 15556,
+  "prompt_tokens": 14939,
+  "completion_tokens": 401,
+  "total_tokens": 15340,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 30,
+  "result_len": 62
+ }
+}

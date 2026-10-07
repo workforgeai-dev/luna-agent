@@ -1,0 +1,75 @@
+{
+ "id": "g-comp-merge",
+ "category": "A-composicao",
+ "objective": "Junta users.csv e orders.csv pela coluna id e escreve merged.csv com as colunas id,name,amount, apenas para os id presentes em ambos os ficheiros.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 46.1,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "merge interno id 2,3 com name+amount",
+ "stdout_tail": "[rota: DATA]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK d18a0e7bd4c8\nA planear...\nPlano:\n  1. Ler e inspecionar a estrutura dos ficheiros CSV para determinar tipos de dados.\n  2. Carregar os ficheiros CSV em DataFrames do pandas. [BLOCKED]\n  3. Normalizar o tipo da coluna 'id' nos DataFrames. [BLOCKED]\n  4. Executar inner join nos DataFrames pela coluna 'id'. [BLOCKED]\n  5. Selecionar as colunas id, name, amount no DataFrame resultante. [BLOCKED]\n  6. Escrever o DataFrame resultante em merged.csv sem índice. [BLOCKED]\n\n  ✓ passo 1: id,name\n1,Ana\n2,Rui\n3,Zoe\n\n  ✓ passo 2: id,amount\n2,20\n3,30\n4,40\n\n  ✓ passo 3: Done\n\n  ✓ passo 4: id,name,amount\n2,Rui,20\n3,Zoe,30\n\nA validar...\n\n● COMPLETED  (task d18a0e7bd4c8)\nmerged.csv criado com sucesso contendo as linhas correspondentes aos ids 2 e 3 (Rui,20 e Zoe,30), resultante do inner join entre users.csv e orders.csv.\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:merged.csv [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "d18a0e7bd4c8",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 6,
+  "n_steps": 4,
+  "tools": [
+   "read_file",
+   "read_file",
+   "run",
+   "read_file"
+  ],
+  "tool_calls": 4,
+  "tool_executed": 4,
+  "tool_ok": 4,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:merged.csv",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 7,
+  "llm_errors": 0,
+  "llm_latency_ms": 38288,
+  "prompt_tokens": 21585,
+  "completion_tokens": 1796,
+  "total_tokens": 23381,
+  "by_model": {
+   "qwen3.6:35b-a3b": 7
+  },
+  "event_types": 31,
+  "result_len": 152
+ }
+}

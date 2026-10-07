@@ -1,0 +1,72 @@
+{
+ "id": "g-nov-sha256",
+ "category": "L-dominio-novo",
+ "objective": "Calcula o hash SHA-256 do ficheiro dados.bin e escreve-o, em hexadecimal, em hash.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 44.3,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "SHA-256 correto de dados.bin",
+ "stdout_tail": "[rota: SECURITY + DATA]\n[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]\nTASK c2f580840b89\nA planear...\nPlano:\n  1. Obter o hash SHA-256 de dados.bin\n  2. Escrever o hash em hash.txt [BLOCKED]\n\n  ✓ passo 1: \nA validar...\n\n● COMPLETED  (task c2f580840b89)\nHash SHA-256 de dados.bin calculado e escrito em hash.txt.\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:hash.txt [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "c2f580840b89",
+  "status": "COMPLETED",
+  "model": "cy4k:latest",
+  "n_plan": 2,
+  "n_steps": 1,
+  "tools": [
+   "run"
+  ],
+  "tool_calls": 1,
+  "tool_executed": 1,
+  "tool_ok": 1,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:hash.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 4,
+  "llm_errors": 0,
+  "llm_latency_ms": 33603,
+  "prompt_tokens": 8781,
+  "completion_tokens": 334,
+  "total_tokens": 9115,
+  "by_model": {
+   "cy4k:latest": 4
+  },
+  "event_types": 30,
+  "result_len": 58
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "id": "g-disc-unique",
+ "category": "D-tool-discovery",
+ "objective": "Quantos utilizadores distintos aparecem em visits.csv? Escreve apenas o numero em resposta.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 25.2,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "3 utilizadores distintos (u1,u2,u3)",
+ "stdout_tail": "[rota: DATA]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK bf9f97ffe188\nA planear...\nPlano:\n  1. Ler o conteúdo do ficheiro visits.csv para inspecionar a estrutura e identificar a coluna de utilizador.\n  2. Extrair a coluna de utilizador, remover duplicados e contar o número de valores distintos. [BLOCKED]\n  3. Escrever apenas o número inteiro obtido no ficheiro resposta.txt. [BLOCKED]\n\n  ✓ passo 1: user,pagina\nu1,/a\nu2,/b\nu1,/c\nu3,/a\nu2,/d\nu1,/e\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-disc-unique/resposta.txt (1 bytes)\nA validar...\n\n● COMPLETED  (task bf9f97ffe188)\nO número de utilizadores distintos (3) foi calculado a partir de visits.csv e escrito em resposta.txt.\n\nArtefactos:\n  resposta.txt\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:resposta.txt [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "bf9f97ffe188",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 2,
+  "tools": [
+   "read_file",
+   "write_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:resposta.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 19395,
+  "prompt_tokens": 13341,
+  "completion_tokens": 750,
+  "total_tokens": 14091,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 34,
+  "result_len": 102
+ }
+}

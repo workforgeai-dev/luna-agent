@@ -1,0 +1,77 @@
+{
+ "id": "g-nov-schema",
+ "category": "L-dominio-novo",
+ "objective": "Cada registo em records.json deve ter o campo id (numero) e o campo email (texto que contenha @). Escreve em invalidos.txt os id dos registos que violam estas regras, um por linha.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 46.5,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "invalidos: id 2 (email sem @) e id x (id nao numerico)",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK fc0fdac3561f\nA planear...\nPlano:\n  1. Validar cada registo e extrair os ids dos que falham.\n  2. Escrever a lista de ids inválidos no ficheiro invalidos.txt. [BLOCKED]\n\n  ✓ passo 1: [{\"id\": 1, \"email\": \"a@b\"}, {\"id\": 2, \"email\": \"nope\"}, {\"id\": \"x\", \"email\": \"c@d\"}, {\"id\": 4, \"email\": \"e@f\"}]\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-nov-schema/invalidos.txt (3 bytes)\nA validar...\n\n● COMPLETED  (task fc0fdac3561f)\nFicheiro invalidos.txt criado com os ids 2 e x.\n\nArtefactos:\n  invalidos.txt\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:records.json [content]\n  ✓ entregavel:invalidos.txt [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "fc0fdac3561f",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 2,
+  "n_steps": 2,
+  "tools": [
+   "read_file",
+   "write_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:records.json",
+    true
+   ],
+   [
+    "entregavel:invalidos.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 35965,
+  "prompt_tokens": 13704,
+  "completion_tokens": 1073,
+  "total_tokens": 14777,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 32,
+  "result_len": 47
+ }
+}

@@ -1,0 +1,23 @@
+[rota: SECURITY]
+[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]
+TASK 726b413b8195
+A planear...
+Tarefa moderada: Lê o ficheiro .plan.md para obter o modelo de plano vigente; Gera o plano de 3-9 passos seguindo o modelo e responde SÓ com o plano.
+
+  ✗ passo 1: não é ficheiro: /tmp/luna-smoke-NE5y/.plan.md
+A planear...
+Tarefa moderada: Lê o ficheiro .plan.md para obter o modelo de plano vigente; Gera o plano de 3-9 passos seguindo o modelo e responde SÓ com o plano.
+
+A analisar...
+A verificar o resultado...
+
+● COMPLETED  Executado, mas não totalmente verificado.  (task 726b413b8195)
+SHA-256 é uma função hash criptográfica da família SHA-2 que produz um resumo de 256 bits (32 bytes), sendo unidirecional, com propriedade de resistência à primeira pré-imagem e à segunda pré-imagem, e com alta difusão: uma mudança mínima na entrada altera completamente a saída (efeito avalanche). É usado em integridade de dados, assinaturas digitais e proof-of-work.
+
+Validação: EXECUTED (correu sem erros; conteúdo não verificado)
+  ✓ passos sem falha [execution]
+  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)
+
+Erros:
+  [tool] read_file: não é ficheiro: /tmp/luna-smoke-NE5y/.plan.md
+rc=0

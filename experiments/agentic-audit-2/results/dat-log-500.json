@@ -1,0 +1,71 @@
+{
+ "id": "dat-log-500",
+ "category": "análise de dados",
+ "objective": "Neste log de acessos, quantos pedidos devolveram status 500 e qual o endpoint mais afetado?",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 73.1,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "MANUAL: 4 x 500, /api/orders o mais afetado (3)",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK cdbb85f6c0fa\nA planear...\nPlano:\n  1. Ler e validar a existência do ficheiro access.log.\n  2. Filtrar as linhas do log que contêm o código de status 500. [BLOCKED]\n  3. Contar o número total de linhas filtradas. [BLOCKED]\n  4. Extrair os endpoints das linhas filtradas e calcular a frequência de cada um. [BLOCKED]\n  5. Determinar o endpoint com a maior frequência. [BLOCKED]\n  6. Apresentar a contagem total e o endpoint mais afetado. [BLOCKED]\n\n  ✓ passo 1: f access.log\n  ✓ passo 2: 7 access.log\n\n  ✓ passo 3: GET /api/users 200\nGET /api/orders 500\nPOST /api/pay 500\nGET /api/orders 500\nGET /api/users 200\nGET /api/orders 500\nPOST\n  ✓ passo 4:       3 /api/orders\n      1 /api/pay\n\nA validar...\n\n● COMPLETED  (task cdbb85f6c0fa)\nForam encontrados 4 pedidos que devolveram status 500. O endpoint mais afetado foi /api/orders, com 3 ocorrências.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "cdbb85f6c0fa",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 6,
+  "n_steps": 4,
+  "tools": [
+   "list_dir",
+   "run",
+   "read_file",
+   "run"
+  ],
+  "tool_calls": 4,
+  "tool_executed": 4,
+  "tool_ok": 4,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 0,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 2,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 7,
+  "llm_errors": 0,
+  "llm_latency_ms": 65828,
+  "prompt_tokens": 24526,
+  "completion_tokens": 1667,
+  "total_tokens": 26193,
+  "by_model": {
+   "qwen3.6:35b-a3b": 7
+  },
+  "event_types": 26,
+  "result_len": 114
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "id": "g-imp-json",
+ "category": "C-implicitos",
+ "objective": "Adiciona a chave debug com valor verdadeiro ao config.json, preservando todo o resto.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 35.5,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "debug=true, JSON valido, restantes chaves intactas",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK dd9baaaae31a\nA planear...\nPlano:\n  1. Ler o conteúdo atual do ficheiro config.json para verificar a estrutura existente.\n  2. Modificar o objeto JSON em memória para adicionar a chave \"debug\" com valor booleano true, garantindo que as chaves existentes sejam preservadas.\n  3. Escrever o novo conteúdo JSON formatado de volta ao ficheiro config.json.\n  4. Validar a sintaxe do ficheiro config.json resultante para garantir que é um JSON válido e contém a chave debug=true.\n\n  ✓ passo 1: {\"name\": \"svc\", \"port\": 8080, \"tags\": [\"a\", \"b\"]}\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-imp-json/config.json (83 bytes)\n  ✓ passo 3: {'name': 'svc', 'port': 8080, 'tags': ['a', 'b'], 'debug': True}\nOK\n\nA validar...\n\n● COMPLETED  (task dd9baaaae31a)\nChave 'debug' com valor true adicionada ao config.json. Validado com sucesso.\n\nArtefactos:\n  config.json\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "dd9baaaae31a",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 4,
+  "n_steps": 3,
+  "tools": [
+   "read_file",
+   "write_file",
+   "run"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 16657,
+  "prompt_tokens": 16519,
+  "completion_tokens": 451,
+  "total_tokens": 16970,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 29,
+  "result_len": 77
+ }
+}

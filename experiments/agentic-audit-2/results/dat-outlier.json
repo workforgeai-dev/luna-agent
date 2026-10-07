@@ -1,0 +1,69 @@
+{
+ "id": "dat-outlier",
+ "category": "análise de dados",
+ "objective": "Neste conjunto de medições há um valor claramente errado (um outlier). Identifica qual é.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 62.4,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "MANUAL: verificar que aponta 987.5 (sensor 4)",
+ "stdout_tail": "[rota: DATA]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 4a10519c888c\nA planear...\nPlano:\n  1. Ler o conteúdo do ficheiro 'medicoes.csv'.\n  2. Verificar a existência de valores nulos ou formatos inválidos. [BLOCKED]\n  3. Calcular a média e o desvio padrão das colunas numéricas. [BLOCKED]\n  4. Comparar os dados com as estatísticas para encontrar o outlier. [BLOCKED]\n  5. Gerar o relatório com os detalhes do outlier. [BLOCKED]\n\n  ✓ passo 1: f medicoes.csv\n  ✓ passo 2: sensor,temp\n1,21.3\n2,22.0\n3,21.8\n4,987.5\n5,22.1\n6,21.9\n\nA validar...\n\n● COMPLETED  (task 4a10519c888c)\nO outlier é a medição com ID 4, que tem o valor de temperatura 987.5. Os restantes valores (21.3, 22.0, 21.8, 22.1, 21.9) são consistentes entre si, enquanto 987.5 é um desvio extremo.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "4a10519c888c",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 5,
+  "n_steps": 2,
+  "tools": [
+   "list_dir",
+   "read_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 0,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 57524,
+  "prompt_tokens": 10998,
+  "completion_tokens": 1563,
+  "total_tokens": 12561,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 30,
+  "result_len": 184
+ }
+}

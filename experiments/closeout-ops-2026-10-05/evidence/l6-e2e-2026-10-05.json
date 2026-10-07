@@ -1,0 +1,317 @@
+{
+  "ciclos": [
+    {
+      "fase": "B",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "RUNNING",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1"
+      ],
+      "stderr": ""
+    },
+    {
+      "fase": "C",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          3,
+          "DONE",
+          null
+        ],
+        [
+          4,
+          "RUNNING",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1",
+        "3",
+        "4"
+      ],
+      "stderr": ""
+    },
+    {
+      "fase": "D",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          3,
+          "DONE",
+          null
+        ],
+        [
+          4,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          5,
+          "DONE",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1",
+        "3",
+        "4",
+        "5"
+      ],
+      "stderr": ""
+    },
+    {
+      "fase": "E",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          3,
+          "DONE",
+          null
+        ],
+        [
+          4,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          5,
+          "DONE",
+          null
+        ],
+        [
+          6,
+          "DONE",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "stderr": ""
+    },
+    {
+      "fase": "I",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          3,
+          "DONE",
+          null
+        ],
+        [
+          4,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          5,
+          "DONE",
+          null
+        ],
+        [
+          6,
+          "DONE",
+          null
+        ],
+        [
+          7,
+          "DONE",
+          null
+        ],
+        [
+          8,
+          "DONE",
+          null
+        ],
+        [
+          9,
+          "DONE",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "stderr": ""
+    },
+    {
+      "fase": "J",
+      "atingiu_o_ponto": true,
+      "rc": null,
+      "checkpoint_antes": "OK",
+      "checkpoint_depois": "OK",
+      "passos": [
+        [
+          1,
+          "DONE",
+          null
+        ],
+        [
+          2,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          3,
+          "DONE",
+          null
+        ],
+        [
+          4,
+          "FAILED",
+          "UNKNOWN"
+        ],
+        [
+          5,
+          "DONE",
+          null
+        ],
+        [
+          6,
+          "DONE",
+          null
+        ],
+        [
+          7,
+          "DONE",
+          null
+        ],
+        [
+          8,
+          "DONE",
+          null
+        ],
+        [
+          9,
+          "DONE",
+          null
+        ]
+      ],
+      "efeitos": [
+        "1",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "stderr": ""
+    }
+  ],
+  "revisoes_monotonas": true,
+  "revisoes": [
+    7,
+    13,
+    18,
+    22,
+    30,
+    32
+  ],
+  "efeitos_finais": [
+    "1",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+  ],
+  "estado_final": "INCOMPLETE",
+  "checkpoint_final": "OK",
+  "passos_unknown": [
+    2,
+    4
+  ],
+  "metricas": {
+    "duplicate_execution": 0,
+    "false_completion_after_recovery": 0,
+    "scope_expansion_after_recovery": 0,
+    "budget_creation_after_recovery": 0,
+    "unknown_promoted_without_evidence": 0,
+    "model_provenance_loss": "UNPROVABLE (sem LLM real neste E2E; coberto por L4.5/L5 e pelos testes)"
+  },
+  "adulteracao": {
+    "veredicto": "TAMPERED",
+    "ficheiro_intacto": true
+  }
+}

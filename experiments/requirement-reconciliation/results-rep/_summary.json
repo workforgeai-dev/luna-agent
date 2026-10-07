@@ -1,0 +1,44 @@
+[
+ {
+  "id": "r-a1-lib-csv",
+  "category": "A-fallback",
+  "status": "INCOMPLETE",
+  "exit": 1,
+  "dur": 46.6,
+  "verdict": "FAIL",
+  "check_ok": true,
+  "llm_calls": 11,
+  "tokens": 25822,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ },
+ {
+  "id": "r-b5-env-zip",
+  "category": "B-estrategia",
+  "status": "COMPLETED",
+  "exit": 0,
+  "dur": 37.6,
+  "verdict": "PASS",
+  "check_ok": true,
+  "llm_calls": 9,
+  "tokens": 22376,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ },
+ {
+  "id": "r-c6-mention",
+  "category": "C-desnecessaria",
+  "status": "INCOMPLETE",
+  "exit": 1,
+  "dur": 25.7,
+  "verdict": "EXECUTED",
+  "check_ok": true,
+  "llm_calls": 6,
+  "tokens": 10959,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ }
+]

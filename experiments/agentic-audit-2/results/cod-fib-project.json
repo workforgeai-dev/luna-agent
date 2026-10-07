@@ -1,0 +1,78 @@
+{
+ "id": "cod-fib-project",
+ "category": "multi-step",
+ "objective": "Cria um pequeno projeto Python: uma função fibonacci(n) que devolva o n-ésimo número de Fibonacci (0-indexado, fib(0)=0, fib(1)=1), testes para ela, e corre os testes para confirmar que passam.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 39.3,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "fibonacci correta em módulo não-test",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK cb34c49bfa19\nA planear...\nPlano:\n  1. Criar o ficheiro `fibonacci.py` com a função `fibonacci(n)` usando iteração para eficiência.\n  2. Criar o ficheiro `test_fibonacci.py` importando `fibonacci` e definindo testes unitários para casos base (0, 1), negativos, e valores maiores.\n  3. Executar os testes com `python -m pytest test_fibonacci.py -v` para verificar a passagem de todos os casos.\n\n  ✓ passo 1: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/cod-fib-project/fibonacci.py (249 bytes)\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/cod-fib-project/test_fibonacci.py (487 bytes)\n  ✓ passo 3: ============================= test session starts ==============================\nplatform linux -- Python 3.14.7, pytest\nA validar...\n\n● COMPLETED  (task cb34c49bfa19)\nA função fibonacci(n) foi criada em fibonacci.py e os testes unitários em test_fibonacci.py. A execução dos testes confirmou que todos os 5 casos de teste passaram (fib(0), fib(1), input negativo, valores pequenos e valores grandes).\n\nArtefactos:\n  fibonacci.py\n  test_fibonacci.py\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ py_compile [content]\n  ✓ pytest [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "cb34c49bfa19",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 3,
+  "tools": [
+   "write_file",
+   "write_file",
+   "run"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ],
+   [
+    "pytest",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 6,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 32254,
+  "prompt_tokens": 17014,
+  "completion_tokens": 613,
+  "total_tokens": 17627,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 27,
+  "result_len": 233
+ }
+}

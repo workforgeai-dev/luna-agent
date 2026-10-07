@@ -1,0 +1,6 @@
+
+tests/test_broker.py:199: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_broker.py::test_runtime_uses_forced_cap_from_context - Asse...
+1 failed, 4752 passed, 25 skipped, 1386 subtests passed in 286.12s (0:04:46)
+rc=1

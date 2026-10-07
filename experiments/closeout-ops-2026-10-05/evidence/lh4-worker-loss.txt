@@ -1,0 +1,11 @@
+== 2026-10-05T18:22:48+01:00 pré-injecção
+SESSION=b8e371df
+{'setup': 'DONE', 'launch': 'DONE', 'progress': 'DONE', 'kill': 'DONE', 'detect': 'DONE'}
+{'stage': 'detect', 'status': 'HOLD', 'seconds': 180, 'at': 1791220962.9374754, 'pid': 49295}
+{"status": "DONE", "at": 1791220962.9292014, "task_status": "RUNNING", "terminal": false, "run_lock_free": true, "list_line": ["d02e29ffb406  RUNNING                Cria oito ficheiros de texto neste diretório: parte1.txt, pa"], "steps": [[1, "write_file", "DONE", "parte1.txt", null], [2, "write_file", "DONE", "parte2.txt", null]]}
+  49295   49293 python3 experiments/closeout-ops-2026-10-05/lh_driver.py run
+== 2026-10-05T18:22:48+01:00 WORKER LOSS: claude stop b8e371df
+stopped b8e371df
+driver morto com o worker
+nenhum executor ai vivo
+ledger pós-loss {'setup': 'DONE', 'launch': 'DONE', 'progress': 'DONE', 'kill': 'DONE', 'detect': 'DONE'}

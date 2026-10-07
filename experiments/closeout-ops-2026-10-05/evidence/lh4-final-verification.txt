@@ -1,0 +1,25 @@
+== 2026-10-05T18:23:34+01:00 verificação independente LH4
+lh_verify: ledger=PASS task=COMPLETED writes=8 ok=True
+lh_verify rc=0
+verify: {"status": "PASS", "task_status": "COMPLETED", "completion_state": "UNCERTAIN", "verification_reason": "8/8 critérios verificados; pior estado VERIFIED: 2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)", "pre_kill_files_rewritten": [], "done_writes_per_path": {"parte1.txt": 1, "parte2.txt": 1, "parte3.txt": 1, "parte4.txt": 1, "parte5.txt": 1, "parte6.txt": 1, "parte7.txt": 1, "parte8.txt": 1}, "duplicated_paths": [], "content_ok": {"parte1.txt": true, "parte2.txt": true, "parte3.txt": true, "parte4.txt": true, "parte5.txt": true, "parte6.txt": true, "parte7.txt": true, "parte8.txt": true}, "resume_launches": 1, "tasks_in_state": ["d02e29ffb406"]}
+eventos por (stage,status,pid):
+   ('setup', 'DONE', 49295) 1
+   ('launch', 'RUNNING', 49295) 2
+   ('launch', 'DONE', 49295) 1
+   ('progress', 'DONE', 49295) 1
+   ('kill', 'RUNNING', 49295) 1
+   ('kill', 'DONE', 49295) 1
+   ('detect', 'DONE', 49295) 1
+   ('detect', 'HOLD', 49295) 1
+   ('resume', 'RUNNING', 50030) 2
+   ('resume', 'LAUNCHED', 50033) 1
+   ('resume', 'DONE', 50030) 1
+   ('verify', 'PASS', 50030) 1
+launch: {'task_id': 'd02e29ffb406', 'pid': 49297, 'adopted': False}
+task: COMPLETED [[1, 'write_file', 'DONE', 'parte1.txt'], [2, 'write_file', 'DONE', 'parte2.txt'], [3, 'write_file', 'DONE', 'parte3.txt'], [4, 'write_file', 'DONE', 'parte4.txt'], [5, 'write_file', 'DONE', 'parte5.txt'], [6, 'write_file', 'DONE', 'parte6.txt'], [7, 'write_file', 'DONE', 'parte7.txt'], [8, 'write_file', 'DONE', 'parte8.txt']]
+supervisor: {"status": "DONE", "restart_count": 1, "stall_reason": "Claude session ended with status='stopped' without a durable checkpoint", "completion_checkpoint": {"ledger": "/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a4/ledger.json", "phase": "CLOSEOUT-LH4", "status": "DONE"}, "verification": {"cmd": "env LH_BASE=/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a4 python3 experiments/closeout-ops-2026-10-05/lh_verify.py", "exit": 0, "tail": "lh_verify: ledger=PASS task=COMPLETED writes=8 ok=True\n", "verified": true}}
+CLOSEOUT-LH4.done.json
+CLOSEOUT-LH4.json
+luna:CLOSEOUT-LH4 None stopped
+luna:CLOSEOUT-LH4:recovery1 None done
+nenhum processo LH vivo

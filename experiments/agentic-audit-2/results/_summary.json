@@ -1,0 +1,58 @@
+[
+ {
+  "id": "g-nov-regex",
+  "category": "L-dominio-novo",
+  "status": "COMPLETED",
+  "exit": 0,
+  "dur": 157.8,
+  "verdict": "PASS",
+  "check_ok": true,
+  "llm_calls": 7,
+  "tokens": 22863,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ },
+ {
+  "id": "g-nov-base64",
+  "category": "L-dominio-novo",
+  "status": "COMPLETED",
+  "exit": 0,
+  "dur": 43.9,
+  "verdict": "PASS",
+  "check_ok": true,
+  "llm_calls": 8,
+  "tokens": 25576,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ },
+ {
+  "id": "g-nov-sha256",
+  "category": "L-dominio-novo",
+  "status": "COMPLETED",
+  "exit": 0,
+  "dur": 44.3,
+  "verdict": "PASS",
+  "check_ok": true,
+  "llm_calls": 4,
+  "tokens": 9115,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ },
+ {
+  "id": "g-nov-schema",
+  "category": "L-dominio-novo",
+  "status": "COMPLETED",
+  "exit": 0,
+  "dur": 46.5,
+  "verdict": "PASS",
+  "check_ok": true,
+  "llm_calls": 5,
+  "tokens": 14777,
+  "replans": 0,
+  "escalations": 0,
+  "confirm": 0
+ }
+]

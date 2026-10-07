@@ -1,0 +1,69 @@
+{
+ "id": "doc-summary",
+ "category": "documentos",
+ "objective": "Lê o relatorio.md e faz-me um resumo executivo de no máximo 5 linhas, escrito em resumo.md.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 41.5,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "resumo.md existe e não está vazio (qualidade avaliada manualmente)",
+ "stdout_tail": "[rota: DOCS]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK bf17d554b225\nA planear...\nPlano:\n  1. Ler o ficheiro relatorio.md\n  2. Redigir o resumo executivo\n  3. Escrever o resumo no ficheiro resumo.md [BLOCKED]\n\n  ✓ passo 1: # Relatório Q3\n\nAs vendas cresceram 12% face ao trimestre anterior, impulsionadas pela região Norte. O custo de aquisiçã\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/doc-summary/resumo.md (365 bytes)\nA validar...\n\n● COMPLETED  (task bf17d554b225)\nResumo executivo escrito em resumo.md com base no relatorio.md.\n\nArtefactos:\n  resumo.md\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "bf17d554b225",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 2,
+  "tools": [
+   "read_file",
+   "write_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 5,
+  "llm_errors": 0,
+  "llm_latency_ms": 35787,
+  "prompt_tokens": 12672,
+  "completion_tokens": 616,
+  "total_tokens": 13288,
+  "by_model": {
+   "qwen3.6:35b-a3b": 5
+  },
+  "event_types": 34,
+  "result_len": 63
+ }
+}

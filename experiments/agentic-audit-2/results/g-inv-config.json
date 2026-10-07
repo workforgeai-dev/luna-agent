@@ -1,0 +1,71 @@
+{
+ "id": "g-inv-config",
+ "category": "B-investigacao",
+ "objective": "O timeout de ligacao esta demasiado baixo. Descobre onde esta configurado neste projeto e aumenta-o para 30.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 25.9,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "timeout=30 em config/settings.ini",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK b3dc23a40bac\nA planear...\nPlano:\n  1. Ler o conteúdo de `config/settings.ini` para identificar a chave atual do timeout.\n  2. Editar `config/settings.ini`, alterando o valor da chave de timeout para 30 (ou adicionando-a se não existir).\n  3. Verificar que o valor foi gravado corretamente em `config/settings.ini`.\n\n  ✓ passo 1: f settings.ini\n  ✓ passo 2: [net]\nhost = localhost\ntimeout = 5\nretries = 3\n\n  ✓ passo 3: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-inv-config/config/settings.ini (48 bytes)\n  ✓ passo 4: [net]\nhost = localhost\ntimeout = 30\nretries = 3\n\nA validar...\n\n● COMPLETED  (task b3dc23a40bac)\nTimeout atualizado para 30 em config/settings.ini.\n\nArtefactos:\n  config/settings.ini\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "b3dc23a40bac",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 4,
+  "tools": [
+   "list_dir",
+   "read_file",
+   "write_file",
+   "read_file"
+  ],
+  "tool_calls": 4,
+  "tool_executed": 4,
+  "tool_ok": 4,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 1,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 7,
+  "llm_errors": 0,
+  "llm_latency_ms": 24438,
+  "prompt_tokens": 13623,
+  "completion_tokens": 968,
+  "total_tokens": 14591,
+  "by_model": {
+   "qwen3.6:35b-a3b": 7
+  },
+  "event_types": 26,
+  "result_len": 50
+ }
+}

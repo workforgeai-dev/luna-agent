@@ -1,0 +1,74 @@
+{
+ "id": "doc-structure",
+ "category": "documentos",
+ "objective": "Tenho aqui notas soltas de uma reunião. Transforma-as num documento markdown bem estruturado, com títulos e listas, no ficheiro ata.md.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 55.6,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "ata.md com títulos markdown (qualidade manual)",
+ "stdout_tail": "[rota: DOCS]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 83264c192f49\nA planear...\nPlano:\n  1. Ler o ficheiro notas.txt\n  2. Formatar o conteúdo extraído para Markdown [BLOCKED]\n  3. Criar e gravar o ficheiro ata.md [BLOCKED]\n  4. Verificar a existência e o conteúdo de ata.md [BLOCKED]\n\n  ✓ passo 1: reuniao dia 12 - presentes ana joao rui - decidiu-se avancar com o projeto x - ana fica responsavel pelo design - joao t\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/doc-structure/ata.md (359 bytes)\n  ✓ passo 3: f ata.md\nf notas.txt\nA validar...\n\n● COMPLETED  (task 83264c192f49)\nFicheiro ata.md criado com o conteúdo da reunião formatado em markdown.\n\nArtefactos:\n  ata.md\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:ata.md [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "83264c192f49",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 4,
+  "n_steps": 3,
+  "tools": [
+   "read_file",
+   "write_file",
+   "list_dir"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:ata.md",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 6,
+  "llm_errors": 0,
+  "llm_latency_ms": 50132,
+  "prompt_tokens": 16950,
+  "completion_tokens": 1146,
+  "total_tokens": 18096,
+  "by_model": {
+   "qwen3.6:35b-a3b": 6
+  },
+  "event_types": 33,
+  "result_len": 71
+ }
+}

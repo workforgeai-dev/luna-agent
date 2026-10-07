@@ -1,0 +1,11 @@
+[rota: SECURITY]
+[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]
+TASK 3050eaff8cb2
+A planear...
+Tarefa moderada: Lê .plan.md para verificar se existe já uma explicação de SHA-256 guardada; Se não existir, escreve uma explicação clara de SHA-256 em .plan.md.
+
+A analisar...
+
+● WAITING_CONFIRMATION  À espera da tua confirmação.  (task 3050eaff8cb2)
+Pendente: write_file [SAFE_WRITE] pedido informativo não autoriza sobrescrever ficheiro existente
+rc=1

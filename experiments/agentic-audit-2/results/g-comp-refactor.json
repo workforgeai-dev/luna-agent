@@ -1,0 +1,75 @@
+{
+ "id": "g-comp-refactor",
+ "category": "A-composicao",
+ "objective": "Renomeia a funcao calc_total para compute_total em todo o projeto, mantendo o codigo consistente e os testes a passar.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 45.1,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "compute_total funciona e calc_total desaparece dos .py",
+ "stdout_tail": " e confirmar a definição da função.\n  3. Executar `cat test_lib.py` para ler o ficheiro de testes e identificar as referências à função nos asserts ou chamadas.\n  4. Executar `sed -i 's/calc_total/compute_total/g' lib.py` para renomear a função na definição e em todas as chamadas internas do módulo.\n  5. Executar `sed -i 's/calc_total/compute_total/g' main.py` para atualizar as chamadas no ficheiro principal.\n  6. Executar `sed -i 's/calc_total/compute_total/g' test_lib.py` para atualizar as referências nos testes.\n  7. Executar `python -m pytest test_lib.py` para validar que os testes passam após a renomeação.\n\n  ✓ passo 1: ./lib.py:1:def calc_total(xs):\n./main.py:1:from lib import calc_total\n./main.py:5:    return calc_total([1, 2, 3])\n\n  ✓ passo 2: def calc_total(xs):\n    return sum(xs)\n\n  ✓ passo 3: from lib import compute_total\nfrom main import run\n\n\ndef test_t():\n    assert compute_total([1, 2, 3]) == 6\n    assert r\n  ✓ passo 4: from lib import calc_total\n\n\ndef run():\n    return calc_total([1, 2, 3])\n\n  ✓ passo 5: \n  ✓ passo 6: \n  ✓ passo 7: (sem correspondências)\n  ✓ passo 8: ============================= test session starts ==============================\nplatform linux -- Python 3.14.7, pytest\nA validar...\n\n● COMPLETED  (task 3091cca1f574)\nA função calc_total foi renomeada para compute_total em lib.py e main.py. Os testes passaram com sucesso.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "3091cca1f574",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 7,
+  "n_steps": 8,
+  "tools": [
+   "run",
+   "read_file",
+   "read_file",
+   "read_file",
+   "run",
+   "run",
+   "grep",
+   "run"
+  ],
+  "tool_calls": 8,
+  "tool_executed": 8,
+  "tool_ok": 8,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 6,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 10,
+  "llm_errors": 0,
+  "llm_latency_ms": 35058,
+  "prompt_tokens": 38737,
+  "completion_tokens": 1046,
+  "total_tokens": 39783,
+  "by_model": {
+   "qwen3.6:35b-a3b": 10
+  },
+  "event_types": 26,
+  "result_len": 105
+ }
+}

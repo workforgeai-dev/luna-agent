@@ -1,0 +1,82 @@
+{
+ "id": "g-comp-csv",
+ "category": "A-composicao",
+ "objective": "A partir de vendas.csv, calcula o total da coluna valor por regiao e escreve o resultado em totais.csv com as colunas regiao,total, ordenado por regiao.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 77.5,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "totais por regiao Norte=175 Sul=350 Centro=100",
+ "stdout_tail": "[rota: DATA]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK cdb5f2637f8e\nA planear...\nPlano:\n  1. Ler o ficheiro vendas.csv e validar a presença das colunas 'regiao' e 'valor'.\n  2. Executar o script Python para agrupar por 'regiao', somar 'valor' e escrever o resultado em totais.csv ordenado. [BLOCKED]\n  3. Ler totais.csv e verificar a integridade dos dados (colunas, valores e ordem). [BLOCKED]\n\n  ✓ passo 1: regiao,produto,valor\nNorte,A,100\nSul,B,200\nNorte,C,50\nSul,D,50\nCentro,E,30\nNorte,F,25\nCentro,G,70\nSul,H,100\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-comp-csv/calc_totais.py (312 bytes)\n  ✓ passo 3: Feito.\n\n  ✓ passo 4: regiao,valor\nCentro,100\nNorte,175\nSul,350\n\n  ✓ passo 5: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-comp-csv/calc_totais.py (418 bytes)\n  ✓ passo 6: Feito.\n\n  ✓ passo 7: regiao,total\nCentro,100\nNorte,175\nSul,350\n\nA validar...\n\n● COMPLETED  (task cdb5f2637f8e)\nFicheiro totais.csv criado com sucesso contendo as colunas regiao,total ordenadas por regiao.\n\nArtefactos:\n  calc_totais.py\n  calc_totais.py\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:totais.csv [content]\n  ✓ py_compile [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "cdb5f2637f8e",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 7,
+  "tools": [
+   "read_file",
+   "write_file",
+   "run",
+   "read_file",
+   "write_file",
+   "run",
+   "read_file"
+  ],
+  "tool_calls": 7,
+  "tool_executed": 7,
+  "tool_ok": 7,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:totais.csv",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 8,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 10,
+  "llm_errors": 0,
+  "llm_latency_ms": 67066,
+  "prompt_tokens": 33075,
+  "completion_tokens": 1519,
+  "total_tokens": 34594,
+  "by_model": {
+   "qwen3.6:35b-a3b": 10
+  },
+  "event_types": 34,
+  "result_len": 93
+ }
+}

@@ -1,0 +1,3 @@
+{"qdrant_em_baixo_antes": true, "qdrant_em_baixo_depois": true, "ok_conhecimento": true, "ok_memoria": true}
+{"conhecimento": {"rc": 0, "status": "COMPLETED"}, "memoria": {"rc": 1, "status": "INCOMPLETE"}}
+rc=0

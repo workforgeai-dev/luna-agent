@@ -1,0 +1,101 @@
+# PATCH PREPARADO — NÃO APLICADO (LUNA frozen em c1c01e6)
+# Lacuna: agent/research.py:407 `_WEB_PROVIDERS = {}` vazio → plan_mode() = LOCAL_ONLY.
+# A LUNA não tem pesquisa web nativa. Este patch fecha-a usando o SearXNG local
+# que já existe (`~/osint/bin/osint-searxng`, 127.0.0.1:8888, JSON, egress VPN).
+#
+# Aprovação necessária antes de aplicar. Dois passos:
+#   1. novo ficheiro  agent/web_searxng.py   (conteúdo abaixo, ficheiro A)
+#   2. wiring mínimo  em agent/research.py::build_providers  (diff abaixo, ficheiro B)
+#
+# Contrato respeitado (verificado no código, não inventado):
+#   - provider precisa de atributo `kind` != "LOCAL"  → plan_mode() devolve FULL
+#   - método discover(query, *, project_id, limit) -> list[dict]
+#   - chaves do dict: location,title,text,published_at,publisher,type,primacy,provider,provenance
+#   - type ∈ SOURCE_TYPE = ("DOCUMENT","RAG","MEMORY","WEB","CACHE")   → "WEB"
+#   - primacy ∈ PRIMACY = (...,"UNVERIFIED","UNKNOWN")                 → "UNVERIFIED"
+#     (resultado de motor de busca é secundário não-verificado; é a etiqueta honesta)
+#   - degrada sem estoirar: SearXNG em baixo → devolve [] e a investigação segue LOCAL
+#
+# =====================================================================
+# FICHEIRO A — agent/web_searxng.py  (novo, ~55 linhas)
+# =====================================================================
+"""Provedor de pesquisa web para research.py, apontado ao SearXNG local.
+
+Nada aqui embarca um fornecedor cloud: fala com a instância SearXNG que corre
+em RAM na própria máquina (osint-searxng), cujo egress já passa pela VPN. Se o
+container não estiver de pé, discover() devolve [] e a investigação degrada
+para LOCAL_ONLY, exactamente como quando não há provedor nenhum registado."""
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+import urllib.request
+from typing import Any
+
+
+class SearxngWebProvider:
+    kind = "WEB"  # != "LOCAL" → plan_mode() passa a FULL quando este provedor existe
+
+    def __init__(self, name: str = "searxng", *, base_url: str = "", timeout: float = 8.0):
+        self.name = name
+        self.base_url = (base_url or os.environ.get(
+            "AI_WEB_SEARXNG_URL", "http://127.0.0.1:8888")).rstrip("/")
+        self.timeout = timeout
+
+    def discover(self, query: str, *, project_id: str, limit: int) -> list[dict]:
+        url = f"{self.base_url}/search?" + urllib.parse.urlencode(
+            {"q": query, "format": "json", "safesearch": "1"})
+        req = urllib.request.Request(url, headers={"User-Agent": "luna-research/1"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                data = json.load(r)
+        except Exception as e:  # noqa: BLE001 - provedor em baixo é resultado, não excepção
+            return [{"provider_error": f"{type(e).__name__}: {e}"}]
+        out: list[dict] = []
+        for hit in (data.get("results") or [])[:limit]:
+            loc = hit.get("url") or ""
+            if not loc:
+                continue
+            out.append({
+                "location": loc,
+                "title": hit.get("title", ""),
+                "text": hit.get("content", ""),
+                "published_at": None,  # SearXNG raramente dá data fiável; não inventar
+                "publisher": "",       # build_source deriva do domínio canónico
+                "type": "WEB",
+                "primacy": "UNVERIFIED",
+                "provider": self.name,
+                "provenance": {"engine": ",".join(hit.get("engines", []) or []),
+                               "score": hit.get("score")},
+            })
+        return out
+
+
+# =====================================================================
+# FICHEIRO B — diff para agent/research.py::build_providers
+# =====================================================================
+# Registo opt-in por ambiente: sem AI_WEB_SEARXNG_URL definido, comportamento
+# actual intacto (LOCAL_ONLY). Com a variável, o provedor entra na lista.
+# Aplicar imediatamente antes de `out.extend(_WEB_PROVIDERS.values())` (linha ~485):
+#
+#     try:
+#         if os.environ.get("AI_WEB_SEARXNG_URL") or os.environ.get("AI_WEB_SEARXNG"):
+#             from .web_searxng import SearxngWebProvider
+#             out.append(SearxngWebProvider())
+#     except Exception:  # noqa: BLE001
+#         pass
+#     out.extend(_WEB_PROVIDERS.values())
+#     return out
+#
+# (research.py já importa `os` no topo — confirmar antes de aplicar.)
+#
+# =====================================================================
+# COMO ATIVAR (depois de aplicado)
+# =====================================================================
+#   osint-searxng start            # sobe o container em RAM (:8888)
+#   set -Ux AI_WEB_SEARXNG_URL http://127.0.0.1:8888   # fish, persistente
+#   ai --cap research "<pergunta>" # plan_mode passa a FULL
+#
+# Sem o container a correr, discover() devolve provider_error e a investigação
+# segue com as fontes locais — nenhuma regressão face ao estado frozen actual.

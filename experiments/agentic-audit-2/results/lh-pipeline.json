@@ -1,0 +1,78 @@
+{
+ "id": "lh-pipeline",
+ "category": "long-horizon",
+ "objective": "Monta um pipeline em três fases: primeiro gera um ficheiro numeros.csv com 100 números inteiros aleatórios entre 1 e 1000 (um por linha), depois calcula a média, a mediana e o valor máximo desses números, e por fim escreve um relatorio.md com esses três resultados.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 36.5,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "numeros.csv com 100+ linhas E relatorio.md com média/mediana/máximo",
+ "stdout_tail": "[rota: DATA + DOCS]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 936c33cd4eb5\nA planear...\nPlano:\n  1. Executar o script para gerar numeros.csv.\n  2. Ler e processar numeros.csv para obter as estatísticas. [BLOCKED]\n  3. Escrever os resultados no ficheiro relatorio.md. [BLOCKED]\n\n  ✓ passo 1: \n  ✓ passo 2: Media: 517.46\nMediana: 544.0\nMaximo: 1000\n\n  ✓ passo 3: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/lh-pipeline/relatorio.md (173 bytes)\nA validar...\n\n● COMPLETED  (task 936c33cd4eb5)\nPipeline concluído: numeros.csv gerado (100 números), estatísticas calculadas (Média: 517.46, Mediana: 544.0, Máximo: 1000) e relatorio.md criado com os resultados.\n\nArtefactos:\n  relatorio.md\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:numeros.csv [content]\n  ✓ entregavel:relatorio.md [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "936c33cd4eb5",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 3,
+  "tools": [
+   "run",
+   "run",
+   "write_file"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:numeros.csv",
+    true
+   ],
+   [
+    "entregavel:relatorio.md",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "COMPLEX",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 6,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 6,
+  "llm_errors": 0,
+  "llm_latency_ms": 28034,
+  "prompt_tokens": 17299,
+  "completion_tokens": 1403,
+  "total_tokens": 18702,
+  "by_model": {
+   "qwen3.6:35b-a3b": 6
+  },
+  "event_types": 34,
+  "result_len": 164
+ }
+}

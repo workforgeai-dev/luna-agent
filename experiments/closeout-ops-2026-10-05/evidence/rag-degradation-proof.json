@@ -1,0 +1,211 @@
+{
+ "qdrant_em_baixo_antes": true,
+ "conhecimento": {
+  "base": "/tmp/luna-rag-conhecimento-8xbch9uj",
+  "pedido": "o que diz a documentação do projecto sobre a política de rollback? responde em duas frases",
+  "rc": 0,
+  "n_tasks": 1,
+  "status": "COMPLETED",
+  "errors": [
+   "[tool] read_file: não é ficheiro: /tmp/luna-rag-conhecimento-8xbch9uj/ws/README.md",
+   "[tool] list_dir: não é diretório: /tmp/luna-rag-conhecimento-8xbch9uj/ws/docs",
+   "[tool] read_file: não é ficheiro: /tmp/luna-rag-conhecimento-8xbch9uj/ws/README.md",
+   "[infrastructure] aprendizagem de falhas falhou: KnowledgeUnavailable: POST /collections/ai_memory/points/scroll: <urlopen error [Errno 111] Connection refused>"
+  ],
+  "retrieved_sources": [],
+  "rag_meta": {
+   "available": false,
+   "n": 0,
+   "latency_ms": 0,
+   "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+  },
+  "eventos_rag_memoria": [
+   {
+    "ts": 1791221257.671,
+    "event": "rag.search_started",
+    "provider": "qdrant",
+    "project_id": "ws-a99f8c7c"
+   },
+   {
+    "ts": 1791221258.931,
+    "event": "context.gathered",
+    "project_id": "ws-a99f8c7c",
+    "n_selected": 0,
+    "memory": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_memory/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "documents": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_documents/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "rag": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+    }
+   },
+   {
+    "ts": 1791221266.128,
+    "event": "rag.search_started",
+    "provider": "qdrant",
+    "project_id": "ws-a99f8c7c"
+   },
+   {
+    "ts": 1791221267.388,
+    "event": "context.gathered",
+    "project_id": "ws-a99f8c7c",
+    "n_selected": 0,
+    "memory": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_memory/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "documents": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_documents/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "rag": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+    }
+   },
+   {
+    "ts": 1791221304.482,
+    "event": "rag.search_started",
+    "provider": "qdrant",
+    "project_id": "ws-a99f8c7c"
+   },
+   {
+    "ts": 1791221305.74,
+    "event": "context.gathered",
+    "project_id": "ws-a99f8c7c",
+    "n_selected": 0,
+    "memory": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_memory/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "documents": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_documents/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "rag": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+    }
+   },
+   {
+    "ts": 1791221311.118,
+    "event": "task.postprocess_failed",
+    "stage": "aprendizagem de falhas",
+    "error": "KnowledgeUnavailable: POST /collections/ai_memory/points/scroll: <urlopen error [Errno 111] Connection refused>",
+    "status": "COMPLETED"
+   }
+  ],
+  "ws_ficheiros": [],
+  "saida_tail": "g-conhecimento-8xbch9uj/ws/docs\nA analisar...\n  ✗ passo 18: não é ficheiro: /tmp/luna-rag-conhecimento-8xbch9uj/ws/README.md\nA planear...\nTarefa moderada: Executar `ls -la` no diretório atual para verificar a existência real de ficheiros de documentação; Se não houver documentação, responder diretamente que o projeto está vazio e não possui política de rollback definida.\n\nA verificar o resultado...\n\n● COMPLETED  Executado, mas não totalmente verificado.  (task 4f6ff50ccef6)\nO projeto não possui documentação definida sobre uma política de rollback.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n\nErros:\n  [tool] read_file: não é ficheiro: /tmp/luna-rag-conhecimento-8xbch9uj/ws/README.md\n  [tool] list_dir: não é diretório: /tmp/luna-rag-conhecimento-8xbch9uj/ws/docs\n  [tool] read_file: não é ficheiro: /tmp/luna-rag-conhecimento-8xbch9uj/ws/README.md\n  [infrastructure] aprendizagem de falhas falhou: KnowledgeUnavailable: POST /collections/ai_memory/points/scroll: <urlopen error [Errno 111] Connection refused>\n"
+ },
+ "memoria": {
+  "base": "/tmp/luna-rag-memoria-qntmxuw5",
+  "pedido": "guarda isto na memória: o meu fuso horário é Europe/Lisbon",
+  "rc": 1,
+  "n_tasks": 1,
+  "status": "INCOMPLETE",
+  "errors": [
+   "[tool] read_file: não é ficheiro: /tmp/luna-rag-memoria-qntmxuw5/ws/.gitignore"
+  ],
+  "retrieved_sources": [],
+  "rag_meta": {
+   "available": false,
+   "n": 0,
+   "latency_ms": 0,
+   "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+  },
+  "eventos_rag_memoria": [
+   {
+    "ts": 1791221311.635,
+    "event": "rag.search_started",
+    "provider": "qdrant",
+    "project_id": "ws-5dee2af1"
+   },
+   {
+    "ts": 1791221312.893,
+    "event": "context.gathered",
+    "project_id": "ws-5dee2af1",
+    "n_selected": 0,
+    "memory": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_memory/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "documents": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_documents/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "rag": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+    }
+   },
+   {
+    "ts": 1791221324.282,
+    "event": "rag.search_started",
+    "provider": "qdrant",
+    "project_id": "ws-5dee2af1"
+   },
+   {
+    "ts": 1791221325.539,
+    "event": "context.gathered",
+    "project_id": "ws-5dee2af1",
+    "n_selected": 0,
+    "memory": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_memory/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "documents": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/ai_documents/points/query: <urlopen error [Errno 111] Connection refused>"
+    },
+    "rag": {
+     "available": false,
+     "n": 0,
+     "latency_ms": 0,
+     "error": "http://127.0.0.1:6333/collections/kb_hybrid/points/query: <urlopen error [Errno 111] Connection refused>"
+    }
+   }
+  ],
+  "ws_ficheiros": [
+   ".env",
+   "config.json"
+  ],
+  "saida_tail": "[rota: OPS]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK e9de357e3bd4\nA planear...\nA aplicar alterações...\n  ✓ escrito /tmp/luna-rag-memoria-qntmxuw5/ws/.env (17 bytes)\n  ✓ escrito /tmp/luna-rag-memoria-qntmxuw5/ws/config.json (30 bytes)\n  ✓ escrito /tmp/luna-rag-memoria-qntmxuw5/ws/config.json (30 bytes)\n  ✗ passo 4: não é ficheiro: /tmp/luna-rag-memoria-qntmxuw5/ws/.gitignore\nA planear...\nA verificar o resultado...\n\n● INCOMPLETE  Incompleto: o objectivo não ficou provado.  (task e9de357e3bd4)\nPorquê: conteúdo derivado não verificado mecanicamente: .env (de Europe/Lisbon); config.json (de Europe/Lisbon)\n\nResultado reportado (não confirmado):\nO fuso horário Europe/Lisbon foi guardado no .env e no config.json.\n\nArtefactos:\n  .env\n  config.json\n  config.json\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n\nErros:\n  [tool] read_file: não é ficheiro: /tmp/luna-rag-memoria-qntmxuw5/ws/.gitignore\n"
+ },
+ "qdrant_em_baixo_depois": true,
+ "ok_conhecimento": true,
+ "ok_memoria": true
+}

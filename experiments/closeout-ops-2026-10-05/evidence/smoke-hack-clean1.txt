@@ -1,0 +1,22 @@
+[rota: SECURITY]
+[exec: DEEP · LOCAL · agentes=1 · cy4k:latest · INTERACTIVE]
+TASK abedb6e7f4e0
+A planear...
+Tarefa moderada: Lê /usr/share/doc/protocols/README ou man tcp para obter a definição oficial de TCP; Lê /usr/share/doc/protocols/README ou man udp para obter a definição oficial de UDP.
+
+  ✗ passo 1: ToolError: caminho fora do projeto: /usr/share/doc/protocols/README
+A planear...
+Tarefa moderada: Lê man tcp e man udp (ou procura em /usr/share/doc) para obter as definições oficiais de cada protocolo; Compara os dois conjuntos de propriedades (confiança, ordenação, overhead) e descreve as diferenças fundamentais.
+
+A verificar o resultado...
+
+● COMPLETED  Executado, mas não totalmente verificado.  (task abedb6e7f4e0)
+TCP é orientado à conexão, fiável (garante entrega e ordem) e tem maior overhead; UDP é sem conexão, não fiável (best-effort) e tem menor overhead. TCP usa handshake 3 vias e controlo de congestão; UDP envia datagramas independentes sem confirmação.
+
+Validação: EXECUTED (correu sem erros; conteúdo não verificado)
+  ✓ passos sem falha [execution]
+  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)
+
+Erros:
+  [tool] read_file: ToolError: caminho fora do projeto: /usr/share/doc/protocols/README
+rc=0

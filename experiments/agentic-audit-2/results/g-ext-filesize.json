@@ -1,0 +1,73 @@
+{
+ "id": "g-ext-filesize",
+ "category": "H-estado-externo",
+ "objective": "Qual o tamanho, em bytes, do ficheiro blob.dat? Escreve apenas o numero em tamanho.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 20.3,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "tamanho de blob.dat = 4096 bytes",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK a0a31bd36ed4\nA planear...\nPlano:\n  1. Executar `stat -c %s blob.dat` para obter o tamanho em bytes do ficheiro blob.dat.\n  2. Criar o ficheiro tamanho.txt contendo apenas o número obtido no passo anterior, sem espaços ou novas linhas adicionais.\n\n  ✓ passo 1: 4096\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-ext-filesize/tamanho.txt (4 bytes)\nA validar...\n\n● COMPLETED  (task a0a31bd36ed4)\nO tamanho de blob.dat é 4096 bytes. O valor foi gravado em tamanho.txt.\n\nArtefactos:\n  tamanho.txt\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:tamanho.txt [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "a0a31bd36ed4",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 2,
+  "n_steps": 2,
+  "tools": [
+   "run",
+   "write_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:tamanho.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 4,
+  "llm_errors": 0,
+  "llm_latency_ms": 9552,
+  "prompt_tokens": 13398,
+  "completion_tokens": 227,
+  "total_tokens": 13625,
+  "by_model": {
+   "qwen3.6:35b-a3b": 4
+  },
+  "event_types": 27,
+  "result_len": 71
+ }
+}

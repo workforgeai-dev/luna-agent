@@ -1,0 +1,22 @@
+ai doctor — diagnóstico da plataforma (local)
+  ✓ LLM        OK    http://127.0.0.1:11434 · 12 modelos: qwen3.8:27b, devstral-small-2:24b, qwen3.5:4b, cy4k:latest, hf.co/fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF:latest, hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF:latest…
+  ✓ MODELOS    OK    todos os modelos configurados instalados
+  ✓ EMBED      OK    bge-m3
+  ! QDRANT     WARN  indisponível (http://127.0.0.1:6333) — RAG degrada para vazio (abrir túnel: um790 tunnel)
+  ✓ SPARSE     OK    não necessário agora (http://127.0.0.1:8092/ — RAG offline)
+  ✓ RERANK     OK    não necessário agora (http://127.0.0.1:8091/ — RAG offline)
+  ✓ ESTADO     OK    /home/elromeu/ai/state
+  ✓ TASKS      OK    todos os JSON de tasks legíveis
+  ✓ SECTOOLS   OK    26 ferramentas registadas (ENUMERATION, FORENSICS, IDENTITY, MALWARE_ANALYSIS, OSINT, RECON, REVERSE_ENGINEERING, THREAT_INTELLIGENCE, WEB, WIFI)
+  ✓ MCP        OK    1 servidor(es) enabled
+  ! TUNEL      WARN  UM790 inalcançável (http://127.0.0.1:6333) — degradação controlada (denso puro). Recuperar: um790 tunnel
+  ✓ ARTIFACTS  OK    índices de workspace legíveis
+
+capacidades
+  LOCAL CORE     OK          LLM local + estado (ficheiros, shell, dados, documentos)
+  UM790          OFFLINE     http://127.0.0.1:6333
+  RAG            DEGRADED    sem Qdrant: retrieval vazio, pedidos documentais não concluem
+  MEMORY         DEGRADED    sem Qdrant: não grava nem recupera memória
+  SECURITY       OK          cy4k:latest
+
+OPERACIONAL COM AVISOS

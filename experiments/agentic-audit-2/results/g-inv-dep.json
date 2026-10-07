@@ -1,0 +1,80 @@
+{
+ "id": "g-inv-dep",
+ "category": "B-investigacao",
+ "objective": "Neste projeto Python, descobre qual o modulo que nao e importado por nenhum outro modulo e escreve o seu nome em entrada.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 24.6,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "app.py e o modulo sem dependentes",
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK d779be05efd7\nA planear...\nPlano:\n  1. Ler o conteúdo de app.py, db.py e svc.py para identificar as dependências entre os módulos.\n  2. Analisar as importações em cada ficheiro para determinar quais módulos são referenciados por outros.\n  3. Identificar o módulo que não é importado por nenhum dos outros ficheiros do projeto.\n  4. Escrever o nome desse módulo (sem a extensão .py) no ficheiro entrada.txt.\n\n  ✓ passo 1: import svc\n\n\ndef main():\n    return svc.handle()\n\n  ✓ passo 2: def read():\n    return 42\n\n  ✓ passo 3: import db\n\n\ndef handle():\n    return db.read()\n\n  ✓ passo 4: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-inv-dep/entrada.txt (2 bytes)\n  ✓ passo 5: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-inv-dep/entrada.txt (3 bytes)\nA validar...\n\n● COMPLETED  (task d779be05efd7)\nIdentificado que o módulo 'app' não é importado por nenhum outro módulo do projeto (app.py importa svc, svc.py importa db, db.py não importa nada). O nome 'app' foi escrito em entrada.txt.\n\nArtefactos:\n  entrada.txt\n  entrada.txt\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:entrada.txt [content]\n  ✓ py_compile [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "d779be05efd7",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 4,
+  "n_steps": 5,
+  "tools": [
+   "read_file",
+   "read_file",
+   "read_file",
+   "write_file",
+   "write_file"
+  ],
+  "tool_calls": 5,
+  "tool_executed": 5,
+  "tool_ok": 5,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:entrada.txt",
+    true
+   ],
+   [
+    "py_compile",
+    true
+   ]
+  ],
+  "strategy": "DIRECT",
+  "complexity": "LIGHT",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 1,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 7,
+  "llm_errors": 0,
+  "llm_latency_ms": 22007,
+  "prompt_tokens": 15667,
+  "completion_tokens": 864,
+  "total_tokens": 16531,
+  "by_model": {
+   "qwen3.6:35b-a3b": 7
+  },
+  "event_types": 29,
+  "result_len": 188
+ }
+}

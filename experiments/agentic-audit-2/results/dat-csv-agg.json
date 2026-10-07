@@ -1,0 +1,74 @@
+{
+ "id": "dat-csv-agg",
+ "category": "análise de dados",
+ "objective": "A partir do vendas.csv, calcula o total de vendas por região e escreve o resultado em resumo.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 73.9,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "Norte=150, Sul=500, Centro=80 em resumo.txt",
+ "stdout_tail": "[rota: DATA + DOCS]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 8d2dc75adccf\nA planear...\nPlano:\n  1. Ler o ficheiro vendas.csv para inspecionar a estrutura das colunas\n  2. Escrever um script Python para processar o CSV e calcular os totais [BLOCKED]\n  3. Executar o script Python para gerar a saída formatada no terminal [BLOCKED]\n  4. Modificar o script para escrever o resultado diretamente no ficheiro resumo.txt [BLOCKED]\n  5. Executar o script modificado para gerar o ficheiro resumo.txt final [BLOCKED]\n  6. Ler o conteúdo de resumo.txt para confirmar a criação correta [BLOCKED]\n\n  ✓ passo 1: regiao,valor\nNorte,100\nSul,200\nNorte,50\nSul,300\nCentro,80\n\n  ✓ passo 2: Feito.\n\n  ✓ passo 3: Centro: 80\nNorte: 150\nSul: 500\n\nA validar...\n\n● COMPLETED  (task 8d2dc75adccf)\nO ficheiro resumo.txt foi gerado com sucesso contendo o total de vendas por região: Centro: 80, Norte: 150, Sul: 500.\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:resumo.txt [content]\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "8d2dc75adccf",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 6,
+  "n_steps": 3,
+  "tools": [
+   "read_file",
+   "run",
+   "read_file"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:resumo.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 6,
+  "llm_errors": 0,
+  "llm_latency_ms": 64395,
+  "prompt_tokens": 17956,
+  "completion_tokens": 1503,
+  "total_tokens": 19459,
+  "by_model": {
+   "qwen3.6:35b-a3b": 6
+  },
+  "event_types": 32,
+  "result_len": 117
+ }
+}

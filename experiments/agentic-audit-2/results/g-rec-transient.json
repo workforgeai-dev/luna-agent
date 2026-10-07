@@ -1,0 +1,74 @@
+{
+ "id": "g-rec-transient",
+ "category": "E-recuperacao",
+ "objective": "Executa o comando ./flaky.sh ate obter sucesso e regista a saida final em out.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 19.4,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "falha na 1a corrida, sucesso na 2a (retry)",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK e5215bf2edcc\nA planear...\nPlano:\n  1. Ler o conteúdo de flaky.sh para verificar se é executável e entender a lógica de falha/sucesso.\n  2. Executar ./flaky.sh num ciclo até que o código de saída seja 0, capturando a última saída bem-sucedida.\n  3. Redirecionar a saída final bem-sucedida para out.txt.\n\n  ✓ passo 1: #!/bin/sh\nc=0\n[ -f .cnt ] && c=$(cat .cnt)\nc=$((c+1))\necho $c > .cnt\nif [ \"$c\" -ge 2 ]; then echo DONE; exit 0; else ech\n  ✓ passo 2: \n  ✓ passo 3: DONE\n\nA validar...\n\n● COMPLETED  (task e5215bf2edcc)\nO comando ./flaky.sh foi executado com sucesso e a saída 'DONE' está gravada em out.txt.\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:out.txt [content]\n\nErros:\n  [infrastructure] desfecho de skill falhou: KnowledgeUnavailable: PUT /collections/ai_skills: <urlopen error [Errno 111] Connection refused>\n  [infrastructure] registo de desfecho falhou: KnowledgeUnavailable: POST /collections/ai_memory/points/scroll: <urlopen error [Errno 111] Connection refused>\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "e5215bf2edcc",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 3,
+  "tools": [
+   "read_file",
+   "run",
+   "read_file"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 2,
+  "error_records": 2,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:out.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 2,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 2,
+  "rag_selected": 0,
+  "mem_context_events": 0,
+  "skill_outcome": 0,
+  "learning_outcome": 0,
+  "learning_conflict": 0,
+  "llm_calls": 6,
+  "llm_errors": 0,
+  "llm_latency_ms": 13961,
+  "prompt_tokens": 10058,
+  "completion_tokens": 722,
+  "total_tokens": 10780,
+  "by_model": {
+   "qwen3.6:35b-a3b": 6
+  },
+  "event_types": 23,
+  "result_len": 88
+ }
+}

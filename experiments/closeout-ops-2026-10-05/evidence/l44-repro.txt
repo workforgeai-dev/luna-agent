@@ -1,0 +1,9 @@
+SIGKILL t=1.2s morto rc=137 luna-l44 antes=0 depois=1
+SIGKILL t=1.6s morto rc=137 luna-l44 antes=1 depois=2
+SIGKILL t=2.0s morto rc=137 luna-l44 antes=2 depois=2
+SIGTERM t=1.2s morto rc=143 luna-l44 antes=2 depois=3
+SIGTERM t=1.6s morto rc=143 luna-l44 antes=3 depois=4
+SIGTERM t=2.0s morto rc=143 luna-l44 antes=4 depois=5
+SIGINT t=1.2s morto rc=0 luna-l44 antes=5 depois=5
+SIGINT t=1.6s morto rc=0 luna-l44 antes=5 depois=5
+SIGINT t=2.0s morto rc=0 luna-l44 antes=5 depois=5

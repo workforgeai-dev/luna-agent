@@ -1,0 +1,73 @@
+{
+ "id": "g-ext-nproc",
+ "category": "H-estado-externo",
+ "objective": "Quantos processadores logicos tem esta maquina? Escreve apenas o numero em cpus.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 88.4,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "numero de CPUs = nproc",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK a0a8919271e1\nA planear...\nPlano:\n  1. Executar `nproc` para obter o número exato de processadores lógicos disponíveis no sistema.\n  2. Criar o ficheiro `cpus.txt` contendo apenas o valor numérico obtido no passo anterior, sem espaços ou novas linhas adicionais.\n\n  ✓ passo 1: 24\n\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/g-ext-nproc/cpus.txt (2 bytes)\nA validar...\n\n● COMPLETED  (task a0a8919271e1)\nO ficheiro cpus.txt foi criado com o conteúdo '24', que corresponde ao número de processadores lógicos da máquina (obtido via nproc).\n\nArtefactos:\n  cpus.txt\n\nValidação: PASS (conteúdo verificado)\n  ✓ passos sem falha [execution]\n  ✓ entregavel:cpus.txt [content]\n  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "a0a8919271e1",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 2,
+  "n_steps": 2,
+  "tools": [
+   "run",
+   "write_file"
+  ],
+  "tool_calls": 2,
+  "tool_executed": 2,
+  "tool_ok": 2,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "PASS",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ],
+   [
+    "entregavel:cpus.txt",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 6,
+  "mem_context_events": 1,
+  "skill_outcome": 1,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 4,
+  "llm_errors": 0,
+  "llm_latency_ms": 62507,
+  "prompt_tokens": 11367,
+  "completion_tokens": 254,
+  "total_tokens": 11621,
+  "by_model": {
+   "qwen3.6:35b-a3b": 4
+  },
+  "event_types": 27,
+  "result_len": 133
+ }
+}

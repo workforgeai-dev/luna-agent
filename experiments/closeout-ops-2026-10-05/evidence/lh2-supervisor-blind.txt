@@ -1,0 +1,24 @@
+== 2026-10-05T18:20:25+01:00 supervisor CLOSEOUT-LH2 após claude stop (≈3 min)
+{
+  "active_worker": false,
+  "agent_status": "",
+  "idle_seconds": 600,
+  "last_activity_at": 1791220710.2476761,
+  "last_git_hash": "cfb72e920951a54df32a5a4d94495b7ae04f9617c8ed7e53ff779d1c29c32a6f",
+  "last_log_hash": "e505420489e049d460061f518f7842b5c83ee03b93c97beb192979ffc65982dc",
+  "phase": "CLOSEOUT-LH2",
+  "pid": null,
+  "process_args": "",
+  "process_stat": "",
+  "prompt_file": null,
+  "restart_count": 0,
+  "session_id": "ac031b56",
+  "stall_seconds": 900,
+  "started_at": 1791220628.0855742,
+  "status": "RUNNING",
+  "updated_at": 1791220822.8105638
+}== registo do agente em 'claude agents --json --all':
+{'id': 'ac031b56', 'cwd': '/home/elromeu/ai', 'kind': 'background', 'startedAt': 1791220627837, 'sessionId': 'ac031b56-7265-4336-a2fd-f2ddb388c94a', 'name': 'luna:CLOSEOUT-LH2', 'state': 'stopped'}
+== processo supervisor:
+  43407       03:17 python3 bin/luna-supervisor run CLOSEOUT-LH2 experiments/closeout-ops-2026-10-05/lh_prompt2.md --idle-seconds 600 --stall-seconds 900 --max-restarts 2 --verify env LH_BASE=/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a2 python3 experiments/closeout-ops-2026-10-05/lh_verify.py
+== 2026-10-05T18:20:32+01:00 supervisor parado por SIGTERM após prova do loop cego

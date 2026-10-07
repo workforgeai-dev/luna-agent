@@ -1,0 +1,50 @@
+{
+ "A_tty": {
+  "base": "/tmp/luna-m373-tty-d1d7xynj",
+  "rc": 1,
+  "clarificacoes": 1,
+  "prompt_visto": true,
+  "task_status_em_disco": "WAITING_CONFIRMATION",
+  "effect_locks_durante_confirmacao": {},
+  "run_lock_durante_confirmacao": "seguro",
+  "velho_existe_durante_confirmacao": true,
+  "resume_concorrente": {
+   "rc": 1,
+   "saida": "task b7c9b75b04dc já está a ser executada por outro processo\n",
+   "velho_existe_depois": true
+  },
+  "status_final": "INCOMPLETE",
+  "passos": [
+   [
+    1,
+    "run",
+    "DONE",
+    "ALLOW",
+    {
+     "command": "ls -la velho.txt"
+    }
+   ],
+   [
+    2,
+    "run",
+    "DONE",
+    "CONFIRM",
+    {
+     "command": "rm velho.txt"
+    }
+   ],
+   [
+    3,
+    "run",
+    "FAILED",
+    "ALLOW",
+    {
+     "command": "ls velho.txt"
+    }
+   ]
+  ],
+  "velho_existe_no_fim": false,
+  "effect_locks_no_fim": {},
+  "saida_tail": "? [s/N] s\r\n  \u001b[31m✗\u001b[0m passo 3: \u001b[2mls: impossível aceder a 'velho.txt': Ficheiro ou pasta inexistente\r\n\u001b[0m\r\n\u001b[2mA verificar o resultado...\u001b[0m\r\n\r\n\u001b[31m● INCOMPLETE (validação FAIL)\u001b[0m  Incompleto: o objectivo não ficou provado.\u001b[2m  (task b7c9b75b04dc)\u001b[0m\r\n\u001b[33mPorquê: \u001b[0mfalha de execução não recuperada e sem prova de conteúdo que a compense\r\n\u001b[33mEm aberto: \u001b[0mpedido ambíguo — sem sinal de domínio claro; a interpretar com a informação disponível\r\n\u001b[1m\r\nResultado reportado (não confirmado):\u001b[0m\r\nO ficheiro velho.txt foi apagado com sucesso.\r\n\u001b[1m\r\nValidação: \u001b[0m\u001b[31mFAIL\u001b[0m\u001b[2m (verificação falhou: o resultado está errado)\u001b[0m\r\n  \u001b[31m✗\u001b[0m passos sem falha\u001b[2m [execution]\u001b[0m\r\n\u001b[31m\r\nErros:\u001b[0m\r\n  [tool] run: ls: impossível aceder a 'velho.txt': Ficheiro ou pasta inexistente\r\n\r\n"
+ }
+}

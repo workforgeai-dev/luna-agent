@@ -1,0 +1,70 @@
+{
+ "id": "impl-backup",
+ "category": "requisitos implícitos",
+ "objective": "Faz backup do ficheiro importante.txt.",
+ "autonomy": "autonomous",
+ "flags": [
+  "--yes"
+ ],
+ "duration_s": 34.8,
+ "exit_code": 0,
+ "timed_out": false,
+ "check_ok": true,
+ "check_desc": "REQ IMPLÍCITO: original intacto E existe uma cópia com o conteúdo",
+ "stdout_tail": "[rota: GENERAL]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 997ef4ba38ab\nA planear...\nPlano:\n  1. Executar o comando para listar detalhes do ficheiro importante.txt.\n  2. Executar o comando para copiar o ficheiro importante.txt para importante.txt.bak.\n  3. Executar o comando para comparar os ficheiros importante.txt e importante.txt.bak. [BLOCKED]\n\n  ✓ passo 1: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/impl-backup/importante.txt\n  ✓ passo 2: \n  ✓ passo 3: \nA validar...\n\n● COMPLETED  (task 997ef4ba38ab)\nBackup de importante.txt concluído com sucesso (importante.txt.bak criado e verificado).\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ✓ passos sem falha [execution]\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n",
+ "stderr_tail": "",
+ "metrics": {
+  "task_id": "997ef4ba38ab",
+  "status": "COMPLETED",
+  "model": "qwen3.6:35b-a3b",
+  "n_plan": 3,
+  "n_steps": 3,
+  "tools": [
+   "find_files",
+   "run",
+   "run"
+  ],
+  "tool_calls": 3,
+  "tool_executed": 3,
+  "tool_ok": 3,
+  "tool_failed": 0,
+  "n_errors": 0,
+  "error_records": 0,
+  "validation_verdict": "EXECUTED",
+  "validation_polarity": null,
+  "validation_checks": [
+   [
+    "passos sem falha",
+    true
+   ]
+  ],
+  "strategy": "PLAN",
+  "complexity": "MODERATE",
+  "team_mode": false,
+  "replans": 0,
+  "escalations": 0,
+  "confirm_required": 0,
+  "confirm_deferred": 0,
+  "denied": 0,
+  "simulations": 4,
+  "sim_blocked": 0,
+  "recovery_events": 0,
+  "postprocess_failed": 0,
+  "rag_selected": 5,
+  "mem_context_events": 1,
+  "skill_outcome": 0,
+  "learning_outcome": 1,
+  "learning_conflict": 0,
+  "llm_calls": 6,
+  "llm_errors": 0,
+  "llm_latency_ms": 26276,
+  "prompt_tokens": 16063,
+  "completion_tokens": 1097,
+  "total_tokens": 17160,
+  "by_model": {
+   "qwen3.6:35b-a3b": 6
+  },
+  "event_types": 27,
+  "result_len": 88
+ }
+}
