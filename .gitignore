@@ -6,3 +6,4 @@ testproj/
 *.tar.gz
 .venv/
 .cache/
+benchmarks/autonomy/evidence/

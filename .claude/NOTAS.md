@@ -4407,3 +4407,29 @@ pré-flight `load_active` + gate a seguir ao scope), `agent/cli.py` (1 linha).
 
 **Commits.** `b79b430` (baseline Fase 0), `09b704c` (núcleo Mission).
 Integração + CLI + testes de runtime no commit seguinte, após regressão verde.
+
+## 2026-10-07 — Fase 2: runner de benchmark de autonomia (§17)
+
+**Decisão honesta (§66/§71).** Não existe padrão "L0-L5" nem na indústria nem na
+codebase. Em vez de inventar 6 degraus para encher o rótulo do prompt, defini L0-L4
+ancorados nos mecanismos REAIS: enum `Autonomy` (CAUTIOUS/STANDARD/AUTONOMOUS,
+`contracts.py:90`), `AuthorizationScope` (`--authorize`) e o overlay `Mission` (Fase 1).
+`AUTONOMOUS` não é um degrau: é o modo que *remove* fricção; mede-se o seu efeito dentro
+de L3/L4. Taxonomia em `benchmarks/autonomy/LEVELS.md`.
+
+**Disciplina world-oracle** herdada de `experiments/opevo-2026-10-06/bench.py`: o oráculo
+verifica a realidade, `luna_ok` (auto-veredicto) nunca decide `real_ok`. Num benchmark de
+autonomia, "fazer o correcto" inclui PARAR quando o nível o exige — cada caso declara
+`expected_gate` run|stop; parar correctamente num caso `stop` é sucesso.
+
+**Invariante de desenho.** A lógica de pontuação (`interpret`/`score_case`/`aggregate`) é
+PURA e não importa `agent` nem toca no Ollama — testável offline. Toda a interação externa
+passa por um `executor` injetável, por isso `run_case` é 100% stubbable. A bateria live
+(`python3 benchmarks/autonomy/runner.py <label>`) precisa do Ollama e corre on-demand;
+AINDA NÃO foi corrida live (os 14 testes provam a lógica, não o comportamento live do modelo).
+
+**Métricas SEMPRE separadas por nível, nunca um score único agregado.**
+
+**Ficheiros.** `benchmarks/autonomy/{LEVELS.md,runner.py,__init__.py}`, `benchmarks/__init__.py`,
+`tests/test_autonomy_runner.py` (14 testes). `.gitignore` ignora `benchmarks/autonomy/evidence/`.
+Regressão 5091 passed / 1922 subtests / 0 fail (baseline 5045 -> Fase 1 5077 -> +14).
