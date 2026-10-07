@@ -77,7 +77,11 @@ class _Script:
 
 class _Base(unittest.TestCase):
     def setUp(self):
-        d = tempfile.mkdtemp(prefix="luna-l44-", dir=str(Path(__file__).parent))
+        # Fora da árvore do repositório: o `addCleanup` apaga-o numa corrida
+        # normal, mas uma corrida interrompida (SIGINT/SIGKILL num benchmark)
+        # deixava `tests/luna-l44-*` espalhados pela working tree — 23 deles
+        # entre 2026-10-04 e 2026-10-05.
+        d = tempfile.mkdtemp(prefix="luna-l44-")
         self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
         self.cfg = AgentConfig(state_root=Path(d) / "state")
         self.cfg.mcp_enabled = False

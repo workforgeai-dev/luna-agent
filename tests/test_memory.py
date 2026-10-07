@@ -6,7 +6,9 @@ aberto, senão faz skip. Cobre: add->retrieve, supersede->histórico, forget,
 invalidate, segredo rejeitado, isolamento entre projetos (bidireccional).
 """
 import os
+import sys
 import unittest
+import urllib.error
 import urllib.request
 import uuid
 
@@ -97,11 +99,16 @@ class TestMemoryIntegration(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # Sem `except Exception: pass`: uma remoção falhada deixava a colecção
+        # no Qdrant real para sempre e em silêncio (duas sobras `ai_memtest_*`
+        # encontradas a 2026-10-07). O aviso diz qual é e como a remover.
+        req = urllib.request.Request(f"{QDRANT}/collections/{cls.coll}", method="DELETE")
         try:
-            req = urllib.request.Request(f"{QDRANT}/collections/{cls.coll}", method="DELETE")
-            urllib.request.urlopen(req, timeout=5).read()
-        except Exception:
-            pass
+            urllib.request.urlopen(req, timeout=10).read()
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            sys.stderr.write(f"\nAVISO: colecção de teste {cls.coll} NÃO foi removida "
+                             f"({type(e).__name__}: {e}). Remover com:\n"
+                             f"  curl -X DELETE {QDRANT}/collections/{cls.coll}\n")
 
     def test_add_and_retrieve(self):
         self.st.add("Alpha usa FastAPI no backend", project_id="alpha", type="FACT")

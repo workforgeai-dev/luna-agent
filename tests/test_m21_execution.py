@@ -74,13 +74,22 @@ class TestResourceAwareRuntimeIntegration(unittest.TestCase):
     def test_hard_blocked_resource_never_fails_the_task(self):
         """Headroom artificialmente baixo (1GB) não deve nunca fazer a task
         FAILED por si só — a decisão M21 é observacional/preventiva, a
-        classificação RESOURCE real (M19) é reactiva, não este ponto."""
+        classificação RESOURCE real (M19) é reactiva, não este ponto.
+
+        A asserção era `status in (COMPLETED, FAILED)`, escrita antes do gate de
+        M35/B1: hoje uma task cujo objectivo não tem prova positiva fica
+        INCOMPLETE, e este pedido ('audita e corrige') nunca é provado por um LLM
+        mockado que só responde `ok`. Comparar os dois desfechos é o que o teste
+        sempre quis dizer: o recurso não muda o estado terminal, e em nenhum caso
+        inventa FAILED (ausência de recursos != refutação, runtime.py:1372)."""
         with tempfile.TemporaryDirectory() as td:
-            done = _run("audita este projecto em segurança e corrige o sqli",
-                       td=td, low_headroom=True)
-        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED))
-        dec = done.context["resource_placement"]
-        self.assertFalse(dec["fits"])
+            bloqueado = _run("audita este projecto em segurança e corrige o sqli",
+                             td=td, low_headroom=True)
+        with tempfile.TemporaryDirectory() as td:
+            livre = _run("audita este projecto em segurança e corrige o sqli", td=td)
+        self.assertNotEqual(bloqueado.status, TaskState.FAILED)
+        self.assertEqual(bloqueado.status, livre.status)
+        self.assertFalse(bloqueado.context["resource_placement"]["fits"])
 
     def test_no_valid_candidate_is_explicit_unavailable_never_invented_swap(self):
         """L4.2 ACTIVE (substitui o antigo 'never silently swaps' da M21, que

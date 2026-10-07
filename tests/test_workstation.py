@@ -131,13 +131,14 @@ class TestInjectionFence(unittest.TestCase):
             with self.assertRaises(LLMError):
                 llm.complete([{"role": "user", "content": "hi"}])
 
-    def test_subagent_router_reuses_platform_router(self):
-        from agent.subagents import SubAgentRouter
-        r = SubAgentRouter()
-        self.assertEqual(r.route("faz recon ao dominio"), "security")
-        self.assertEqual(r.route("corrige o bug no codigo"), "coding")
-        self.assertEqual(r.route("escreve um email"), "chat")
-        self.assertFalse(r.delegate("faz recon")["executed"])
+    def test_routing_de_plataforma_separa_as_tres_intencoes(self):
+        # Era o teste do `SubAgentRouter` (removido a 2026-10-07: scaffolding que
+        # nunca executou nada e só os seus próprios testes importavam). O sinal
+        # que importava era este, e vem de `agent/routing.py`, a fonte única.
+        from agent.routing import route
+        self.assertIn(route("faz recon ao dominio").intent, ("SECURITY", "OSINT"))
+        self.assertEqual(route("corrige o bug no codigo").intent, "CODING")
+        self.assertEqual(route("escreve um email").intent, "GENERAL")
 
 
 if __name__ == "__main__":

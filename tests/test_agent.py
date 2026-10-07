@@ -13,7 +13,6 @@ from agent.contracts import Autonomy, Decision, RiskLevel, StepStatus, Task, Tas
 from agent.llm import LLMError
 from agent.policy import PolicyEngine
 from agent.runtime import AgentRuntime
-from agent.subagents import SubAgentRouter
 from agent.tools import build_registry, classify_command, effective_risk
 
 # make_runtime() monkeypatcha rt.make_plan/rt.next_action globalmente e nunca
@@ -392,15 +391,6 @@ class TestContracts(unittest.TestCase):
         from agent.config import AgentConfig
         cfg = AgentConfig(state_root="/tmp/aicfgtest")
         self.assertEqual(cfg.tasks_dir, Path("/tmp/aicfgtest/tasks"))
-
-
-class TestSubagents(unittest.TestCase):
-    def test_routing(self):
-        r = SubAgentRouter()
-        self.assertEqual(r.route("faz recon ao dominio"), "security")
-        self.assertEqual(r.route("corrige o bug no codigo"), "coding")
-        self.assertEqual(r.route("escreve um email"), "chat")
-        self.assertFalse(r.delegate("faz recon")["executed"])  # honesto: não executa ainda
 
 
 if __name__ == "__main__":

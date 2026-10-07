@@ -5,6 +5,7 @@ exige confirmação, timeout e schema. Confinadas ao working_directory do projet
 from __future__ import annotations
 
 import errno
+import ipaddress
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 from .contracts import RiskLevel
 from .documents import Block, DoclingParser, DocParseError
@@ -144,6 +146,154 @@ _EXTERNAL = re.compile(r'\b(curl|wget|scp|sftp|rsync|nc|ncat|netcat|ssh|telnet|g
 _MAIL_CLIENT = re.compile(
     r'(?:^|[|;&(`]|\$\(|\b(?:sudo|exec|xargs|env|nohup|timeout\s+\S+))\s*(?:\S+=\S*\s+)*(?:/\S*/)?'
     r'(?:sendmail|msmtp|swaks|(?:neo)?mutt|mailx?\s[^|;&\n]*@)', re.I)
+
+# ---------------------------------------------------------------------------
+# Excepção de LOOPBACK para o vector EXTERNAL (decisão 2026-10-07).
+#
+# Verificar um serviço LOCAL (`curl http://127.0.0.1:11434/api/tags`) é o
+# padrão OPS mais comum da LUNA e pagava uma confirmação EXTERNAL sem que
+# nada saísse da máquina. A excepção segue o precedente de `_task_created`
+# na policy: baseia-se numa propriedade PROVADA do alvo, não no nome da
+# ferramenta.
+#
+# "Provada" é literal: a classificação é estática e corre ANTES da resolução
+# de nomes, por isso só um IP de loopback escrito no comando prova o destino.
+# Nomes DNS ficam de fora de propósito — `localhost` vem de /etc/hosts e pode
+# ser reapontado, e a prova deixaria de estar na string. Quem quiser a
+# excepção escreve 127.0.0.1 (ver nudge no ACTION_SYSTEM do planner).
+#
+# Tudo o que torne a string não-probatória mantém EXTERNAL: allowlist de dois
+# clientes, zero flags que reescrevam destino/resolução/interface ou leiam
+# URLs de outro sítio, e nenhum token no comando inteiro que possa designar
+# outro destino. Qualquer dúvida resolve-se a favor da confirmação.
+# ---------------------------------------------------------------------------
+_LOOPBACK_CLIENTS = {"curl", "wget"}
+# opções que (a) reescrevem para onde a ligação vai de facto, (b) trazem URLs de
+# um ficheiro que a string não mostra, ou (c) transformam o comando em escrita ou
+# envio de ficheiro. `--location` entra aqui: um redirect leva para um destino
+# que o comando não contém.
+_LOOPBACK_LONGA_PROIBIDA = frozenset({
+    "--resolve", "--connect-to", "--preproxy", "--noproxy", "--proxytunnel",
+    "--interface", "--bind-address", "--doh-url", "--unix-socket",
+    "--abstract-unix-socket", "--config", "--input-file", "--execute",
+    "--output", "--output-dir", "--output-document", "--output-file",
+    "--remote-name", "--remote-name-all", "--remote-header-name",
+    "--create-dirs", "--directory-prefix", "--upload-file", "--form",
+    "--form-string", "--location", "--location-trusted", "--dump-header",
+    "--cookie-jar", "--trace", "--trace-ascii", "--trace-config", "--stderr",
+    "--etag-save", "--write-out", "--recursive", "--span-hosts", "--mirror",
+    "--page-requisites", "--append-output", "--warc-file", "--base",
+    "--force-html", "--xattr", "--netrc-file",
+    "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii",
+    "--json", "--post-data", "--post-file", "--body-data", "--body-file",
+    "--method",
+})
+_LOOPBACK_LONGA_PREFIXO = ("--proxy", "--socks", "--dns-")
+# Curtas: comparação SENSÍVEL A MAIÚSCULAS e por CLIENTE, porque a mesma letra
+# quer dizer coisas opostas nos dois — `curl -X POST` é o método HTTP, `curl -x`
+# é o proxy; `curl -m 2` é um timeout, `wget -m` é um mirror recursivo. Lidas
+# letra a letra: `curl -sLo f` tem de contar como `-L` e `-o` apesar de colado.
+_LOOPBACK_CURTA_PROIBIDA = {
+    "curl": frozenset("xKoOTFLJDcwpd"),
+    "wget": frozenset("ieoOaPrHmpBF"),
+}
+# Método de escrita: `-X POST` muda o pedido de "ler" para "mandar fazer". O
+# `-X` em si continua permitido (`-X GET` é só explicitar o que já é), por isso
+# a decisão é pelo MÉTODO, não pela opção. `-XPOST` colado conta.
+_LOOPBACK_METODO_ESCRITA = re.compile(
+    r'(?:^|\s)(?:-X\s*|--request[\s=]+)(?i:(?!(?:GET|HEAD)\b)[A-Z]+)')
+
+
+def _flags_mexem_no_destino(probe: str, clientes: set[str]) -> bool:
+    """True se algum token do comando for uma opção que invalide a prova: muda
+    para onde a ligação vai, traz URLs que a string não mostra, ou troca a
+    leitura por escrita/envio."""
+    curtas = frozenset().union(*(_LOOPBACK_CURTA_PROIBIDA[c] for c in clientes))
+    # O `wget` usa getopt_long, que aceita qualquer prefixo não-ambíguo:
+    # `--input-fi` É `--input-file` e `--exec` É `--execute`. O `curl` exige o
+    # nome inteiro, logo a comparação por prefixo aplica-se só ao wget — nos
+    # dois seria fail-safe, mas pedia confirmações a mais (`--cookie` é prefixo
+    # de `--cookie-jar`).
+    prefixo_vale = "wget" in clientes
+    for tok in probe.split():
+        if tok.startswith("--"):
+            nome = tok.split("=", 1)[0]
+            if (nome in _LOOPBACK_LONGA_PROIBIDA
+                    or nome.startswith(_LOOPBACK_LONGA_PREFIXO)
+                    or prefixo_vale and len(nome) > 3
+                    and any(f.startswith(nome) for f in _LOOPBACK_LONGA_PROIBIDA)):
+                return True
+        elif tok.startswith("-") and len(tok) > 1 and set(tok[1:]) & curtas:
+            return True
+    return False
+# qualquer nome de domínio ou IPv4 solto. Fora dos URLs já validados, nada no
+# comando se pode parecer com um destino (`-H "Host: evil.com"` chega para
+# invalidar a prova). Falso positivo => mantém-se a confirmação: fail-safe.
+_DOMINIO_OU_IPV4 = re.compile(
+    r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3}', re.I)
+
+
+def _e_loopback_literal(host: str | None) -> bool:
+    """Só um IP literal de loopback conta. Um nome ('localhost'), uma forma
+    curta ('127.1'), octal, hex ou decimal ('0177.0.0.1', '0x7f000001',
+    '2130706433') devolvem False: o `curl` resolve-os, `ipaddress` não, e o que
+    não se prova não passa.
+
+    `::ffff:127.0.0.1` conta — o kernel entrega-o em 127.0.0.1. A conversão é
+    feita aqui à mão porque `is_loopback` só a delega para o IPv4 mapeado a
+    partir do Python 3.13; sem isto a resposta dependia da versão."""
+    if not host:
+        return False
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
+def _so_loopback(probe: str) -> bool:
+    """True só quando a string PROVA que o comando é uma CONSULTA a um serviço
+    desta máquina: nada sai, e nada manda o serviço local fazer nada.
+
+    Um corpo de pedido não sai da máquina, mas também não é consulta: um
+    `curl -d ... 127.0.0.1:11434/api/pull` faz o Ollama local descarregar GB da
+    internet, e um POST a um Docker exposto em loopback dá root no host. Esses
+    ficam na classificação de sempre (EXTERNAL -> confirmação)."""
+    clientes = {m.group(1).split()[0].lower() for m in _EXTERNAL.finditer(probe)}
+    if not clientes or not clientes <= _LOOPBACK_CLIENTS:
+        return False
+    if (_MAIL_CLIENT.search(probe) or _flags_mexem_no_destino(probe, clientes)
+            or _LOOPBACK_METODO_ESCRITA.search(probe)):
+        return False
+    if "@" in probe:            # user@host, `--data @ficheiro`
+        return False
+    urls = re.findall(r'[a-z][a-z0-9+.\-]*://[^\s;|&<>"\')]+', probe, re.I)
+    if not urls:                # `curl` sem URL visível não prova destino nenhum
+        return False
+    for u in urls:
+        s = urlsplit(u)
+        # urlsplit isola o userinfo: em `http://127.0.0.1@evil.com/` o hostname
+        # é `evil.com`, que é exactamente o que esta verificação tem de ver.
+        if s.scheme.lower() not in ("http", "https") or not _e_loopback_literal(s.hostname):
+            return False
+    resto = probe
+    for u in urls:
+        resto = resto.replace(u, " ")
+    return all(_e_loopback_literal(t) for t in _DOMINIO_OU_IPV4.findall(resto))
+
+
+def _loopback_leitura(seg: str) -> bool:
+    """Segmento que prova LEITURA de um serviço local, e não só ausência de
+    saída da máquina. Suprimir EXTERNAL não chega: sem vector nenhum, o comando
+    caía no ramo final e o `://` do URL era lido como caminho absoluto por
+    _ESCAPE -> DESTRUCTIVE, trocando uma confirmação por outra.
+
+    Só `curl`: o `wget` grava o corpo num ficheiro por omissão, logo é escrita
+    (fica em SAFE_WRITE, que em STANDARD já não pede confirmação). Exige também
+    `_NOT_READONLY` limpo — `$(...)`, backtick e `--output` não são leitura."""
+    return (_so_loopback(seg) and not _NOT_READONLY.search(seg)
+            and {m.group(1).split()[0].lower()
+                 for m in _EXTERNAL.finditer(seg)} == {"curl"})
 # intérpretes/avaliação arbitrária: qualquer "python <ficheiro>"/"bash <ficheiro>"/
 # "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
 # risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
@@ -389,14 +539,18 @@ def classify_command(cmd: str, workspace: Path | None = None) -> RiskLevel:
     # com o probe, como na base (sec-review 2026-10-06).
     compacta = _vista_shell(cmd, compacta=True)
     literal = _palavras_literais(cmd)
+    # `_loopback_leitura` entra na mesma disjunção: um `curl` provadamente
+    # loopback é leitura, como qualquer filtro desta lista (ver excepção de
+    # LOOPBACK acima). `curl http://127.0.0.1/x | ./y` continua PRIVILEGED —
+    # o segmento `./y` não é leitura, logo `filtros` fica falso.
     filtros = literal and compacta is not None and not any(
         _FILTRO_ESCREVE.search(s) for s in _segmentos(cmd)[1]) and all(
-        x and _READONLY.match(x) and not _NOT_READONLY.search(x)
+        x and (_READONLY.match(x) and not _NOT_READONLY.search(x) or _loopback_leitura(x))
         for x in (y.strip() for y in _SEPARADOR.split(compacta)))
     levels = []
     if _DESTRUCTIVE.search(probe):
         levels.append(RiskLevel.DESTRUCTIVE)
-    if _EXTERNAL.search(probe) or _MAIL_CLIENT.search(probe):
+    if (_EXTERNAL.search(probe) or _MAIL_CLIENT.search(probe)) and not _so_loopback(probe):
         levels.append(RiskLevel.EXTERNAL)
     if _INTERPRETER.search(probe):
         levels.append(RiskLevel.PRIVILEGED)
@@ -1445,19 +1599,27 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         parts.append(f"{tag}{b.text}")
     out = "\n".join(parts)
     if p.suffix.lower() == ".xlsx":
+        # Ausência da biblioteca é degradação legítima e silenciosa (Docling já
+        # devolveu os valores); QUALQUER outro erro — ficheiro corrompido, zip
+        # inválido, permissões — é dito na saída. Um `except Exception: pass`
+        # aqui fazia um .xlsx ilegível parecer um .xlsx sem fórmulas.
         try:
             import openpyxl
-            wb = openpyxl.load_workbook(p, data_only=False)
-            fcells = []
-            for ws in wb.worksheets:
-                for row in ws.iter_rows():
-                    for c in row:
-                        if isinstance(c.value, str) and c.value.startswith("="):
-                            fcells.append(f"{ws.title}!{c.coordinate}={c.value}")
-            if fcells:
-                out += "\n[FÓRMULAS XLSX (openpyxl, não avaliadas)]\n" + "\n".join(fcells[:100])
-        except Exception:
-            pass  # openpyxl indisponível -> Docling apenas
+        except ImportError:
+            openpyxl = None
+        if openpyxl is not None:
+            try:
+                wb = openpyxl.load_workbook(p, data_only=False)
+                fcells = []
+                for ws in wb.worksheets:
+                    for row in ws.iter_rows():
+                        for c in row:
+                            if isinstance(c.value, str) and c.value.startswith("="):
+                                fcells.append(f"{ws.title}!{c.coordinate}={c.value}")
+                if fcells:
+                    out += "\n[FÓRMULAS XLSX (openpyxl, não avaliadas)]\n" + "\n".join(fcells[:100])
+            except Exception as e:  # noqa: BLE001 — openpyxl levanta tipos variados
+                out += f"\n[FÓRMULAS XLSX: não extraídas — {type(e).__name__}: {str(e)[:120]}]"
     limit = int(args.get("max_bytes", 20000))
     # M26.1: blocos com PÁGINA e secção já existem aqui e morriam nesta função.
     # Só emitem os formatos com estrutura documental real — um .md ou .txt não

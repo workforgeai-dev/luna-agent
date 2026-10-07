@@ -4137,3 +4137,114 @@ E2E novo `tests/test_rag_e2e_degradation.py` (9 testes) prova, contra a infra RE
 (2) servidor vivo + colecção ausente→vazio honesto (available=True, n=0, bloco vazio) — o
 estado EXACTO do bloqueador, sem fabricar; (3) servidor em baixo→`KnowledgeUnavailable` na
 busca + degradação (available=False) na camada de contexto. Nunca fabrica recall.
+
+## 2026-10-07 — Bloco de conclusão (Fase 3): pendências de sempre fechadas
+
+Decisões do dono que governaram esta fase: segredos→«manter como está»; loopback→«implementar
+com parsing robusto»; RAG→«reconstruir o corpus localmente»; web→«subir o SearXNG e validar».
+
+### Obj 3 — excepção LOOPBACK na classificação de risco (agent/tools.py)
+`curl http://127.0.0.1:6333/collections` era EXTERNAL → confirmação, em STANDARD, o que
+tornava a auto-inspecção da própria máquina impossível sem humano. A excepção só dispensa a
+confirmação quando a STRING PROVA que nada sai: a classificação estática corre ANTES da
+resolução de nomes, por isso **só um IP literal de loopback prova o destino** — `localhost`
+não serve (ficheiro hosts, resolver, NSS). Invariante: a excepção só TIRA confirmação a
+consultas; qualquer dúvida devolve o veredicto EXTERNAL de sempre, nunca inventa DESTRUCTIVE.
+
+Peças: `_e_loopback_literal` (normaliza IPv4-mapped IPv6), `_so_loopback` (prova),
+`_flags_mexem_no_destino` (opções que invalidam a prova), `_loopback_leitura` (prova de
+leitura só para curl), `_LOOPBACK_CLIENTS` = {curl, wget}. `planner.py` ACTION_SYSTEM ganhou
+um nudge para o modelo escrever `127.0.0.1` e não `localhost`.
+
+Dois achados do sec-review obrigatório, ambos corrigidos:
+- **[MÉDIO]** corpo de pedido / método de escrita passava sem confirmação. O corpo não sai da
+  máquina, mas MANDA o serviço local agir: `curl -d … 127.0.0.1:11434/api/pull` faz o Ollama
+  descarregar GB da internet; `POST /containers/create` num Docker exposto em loopback dá
+  root no host. Correcção: `d` nas curtas do curl, opções `--data*`/`--json`/`--post-*`/
+  `--body-*`/`--method` nas longas, e `_LOOPBACK_METODO_ESCRITA` (regex que decide pelo
+  MÉTODO, não pela opção: `-X GET` continua leitura, `-XPOST` colado conta).
+- **[BAIXO/latente]** o `wget` usa getopt_long e aceita qualquer prefixo não-ambíguo:
+  `--input-fi` É `--input-file`, `--exec` É `--execute`. O scanner passava ao lado.
+  Correcção: comparação por prefixo **só quando o wget está entre os clientes** — o curl
+  exige o nome inteiro, e aplicar prefixo aos dois pedia confirmações a mais (`--cookie` é
+  prefixo de `--cookie-jar`).
+Mesma letra curta significa o oposto nos dois clientes e é case-sensitive: `-O` do curl
+escreve ficheiro, `-o` do wget escreve log. Tabelas separadas por cliente, não uma união.
+
+Cobertura: `tests/test_loopback_exception.py` (32 testes / 88 subtests). Zero regressões na
+matriz de risco (164 testes dos ficheiros de policy/sandbox/sectools).
+
+### Obj 3b — segredos: limitação conhecida, SEM alteração de código (decisão do dono)
+`redact_secrets` só protege o caminho de `read_file`. `od -c .env`, `hexdump`, `strings` e
+`base64 .env` devolvem o conteúdo sem passar pela redacção. Não é bug de implementação, é o
+limite do modelo: redigir texto não cega leitores binários. Decisão: **manter como está**,
+registado aqui e não corrigido. Quem mexer na redacção não assuma que ela é um perímetro.
+
+### Obj 2 (fecho) — corpus RAG reconstruído LOCALMENTE, UM790Pro intocado
+- `kb_hybrid` restaurada no Qdrant local 1.19.1 a partir do snapshot preservado (sha256
+  verificado): 25703 pontos, 53677 vectores indexados, denso 1024/Cosine + sparse com
+  `modifier: idf`, status green. Comando no README dos serviços.
+- Os dois serviços que corriam no UM790 foram **reimplementados aqui**, num só script
+  (`services/rag/rag_server.py`, stdlib + fastembed), `sparse`→8092 e `rerank`→8091, como
+  units systemd de utilizador (`luna-rag-sparse`, `luna-rag-rerank`) com
+  `IPAddressDeny=any`: ligados a 127.0.0.1, sem saída de rede em runtime.
+- **Fidelidade é requisito, não detalhe**: os índices sparse são hashes mmh3 do token
+  stemmed, logo outro modelo/stemmer/stopwords produz índices que não casam com o corpus já
+  indexado e a pesquisa sparse passa a devolver **zero, em silêncio**; e os scores do rerank
+  são LOGITS contra os quais `_MATCH_SCORE_THRESHOLD = 0.0` (`skill_governance.py`) está
+  calibrado. Revisões fixas: `Qdrant/bm25` rev 22b8d2af…, `language="english"` (omissão);
+  `jinaai/jina-reranker-v2-base-multilingual` rev 9cfeff2d…, ONNX fp32. Provado em
+  `tests/test_rag_services_contract.py` contra as impressões digitais medidas no UM790:
+  índices bit-a-bit iguais, scores a 1.67e-06.
+- Armadilha da fastembed 0.8.1: o `model_file` declarado do bm25 é `'mock.file'` e não existe
+  no repo HF, por isso a validação de cache offline falha SEMPRE e ela tenta a rede. Solução:
+  `specific_model_path=<dir do snapshot>`. Sem isto, nenhum `HF_HUB_OFFLINE` salva.
+- E2E por `agent/knowledge.py`: devolve chunks reais do corpus, `health()` com
+  `sparse: True, rerank: True, points: 25703`.
+- Egress desta fase, para registo: o `pip install fastembed` foi à PyPI (instalação, não
+  runtime) e as pesquisas do SearXNG saem para a internet por desenho. Os serviços RAG, em
+  runtime, não saem.
+
+### Obj 4 — SearXNG validado end-to-end
+`osint-searxng` (podman, 127.0.0.1:8888) UP, API JSON a responder. `AI_WEB` continua
+**opt-in explícito** (`AI_WEB=0` por omissão, `agent/config.py:192`): com ele a 0 as tools web
+ficam EXTERNAL e gated pela policy. `tests/test_web_research_e2e.py` corre sem skip.
+
+### Higiene e código morto
+- `agent/subagents.py` **removido**. Era scaffolding declarado («nunca executa nada»,
+  `executed: False`) e só os seus próprios testes o importavam; o kernel real é
+  `agent/team.py::TeamCoordinator`. O sinal que os dois testes duplicados mediam (recon→
+  SECURITY, bug→CODING, email→GENERAL) vive agora directamente sobre `agent/routing.py`, a
+  fonte única, em `tests/test_workstation.py`. Fecha o item D de
+  `DOCS/LUNA-ARCHITECTURE-BASELINE.md`. Os relatórios de missão antigos que o mencionam ficam
+  como registo histórico.
+- Debris do Qdrant **removido** (actualiza a linha da sessão de 2026-10-05): as três
+  colecções (`ai_memtest_52be7025`, `ai_memtest_6e795f39`, `luna_isolation_probe_…`) foram
+  apagadas. A causa estava no `tearDownClass` de `tests/test_memory.py`: um
+  `except Exception: pass` que escondia a remoção falhada e deixava a colecção no Qdrant real
+  para sempre. Agora o aviso diz qual é e o comando para a remover. A colecção de probe era
+  criada à mão durante a auditoria, não por código.
+- `tests/test_l4_4_fallback.py` passou a criar os temporários fora da árvore do repositório:
+  o `addCleanup` funciona, mas uma corrida interrompida (SIGINT num benchmark) deixava
+  `tests/luna-l44-*` espalhados — 23 deles entre 2026-10-04 e 2026-10-05, agora apagados.
+- `.claude/test-cmd` **não é fixture órfã**: `~/.claude/hooks/stop-run-tests.sh` lê
+  `$SESSION_CWD/.claude/test-cmd` como comando de testes do projecto. Conteúdo correcto
+  (`.venv/bin/python -m pytest -q`). Não apagar.
+- `test_m21_execution::test_hard_blocked_resource_never_fails_the_task` falhava desde antes
+  desta sessão (confirmado por stash sobre as alterações de `agent/`). Não era bug de
+  produção: a asserção `status in (COMPLETED, FAILED)` foi escrita antes do gate de M35/B1,
+  e hoje um objectivo sem prova positiva fica INCOMPLETE — que é o comportamento certo. O
+  teste passou a afirmar o que sempre quis dizer: o headroom baixo **não muda** o estado
+  terminal e nunca inventa FAILED (ausência de recursos != refutação).
+- Os 18 skips da suite são todos `openpyxl` ausente. **Decisão: não instalar.** O projecto é
+  stdlib-only por desenho; o skip é honesto e a geração Office binária continua MISSING,
+  declarada, não simulada.
+- **Flake de ordem resolvido na raiz** (`tests/conftest.py`, fixture autouse): 14 ficheiros
+  substituem `agent.runtime.make_plan`/`next_action`/`progress`/`control`/`_world_observed`
+  por stubs **directamente no módulo**, sem restauro. O stub sobrevivia ao teste que o pôs e
+  era visto por qualquer teste posterior que entrasse no loop real — a causa do
+  `test_m19 auto-repair: repairs 3 != 1` (passava isolado, falhava em suite). O restauro é por
+  TESTE (nenhum dos 14 usa `setUpClass`) e compara por identidade, logo caches mutados
+  in-place ficam intactos.
+
+Suite completa no fecho: **5007 passed, 18 skipped, 1886 subtests**, 0 falhas.

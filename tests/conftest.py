@@ -14,3 +14,29 @@ def _no_real_installed_models():
     with mock.patch("agent.catalog.installed_for_routing", return_value=[]), \
          mock.patch("agent.catalog.resident_for_placement", return_value=None):
         yield
+
+
+_ABSENT = object()
+
+
+@pytest.fixture(autouse=True)
+def _restore_runtime_module_attrs():
+    """14 ficheiros de teste substituem `agent.runtime.make_plan`/`next_action`/
+    `progress`/`control`/`_world_observed` por stubs DIRECTAMENTE no módulo, sem
+    restauro (padrão herdado de test_m17/m18/m19). O stub sobrevive ao teste que
+    o pôs e passa a ser visto por qualquer teste posterior que entre no loop
+    real — flake dependente da ordem de recolha, que é a causa do
+    `test_m19 auto-repair: repairs 3 != 1` (passa isolado, falha em suite).
+
+    Restaurar por TESTE, não por módulo: os stubs são postos em setUp ou dentro
+    do próprio teste (nenhum dos 14 usa setUpClass), por isso o restauro no
+    teardown não lhes retira nada. Compara por identidade, logo caches mutados
+    in-place não são afectados."""
+    import agent.runtime as _rt
+    before = dict(vars(_rt))
+    yield
+    for k, v in before.items():
+        if vars(_rt).get(k, _ABSENT) is not v:
+            setattr(_rt, k, v)
+    for k in [k for k in vars(_rt) if k not in before]:
+        delattr(_rt, k)
