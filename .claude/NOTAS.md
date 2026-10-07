@@ -4492,3 +4492,33 @@ Afeta só a legibilidade do ledger (pode associar "corrigido" a um sucesso não 
 `agent/contracts.py` (campo `attempted`), `agent/runtime.py`+`agent/team.py` (3 sites de
 rejeição marcam `attempted=False`), `tests/test_tool_desconhecida_recovery.py` (9 testes:
 3 de equivalência + exploits run/http_post do verifier). Regressão: 5101 passed, exit 0.
+
+### LIVE END-TO-END VERIFIED — 2026-10-07
+
+Corrida live do fix pelo **runtime real** (subprocess `agent.cli ... --autonomy cautious`,
+persistência checkpoint/MAC real, `validate`+`gate_completion` reais). Como um modelo
+não alucina a pedido de forma reproduzível, o output do modelo foi scriptado num stub
+HTTP local (OpenAI `/v1/chat/completions`, `AI_LLM_ENDPOINT`) — único ponto controlado;
+tudo a jusante do token é o sistema a sério. Modelo declarado `qwen3.8:27b`, nível L1,
+domínio leitura. Harness throwaway `/tmp/live_e2e.py`, evidência `/tmp/live_e2e_result.json`.
+
+Três cenários, todos como a invariante prevê:
+- **positive** `fs_ls(path=".")` [desconhecida, `attempted=False`] → `list_dir(path=".")`
+  [MESMOS args] → **COMPLETED**, gate=None, `passos sem falha`.ok=True (recovery por
+  equivalência creditada; limitação "corrigidos dentro da mesma task").
+- **neg_bare** `fs_ls(path=".")` só, sem evidência real → **INCOMPLETE**, gate=UNCERTAIN,
+  `passos sem falha`.ok=False.
+- **neg_diffargs** `fs_ls(path=".")` → `list_dir(path="sub")` [args ≠] → **INCOMPLETE**,
+  gate=UNCERTAIN, ok=False. Controlo que isola a causa: idêntico ao positive EXCETO os
+  args do `list_dir`, logo o COMPLETED do positive deve-se só à equivalência, não a um
+  sucesso qualquer a jusante. `false_completion` mantém-se 0.
+
+Integração provada ponta a ponta: `attempted=False` escrito pelo runtime na rejeição →
+sobrevive ao wrapper checkpoint/MAC (`$AI_STATE/tasks/<id>.json` é `{schema,task,checkpoint}`,
+task sob `d["task"]`) → relido por `gate_completion`. Corrida limpa anterior com qwen real
+(sem alucinação, `list_dir` direto) também COMPLETED — suporta GO.
+
+**Portão da Fase 2 completo:** DETERMINISTIC + ADVERSARIAL + REGRESSION + LIVE END-TO-END
+VERIFIED. Sem mais alterações nesta fase. Próximo: CENTRAL ADMISSION / RESOURCE GOVERNOR,
+preservando `broker.py::_placement` (placement memory-aware) — separar placement (que modelo
+cabe/onde) de admission (se a operação entra agora) de queue/backpressure (quando não pode).
