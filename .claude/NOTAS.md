@@ -4681,6 +4681,7 @@ critério do `forbidden_text`.
 **Bench `all` sobre 08a58f6: NÃO corrido até ao fim.** O Claude Code terminou-o por pressão de
 memória: 55/60 GB usados, 14,7 GB de swap. Estavam carregados ao mesmo tempo
 `qwen3.6:35b-a3b` (21 GB, do bench) e `cy4k:latest` (20 GB, carregado fora do LUNA). Só ficou
-gravado 1 caso (en_count COMPLETED). Ponto para o governor: a carga externa de outro modelo no
-mesmo Ollama tem de entrar na admissão. A relançar só com memória livre e com autorização (a
+gravado 1 caso (en_count COMPLETED). O governor já conta modelos externos (lê o `/api/ps`
+inteiro e a PSI). Quem matou o bench foi o reaper do Claude Code e não um OOM do LUNA: o qwen já
+estava residente e não houve carga nova a admitir. A relançar só com memória livre e com autorização (a
 paragem foi decidida pelo sistema).
