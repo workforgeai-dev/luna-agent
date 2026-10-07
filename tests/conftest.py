@@ -14,10 +14,21 @@ def _no_real_installed_models():
     # Governor: a admissão lê MemAvailable e /api/ps REAIS; sem isto um teste
     # passaria ou esperaria conforme a carga da máquina. tests/test_governor.py
     # repõe o real com leituras injectadas.
+    # World Model: snapshot() lia /api/tags REAL e ficava em cache 30 s entre
+    # testes; com o Ollama em baixo a capability ficava "missing" e 5 testes de
+    # resume viam estado obsoleto (medido com o endpoint numa porta morta).
+    # Por omissão todo o catálogo está instalado; quem testa lacunas faz o seu
+    # próprio patch de agent.doctor.installed_models por cima.
+    from agent import world
+    from agent.catalog import ModelCatalog
+    ids = [m["id"] for m in ModelCatalog().models]
+    world.reset_cache()
     with mock.patch("agent.catalog.installed_for_routing", return_value=[]), \
          mock.patch("agent.catalog.resident_for_placement", return_value=None), \
-         mock.patch("agent.governor.for_config", return_value=None):
+         mock.patch("agent.governor.for_config", return_value=None), \
+         mock.patch("agent.doctor.installed_models", side_effect=lambda *a, **k: list(ids)):
         yield
+    world.reset_cache()
 
 
 _ABSENT = object()
