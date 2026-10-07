@@ -66,7 +66,10 @@ class ToolSpec:
 def _protected_state_dirs() -> tuple[Path, ...]:
     from .config import AgentConfig
     c = AgentConfig()
-    return tuple(p.resolve() for p in (c.tasks_dir, c.checkpoints_dir, c.authorization_dir))
+    # governor/: ledger de admissão partilhado entre processos (sec-review 2026-10-07:
+    # escrevível por uma tool = symlink no .tmp / DoS / bypass da admissão)
+    return tuple(p.resolve() for p in (c.tasks_dir, c.checkpoints_dir, c.authorization_dir,
+                                       c.state_root / "governor"))
 
 
 def _is_protected(p: Path, protected) -> bool:

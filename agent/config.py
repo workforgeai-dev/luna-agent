@@ -142,6 +142,19 @@ class AgentConfig:
     # HIGH) fica fixo em agent/resources.py, não configurável.
     resource_headroom_reserve_gb: float = float(os.environ.get("AI_RESOURCE_HEADROOM_RESERVE_GB", "4"))
 
+    # --- Resource Governor (agent/governor.py): admissão central entre
+    # processos ANTES de cada chamada ao modelo local. AI_GOVERNOR=0 desliga
+    # (diagnóstico). Orçamento None = MemTotal - reserva; a verificação viva
+    # (MemAvailable, residentes, loads pendentes) aplica-se sempre. Slots = 1
+    # medido (Ollama 0.35, n_slots=1 sem OLLAMA_NUM_PARALLEL). Prioridade:
+    # critical | interactive | background (jobs desanexados = background).
+    governor_enabled: bool = os.environ.get("AI_GOVERNOR", "1") != "0"
+    governor_budget_gb: float | None = (float(os.environ["AI_GOV_BUDGET_GB"])
+                                        if os.environ.get("AI_GOV_BUDGET_GB") else None)
+    governor_model_slots: int = int(os.environ.get("AI_GOV_MODEL_SLOTS", "1"))
+    governor_wait_s: float = float(os.environ.get("AI_GOV_WAIT_S", "300"))
+    governor_priority: str = os.environ.get("AI_GOV_PRIORITY", "interactive")
+
     # --- Proactive Intelligence (missão M24). Quatro knobs, de propósito: os
     # limites por watch (cooldown, interval, max_triggers) vivem no próprio
     # watch, onde o operador os vê em `ai watch show`. Aqui ficam só os tectos
@@ -200,7 +213,8 @@ class AgentConfig:
         self.state_root = Path(self.state_root).expanduser()
 
     def ensure(self) -> "AgentConfig":
-        for p in (self.state_root, self.tasks_dir, self.logs_dir, self.checkpoints_dir):
+        for p in (self.state_root, self.tasks_dir, self.logs_dir, self.checkpoints_dir,
+                  self.state_root / "governor"):
             p.mkdir(parents=True, exist_ok=True)
         return self
 

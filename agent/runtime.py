@@ -286,6 +286,8 @@ class AgentRuntime:
                 task, log, slot,
                 persist=self._ledger_lock is None and threading.get_ident() == _run_thread)
             self.llm.budget_commit = lambda: self._budget_commit(task)
+            # governor: um `cancel` chega a quem está na fila de admissão
+            self.llm.cancel_check = lambda: self.control(task.id) == "cancel"
             self._resource_place(task, log, _plan)
             task.model = _plan.model
             task.agents = [f"{_plan.mode}:{_plan.placement}:agents={_plan.agents}"]
@@ -635,6 +637,7 @@ class AgentRuntime:
         finally:
             self.llm.fallback_gate = self.llm.fallback_failed = None   # L4.4: são desta task
             self.llm.budget_gate = self.llm.budget_commit = None        # L4.5/L5
+            self.llm.cancel_check = None                               # governor
             if manager:
                 manager.shutdown_all()       # sem processos órfãos
             task.updated_at = time.time()

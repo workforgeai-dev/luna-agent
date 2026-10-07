@@ -200,7 +200,7 @@ class StateBoundary(unittest.TestCase):
         os.environ["AI_STATE"] = str(self.state)
         try:
             c = ToolContext(self.ai, 10)
-            self.assertEqual(set(c.protected), set(self.prot))
+            self.assertEqual(set(c.protected), set(self.prot) | {self.state.resolve() / "governor"})
             with self.assertRaises(ToolError):
                 c.resolve("state/tasks/t.json")
         finally:

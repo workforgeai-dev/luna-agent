@@ -11,8 +11,12 @@ import pytest
 @pytest.fixture(autouse=True)
 def _no_real_installed_models():
     # L4.2: residentes no Ollama (/api/ps) idem — None = desconhecido.
+    # Governor: a admissão lê MemAvailable e /api/ps REAIS; sem isto um teste
+    # passaria ou esperaria conforme a carga da máquina. tests/test_governor.py
+    # repõe o real com leituras injectadas.
     with mock.patch("agent.catalog.installed_for_routing", return_value=[]), \
-         mock.patch("agent.catalog.resident_for_placement", return_value=None):
+         mock.patch("agent.catalog.resident_for_placement", return_value=None), \
+         mock.patch("agent.governor.for_config", return_value=None):
         yield
 
 

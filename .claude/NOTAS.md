@@ -4522,3 +4522,56 @@ task sob `d["task"]`) → relido por `gate_completion`. Corrida limpa anterior c
 VERIFIED. Sem mais alterações nesta fase. Próximo: CENTRAL ADMISSION / RESOURCE GOVERNOR,
 preservando `broker.py::_placement` (placement memory-aware) — separar placement (que modelo
 cabe/onde) de admission (se a operação entra agora) de queue/backpressure (quando não pode).
+
+## 2026-10-07 — Central Admission / Resource Governor (§8–13)
+
+**Desenho.** `agent/governor.py`: REQUEST→ESTIMATE→ADMIT→RESERVE→EXECUTE→RELEASE à volta
+do `urlopen` de `LLM.complete` (só endpoints loopback; `AI_GOVERNOR=0` desliga). Ledger
+JSON partilhado entre processos em `state/governor/ledger.json` sob `flock`; decisão pura
+`decide()`. Sem recursos → WAIT (fila com prioridade critical/interactive/background,
+aging 30 s com tecto em interactive) ou DENY (`never_fits`, timeout `AI_GOV_WAIT_S`=300,
+cancel da task). `AdmissionError` → `LLMError(resource_unavailable|cancelled)`;
+`resource_unavailable` é recuperável (DEGRADE via placement/fallback). Safe mode do
+operador: `touch state/governor/SAFE_MODE` (uma chamada LLM de cada vez). Jobs desanexados
+correm `background`. `broker._placement` intocado: o governor só admite, não escolhe.
+
+**Invariantes.**
+- Leituras de rede/proc (`/api/ps`, meminfo, PSI) FORA do flock; o lock só cobre o ledger.
+- Reserva coberta por try/finally desde o append (excepção assíncrona não deixa órfã).
+- Reservas recuperadas por (pid, starttime) — crash depois da reserva liberta-se sozinho.
+- Ledger validado entrada a entrada (sec-review: ledger adulterado = DoS/bypass);
+  `O_NOFOLLOW` no lock, `mkstemp` no tmp; `state/governor` é estado PROTEGIDO
+  (`tools._protected_state_dirs`, criado em `AgentConfig.ensure`).
+- Tamanho observado = `/api/ps size` chaveado pelo ctx SERVIDO, limitado a MemTotal.
+
+**Achado (re-confirmado, já em docs/LUNA-NEXT-LEVEL-AGENTIC-AUDIT-2026-09-29.md:765):**
+Ollama 0.35 `/v1/chat/completions` IGNORA `options.num_ctx`. Pedido a 8192 → residente com
+32768 (OLLAMA_CONTEXT_LENGTH). `AI_NUM_CTX` é inerte neste servidor. O governor casa
+residentes só por presença. Qualquer benchmark de contexto (§15) tem de usar `/api/chat`
+nativo ou variantes Modelfile, nunca o cliente `/v1`.
+
+**Medições (2026-10-07, `/api/ps size`, GiB):** qwen3:4b 3.61@8k / 7.03@32k (load ~2 s);
+qwen3.6:35b-a3b 20.53@8k / 20.59@32k (load 12 s, KV quase nulo); cy4k 19.81@8k (catálogo
+diz 29; load 10.3 s); bge-m3 0.62. Delta de MemAvailable NÃO serve (pesos mmap em page
+cache). Ollama despeja residentes ociosos sozinho quando o novo não cabe. Baseline fora da
+LUNA ≈ 15 GiB.
+
+**Benchmark real** (`/tmp/bench_gov.py`, 3 processos, 35b-a3b + cy4k + qwen3-coder:30b em
+simultâneo, 1 corrida por cenário):
+- timeout HTTP 90 s: off 3/3 ok, 36.1 s, swapΔ 0.51 GiB | on 3/3 ok, 34.4 s, swapΔ 0.06.
+  Sem ganho de débito: o Ollama já serializa cargas.
+- timeout HTTP 20 s: **off 1/3 ok (2 timeouts dentro da fila do Ollama)** | **on 3/3 ok**
+  (esperas de 12.9 e 23.0 s no governor, fora do timeout HTTP). Este é o valor demonstrado.
+- Cenário de prioridades com chegada quase simultânea não demonstra prioridade (o primeiro
+  entra antes de haver contenção); prioridade/aging cobertos por testes determinísticos.
+
+**Limites conhecidos (verifier):** modelo fora do catálogo e nunca observado estima
+`DEFAULT_GIB`=8 (pode subestimar no 1.º load; o Ollama mantém a sua própria verificação
+de fit). Pior caso de fallback: até 4 modelos × `AI_GOV_WAIT_S` numa task.
+
+**Hermeticidade da suite (medido com espião http.client):** zero completions reais a partir
+da suite; restam leituras reais `/api/tags`, `/api/embed`, Qdrant `/collections`. Com o
+endpoint numa porta morta falham 5 testes de resume (capability_readiness vê o LLM em
+baixo → stale). Não corrigido (fora de âmbito).
+
+Regressão: 5136 passed, 1922 subtests (4 min 11 s).

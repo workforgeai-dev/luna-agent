@@ -28,7 +28,9 @@ class LLMError(RuntimeError):
     """`kind` classifica a falha para quem decide fallback (ex.: visão):
     missing (404: modelo inexistente), server (5xx: não carregou/crashou),
     rejected (outro 4xx: pedido incompatível), timeout, unreachable (endpoint
-    em baixo), invalid (resposta sem conteúdo utilizável)."""
+    em baixo), invalid (resposta sem conteúdo utilizável), resource_unavailable
+    (governor não admitiu o modelo: nunca cabe ou esperou até ao timeout),
+    cancelled (task cancelada enquanto esperava admissão)."""
 
     def __init__(self, msg: str, *, kind: str = "invalid", status: Optional[int] = None):
         super().__init__(msg)
@@ -38,7 +40,9 @@ class LLMError(RuntimeError):
 
 # L4.4: as únicas falhas de modelo que o fallback trata. Tudo o resto (endpoint
 # em baixo, pedido recusado, resposta inválida) é relançado sem trocar.
-RECOVERABLE_KINDS = ("missing", "server", "timeout")
+# resource_unavailable entra: o modelo não coube agora -> o placement escolhe
+# outro (DEGRADE), que volta a passar pelo governor.
+RECOVERABLE_KINDS = ("missing", "server", "timeout", "resource_unavailable")
 
 # Slot de task -> capability do catálogo, para a cadeia de fallback LOCAL de
 # complete_resilient(). Um slot sem capability conhecida não tem cadeia (só o
@@ -57,6 +61,7 @@ class LLM:
     # da equipa (check-then-call).
     budget_gate = None
     budget_commit = None    # L5: persiste a admissão fora do _admit_lock, antes do HTTP
+    cancel_check = None     # governor: () -> bool, interrompe a espera na fila
     _admit_lock = threading.Lock()
     _admitted = 0
     _call_observer = threading.local()
@@ -93,6 +98,11 @@ class LLM:
                 usage: Optional[dict]) -> None:
         rec: dict = {"task": task, "model": model,
                      "latency_ms": int((time.monotonic() - t0) * 1000), "ok": ok}
+        # espera na fila do governor (já incluída em latency_ms), desta thread
+        waited = getattr(self._call_observer, "gov_wait_s", 0.0)
+        self._call_observer.gov_wait_s = 0.0
+        if waited:
+            rec["governor_wait_ms"] = int(waited * 1000)
         if isinstance(usage, dict):
             for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
                 v = usage.get(k)
@@ -130,6 +140,7 @@ class LLM:
             "prompt_tokens": _sum("prompt_tokens"),
             "completion_tokens": _sum("completion_tokens"),
             "total_tokens": _sum("total_tokens"),
+            "governor_wait_ms": _sum("governor_wait_ms"),
             "by_model": by_model,
             "fallbacks": len(self._fallbacks),
         }
@@ -169,7 +180,11 @@ class LLM:
         # (ex.: vram-based 262k no Ollama 0.34) alocam KV cache enorme e podem
         # OOM-kilar o serviço. 8192 cobre planner/executor com folga;
         # AI_NUM_CTX permite override explícito.
-        body["options"] = {"num_ctx": int(os.environ.get("AI_NUM_CTX", "8192"))}
+        # MEDIDO (Ollama 0.35, 2026-09-29 e 2026-10-07): /v1/chat/completions
+        # IGNORA options.num_ctx; o ctx servido é OLLAMA_CONTEXT_LENGTH (32768).
+        # Só tem efeito noutros servidores OpenAI-compatíveis que o respeitem.
+        num_ctx = int(os.environ.get("AI_NUM_CTX", "8192"))
+        body["options"] = {"num_ctx": num_ctx}
         # desliga o raciocínio (qwen3.x) -> saída limpa e mais rápida no planner.
         if no_think:
             body["reasoning_effort"] = "none"
@@ -177,10 +192,26 @@ class LLM:
         req = urllib.request.Request(
             self.config.llm_endpoint, data=data,
             headers={"Content-Type": "application/json"}, method="POST")
+        from . import governor as _gov
+        gov = _gov.for_config(self.config)
         t0 = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
-                payload = json.loads(resp.read().decode())
+            if gov is None:
+                with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
+                    payload = json.loads(resp.read().decode())
+            else:
+                # Admissão central ANTES do HTTP: reserva o modelo no ledger
+                # partilhado entre processos até a resposta chegar. A espera na
+                # fila não consome llm_timeout (o relógio HTTP só arranca aqui).
+                with gov.admit(model, ctx=num_ctx, priority=self.config.governor_priority,
+                               cancel=self.cancel_check) as adm:
+                    self._call_observer.gov_wait_s = adm["waited_s"]
+                    with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
+                        payload = json.loads(resp.read().decode())
+        except _gov.AdmissionError as e:
+            self._record(task, model, t0, ok=False, usage=None)
+            raise LLMError(str(e), kind="cancelled" if e.kind == "cancelled"
+                           else "resource_unavailable") from e
         except urllib.error.HTTPError as e:
             self._record(task, model, t0, ok=False, usage=None)
             kind = "missing" if e.code == 404 else ("server" if e.code >= 500 else "rejected")

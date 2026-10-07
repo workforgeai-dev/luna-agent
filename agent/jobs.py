@@ -369,6 +369,8 @@ class JobManager:
         env.setdefault("AI_STATE", str(self.config.state_root))
         env["PYTHONPATH"] = str(self.config.state_root.parent) + os.pathsep + env.get("PYTHONPATH", "")
         env.update(env_extra)
+        # job desanexado cede ao trabalho interactivo na fila do governor
+        env["AI_GOV_PRIORITY"] = "background"
         cmd = [sys.executable, "-m", "agent.cli", "job", "_run", task_id]
         try:
             if _setsid_available():
