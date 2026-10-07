@@ -332,3 +332,77 @@ memória e análise, com um gate de honestidade que prefere UNCERTAIN a fingir. 
 que a separam de substituir um assistente com web (pesquisa web, corpus RAG local, isolamento
 deep/dark) são aditivas ou operacionais, não arquiteturais, exceto o isolamento deep/dark que
 está corretamente marcado BLOCKED. Veredicto A.
+
+---
+
+## 21. Estado corrente 2026-10-07 (supersede as secções 19 e 20)
+
+As secções 19 e 20 são o retrato de 2026-10-06. O bloco de conclusão de 2026-10-07 fechou
+duas das três lacunas não-BLOCKED e os defeitos de isolamento de teste. O que esta secção diz
+é o estado verificado hoje; onde divergir das secções 19/20, **esta prevalece**.
+
+### Lacunas: estado reavaliado
+
+| Lacuna (secção 19) | Estado 2026-10-07 | Prova |
+|---|---|---|
+| Provedor de pesquisa web | **FECHADA (opt-in)** | `osint-searxng` em 127.0.0.1:8888 (podman), API JSON a responder; `tests/test_web_research_e2e.py` corre sem skip |
+| Corpus RAG local + rerank | **FECHADA** | `kb_hybrid` green, 25703 pontos / 53677 vectores; `luna-rag-sparse` (8092) e `luna-rag-rerank` (8091) active |
+| Isolamento deep/dark web | BLOCKED (inalterado) | Continua sem infraestrutura de isolamento; não simulado |
+| Seleção PRIMARY do modelo de segurança | **FECHADA: não era decisão, é placement por memória** | A queda de PRIMARY para SECONDARY é função **pura** da memória disponível (`cy4k` PRIMARY pede 29 GB, `Foundation-Sec-8B` SECONDARY pede 9 GB) e nunca sai da cadeia SECURITY. Está formalizada e testada em `tests/test_broker.py::test_security_placement_primary_vs_secondary_by_memory` (folga → PRIMARY SELECTED; RAM apertada → downgrade legítimo; nada cabe → falha VISÍVEL, nunca escolha às cegas), e `test_runtime_uses_forced_cap_from_context` fixa o snapshot para testar a intenção de routing, não a RAM do runner. `cy4k:latest` está instalado (12 modelos no Ollama local, verificado) |
+| Geração Office binária | **FUNCIONAL nesta máquina** | `openpyxl` 3.1.5 e `python-docx` 1.2.0 estão instalados **pelo pacman desde 2026-08-10, como dependências do `sherlock`/`spiderfoot`**, não por decisão da LUNA. Continuam a ser dependências opcionais: `tests/test_doc_sheet_write.py` e `tests/test_doc_read_xlsx_formulas.py` correm sem skip (20 testes), e a ausência continua coberta por `test_sheet_write_without_openpyxl`, que força o `ImportError` |
+| Caminho `openpyxl` morto em `_doc_read` | **Reclassificado: não é defeito** | `agent/tools.py:1607-1621` é dependência opcional com degradação honesta (erro nomeia a dependência em falta), não código morto a remover |
+| Isolamento de teste (L1, M19) | **CORRIGIDA** | `tests/conftest.py` (fixture autouse que restaura `agent.runtime` por teste) + `tests/test_memory.py` (teardown que já não engole falhas) |
+
+### Pesquisa web: fechada, mas com saída de dados por desenho
+
+`AI_WEB` mantém-se **opt-in explícito** (`AI_WEB=0` por omissão, `agent/config.py:192`). Com
+ele a 0 as tools web são EXTERNAL e passam pela policy. Esta é a única capacidade da LUNA que
+envia dados para fora da máquina em runtime: uma query ao SearXNG sai para os motores a
+jusante. Os serviços RAG, pelo contrário, **não têm rede nenhuma**: correm com
+`PrivateNetwork=yes` e recebem o socket de escuta por activação de socket (fd 3), o que foi
+verificado em execução (`/proc/<pid>/net/dev` só mostra `lo`, e qualquer destino externo dá
+`ENETUNREACH`). A primeira versão destas units usava `IPAddressDeny=any`, que numa unit de
+**utilizador** é silenciosamente ignorado (o filtro IP precisa de um programa BPF que só o
+gestor de sistema instala; o journal diz «unit configures an IP firewall, but not running as
+root»). Isto foi confirmado empiricamente: uma unit transitória com essas directivas abriu uma
+ligação TCP para fora sem obstáculo. Quem herdar este repositório não deve reintroduzi-las a
+pensar que protegem algo.
+
+### RAG local: fidelidade é requisito, não detalhe
+
+O corpus foi reconstruído **localmente** a partir do snapshot preservado; o UM790Pro não foi
+tocado. Os dois serviços que lá corriam vivem agora em `services/rag/rag_server.py`
+(stdlib + fastembed) como units systemd de utilizador. A identidade dos modelos está fixada
+porque trocá-la **falha em silêncio**: os índices sparse são hashes mmh3 do token stemmed, por
+isso outro stemmer devolve zero resultados sem erro, e os scores do rerank são logits contra os
+quais `_MATCH_SCORE_THRESHOLD = 0.0` está calibrado. `tests/test_rag_services_contract.py`
+tranca as impressões digitais medidas no UM790.
+
+### Veredicto revisto
+
+**VEREDICTO: A.** O que ainda limita a letra é **uma** coisa, e é arquitetural: o isolamento
+deep/dark (BLOCKED, sem infraestrutura, não simulado). A antiga segunda razão — a selecção
+PRIMARY do modelo de segurança — não era uma decisão pendente: é placement por memória,
+determinístico e testado (ver a tabela). O que mudou é que a LUNA deixou de depender de um
+servidor externo para RAG e deixou de ser cega à internet quando o dono a autoriza. Suite
+completa no fecho
+(`python3 -m pytest -q`, 2026-10-07): **5045 passed, 1922 subtests, 0 skipped, 0 falhas** em
+241 s.
+
+Nota sobre os «18 skipped» que corridas anteriores deste mesmo dia relataram, e que levaram a
+atribuí-los a uma decisão de não instalar `openpyxl`: **eram artefacto do interpretador usado**,
+não do sistema. Com o `python3` do sistema (3.14.7) não há skip nenhum; com o venv 3.12 do
+serviço RAG, que não tem `openpyxl` nem `python-docx`, os mesmos 20 testes dão
+`OK (skipped=18)` — reproduzido nos dois sentidos. A suite deve correr com o `python3` do
+sistema; o venv de `services/rag/` é só para os serviços.
+
+### Nota de método: a revisão adversarial achou defeitos nas próprias correcções
+
+Quatro, todos com a mesma forma — defesa escrita, teste a passar, vector aberto. O pior:
+`"application/json" in cabeçalho` dava 200 a `Content-Type: text/plain; x=application/json`,
+cuja essência é `text/plain` e portanto CORS-safelisted, o que anulava por completo a defesa
+contra pedidos vindos do browser do dono. Os outros três: o tecto de leitura de 8 MiB tinha
+ficado só no `_post` de `agent/knowledge.py` e não no `_get`; `int(Content-Length)` estava fora
+do `try` e um valor não numérico fechava a ligação sem resposta; e `Host: localhost:8092@evil`
+passava. Corrigidos e verificados em execução; detalhe em `.claude/NOTAS.md`. A conclusão
+transferível é que o teste tem de conter a tentativa de contorno, não a versão fácil.

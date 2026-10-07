@@ -168,6 +168,9 @@ class KnowledgeUnavailable(RuntimeError):
     pass
 
 
+_MAX_RESPOSTA = 8 * 1024 * 1024
+
+
 def _post(url: str, body: dict, timeout: float, retries: int = 1) -> dict:
     data = json.dumps(body).encode()
     last: Optional[Exception] = None
@@ -176,7 +179,11 @@ def _post(url: str, body: dict, timeout: float, retries: int = 1) -> dict:
             req = urllib.request.Request(url, data=data,
                                          headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode())
+                # Tecto de leitura: `resp.read()` sem argumento acredita no
+                # servidor. Um serviço avariado (ou substituído por quem ocupe o
+                # porto) que devolva GiB esgotava a memória do agente, e o retry
+                # tentava segunda vez. 8 MiB é 200x a maior resposta real.
+                return json.loads(resp.read(_MAX_RESPOSTA).decode())
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as e:
             last = e
             if attempt < retries:
@@ -187,7 +194,7 @@ def _post(url: str, body: dict, timeout: float, retries: int = 1) -> dict:
 def _get(url: str, timeout: float) -> dict:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            return json.loads(resp.read().decode())
+            return json.loads(resp.read(_MAX_RESPOSTA).decode())   # mesmo tecto do _post
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as e:
         raise KnowledgeUnavailable(f"{url}: {e}")
 
@@ -249,21 +256,44 @@ class QdrantKnowledge(KnowledgeProvider):
         return d["embeddings"][0]
 
     def _sparse(self, text: str) -> Optional[dict]:
+        """Degradar para denso puro é o contrato; derrubar a pesquisa não é.
+
+        Sem validar tipos, `indices`/`values` corrompidos iam direitos ao corpo
+        da query do Qdrant, que devolvia 400, e `_query_points` RE-LEVANTA
+        quando a colecção existe: uma resposta sparse malformada derrubava a
+        pesquisa toda em vez de degradar.
+        """
         if not self.sparse_url:
             return None
         try:
             s = _post(self.sparse_url, {"query": text}, self.timeout)
-            return {"indices": s["indices"], "values": s["values"]}
+            idx, val = s["indices"], s["values"]
         except (KnowledgeUnavailable, KeyError):
             return None  # degrada para denso puro
+        if not isinstance(idx, list) or not isinstance(val, list) or len(idx) != len(val):
+            return None
+        if not all(isinstance(i, int) and not isinstance(i, bool) for i in idx):
+            return None
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in val):
+            return None
+        return {"indices": idx, "values": [float(v) for v in val]}
 
     def _rerank(self, query: str, docs: list[str]) -> Optional[list[float]]:
+        """`search` faz `float(s)` sobre o que vier daqui: `{"scores": "abcd"}`
+        com o comprimento certo passava o teste de comprimento e levantava
+        ValueError fora de qualquer except, e `[{"x": 1}]` dava TypeError.
+        """
         if not self.rerank_url or not docs:
             return None
         try:
-            return _post(self.rerank_url, {"query": query, "documents": docs}, self.timeout)["scores"]
+            s = _post(self.rerank_url, {"query": query, "documents": docs}, self.timeout)["scores"]
         except (KnowledgeUnavailable, KeyError):
             return None
+        if not isinstance(s, list):
+            return None
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
+            return None
+        return [float(x) for x in s]
 
     def _filter(self, project_id: str, scopes, extra_must=None) -> Optional[dict]:
         """Filtro Qdrant que impõe isolamento numa colecção scoped.

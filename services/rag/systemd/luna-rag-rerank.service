@@ -1,0 +1,31 @@
+[Unit]
+Description=LUNA RAG rerank (fastembed jina-reranker-v2-base-multilingual, ONNX fp32)
+Documentation=file:///home/elromeu/ai/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
+Requires=luna-rag-rerank.socket
+After=luna-rag-rerank.socket
+
+[Service]
+ExecStart=/home/elromeu/ai/services/rag/.venv/bin/python /home/elromeu/ai/services/rag/rag_server.py rerank
+Environment=HF_HUB_OFFLINE=1
+Restart=on-failure
+RestartSec=2
+# Ver o comentario extenso em luna-rag-sparse.service: IPAddressDeny= nao faz
+# nada numa user unit; PrivateNetwork=yes faz, e o socket vem do fd 3.
+PrivateNetwork=yes
+UnsetEnvironment=OMNIROUTE_API_KEY
+# Medido 2026-10-07: RSS 5570 MiB, pico 6503 MiB (ONNX fp32 de 1,1 GB mais
+# arenas do onnxruntime). 10G deixa margem sem poder levar a maquina abaixo.
+MemoryMax=10G
+# 24 CPUs: o onnxruntime abre ~24 threads e o pool rayon do tokenizers outras
+# tantas. Com TasksMax=64 o rayon nao conseguiu construir o pool global e o
+# tokenizers deu panic (GlobalPoolAlreadyInitialized), que e BaseException e
+# deixava o cliente sem resposta. 256 limita crescimento por ligacao (o
+# handler tem timeout=15) sem estrangular o modelo.
+TasksMax=256
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target

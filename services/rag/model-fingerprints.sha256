@@ -1,0 +1,29 @@
+# Impressões digitais dos ficheiros que os serviços RAG carregam.
+# Conferidas contra ~/backups/um790-rag-server-2026-10-03/manifests/
+# fastembed-cache-DEST.sha256 a 2026-10-07: 23/23 iguais.
+# Um modelo trocado muda índices BM25 e logits do rerank SEM dar erro;
+# por isso `rag_server.py` recusa arrancar se este ficheiro não casar.
+# Formato: <sha256>  <servico>/<caminho relativo ao snapshot>
+0df01c0a184d8c15077c6f0ee70e25e0c0308d827b92b14a19f5f819a0c465d0  sparse/arabic.txt
+44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a  sparse/config.json
+1bedc9cf5a8830dacf8c4ee0d8b301f0801861756ad0d504431d01047f961b0c  sparse/danish.txt
+e5a2a7c390fe3ad0c0a132586ed11492b635d66a1f426cd89677f80b07bc76a6  sparse/dutch.txt
+019f104ba2ed07436d05f9cdd3383034ad66014edc27fc651f837e1a038b6451  sparse/english.txt
+952af766edc9b8e7ddc877fc464cbd94b91754b5621fdfdd7020568fd4813fcd  sparse/finnish.txt
+58ac7f7c074b70dc0fc86f6fcf40b2c227e9f95627e90e57971d5cce1e30e2e9  sparse/french.txt
+f0c25acd7ec02a31f6679d9664ec5222ca846fdbc58db96160f4e7c0ddb0f7ea  sparse/german.txt
+7a97c6dc81144f7e8fcfe976025954ca3731f78a75d1fd86aa87f261fd195dae  sparse/greek.txt
+64a68b5ebaa616b25bd976ac915c326f2ea8cce8b59a0ac8c5728b980ae4fb0c  sparse/hungarian.txt
+293d7841f198e4012f49e8e5653c3bfd073a58cea1259fa2c0fcec894167b628  sparse/italian.txt
+f7e5b42208ccf1b1f282f9e0f8570e464272762bda5718b6b26750f510a688dc  sparse/norwegian.txt
+6e7b98378c6b728266a83ebf035d927abf16b9e0d815d6204d81d90d896bcc9b  sparse/portuguese.txt
+0ab53d21cbde00c6bf367706a0243c646140ba564cce7e83ac33d80f8923e957  sparse/romanian.txt
+1743191192b4a4f77fcc216499455dc00c1b8626fdd407076a8deefff80e3d59  sparse/russian.txt
+6125eadf28ba664a60bf4296147bcbd40b80be93670056fdb229960ac15e2310  sparse/spanish.txt
+2a9d9d756bc4257d49329994f805c712cd5ab6746162e2082752238766c1c0c8  sparse/swedish.txt
+f2c7f0c2bd3dba42da700776266831853a3b5f1207fada5c15207334109abb57  sparse/turkish.txt
+af16fe07e9b623d5a47b42bde0daba1b6510344212c03363145c51a81e9e4572  rerank/config.json
+0ef3f7978f7bc52360864d74edc1a0e03d159af770a7767c4d5943496e616012  rerank/onnx/model.onnx
+8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835  rerank/special_tokens_map.json
+3a56def25aa40facc030ea8b0b87f3688e4b3c39eb8b45d5702b3a1300fe2a20  rerank/tokenizer.json
+4bf8eb7ce5367af6f7bcef4bef6fa5945c345ee5a7ecbe6464712a7d96f98015  rerank/tokenizer_config.json

@@ -4188,6 +4188,8 @@ registado aqui e não corrigido. Quem mexer na redacção não assuma que ela é
   (`services/rag/rag_server.py`, stdlib + fastembed), `sparse`→8092 e `rerank`→8091, como
   units systemd de utilizador (`luna-rag-sparse`, `luna-rag-rerank`) com
   `IPAddressDeny=any`: ligados a 127.0.0.1, sem saída de rede em runtime.
+  **CORRIGIDO no mesmo dia** — `IPAddressDeny=` não faz nada numa user unit; ver o bloco
+  «Obj 3 — sec-review dos serviços RAG» mais abaixo.
 - **Fidelidade é requisito, não detalhe**: os índices sparse são hashes mmh3 do token
   stemmed, logo outro modelo/stemmer/stopwords produz índices que não casam com o corpus já
   indexado e a pesquisa sparse passa a devolver **zero, em silêncio**; e os scores do rerank
@@ -4248,3 +4250,105 @@ ficam EXTERNAL e gated pela policy. `tests/test_web_research_e2e.py` corre sem s
   in-place ficam intactos.
 
 Suite completa no fecho: **5007 passed, 18 skipped, 1886 subtests**, 0 falhas.
+
+## 2026-10-07 — Obj 3: sec-review dos serviços RAG (achados aplicados)
+
+Expor um serviço, mesmo em loopback, obriga a `sec-review`. Os achados e o que ficou feito.
+
+### O que não protegia nada: `IPAddressDeny=` numa user unit
+`IPAddressAllow=`/`IPAddressDeny=` exigem um programa BPF em cgroup que **só o gestor de
+sistema instala**. Numa unit de utilizador são aceites e silenciosamente ignorados (o journal
+diz «unit configures an IP firewall, but not running as root»; `IPEgressBytes=[no data]`).
+Verificado duas vezes de forma independente: uma unit transitória com exactamente estas
+directivas abriu TCP para `1.1.1.1:443` e para um IP da LAN (recebeu payload). **Nunca
+reintroduzir** a pensar que protegem.
+
+O fecho real tem duas peças:
+- `PrivateNetwork=yes` (funciona em user unit): só `lo` no namespace, `ENETUNREACH` para fora.
+  Verificado em execução via `/proc/<pid>/net/dev`.
+- **Activação de socket** (`luna-rag-{sparse,rerank}.socket`, `ListenStream=127.0.0.1:PORT`):
+  sem isto o namespace privado também tiraria a capacidade de escutar. O gestor abre a escuta
+  e entrega-a no **fd 3**; o serviço detecta-a por `LISTEN_PID == str(os.getpid())` e
+  `LISTEN_FDS == "1"`. Efeito lateral igualmente valioso: o porto **nunca fica livre** entre
+  reinícios, o que fecha a janela de ocupação do porto por outro processo.
+  Em stdlib, herdar a escuta é `ThreadingHTTPServer(addr, H, bind_and_activate=False)`,
+  fechar `srv.socket` e atribuir `socket.socket(AF_INET, SOCK_STREAM, fileno=3)`. Não
+  reescrever `__init__`/`server_bind` à mão (dá `AttributeError: 'NoneType' ... 'append'`).
+
+### O vector que torna loopback alcançável: o browser do dono
+Um `POST` com `Content-Type: text/plain` é um *CORS simple request*: qualquer página visitada
+o envia para 127.0.0.1:8091 sem preflight. E sem validar `Host`, DNS rebinding põe essa página
+same-origin. Medido antes: 37 ms/documento, logo 4 MiB de corpo são ~8200 chamadas ao
+cross-encoder, ~5 min de CPU saturado por pedido, accionáveis de fora. Contrato novo:
+`Host` não local → **421**, `Content-Type` sem `application/json` → **415** (força preflight,
+que morre no `501 Unsupported method ('OPTIONS')`), `Transfer-Encoding` → **501**,
+corpo > 4 MiB → **413**, `query` > 8192 / >256 documentos / >400 000 caracteres somados →
+**400**. Tectos ~10x o pedido real do `knowledge.py` (24 documentos, ~36 KB), com um teste a
+garantir que o pedido real continua a passar.
+
+### `TasksMax=64` partiu o modelo, e de forma invisível
+Com 24 CPUs o onnxruntime abre ~24 threads e o pool rayon do `tokenizers` outras tantas. Com
+64 o rayon não constrói o pool global e o `tokenizers` faz
+`pyo3_runtime.PanicException: ... ThreadPoolBuildError { kind: GlobalPoolAlreadyInitialized }`.
+**`PanicException` é `BaseException`**: atravessa o `except Exception` do handler e o cliente
+recebe resposta vazia (`RemoteDisconnected`), não um 500. `TasksMax=256` resolve.
+Memória medida: RSS 5570 MiB, pico 6503 MiB → `MemoryMax=10G` (não os «~1,8 GiB» que o README
+dizia).
+
+### Integridade do modelo verificada no arranque
+`verifica_modelo()` compara os 23 ficheiros de cada modelo (1,1 GB de ONNX incluídos) com
+`services/rag/model-fingerprints.sha256` e **recusa arrancar** se faltar, sobrar ou mudar um
+byte. 0,75 s por arranque. As impressões são as mesmas do manifesto da preservação. Isto é o
+que transforma «trocaram-me o modelo» de falha silenciosa (índices que não casam, logits
+descalibrados) em recusa de arranque.
+
+### Resto aplicado
+`agent/knowledge.py`: `resp.read(8 MiB)` em vez de `read()` sem limite **em `_post` e em
+`_get`** (um serviço avariado,
+ou quem ocupasse o porto, podia devolver GiB e o retry tentava segunda vez), e validação de
+tipos em `_sparse`/`_rerank` — `{"scores": "abcd"}` com o comprimento certo passava e levantava
+`ValueError` fora de qualquer `except`. Degradar para denso puro é o contrato; derrubar a
+pesquisa não é. Handler: `timeout = 15` por ligação (sem isto, 20 ligações paradas prendiam 20
+threads para sempre, medido), `close_connection` em todos os caminhos de erro, 500 genérico com
+a causa só no journal, `sys_version = ""`. `requirements.txt` pinado (sem hashes, por opção
+documentada no ficheiro).
+
+### A reportar ao dono, não accionável aqui
+`OMNIROUTE_API_KEY` (serviço removido em 2026-09-28) continua em
+`~/.config/fish/conf.d/omniroute.fish`, `~/.bashrc` e `~/.config/fish/fish_variables.bak-*`, e
+está **no ambiente do gestor de utilizador**, logo é herdada por todas as user units. Nas duas
+units RAG está removida com `UnsetEnvironment=` (confirmado ausente de `/proc/<pid>/environ`),
+mas a chave devia ser **rodada e apagada** dos três ficheiros. São dotfiles do dono, fora do
+âmbito do projecto: reportado, não alterado.
+
+### A revisão adversarial encontrou quatro defeitos NAS PRÓPRIAS CORRECÇÕES
+Vale guardar porque todos tinham a mesma forma: a defesa estava escrita, o teste passava, e o
+vector continuava aberto.
+1. **`"application/json" in cabeçalho` não é verificar o `Content-Type`.**
+   `Content-Type: text/plain; x=application/json` devolvia **200**: a substring está lá, mas a
+   *essência* é `text/plain`, que é CORS-safelisted, logo o pedido do browser continuava a
+   passar sem preflight. A defesa não existia. Agora `self.headers.get_content_type()`, que
+   devolve a essência em minúsculas e ignora parâmetros (`; charset=utf-8` tem de passar, e
+   passa). O teste antigo só usava tipos **sem** a substring, por isso escondia o bypass.
+2. **O tecto de leitura tinha sido posto só no `_post`.** O `_get` de `agent/knowledge.py`
+   (usado por `health()` e `_collection_missing()`, contra o Qdrant) continuava com
+   `resp.read()` sem argumento, que é exactamente o cenário que o comentário do `_post` dizia
+   ter fechado.
+3. **`int(Content-Length)` estava fora do `try`.** Com `Content-Length: abc` o `ValueError`
+   subia a `handle_error` e a ligação fechava **sem resposta HTTP** — o comportamento que o
+   `except Exception` existe para impedir. Agora valida-se `isdigit()` antes, o que também
+   recusa negativos por desenho e não por acidente do `rfile.read()`.
+4. **`Host: localhost:8092@evil` passava**, porque `rpartition(":")` descartava tudo depois do
+   `:` sem olhar. O porto tem de ser numérico; e a comparação passou a ser *case-insensitive*,
+   como a RFC manda (`Host: LOCALHOST` dava 421).
+Confirmado em execução depois da correcção: 415, 421, 400 nos casos acima, 200 em
+`application/json; charset=utf-8`, `LOCALHOST:8092` e `[::1]:8092`. Contrato RAG: 25 testes,
+41 subtests. A lição operacional é a de sempre: uma defesa de rede só conta depois de alguém
+tentar contorná-la, e o teste tem de conter a tentativa, não a versão fácil.
+
+### Suite: os «18 skipped» eram do interpretador, não de uma decisão
+Com o `python3` do sistema (3.14.7): **5045 passed, 1922 subtests, 0 skipped** em 241 s. Com o
+venv 3.12 de `services/rag/` (que não tem `openpyxl` nem `python-docx`) os 20 testes de Office
+dão `OK (skipped=18)`. O `openpyxl` 3.1.5 está instalado desde 2026-08-10 como dependência
+pacman do `sherlock`/`spiderfoot` — nunca houve decisão de o instalar para a LUNA, e continua a
+ser dependência opcional com degradação testada. **A suite corre com o `python3` do sistema.**

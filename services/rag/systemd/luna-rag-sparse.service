@@ -1,0 +1,32 @@
+[Unit]
+Description=LUNA RAG sparse (vectores BM25 de query para pesquisa hibrida)
+Documentation=file:///home/elromeu/ai/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
+Requires=luna-rag-sparse.socket
+After=luna-rag-sparse.socket
+
+[Service]
+ExecStart=/home/elromeu/ai/services/rag/.venv/bin/python /home/elromeu/ai/services/rag/rag_server.py sparse
+Environment=HF_HUB_OFFLINE=1
+Restart=on-failure
+RestartSec=2
+# Sem rede nenhuma. Nao e IPAddressDeny=: numa user unit o filtro IP e
+# silenciosamente ignorado (precisa de BPF, que so o gestor de sistema instala;
+# o journal diz "unit configures an IP firewall, but not running as root") e
+# dava falsa confianca. PrivateNetwork=yes funciona em user unit e foi
+# verificado: so `lo` no namespace, ENETUNREACH para qualquer destino externo.
+# O servico continua alcancavel porque o socket vem do fd 3 (ver .socket).
+PrivateNetwork=yes
+# Chave de API orfa (omniroute, removido 2026-09-28) importada para o gestor de
+# utilizador e herdada por TODAS as user units. Este servico nao precisa dela e
+# aceita input de rede: nao a quer no seu /proc/self/environ.
+UnsetEnvironment=OMNIROUTE_API_KEY
+MemoryMax=512M
+# Ver a nota em luna-rag-rerank.service: 64 estrangula o pool de threads.
+TasksMax=256
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target

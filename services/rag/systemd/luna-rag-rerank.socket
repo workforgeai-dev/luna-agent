@@ -1,0 +1,11 @@
+[Unit]
+Description=LUNA RAG rerank (socket de escuta em loopback)
+Documentation=file:///home/elromeu/ai/services/rag/README.md
+
+[Socket]
+# Ver o comentario em luna-rag-sparse.socket: o fd e do gestor, nao do servico.
+ListenStream=127.0.0.1:8091
+Backlog=64
+
+[Install]
+WantedBy=sockets.target

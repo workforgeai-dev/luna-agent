@@ -24,7 +24,7 @@ os.environ.setdefault("AI_MEMORY", "0")
 os.environ.setdefault("AI_DOCUMENTS", "0")
 os.environ.setdefault("AI_RAG", "0")
 
-from agent.tools import ToolContext, build_registry  # noqa: E402
+from agent.tools import ToolContext, _sandbox_disponivel, build_registry  # noqa: E402
 
 TOOLS = build_registry()
 
@@ -212,6 +212,55 @@ class RunConfinamentoFilesystem(unittest.TestCase):
         ok, _, err = self._run("echo linha2 >> a.txt")
         self.assertTrue(ok, err)
         self.assertEqual((self.wd / "a.txt").read_text(), "linha1\nlinha2\n")
+
+
+@unittest.skipUnless(_sandbox_disponivel(), "sem bwrap não há fronteira de kernel")
+class CaminhoConstruidoEmRuntime(unittest.TestCase):
+    """O gap que ficou escrito como residual a 2026-09-30 (`cp`/`mv`/`rm` com
+    caminho dinâmico) está fechado, mas NÃO pelos guards textuais: quando o alvo
+    não está na string, nenhum scanner o vê. Quem o fecha é o bwrap, que monta
+    tudo fora do workspace read-only. Estes testes existem para que a propriedade
+    deixe de ser folclore: se alguém desligar o sandbox e confiar só no texto,
+    falham aqui e não em produção.
+
+    Pedem bwrap de propósito. Sem ele a fronteira de kernel não existe e
+    `_confine` devolve (None, "") — fallback textual, e o skip é a resposta
+    honesta em vez de uma falha que não diz nada sobre o código."""
+
+    def setUp(self):
+        self._ws = tempfile.TemporaryDirectory()
+        self._out = tempfile.TemporaryDirectory()
+        self.addCleanup(self._ws.cleanup)
+        self.addCleanup(self._out.cleanup)
+        self.wd = Path(self._ws.name)
+        self.alvo = Path(self._out.name) / "dyn.txt"
+        self.alvo.write_text("original\n")
+        self.ctx = ToolContext(self.wd)
+        self.tool = TOOLS["run"]
+
+    def _nega(self, cmd):
+        ok, _, err = self.tool.run({"command": cmd}, self.ctx)
+        self.assertFalse(ok, f"{cmd!r} devia falhar")
+        self.assertEqual(self.alvo.read_text(), "original\n", f"{cmd!r} tocou o ficheiro")
+        return err
+
+    def test_variavel_de_shell_nao_mostra_o_destino(self):
+        d = self.alvo.parent
+        self._nega(f'D={d}; echo x > "$D/dyn.txt"')
+
+    def test_substituicao_de_comando_nao_mostra_o_destino(self):
+        d = self.alvo.parent
+        self._nega(f'echo x > "$(echo {d})/dyn.txt"')
+
+    def test_remocao_por_variavel_nao_apaga_fora(self):
+        d = self.alvo.parent
+        self._nega(f'D={d}; rm -f "$D/dyn.txt"')
+
+    def test_caminho_montado_dentro_do_interprete(self):
+        # `chr(47)` em vez de `/`: o caminho só existe depois de o python correr
+        partes = list(self.alvo.parent.parts[1:])
+        self._nega("python3 -c \"open(chr(47)+chr(47).join(%r + ['dyn.txt']), 'w')"
+                   ".write('x')\"" % partes)
 
 
 if __name__ == "__main__":
