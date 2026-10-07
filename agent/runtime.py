@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import authorization
+from . import missions
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
 from .contracts import (Autonomy, Decision, RiskLevel, Step, StepStatus, Task, TaskState)
@@ -151,6 +152,9 @@ class AgentRuntime:
         # L3 AuthorizationScope: escopo autorizado pelo humano para ESTA run.
         # Carregado e validado no pré-flight de run(); None = comportamento atual.
         self._scope = None
+        # Mission layer: missão de sessão (begin/end), carregada no pré-flight.
+        # None = sem missão activa -> gate passa a decisão inalterada (baseline).
+        self._mission = None
         self.store = TaskStore(config.tasks_dir)
         self.knowledge = build_knowledge(config)
         self.memory_store = build_memory_store(config)      # ai_memory (SEPARADO)
@@ -202,6 +206,14 @@ class AgentRuntime:
             self._budget = _budget_load.budget
             self._budget_tracker = _budget_mod.BudgetTracker(self._budget, self.config)
             log.emit("budget.active", **self._budget.audit_fields())
+        # Mission pré-flight: missão de sessão (ai session begin), VERIFICADA por
+        # assinatura. Ausência, kill-switch (AI_MISSIONS=0) ou adulteração ->
+        # self._mission=None, ou seja fallback à baseline policy+scope. É seguro:
+        # a Mission é um overlay que SÓ estreita; a sua ausência nunca concede
+        # mais do que a policy e o scope já permitiam.
+        self._mission = missions.load_active(self.config)
+        if self._mission is not None:
+            log.emit("mission.active", **self._mission.audit_fields())
         # L4.5: `_budget_exhausted` é estado de UM run (um crash pode deixá-lo
         # persistido). Nunca se confia nele entre runs: a admissão recalcula e
         # volta a esgotar se o consumo cumulativo o justificar
@@ -1691,6 +1703,24 @@ class AgentRuntime:
                     self.store.save(task)
                     return
                 decision = sg.decision
+                # Mission gate (PRÉ-execução, a seguir ao scope). Só ESTREITA
+                # (INV-3): tool fora da allow-list da missão ou missão expirada
+                # -> PARA e exige acto humano, tal como OUT_OF_SCOPE. Nunca
+                # converte DENY/CONFIRM em ALLOW nem anula human_only.
+                mg = missions.mission_gate(self._mission, decision, spec, args)
+                if mg.status == missions.OUT_OF_MISSION:
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.current_step = n - 1
+                    if isinstance(task.context, dict):
+                        task.context["mission_block"] = {
+                            "code": mg.detail.get("code", "OUT_OF_MISSION"),
+                            "n": n, "tool": tool_name, "reason": mg.reason}
+                    log.emit("mission.out_of_mission",
+                             **{**mg.detail, "n": n, "tool": tool_name, "reason": mg.reason})
+                    self.progress("out_of_mission", n=n, tool=tool_name, reason=mg.reason)
+                    self.store.save(task)
+                    return
+                decision = mg.decision
                 step.risk = decision.risk
                 step.decision = decision.decision
                 step.reason = decision.reason

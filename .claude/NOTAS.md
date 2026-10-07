@@ -4359,3 +4359,51 @@ ser dependência opcional com degradação testada. **A suite corre com o `pytho
 do modelo, tecto de leitura também no `_get` de `knowledge.py`, `requirements.txt` pinado,
 docs e correcções ao audit). Branch `evolution/agentic-master-2026-09-28`; não há ficheiros
 versionados por commitar.
+
+## 2026-10-07 — Fase 1: camada Mission como COMPOSIÇÃO (não greenfield)
+
+**Achado que decidiu o desenho.** A auditoria do MASTER PROMPT §11 provou que
+~80% da `MissionSpec` já existe assinada por HMAC: `AuthorizationScope`
+(authorization.py) cobre alvos/paths/risco/caps/expiry e tem linhagem monotónica
+(`derive`); `TaskBudget` (budget.py) cobre tempo/passos/tokens/llm/replans;
+`Autonomy`+`PolicyEngine` cobrem a natureza da acção; o gate `_CREDENCIAIS`
+cobre `credentials_scope`. Reescrever isto num módulo paralelo seria duplicação
+pura (§53). `agent/missions.py` acrescenta SÓ o que faltava e amarra o resto.
+
+**Genuinamente em falta (e só isto foi escrito):**
+- identidade/objectivo persistente (`mission_id`) e linhagem (`parent_mission`);
+  scope e budget são por-task, não por-sessão;
+- **allow-list de tools POR NOME** — o scope restringe por *capability*, não por
+  nome de tool;
+- `data_scope` (rótulo auditado da classe de dados);
+- lifecycle `begin/end/verify` + kill-switch `AI_MISSIONS=0`.
+
+**Invariante INV-3 (a Mission LIMITA a autonomia, nunca a alarga).**
+`missions.mission_gate` só ESTREITA: tool fora da allow-list ou missão expirada
+-> `OUT_OF_MISSION` (PARA em WAITING_CONFIRMATION, exige acto humano). NUNCA
+converte DENY/CONFIRM em ALLOW, nunca anula `human_only`. Reduzir fricção é
+exclusivo do `AuthorizationScope` (autoria humana via `--authorize`); a Mission
+só a aumenta. Por isso o gate corre a seguir ao `scope_gate` em runtime.py
+(não dentro de `policy.decide`), preservando INV-1/INV-2 e os 5045 testes.
+
+**Segurança do overlay.** `load_active` devolve `None` em três casos: sem
+missão, kill-switch, ou assinatura inválida. Ausência = fallback à baseline
+policy+scope. É seguro: um overlay que só estreita NUNCA pode conceder mais do
+que a policy e o scope já permitiam — adulterar o ficheiro da missão (p.ex.
+alargar a allow-list) só a invalida, voltando à baseline, nunca a amplia.
+
+**Chave e persistência.** Mesma chave HMAC por instalação do scope
+(`authorization.scope_key`), fora do JSON. Registo em
+`state_root/missions/<id>.json` (0700, O_EXCL+fsync+rename); sessão activa em
+`active.json`; `mission_id` validado contra path traversal.
+
+**CLI.** `ai session begin|status|verify|end` (agent/session_cli.py), despacho
+em cli.py por `argv[0]=="session"`, a espelhar watch/memory/etc.
+
+**Ficheiros.** `agent/missions.py` (novo), `agent/session_cli.py` (novo),
+`tests/test_missions.py` (27, função pura), `tests/test_missions_runtime.py`
+(5, integração no runtime), `agent/runtime.py` (import + `self._mission` +
+pré-flight `load_active` + gate a seguir ao scope), `agent/cli.py` (1 linha).
+
+**Commits.** `b79b430` (baseline Fase 0), `09b704c` (núcleo Mission).
+Integração + CLI + testes de runtime no commit seguinte, após regressão verde.

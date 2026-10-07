@@ -778,6 +778,9 @@ def main(argv=None) -> int:
     if argv and argv[0] == "watch":
         from . import watch_cli
         return watch_cli.main(argv[1:])
+    if argv and argv[0] == "session":
+        from . import session_cli
+        return session_cli.main(argv[1:])
     if argv and argv[0] == "research":
         from . import research_cli
         return research_cli.main(argv[1:])
