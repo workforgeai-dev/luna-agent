@@ -4352,3 +4352,10 @@ venv 3.12 de `services/rag/` (que não tem `openpyxl` nem `python-docx`) os 20 t
 dão `OK (skipped=18)`. O `openpyxl` 3.1.5 está instalado desde 2026-08-10 como dependência
 pacman do `sherlock`/`spiderfoot` — nunca houve decisão de o instalar para a LUNA, e continua a
 ser dependência opcional com degradação testada. **A suite corre com o `python3` do sistema.**
+
+### Commits
+`6d6bd21` (excepção LOOPBACK na classificação de risco + higiene de sempre) e `b6ef44b`
+(serviços RAG: activação de socket + `PrivateNetwork=yes`, contrato HTTP, gate de integridade
+do modelo, tecto de leitura também no `_get` de `knowledge.py`, `requirements.txt` pinado,
+docs e correcções ao audit). Branch `evolution/agentic-master-2026-09-28`; não há ficheiros
+versionados por commitar.
