@@ -142,6 +142,23 @@ class TestClassifyFailure(unittest.TestCase):
         self.assertEqual(v["class"], "VERIFICATION_GAP")
         self.assertEqual(v["reason"], "critério X por provar")
 
+    def test_false_failure_com_motivo_do_gate_e_verification_gap_antes_do_env(self):
+        # ops_log: «db timeout» é dado do app.log, não ambiente em baixo
+        task = Task(request="x", working_directory="/tmp", steps=[])
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "logs").mkdir()
+            (Path(d) / "logs" / f"{task.id}.jsonl").write_text(
+                '{"event": "task.incomplete", "reason": "resumo.md (de notas.md)"}\n')
+            rec = _rec(real_ok=True, luna_ok=False, state=d, stdout="ERROR db timeout")
+            v = bench.classify_failure("ops_log", rec, [task])
+        self.assertEqual(v["class"], "VERIFICATION_GAP")
+        self.assertEqual(v["reason"], "gate de conclusão: resumo.md (de notas.md)")
+
+    def test_false_failure_sem_motivo_do_gate_continua_a_cair_no_env(self):
+        rec = _rec(real_ok=True, luna_ok=False, stdout="connection refused")
+        v = bench.classify_failure("ops_disk", rec, [])
+        self.assertEqual(v["class"], "ENVIRONMENT_FAILURE")
+
     def test_false_failure_sem_verificacao_capturada_e_unknown(self):
         rec = _rec(real_ok=True, luna_ok=False, verification_result="UNAVAILABLE")
         v = bench.classify_failure("ops_disk", rec, [])

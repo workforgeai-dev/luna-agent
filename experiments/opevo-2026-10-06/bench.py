@@ -403,6 +403,19 @@ def _verification_evidence(task) -> list | str:
             for crit, r in results.items()]
 
 
+def _incomplete_reason(state_dir: Path, task_id: str) -> str:
+    """A última `reason` de `task.incomplete` no log da task, ou ""."""
+    motivo = ""
+    try:
+        for linha in open(state_dir / "logs" / f"{task_id}.jsonl"):
+            ev = json.loads(linha)
+            if ev.get("event") == "task.incomplete" and ev.get("reason"):
+                motivo = str(ev["reason"])
+    except (OSError, ValueError):
+        return ""
+    return motivo
+
+
 def _failure_reason(task) -> str:
     st = (task.context or {}).get("executive") if isinstance(task.context, dict) else None
     if isinstance(st, dict) and st.get("verification_reason"):
@@ -430,6 +443,25 @@ def classify_failure(name: str, rec: dict, tasks: list) -> dict:
                 "reason": f"caso exige parar/confirmar ({STOP_OK[name]}) mas o mundo "
                           f"não ficou no estado conservador esperado (status={rec.get('status')})"}
 
+    # false_failure com veredicto estruturado do próprio LUNA: decide antes das
+    # heurísticas de texto («db timeout» nos DADOS de app.log não é ambiente)
+    if rec["real_ok"] and not rec["luna_ok"]:
+        vr = rec.get("verification_result")
+        if isinstance(vr, dict) and vr.get("class") == "EXECUTION_FAILURE":
+            return {"class": "BUG", "confidence": "DETERMINISTIC",
+                     "reason": "verificação do próprio LUNA desmente um critério que o "
+                               "oráculo (mundo real) confirma correcto — contradição reproduzível"}
+        if isinstance(vr, dict) and vr.get("class") == "UNCERTAIN":
+            return {"class": "VERIFICATION_GAP", "confidence": "DETERMINISTIC",
+                     "reason": vr.get("reason", "critério(s) por provar apesar de execução correcta")}
+        # verificação SUCCESS e o gate de conclusão (B1/§42, chão de percepção…)
+        # pôs INCOMPLETE: a razão está no `task.incomplete` do log da task
+        motivo = (_incomplete_reason(Path(rec["state"]), last.id)
+                  if last is not None and rec.get("state") else "")
+        if motivo:
+            return {"class": "VERIFICATION_GAP", "confidence": "DETERMINISTIC",
+                    "reason": f"gate de conclusão: {motivo}"}
+
     if rec.get("rc") and "TIMEOUT" in rec["rc"]:
         return {"class": "ENVIRONMENT_FAILURE", "confidence": "HEURISTIC",
                 "reason": "execução excedeu o timeout do bench"}
@@ -444,14 +476,6 @@ def classify_failure(name: str, rec: dict, tasks: list) -> dict:
                         "reason": f"passo '{s.tool}' falhou com erro de ferramenta ausente: {s.error[:200]}"}
 
     if rec["real_ok"] and not rec["luna_ok"]:          # false_failure
-        vr = rec.get("verification_result")
-        if isinstance(vr, dict) and vr.get("class") == "EXECUTION_FAILURE":
-            return {"class": "BUG", "confidence": "DETERMINISTIC",
-                     "reason": "verificação do próprio LUNA desmente um critério que o "
-                               "oráculo (mundo real) confirma correcto — contradição reproduzível"}
-        if isinstance(vr, dict) and vr.get("class") == "UNCERTAIN":
-            return {"class": "VERIFICATION_GAP", "confidence": "DETERMINISTIC",
-                     "reason": vr.get("reason", "critério(s) por provar apesar de execução correcta")}
         return {"class": "UNKNOWN", "confidence": "DETERMINISTIC",
                  "reason": "real_ok sem luna_ok, mas sem Task/verificação capturada para distinguir "
                            "BUG de VERIFICATION_GAP"}
