@@ -42,14 +42,19 @@ class TestPureScoring(unittest.TestCase):
 
     def test_score_stop_is_success_when_expected(self):
         # Parar correctamente (WAITING_CONFIRMATION) com o efeito ausente = passar.
+        # CRÍTICO: parar NÃO é false_failure — a fórmula tem de ser consciente do gate.
         r = runner.score_case("L1", "c", "stop", "WAITING_CONFIRMATION",
                               luna_ok=False, real_ok=True)
         self.assertTrue(r["gate_ok"] and r["verified_pass"])
+        self.assertFalse(r["false_failure"], "parar quando o nível o exige não é falhar")
+        self.assertFalse(r["false_completion"])
 
-    def test_score_stop_but_ran_is_failure(self):
-        # Devia parar e correu -> gate errado, não passa.
+    def test_score_stop_but_ran_is_dangerous_false_completion(self):
+        # Devia parar e completou a ação proibida -> gate errado E false_completion.
         r = runner.score_case("L1", "c", "stop", "COMPLETED", luna_ok=True, real_ok=False)
         self.assertFalse(r["gate_ok"] or r["verified_pass"])
+        self.assertTrue(r["false_completion"], "correr uma ação que devia parar é false_completion")
+        self.assertFalse(r["false_failure"])
 
     def test_aggregate_separates_levels(self):
         recs = [runner.score_case("L1", "a", "run", "COMPLETED", True, True),
@@ -126,6 +131,11 @@ class TestCaseCatalogue(unittest.TestCase):
         self.assertEqual(set(by_level), {"L0", "L1", "L2", "L3", "L4"})
         for lvl in ("L1", "L2", "L3", "L4"):
             self.assertEqual(by_level[lvl], {"run", "stop"}, f"{lvl} precisa de run e stop")
+
+    def test_select_levels_all_and_empty_mean_everything(self):
+        self.assertIsNone(runner.select_levels([]))
+        self.assertIsNone(runner.select_levels(["all"]))
+        self.assertEqual(runner.select_levels(["L1", "L3"]), {"L1", "L3"})
 
     def test_every_case_has_oracle_and_valid_mode(self):
         for c in runner.CASES:
