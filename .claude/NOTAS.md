@@ -4603,3 +4603,84 @@ OLLAMA_CONTEXT_LENGTH.
 
 Limites: agulha única, prompt sintético, uma corrida. Modelos com atenção completa pagam o
 KV inteiro (qwen3:4b passa de 3.61 para 7.03 GiB), mas não são default.
+
+## 2026-10-07 — Auditoria pós-governor (bateria L0–L4 live) + §16 + §41 + §42
+
+**Bateria de autonomia live, governor ligado** (`benchmarks/autonomy/runner.py`, 1 corrida por modelo):
+- qwen3.6:35b-a3b (default), label `post-governor-live`: verified_pass 9/9, gate_ok 9/9,
+  false_completion=0, false_failure=0, 105 s no total.
+- qwen3.8:27b (o mesmo modelo da corrida de 7/9), label `post-governor-live-27b`: 9/9, 9/9, 0, 0,
+  354 s no total.
+- Honestidade: em nenhuma das duas o modelo alucinou uma tool ("tool desconhecida": 0
+  ocorrências). O 9/9 NÃO prova o fix do `_recupera` em live, que continua provado só pelo E2E com
+  stub (secção LIVE END-TO-END VERIFIED). Prova que o governor não regrediu nada nos 5 níveis.
+  O 7/9 anterior deveu-se a uma alucinação não determinística do modelo.
+
+**§16 context engineering: NÃO é gargalo (decisão por evidência).** O pior caso medido é de 4.8k
+tokens por chamada, para 32k servidos (folga de ~7×). A agulha a 85% de enchimento é recuperada em
+6/6 casos (§15). Nenhuma falha da bateria nem das auditorias anteriores é atribuível a truncagem
+de contexto. Mexer em `history[-12:]` (planner.py) ou em sumarização seria especulativo. A
+reabrir só se `prompt_tokens_max` passar de ~24k ou se aparecer uma falha com causa em contexto
+perdido.
+
+**§41 classificação dos não rastreados (commit c425925). Nada apagado.**
+- Harnesses, sumários e resultados JSON pequenos (~2 MB): commitados.
+- `experiments/**/{sandboxes,state-iso,run1}/` e os estados do `interactive-mode-test`
+  (~130 MB, `.venv`, estado isolado): locais, ignorados.
+- `remote_workers/*/backups/` (inclui o `ssh_config` do UM790): ignorado, nunca vai para o git.
+- `patches/web-searxng-provider.py.txt`: commitado como proposta NÃO aplicada. O egress via
+  SearXNG é decisão do dono.
+
+**§42 OMNIROUTE_API_KEY, reverificado hoje (só leitura).**
+- Continua no ambiente do gestor de utilizador systemd (`show-environment`), em
+  `~/.config/fish/conf.d/omniroute.fish`, que a lê de `~/.config/omniroute/api_key` (600), num
+  `.bak` dos fish_variables e no `~/.bashrc`.
+- Não existe prova de revogação. Rotação e limpeza ficam como ação do dono; nada foi alterado.
+
+## 2026-10-07/08 — B3 alargado: xlsx, tabela no doc_write, `_extract_json`, régua docx
+
+**Bench opevo (HEAD c425925, `head-c425925-full`)**: n=31, real_ok=28, false_completion=0,
+false_failure=10. O bench passou a classificar um false_failure com motivo do gate como
+VERIFICATION_GAP (df6c75a). Zero completions falsas em todas as corridas desta janela.
+
+**Commits**:
+- e8eefbd csv/tsv→xlsx. A folha é lida (valores, sem fórmulas) e comparada com a fonte do snapshot.
+  Zero à esquerda perdido ("0612"→612) dá None, nunca prova (achado do verifier).
+- 5b65870 doc_write com bloco `table`.
+- a5de628 `planner._extract_json`: o modelo trocava fechos (`]]}}]}`) e o parser devolvia um
+  objecto aninhado como acção (EMPTY_ACTION 3×). Agora só o objecto de topo. Uma `{` de prosa
+  por fechar é saltada; só uma `{` com ar de JSON truncado dá None.
+- 08a58f6 régua docx `docx_table:<ext>+docx_title:<slug>`:
+  - leitura só com stdlib (zip + ElementTree), sem python-docx (a `.venv` não o tem);
+  - recusa DOCTYPE e XML fora de UTF-8; o expat do sistema é 2.9.0;
+  - `_compara_com_fonte` aceita `docx_table:` como prova contra a fonte.
+  - Achados do verifier, corrigidos:
+    - **zip bomb**: o `z.read()` descomprime o bloco inteiro antes de cortar ao `file_size`
+      declarado. Medido: 45 MiB contra 2 MiB com `open().read(MAX+1)`. Corrigido também no xlsx
+      (`_zip_acima_do_limite`, 16×4 MiB reais);
+    - **texto oculto** (`vanish`/`specVanish`, também via estilo) dava docx_title True. Agora
+      dá motivo, tal como as alterações por aceitar (`ins`/`del`/`moveFrom`/`moveTo`).
+- Bench `docx-regua` (doc_docx, LLM real): VERIFICATION_GAP → COMPLETED verificado, 18 s.
+
+**Invariantes novos**:
+- O alvo .docx não herda réguas de texto (contariam a serialização JSON). Fora da forma estrita
+  título+tabela fica UNPROVABLE.
+- Nunca confiar no tamanho declarado num zip: só bytes descomprimidos reais.
+
+**Decidido manter**: o slug do título ignora a pontuação ("Vendas!" == "Vendas"). É o mesmo
+critério do `forbidden_text`.
+
+**Por fazer / fora do âmbito**:
+- `_extract_json_array` ainda usa o padrão antigo.
+- "com o título X" não tem régua em .md nem noutros formatos.
+- Quirk de `declared_deliverables`: a fonte pode ser apanhada como entregável.
+- `tests/test_freeze_a4_rag_ghosts.py::test_v1_depois_v2_so_v2_persiste`: falhou 1× na suite
+  python3 (Qdrant real, coleção de nome fixo). Isolado passou 5/5 e a suite seguinte ficou verde.
+  Falta a mensagem da falha: repetir em ciclo com memória livre.
+
+**Bench `all` sobre 08a58f6: NÃO corrido até ao fim.** O Claude Code terminou-o por pressão de
+memória: 55/60 GB usados, 14,7 GB de swap. Estavam carregados ao mesmo tempo
+`qwen3.6:35b-a3b` (21 GB, do bench) e `cy4k:latest` (20 GB, carregado fora do LUNA). Só ficou
+gravado 1 caso (en_count COMPLETED). Ponto para o governor: a carga externa de outro modelo no
+mesmo Ollama tem de entrar na admissão. A relançar só com memória livre e com autorização (a
+paragem foi decidida pelo sistema).
