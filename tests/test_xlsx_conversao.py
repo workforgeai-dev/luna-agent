@@ -131,6 +131,14 @@ class LeituraDaFolha(unittest.TestCase):
     def test_bytes_invalidos_dao_motivo_nunca_levantam(self):
         self.assertIn("ilegível", _xlsx_texto(b"isto nao e um zip")[1])
 
+    def test_descompressao_acima_do_limite_da_motivo(self):
+        import zipfile
+        buf = io.BytesIO(_xlsx([["a"], [1]]))
+        with zipfile.ZipFile(buf, "a", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("xl/bomba.bin", b"\0" * (8 << 20))
+        with mock.patch("agent.validation._MAX_ZIP_DESCOMPRIMIDO", 4 << 20):
+            self.assertIn("limite de descompressão", _xlsx_texto(buf.getvalue())[1])
+
 
 class SemBiblioteca(unittest.TestCase):
 

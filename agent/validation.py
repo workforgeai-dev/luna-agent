@@ -451,6 +451,21 @@ _MAX_CONTENT_BYTES = 4 * 1024 * 1024
 
 
 _MAX_LINHAS_XLSX = 100_000
+# o que se aceita descomprimir de um zip (xlsx/docx), contado nos bytes REAIS:
+# o tamanho no cabeçalho é declarado por quem fez o ficheiro e não limita nada
+_MAX_ZIP_DESCOMPRIMIDO = 16 * _MAX_CONTENT_BYTES
+
+
+def _zip_acima_do_limite(z) -> str:
+    """Nome do membro em que a descompressão real passa do limite total, ou ""."""
+    total = 0
+    for info in z.infolist():
+        with z.open(info) as f:
+            while bloco := f.read(1 << 20):
+                total += len(bloco)
+                if total > _MAX_ZIP_DESCOMPRIMIDO:
+                    return info.filename
+    return ""
 
 
 def _xlsx_texto(bruto: bytes) -> tuple[str, str]:
@@ -461,11 +476,15 @@ def _xlsx_texto(bruto: bytes) -> tuple[str, str]:
     refutação (mesmo contrato do texto não UTF-8)."""
     import csv
     import io
+    import zipfile
     try:
         import openpyxl
     except ImportError:
         return "", "openpyxl indisponível: xlsx não lido"
     try:
+        with zipfile.ZipFile(io.BytesIO(bruto)) as z:
+            if nome := _zip_acima_do_limite(z):
+                return "", f"xlsx: {nome} acima do limite de descompressão"
         wb = openpyxl.load_workbook(io.BytesIO(bruto), read_only=True, data_only=False)
     except Exception as e:  # zip/XML inválidos levantam tipos variados; fica registado
         return "", f"xlsx ilegível ({type(e).__name__})"
@@ -499,6 +518,108 @@ def _xlsx_texto(bruto: bytes) -> tuple[str, str]:
     return out.getvalue(), ""
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# o que pode aparecer em cada nível sem mudar o que o documento diz; qualquer
+# outra coisa (controlos de conteúdo, tabelas aninhadas, ...) é sem leitura
+_DOCX_CORPO = {f"{_W}p", f"{_W}tbl", f"{_W}sectPr", f"{_W}bookmarkStart", f"{_W}bookmarkEnd"}
+_DOCX_TABELA = {f"{_W}tblPr", f"{_W}tblGrid", f"{_W}tr"}
+_DOCX_LINHA = {f"{_W}trPr", f"{_W}tblPrEx", f"{_W}tc"}
+_DOCX_CELULA = {f"{_W}tcPr", f"{_W}p"}
+# o texto que o Word não mostra, ou que ainda não é do documento: lido à
+# letra provaria um título ou uma célula que ninguém vê
+_DOCX_OCULTO = (f"{_W}vanish", f"{_W}specVanish")
+_DOCX_REVISAO = (f"{_W}ins", f"{_W}del", f"{_W}moveFrom", f"{_W}moveTo")
+
+
+def _docx_texto(bruto: bytes) -> tuple[str, str]:
+    """`(json, motivo)`: os parágrafos `[estilo, texto]` e as tabelas
+    `[[célula]]` do corpo, como JSON canónico. Só stdlib (zip + XML), sem
+    python-docx. Estrutura fora das listas acima, células fundidas, caixas de
+    texto, DTD ou zip/XML inválidos dão motivo: limitação, nunca refutação."""
+    import io
+    import zipfile
+    import xml.etree.ElementTree as ET
+    try:
+        partes = {}
+        with zipfile.ZipFile(io.BytesIO(bruto)) as z:
+            for nome in ("word/document.xml", "word/styles.xml"):
+                if nome not in z.namelist():
+                    continue
+                with z.open(nome) as f:
+                    partes[nome] = f.read(_MAX_CONTENT_BYTES + 1)
+                if len(partes[nome]) > _MAX_CONTENT_BYTES:
+                    return "", f"{nome} acima do limite de leitura"
+        if "word/document.xml" not in partes:
+            return "", "docx sem word/document.xml"
+        # sem DTD não há entidades (billion laughs, XXE); fora de UTF-8 a
+        # procura pelos bytes de «<!DOCTYPE» não veria nada, por isso também sai
+        if any(b"<!DOCTYPE" in x or not x.lstrip(b"\xef\xbb\xbf").startswith(b"<")
+               for x in partes.values()):
+            return "", "docx com DTD ou fora de UTF-8: não lido"
+        estilos = {}
+        if "word/styles.xml" in partes:
+            raiz = ET.fromstring(partes["word/styles.xml"])
+            if any(raiz.find(f".//{t}") is not None for t in _DOCX_OCULTO):
+                return "", "docx com estilo de texto oculto: não lido"
+            for s in raiz.iter(f"{_W}style"):
+                n = s.find(f"{_W}name")
+                estilos[s.get(f"{_W}styleId")] = "" if n is None else n.get(f"{_W}val", "")
+        corpo = ET.fromstring(partes["word/document.xml"]).find(f"{_W}body")
+    except Exception as e:  # zip/XML inválidos levantam tipos variados; fica registado
+        return "", f"docx ilegível ({type(e).__name__})"
+    if corpo is None:
+        return "", "docx sem corpo"
+
+    def fora(no, permitidos):
+        return next((c.tag.rsplit("}", 1)[-1] for c in no if c.tag not in permitidos), "")
+
+    def texto(p):
+        if p.find(f".//{_W}txbxContent") is not None:
+            raise ValueError("caixa de texto")
+        if any(p.find(f".//{t}") is not None for t in _DOCX_OCULTO + _DOCX_REVISAO):
+            raise ValueError("texto oculto ou alterações por aceitar")
+        out = []
+        for r in p.iter(f"{_W}r"):
+            for e in r:
+                if e.tag == f"{_W}t":
+                    out.append(e.text or "")
+                elif e.tag == f"{_W}tab":
+                    out.append("\t")
+                elif e.tag in (f"{_W}br", f"{_W}cr"):
+                    out.append("\n")
+        return "".join(out)
+
+    paragrafos, tabelas = [], []
+    try:
+        if fora(corpo, _DOCX_CORPO):
+            raise ValueError(f"{fora(corpo, _DOCX_CORPO)} no corpo")
+        for e in corpo:
+            if e.tag == f"{_W}p":
+                ps = e.find(f"{_W}pPr/{_W}pStyle")
+                sid = "" if ps is None else ps.get(f"{_W}val", "")
+                paragrafos.append([estilos.get(sid, sid), texto(e)])
+            elif e.tag == f"{_W}tbl":
+                if fora(e, _DOCX_TABELA):
+                    raise ValueError(f"{fora(e, _DOCX_TABELA)} numa tabela")
+                linhas = []
+                for tr in e.findall(f"{_W}tr"):
+                    if fora(tr, _DOCX_LINHA):
+                        raise ValueError(f"{fora(tr, _DOCX_LINHA)} numa linha")
+                    linha = []
+                    for tc in tr.findall(f"{_W}tc"):
+                        if fora(tc, _DOCX_CELULA):
+                            raise ValueError(f"{fora(tc, _DOCX_CELULA)} numa célula")
+                        if tc.find(f"{_W}tcPr/{_W}gridSpan") is not None \
+                                or tc.find(f"{_W}tcPr/{_W}vMerge") is not None:
+                            raise ValueError("células fundidas")
+                        linha.append("\n".join(texto(p) for p in tc.findall(f"{_W}p")))
+                    linhas.append(linha)
+                tabelas.append(linhas)
+    except ValueError as e:
+        return "", f"docx sem leitura canónica: {e}"
+    return json.dumps({"paragraphs": paragrafos, "tables": tabelas}, ensure_ascii=False), ""
+
+
 def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
     """Lê um entregável textual dentro do workspace.
 
@@ -516,8 +637,8 @@ def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
         bruto = path.read_bytes()
     except OSError as e:
         return "", "", f"ilegível ({type(e).__name__})"
-    if path.suffix.lower() == ".xlsx":
-        texto, motivo = _xlsx_texto(bruto)
+    if path.suffix.lower() in (".xlsx", ".docx"):
+        texto, motivo = (_xlsx_texto if path.suffix.lower() == ".xlsx" else _docx_texto)(bruto)
         return (texto, hashlib.sha256(bruto).hexdigest()[:16], "") if not motivo else ("", "", motivo)
     try:
         texto = bruto.decode("utf-8")
@@ -560,7 +681,7 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     inventar uma refutação. A ausência do ficheiro já é refutada pelo check
     `entregavel:<alvo>`, que é o pré-requisito deste."""
     from .executive import (content_obligations, content_rule_result, conversion_source,
-                            line_count_source, sort_source)
+                            line_count_source, sort_source, table_source)
     checks: list[dict] = []
     limitacoes: list[str] = []
     raiz = working_directory.resolve()
@@ -580,7 +701,7 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
             continue
         fonte = None
         src = (conversion_source(ob["text"]) or sort_source(ob["text"])
-               or line_count_source(ob["text"]))
+               or line_count_source(ob["text"]) or table_source(ob["text"]))
         if src:
             # B3: a conversão/ordenação prova-se contra a fonte TAL COMO ESTAVA
             # antes do primeiro passo (mesma âncora de `data_checks`). Sem
@@ -700,12 +821,13 @@ def _anchored_count_source(ob: dict, raiz: Path, inicial: dict,
 def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     """B3: sha de cada fonte de conversão declarada, lida ANTES da execução
     ("" se não é legível). Âncora de independência de `content_checks`."""
-    from .executive import content_obligations, conversion_source, line_count_source, sort_source
+    from .executive import (content_obligations, conversion_source, line_count_source,
+                            sort_source, table_source)
     raiz = working_directory.resolve()
     out = {}
     for ob in content_obligations(getattr(task, "request", "") or ""):
         src = (conversion_source(ob["text"]) or sort_source(ob["text"])
-               or line_count_source(ob["text"]))
+               or line_count_source(ob["text"]) or table_source(ob["text"]))
         if src:
             out[src] = _content_source(working_directory / src, raiz)[1]
     return out

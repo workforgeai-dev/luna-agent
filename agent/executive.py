@@ -94,7 +94,7 @@ def state(task) -> dict:
 # critérios verificados sem provar nada. Um falso positivo aqui é pior do que
 # um falso negativo: inventa um entregável que o utilizador nunca pediu.
 _EXTENSOES_DE_ENTREGAVEL = (
-    "md|markdown|rst|adoc|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log|xlsx")
+    "md|markdown|rst|adoc|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log|xlsx|docx")
 # `\b` no fim casava "RELATORIO.md" DENTRO de "RELATORIO.md.bak": pedir uma
 # cópia de segurança gerava o critério de um entregável que ninguém pediu, e a
 # task falhava por não escrever o ficheiro errado. `(?!\.\w)` rejeita só quando
@@ -967,6 +967,41 @@ def _proibicoes(texto: str, entregaveis: list[str]) -> list[dict]:
     return out
 
 
+# B3 em documentos: «relatorio.docx com [o título T e] uma tabela com os dados
+# de vendas.csv», logo a seguir ao nome e até ao fim da frase. Forma estreita
+# de propósito: o que sobrar na frase (um gráfico, outra secção) deixa a forma
+# por casar, e o alvo .docx fica sem regra (UNPROVABLE), nunca meio provado.
+_DOCX_COM_TABELA = re.compile(
+    r"\s+com\s+(?:(?:o\s+)?t[íi]tulo\s+(?:«(?P<tq>[^«»\n]{1,80})»|\"(?P<td>[^\"\n]{1,80})\"|"
+    r"(?P<t>[^\W\d_][\w'’-]*(?:\s+[^\W\d_][\w'’-]*){0,7}?))\s+e\s+)?"
+    r"uma\s+tabela\s+(?:com\s+(?:os\s+dados|as\s+linhas|o\s+conte[úu]do)\s+)?d[eo]s?\s+"
+    r"(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))(?!\.\w)(?=\s*(?:$|[.!?;](?:\s|$)|\n))", re.I)
+
+
+def _tabelas_em_docx(texto: str) -> tuple[dict[str, str], str]:
+    """`({alvo.docx: texto do requisito}, pedido sem essas cláusulas)`. Duas
+    formas diferentes para o mesmo alvo deixam-no por decidir. O pedido sem as
+    cláusulas é o que `_clausula_de_conteudo` lê para esse alvo: a mesma
+    cláusula não pode virar também uma obrigação genérica sem regra."""
+    achadas: dict[str, set[str]] = {}
+    resto, fim = [], 0
+    for f in _FICHEIRO_NOMEADO.finditer(texto):
+        if not f.group(1).lower().endswith(".docx"):
+            continue
+        m = _DOCX_COM_TABELA.match(texto, f.end())
+        if not m:
+            continue
+        titulo = m.group("tq") or m.group("td") or m.group("t")
+        req = f"tabela de {m.group('src')} em {f.group(1)}"
+        achadas.setdefault(f.group(1), set()).add(
+            f"título «{titulo.strip()}» e {req}" if titulo else req)
+        resto.append(texto[fim:m.start()])
+        fim = m.end()
+    resto.append(texto[fim:])
+    return ({nome: (reqs.pop() if len(reqs) == 1 else f"tabelas por decidir em {nome}")
+             for nome, reqs in achadas.items()}, "".join(resto))
+
+
 def declared_requirements(texto: str) -> list[dict]:
     """M35.2: o que o PEDIDO exige que seja VERDADE no fim, deterministicamente.
 
@@ -1001,6 +1036,7 @@ def declared_requirements(texto: str) -> list[dict]:
     conta_de: dict[str, str] = {}
     for c in line_counts(texto):
         conta_de.setdefault(c["target"], c["source"])
+    tabela_de, sem_tabelas = _tabelas_em_docx(texto)
     for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
         # B3: a conversão é SEMPRE uma obrigação de conteúdo. Sem regra que a
@@ -1020,7 +1056,9 @@ def declared_requirements(texto: str) -> list[dict]:
         elif nome in conta_de:
             out.append({"kind": "content", "target": nome,
                         "text": f"contagem de linhas de {conta_de[nome]} em {nome}"})
-        clausula = _clausula_de_conteudo(texto, nome)
+        elif nome in tabela_de:
+            out.append({"kind": "content", "target": nome, "text": tabela_de[nome]})
+        clausula = _clausula_de_conteudo(sem_tabelas if nome in tabela_de else texto, nome)
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
     out.extend(_proibicoes(texto, entregaveis))
@@ -1389,6 +1427,17 @@ def line_count_source(texto: str) -> str:
     return m.group(1) if m else ""
 
 
+# B3 em documentos («título «Vendas» e tabela de vendas.csv em relatorio.docx»,
+# ver `_tabelas_em_docx`). Mesmo contrato: a fonte vai no `text`, ancorada.
+_TEXTO_DE_TABELA = re.compile(r"(?:título «([^«»\n]{1,80})» e )?tabela de (\S+) em (\S+)")
+
+
+def table_source(texto: str) -> str:
+    """A fonte de uma obrigação de tabela num documento (o `text`), ou ""."""
+    m = _TEXTO_DE_TABELA.fullmatch(texto or "")
+    return m.group(2) if m else ""
+
+
 def _json_de(texto: str):
     """(dados, erro): o mesmo parse estrito de `_formato`."""
     import json
@@ -1649,6 +1698,70 @@ def _contagem_de_linhas(nome_fonte: str, fonte: str, alvo: str) -> tuple[bool | 
     return True, f"alvo afirma {obtido} linha(s), igual à fonte {nome_fonte}"
 
 
+def _documento_docx(texto: str) -> dict | None:
+    """O JSON canónico de `validation._docx_texto`, ou None se não o é."""
+    import json
+    try:
+        doc = json.loads(texto)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict) or not isinstance(doc.get("paragraphs"), list) \
+            or not isinstance(doc.get("tables"), list):
+        return None
+    return doc
+
+
+def _tabela_no_docx(ext: str, fonte: str, texto: str) -> tuple[bool | None, str]:
+    """Alguma tabela do documento é a fonte: o mesmo cabeçalho e os mesmos
+    registos, pela ordem (a régua da folha de cálculo). Uma igual prova, uma
+    por decidir deixa por decidir, todas diferentes refutam."""
+    if ext not in _SEPARADOR:
+        raise ValueError(f"tabela sem régua: {ext!r}")
+    doc = _documento_docx(texto)
+    if doc is None:
+        return None, "documento sem leitura canónica: sem veredicto"
+    a = _tabela(fonte, _SEPARADOR[ext])
+    if a is None:
+        return None, f"fonte não é {ext.upper()} rectangular com cabeçalho"
+    if not doc["tables"]:
+        return False, "documento sem tabelas"
+    resultados = []
+    for t in doc["tables"]:
+        linhas = [[c.strip() for c in r] for r in t if any(c.strip() for c in r)]
+        if not linhas or any(len(r) != len(linhas[0]) for r in linhas):
+            resultados.append((False, "tabela vazia ou com linhas de larguras diferentes"))
+        else:
+            resultados.append(_tabela_vs_folha(a, (linhas[0], linhas[1:])))
+    for veredicto in (True, None):
+        for ok, detalhe in resultados:
+            if ok is veredicto:
+                return ok, f"{len(resultados)} tabela(s); {detalhe}"
+    return False, f"{len(resultados)} tabela(s); {resultados[0][1]}"
+
+
+_ESTILO_DE_TITULO = re.compile(r"title|heading [1-9]", re.I)
+
+
+def _titulo_no_docx(arg: str, texto: str) -> tuple[bool | None, str]:
+    """Um parágrafo num estilo de título (Title, heading N) cujo texto É o
+    título pedido. O texto certo noutro estilo, ou um título que só o contém
+    («Relatório de Vendas»), não decide: a régua não sabe se é «o título»."""
+    alvo = [p for p in arg.split("_") if p]
+    if not alvo:
+        raise ValueError(f"regra de conteúdo desconhecida: docx_title:{arg!r}")
+    doc = _documento_docx(texto)
+    if doc is None:
+        return None, "documento sem leitura canónica: sem veredicto"
+    for estilo, t in doc["paragraphs"]:
+        if _ESTILO_DE_TITULO.fullmatch(estilo.strip()) \
+                and [p for p in _slug(t).split("_") if p] == alvo:
+            return True, f"título «{t.strip()[:40]}» em {estilo}"
+    for estilo, t in doc["paragraphs"]:
+        if _contem([p for p in _slug(t).split("_") if p], alvo):
+            return None, f"«{t.strip()[:40]}» ({estilo or 'sem estilo'}) contém o título: sem veredicto"
+    return False, f"nenhum parágrafo com «{' '.join(alvo)}»"
+
+
 def refutes_only(regra: str) -> bool:
     """`forbidden_text` só refuta: ok diz o que o ficheiro NÃO tem, nunca o que
     tem. Não prova artefacto derivado nem compensa falha de execução."""
@@ -1682,6 +1795,25 @@ def content_rule(req: dict) -> str:
     alvo = str(req.get("target", ""))
     texto = str(req.get("text", ""))
     if not alvo:
+        return ""
+    tabela = _TEXTO_DE_TABELA.fullmatch(texto)
+    if tabela:
+        titulo, src, alv = tabela.groups()
+        de = Path(src).suffix.lower().lstrip(".")
+        if alv != alvo or not alvo.lower().endswith(".docx") or de not in _SEPARADOR \
+                or not _CAMINHO_DE_FONTE.fullmatch(src) or ".." in Path(src).parts:
+            return ""
+        regras = [f"docx_table:{de}"]
+        if titulo is not None:
+            # a mesma recusa do `forbidden_text`: o slug perdia a pontuação
+            if re.search(r"[^\w\s'’-]", titulo) or not _slug(titulo):
+                return ""
+            regras.append(f"docx_title:{_slug(titulo)}")
+        regra = "+".join(sorted(regras))
+        return regra if len(regra) <= _MAX_REGRA else ""
+    if alvo.lower().endswith(".docx"):
+        # o .docx lê-se como JSON canónico (`validation._content_source`): as
+        # réguas de texto contariam a serialização, não o documento
         return ""
     conversao = _TEXTO_DE_CONVERSAO.fullmatch(texto)
     if conversao:
@@ -1794,6 +1926,12 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         if fonte is None:
             return None, "fonte da contagem não lida: sem veredicto"
         return _contagem_de_linhas(arg, fonte, texto)
+    if nome == "docx_table":
+        if fonte is None:
+            return None, "fonte da tabela não lida: sem veredicto"
+        return _tabela_no_docx(arg, fonte, texto)
+    if nome == "docx_title":
+        return _titulo_no_docx(arg, texto)
     if nome == "min_lines":
         n = _cardinal(arg)
         # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para

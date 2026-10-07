@@ -345,10 +345,11 @@ def _compara_com_fonte(task, criterio: str, positivos: list) -> bool:
     o alvo — o mesmo caminho independente de `check:dados:*`. Só vale para o
     critério da conversão que o PEDIDO declara, e só com o check exacto.
     M36.2f: a contagem de linhas (`line_count:`) tem a mesma âncora e entra
-    pela mesma porta."""
+    pela mesma porta. A tabela de uma fonte num .docx (`docx_table:`, a que
+    o título se junta, comparado com o próprio pedido) também."""
     from .executive import content_obligations
     m = _CONTEUDO_DECLARADO.fullmatch(criterio or "")
-    if not m or not m.group(2).startswith(("convert:", "line_count:")):
+    if not m or not m.group(2).startswith(("convert:", "line_count:", "docx_table:")):
         return False
     origem = f"check:conteudo:{m.group(1)}#{m.group(2)}"
     pedidas = {f"check:conteudo:{o['target']}#{o['rule']}"
