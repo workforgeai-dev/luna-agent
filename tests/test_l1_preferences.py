@@ -166,6 +166,7 @@ def _runtime(monkeypatch, tmp_path, store, actions, confirm):
     cfg = AgentConfig(state_root=tmp_path / "state")
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
+    cfg.skills_enabled = False   # hermético: skills vivem no Qdrant partilhado, não em state_root
     rt = AgentRuntime(cfg.ensure(), confirm)
     rt.memory_store = store
     return rt, calls

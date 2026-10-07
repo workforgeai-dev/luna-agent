@@ -41,6 +41,12 @@ PLAN_SYSTEM = (
     "- 3 a 9 passos, um por linha, numerados (1. 2. 3. ...).\n"
     "- Cada passo é uma ação concreta e verificável, não vaga.\n"
     "- Começa por inspecionar (read-only) antes de alterar seja o que for.\n"
+    "- Há ferramentas DEDICADAS para ficheiros e web (escrever documento Word, "
+    "escrever folha de cálculo, consultar dados tabulares, ler documentos, "
+    "pesquisar/obter da web): assume que existem. NUNCA planeies instalar "
+    "bibliotecas nem correr scripts (pip/python/awk/openpyxl/python-docx) para "
+    "gerar .docx/.xlsx, consultar CSV/Parquet/JSON ou ler documentos — isso é "
+    "trabalho interno da ferramenta dedicada, não um passo do plano.\n"
     "- NÃO executes nada agora. Responde SÓ com o plano numerado, sem preâmbulo."
 )
 
