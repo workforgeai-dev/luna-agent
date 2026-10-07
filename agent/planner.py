@@ -197,22 +197,56 @@ def propose_decomposition(llm: LLM, request: str, plan: list[str], context: dict
     return _extract_json_array(raw) or []
 
 
+_FECHO = {"{": "}", "[": "]"}
+_INICIO_DE_OBJECTO = re.compile(r'\{\s*["}]')
+
+
 def _extract_json(text: str) -> dict | None:
-    # tenta o primeiro bloco {...} balanceado
+    """Primeiro objecto `{...}` de topo. Fechos trocados («}}]}» por «}]}}»,
+    medido no bench opevo doc_docx em 2/3 chamadas com blocos aninhados) são
+    reescritos para o fecho que a pilha espera, sem tocar no conteúdo das
+    strings. Um candidato inválido NUNCA dá lugar a um objecto aninhado nele:
+    antes, o bloco `{"type": "table", ...}` dos args saía como a própria acção
+    (EMPTY_ACTION em vez de PARSE_ERROR). Texto não fechado (truncado) não é
+    completado: seria executar conteúdo cortado."""
     start = text.find("{")
     while start != -1:
-        depth = 0
+        pilha: list[str] = []
+        out: list[str] = []
+        em_string = escape = False
+        fim = None
         for i in range(start, len(text)):
-            if text[i] == "{":
-                depth += 1
-            elif text[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    try:
-                        return json.loads(text[start:i + 1])
-                    except json.JSONDecodeError:
-                        break
-        start = text.find("{", start + 1)
+            ch = text[i]
+            if escape:
+                escape = False
+            elif em_string:
+                escape = ch == "\\"
+                em_string = ch != '"'
+            elif ch == '"':
+                em_string = True
+            elif ch in _FECHO:
+                pilha.append(_FECHO[ch])
+            elif ch in "}]":
+                ch = pilha.pop()
+                if not pilha:
+                    out.append(ch)
+                    fim = i
+                    break
+            out.append(ch)
+        if fim is None:
+            # `{"…` ou `{}` por fechar é a acção truncada; `{` de prosa
+            # («usa { à letra») não é candidato e não esconde a acção seguinte
+            if _INICIO_DE_OBJECTO.match(text, start):
+                return None
+            start = text.find("{", start + 1)
+            continue
+        try:
+            obj = json.loads("".join(out))
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
+        start = text.find("{", fim + 1)
     return None
 
 
