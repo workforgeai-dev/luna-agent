@@ -4676,7 +4676,11 @@ critério do `forbidden_text`.
 - Quirk de `declared_deliverables`: a fonte pode ser apanhada como entregável.
 - `tests/test_freeze_a4_rag_ghosts.py::test_v1_depois_v2_so_v2_persiste`: falhou 1× na suite
   python3 (Qdrant real, coleção de nome fixo). Isolado passou 5/5 e a suite seguinte ficou verde.
-  Falta a mensagem da falha: repetir em ciclo com memória livre.
+  Repetido depois com memória livre: 0/30 falhas isolado. Todas as escritas ao Qdrant usam
+  `wait=true` e nenhum outro teste usa a coleção `closeout0927_freeze_docs`. A única falha calhou
+  na suite que correu no pico de memória (swap 14,7 GB). Classificação: ENVIRONMENT_FAILURE
+  provável, NÃO provada (a mensagem perdeu-se). Código não alterado por falta de evidência. A
+  reabrir se voltar a falhar com memória livre.
 
 **Bench `all` sobre 08a58f6: NÃO corrido até ao fim.** O Claude Code terminou-o por pressão de
 memória: 55/60 GB usados, 14,7 GB de swap. Estavam carregados ao mesmo tempo
