@@ -94,7 +94,7 @@ def state(task) -> dict:
 # critérios verificados sem provar nada. Um falso positivo aqui é pior do que
 # um falso negativo: inventa um entregável que o utilizador nunca pediu.
 _EXTENSOES_DE_ENTREGAVEL = (
-    "md|markdown|rst|adoc|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log")
+    "md|markdown|rst|adoc|txt|csv|tsv|json|ya?ml|toml|ini|xml|html?|py|sh|sql|pdf|log|xlsx")
 # `\b` no fim casava "RELATORIO.md" DENTRO de "RELATORIO.md.bak": pedir uma
 # cópia de segurança gerava o critério de um entregável que ninguém pediu, e a
 # task falhava por não escrever o ficheiro errado. `(?!\.\w)` rejeita só quando
@@ -1344,7 +1344,8 @@ def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
 _TEXTO_DE_CONVERSAO = re.compile(r"conversão de (\S+) em (\S+)")
 _CAMINHO_DE_FONTE = re.compile(r"[A-Za-z0-9_][\w.\-/]*")
 _CONVERSOES = frozenset({("csv", "json"), ("tsv", "json"), ("json", "csv"), ("json", "tsv"),
-                         ("csv", "tsv"), ("tsv", "csv"), ("txt", "json")})
+                         ("csv", "tsv"), ("tsv", "csv"), ("txt", "json"),
+                         ("csv", "xlsx"), ("tsv", "xlsx")})
 _SEPARADOR = {"csv": ",", "tsv": "\t"}
 # acima disto a comparação sem ordem (emparelhamento) não corre: sem veredicto
 _MAX_LINHAS_SEM_ORDEM = 500
@@ -1474,6 +1475,55 @@ def _tabela_vs_objectos(tabela, dados) -> tuple[bool | None, str]:
     return True, f"{len(linhas)} registo(s) iguais à fonte, noutra ordem"
 
 
+_ZERO_A_ESQUERDA = re.compile(r"\s*[+-]?0\d")
+
+
+def _celula_de_folha(celula: str, valor: str) -> bool | None:
+    """A célula da fonte e o valor lido da folha: iguais como texto, ou como
+    número (a folha guarda «150.50» como 150.5). Só um dos lados numérico não
+    decide: «1,5» -> 1.5 pode ser a conversão certa, e refutá-la era inventar.
+    Zeros à esquerda («007» -> 7) também não: é a perda típica de um código
+    postal ou SKU lido como número, e provar igualdade aí era aceitá-la."""
+    if celula == valor:
+        return True
+    if _ZERO_A_ESQUERDA.match(celula) or _ZERO_A_ESQUERDA.match(valor):
+        return None
+    try:
+        a = Decimal(celula)
+    except ArithmeticError:
+        a = None
+    try:
+        b = Decimal(valor)
+    except ArithmeticError:
+        b = None
+    a = a if a is not None and a.is_finite() else None
+    b = b if b is not None and b.is_finite() else None
+    if a is not None and b is not None:
+        return a == b
+    return None if (a is None) != (b is None) else False
+
+
+def _tabela_vs_folha(fonte, folha) -> tuple[bool | None, str]:
+    """Conversão para folha de cálculo: o mesmo cabeçalho e os mesmos registos,
+    pela ordem. Uma célula diferente refuta, uma por decidir deixa por decidir."""
+    (cab, linhas), (fcab, flinhas) = fonte, folha
+    if fcab != cab:
+        return False, f"cabeçalho {fcab[:6]} != {cab[:6]}"
+    if len(flinhas) != len(linhas):
+        return False, f"{len(flinhas)} registo(s) na folha, {len(linhas)} na fonte"
+    indecisa = None
+    for i, (r, f) in enumerate(zip(linhas, flinhas)):
+        for col, c, v in zip(cab, r, f):
+            igual = _celula_de_folha(c, v)
+            if igual is False:
+                return False, f"registo {i + 1}, coluna {col}: {v!r} != {c!r}"
+            if igual is None and indecisa is None:
+                indecisa = f"registo {i + 1}, coluna {col}: {v!r} vs {c!r} sem régua"
+    if indecisa:
+        return None, indecisa
+    return True, f"{len(linhas)} registo(s) e {len(cab)} coluna(s) iguais à fonte, pela ordem"
+
+
 def _conversao(par: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
     """Compara o alvo com a fonte. Alvo malformado ou com dados diferentes
     refuta; fonte ilegível ou forma que a régua não sabe ler fica por decidir."""
@@ -1496,6 +1546,16 @@ def _conversao(par: str, fonte: str, alvo: str) -> tuple[bool | None, str]:
         if tabela is None:
             return False, f"{para.upper()} malformado ou sem cabeçalho"
         return _tabela_vs_objectos(tabela, dados)
+    if para == "xlsx":
+        # o alvo chega como o TSV canónico da única folha com dados
+        # (`validation._content_source`); fórmulas, datas e afins já ficaram
+        # sem leitura lá, logo aqui só há texto e números
+        a, b = _tabela(fonte, _SEPARADOR[de]), _tabela(alvo, "\t")
+        if a is None:
+            return None, f"fonte não é {de.upper()} rectangular com cabeçalho"
+        if b is None:
+            return False, "XLSX sem tabela rectangular com cabeçalho único"
+        return _tabela_vs_folha(a, b)
     if de in _SEPARADOR and para in _SEPARADOR:
         a, b = _tabela(fonte, _SEPARADOR[de]), _tabela(alvo, _SEPARADOR[para])
         if a is None:

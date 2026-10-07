@@ -450,6 +450,55 @@ def validate(task, working_directory: Path) -> Validation:
 _MAX_CONTENT_BYTES = 4 * 1024 * 1024
 
 
+_MAX_LINHAS_XLSX = 100_000
+
+
+def _xlsx_texto(bruto: bytes) -> tuple[str, str]:
+    """`(tsv, motivo)`: os VALORES da única folha com dados, como TSV, sem
+    linhas e colunas vazias no fim. Só texto e números têm leitura sem
+    ambiguidade; fórmulas (sem valor calculado guardado), datas, booleanos,
+    várias folhas ou openpyxl ausente dão motivo, que é limitação e nunca
+    refutação (mesmo contrato do texto não UTF-8)."""
+    import csv
+    import io
+    try:
+        import openpyxl
+    except ImportError:
+        return "", "openpyxl indisponível: xlsx não lido"
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(bruto), read_only=True, data_only=False)
+    except Exception as e:  # zip/XML inválidos levantam tipos variados; fica registado
+        return "", f"xlsx ilegível ({type(e).__name__})"
+    try:
+        folhas = []
+        for ws in wb.worksheets:
+            linhas = []
+            for i, r in enumerate(ws.iter_rows(values_only=True)):
+                if i >= _MAX_LINHAS_XLSX:
+                    return "", f"folha acima de {_MAX_LINHAS_XLSX} linhas"
+                for v in r:
+                    if isinstance(v, bool) or not isinstance(v, (str, int, float, type(None))):
+                        return "", f"célula {type(v).__name__} sem leitura canónica"
+                    if isinstance(v, str) and v.startswith("="):
+                        return "", "fórmula sem valor calculado"
+                linhas.append(["" if v is None else str(int(v)) if isinstance(v, float)
+                               and v.is_integer() else str(v) for v in r])
+            while linhas and not any(c.strip() for c in linhas[-1]):
+                linhas.pop()
+            if linhas:
+                folhas.append(linhas)
+    finally:
+        wb.close()
+    if len(folhas) != 1:
+        return "", f"{len(folhas)} folhas com dados: sem leitura única"
+    linhas = folhas[0]
+    largura = max((max((j + 1 for j, c in enumerate(r) if c.strip()), default=0)
+                   for r in linhas), default=0)
+    out = io.StringIO()
+    csv.writer(out, delimiter="\t", lineterminator="\n").writerows((r + [""] * largura)[:largura] for r in linhas)
+    return out.getvalue(), ""
+
+
 def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
     """Lê um entregável textual dentro do workspace.
 
@@ -467,6 +516,9 @@ def _content_source(path: Path, raiz: Path) -> tuple[str, str, str]:
         bruto = path.read_bytes()
     except OSError as e:
         return "", "", f"ilegível ({type(e).__name__})"
+    if path.suffix.lower() == ".xlsx":
+        texto, motivo = _xlsx_texto(bruto)
+        return (texto, hashlib.sha256(bruto).hexdigest()[:16], "") if not motivo else ("", "", motivo)
     try:
         texto = bruto.decode("utf-8")
     except UnicodeDecodeError:
