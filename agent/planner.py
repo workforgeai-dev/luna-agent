@@ -133,6 +133,11 @@ def make_plan(llm: LLM, request: str, context: dict) -> list[str]:
     task_type = context.get("_task_type", "planning") if isinstance(context, dict) else "planning"
     user = (f"Pedido: {request}\n\n"
             f"Árvore do projeto:\n{context.get('project_tree','')[:4000]}")
+    nomes = context.get("tool_names")
+    if nomes:
+        user += ("\n\nFerramentas que EXISTEM neste agente (só estas): " + ", ".join(nomes)
+                 + ". O conhecimento recuperado pode descrever ferramentas de OUTROS "
+                 "sistemas: nunca as planeies.")
     kb = context.get("knowledge_block", "")
     if kb:
         user += ("\n\nConhecimento recuperado (referência de apoio; pode estar "

@@ -1189,6 +1189,10 @@ class AgentRuntime:
         ctx["knowledge_block"] = compiled.text() if len(compiled.blocks) > 1 else ""
         # task_type via contexto (compatível com stubs de teste de make_plan)
         ctx["_task_type"] = _llm_task_for(self._exec_route.intent)
+        # nomes das tools reais: o kb global traz catálogos de OUTROS agentes
+        # (`tools/fs_ls --path`) e o plano adoptava-os (bench e28878d-r3: 22/24
+        # leituras começavam por uma tool inexistente)
+        ctx["tool_names"] = sorted(self.registry)
         # L4.3: estado operacional observado, só num replaneamento proativo
         if replan_block:
             ctx["replan_block"] = replan_block
