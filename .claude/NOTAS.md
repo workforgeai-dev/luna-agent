@@ -4689,3 +4689,43 @@ gravado 1 caso (en_count COMPLETED). O governor já conta modelos externos (lê 
 inteiro e a PSI). Quem matou o bench foi o reaper do Claude Code e não um OOM do LUNA: o qwen já
 estava residente e não houve carga nova a admitir. A relançar só com memória livre e com autorização (a
 paragem foi decidida pelo sistema).
+
+
+### 2026-10-08: bench de regressão `all` sobre 08a58f6, CONCLUÍDO (corrida autorizada)
+
+Relançado com autorização explícita, sem mexer em código (HEAD 996d909, código igual a 08a58f6).
+rc=0, 665,4 s de parede (soma por caso 662 s; a referência c425925 tinha ~876 s). Pico de RSS
+do maior processo filho: 1004 MiB. O sampler correu de 5 em 5 s, com 133 amostras: mínimo de
+MemAvailable 13 879 MiB, máximo de swap 14 024 MiB (já havia ~13,8 GB de swap à partida), PSI
+memory some avg10 máximo de 4,26. Modelos residentes no máximo: 21 713 MiB.
+`cy4k:latest` (20 287 MiB) é o modelo da rota SECURITY do LUNA. Carregou-o o caso
+`sec_sqli` e esteve ~20 s residente SEM o 35b-a3b ao lado (havia 22,8 GB livres): o governor
+nunca deixou os dois modelos de 20 GB carregados ao mesmo tempo. O custo foi recarregar o 35b-a3b
+no caso seguinte (chat_math, 47,8 s). Não houve OOM nem falha de infraestrutura.
+
+| métrica | c425925 | 08a58f6 |
+|---|---|---|
+| real_ok | 28/31 | 29/31 |
+| verified_success (verificado + não verificado) | n/d | 20 (10 + 10) |
+| false_completion | 0* | 0 |
+| false_failure | 10 | 9 (todos VERIFICATION_GAP) |
+| route_ok | 31/31 | 31/31 |
+
+*Pelo critério real_ok/luna_ok, `mem_store` em c425925 tinha false_completion=True. Em 08a58f6
+ficou ok.
+
+Diferenças por caso face a c425925:
+- Melhorou: `doc_docx` fail -> ok (régua docx); `doc_xlsx` ff -> ok (régua xlsx);
+  `mem_store` FC -> ok; `sec_sqli` fail -> ff.
+- Piorou: `en_ports` ok -> fail. O modelo escolheu `sudo ss -tlnp` no passo 2 e a policy pediu
+  confirmação (PRIVILEGED). É paragem segura e não false completion. Variância do modelo: o código
+  de policy e de run não mudou entre os dois commits.
+- Piorou: `ops_log` ff -> fail. O modelo chamou `doc_write` duas vezes SEM `path`. A mensagem
+  devolvida, "doc_write só escreve .docx", engana: o modelo concluiu que a extensão estava errada,
+  o replan saiu igual (NO_MATERIAL_REPLAN) e o modelo caiu num `run` PRIVILEGED. Gap de feedback
+  da tool. Corrigido no commit seguinte.
+
+Evidência: `experiments/opevo-2026-10-06/evidence/bench-head-08a58f6-full.jsonl`. A corrida
+morta antes fica em `bench-head-08a58f6-full.killed-oom.jsonl` e não conta para métrica nenhuma.
+Sem regressão atribuível a código: as duas pioras são escolhas do modelo e as melhorias batem
+com as réguas xlsx/docx.
