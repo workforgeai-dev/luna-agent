@@ -344,6 +344,18 @@ class Scope(_L5):
         self.assertEqual(self.ev(out, "authorization.scope_active")[0]["scope_id"],
                          json.loads(antes)["scope_id"])
 
+    def test_41b_fora_da_missao_para(self):
+        # §34 2026-10-08: a subtarefa corria write_file fora da allow-list da Mission
+        from agent import missions
+        m = missions.build_from_cli("objective=ler;tools=list_dir,read_file;ttl=1h", config=self.cfg)
+        missions.save(m, self.cfg)
+        missions.set_active(m.mission_id, self.cfg)
+        out = self._run(self._task(), _Sub({"sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]}))
+        self.assertEqual(out.status, TaskState.WAITING_CONFIRMATION)
+        self.assertEqual(out.context["mission_block"]["code"], "TOOL_NOT_ALLOWED")
+        self.assertIn("OUT_OF_MISSION", self.st(out).values())
+        self.assertFalse((self.ws / "alfa.txt").exists() or (self.ws / "beta.txt").exists())
+
     def test_42_texto_do_modelo_nao_cria_scope(self):
         t = self._task(scope=SCOPE.format(ws=self.ws))
         antes = self.scope_json(t)

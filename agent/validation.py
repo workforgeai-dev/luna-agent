@@ -178,8 +178,9 @@ def _recupera(falha, sucesso) -> bool:
         # classificar por verbo é frágil entre línguas). Invariante testada: o
         # gate de halluc+sucesso é igual ao gate de sucesso sozinho.
         if _tool_desconhecida(falha):
-            a, b = falha.args or {}, sucesso.args or {}
-            return bool(a) and a == b
+            # chaves ao estilo CLI (`--path`) são o mesmo argumento (bench c2a7098-r3)
+            a = {str(k).lstrip("-"): v for k, v in (falha.args or {}).items()}
+            return bool(a) and a == (sucesso.args or {})
         return False
     a, b = falha.args or {}, sucesso.args or {}
     if falha.tool == "run":

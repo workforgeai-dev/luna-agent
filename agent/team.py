@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import authorization
+from . import authorization, missions
 from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
@@ -444,6 +444,22 @@ class TeamCoordinator:
                     self.rt.store.save(task)
                     return history, False, False
                 decision = sg.decision
+                # MESMO mission gate do caminho single-agent (runtime.py:1714): sem
+                # isto, uma task com Mission activa que fosse para team_mode corria
+                # tools fora da allow-list (§34, 2026-10-08)
+                mg = missions.mission_gate(self.rt._mission, decision, spec, args)
+                if mg.status == missions.OUT_OF_MISSION:
+                    task.status = TaskState.WAITING_CONFIRMATION
+                    task.current_step = n - 1
+                    task.context["mission_block"] = {
+                        "code": mg.detail.get("code", "OUT_OF_MISSION"), "n": n,
+                        "tool": tool_name, "reason": mg.reason, "team_role": role}
+                    log.emit("mission.out_of_mission",
+                             **{**mg.detail, "n": n, "tool": tool_name, "reason": mg.reason,
+                                "team_role": role})
+                    self.rt.store.save(task)
+                    return history, False, False
+                decision = mg.decision
                 step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
                 log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
                          decision=decision.decision.value, team_role=role)
@@ -1108,6 +1124,20 @@ class TeamCoordinator:
                         rt.store.save(task)
                         return
                     decision = sg.decision
+                    mg = missions.mission_gate(rt._mission, decision, spec, args)
+                    if mg.status == missions.OUT_OF_MISSION:
+                        task.status = TaskState.WAITING_CONFIRMATION
+                        task.current_step = n - 1
+                        task.context["mission_block"] = {
+                            "code": mg.detail.get("code", "OUT_OF_MISSION"), "n": n,
+                            "tool": tool_name, "reason": mg.reason, "delegation": sid}
+                        log.emit("mission.out_of_mission",
+                                 **{**mg.detail, "n": n, "tool": tool_name,
+                                    "reason": mg.reason, "subtask": sid})
+                        self._sub_stop(sub, "OUT_OF_MISSION", "out_of_mission")
+                        rt.store.save(task)
+                        return
+                    decision = mg.decision
                     step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
                     log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
                              decision=decision.decision.value, subtask=sid)

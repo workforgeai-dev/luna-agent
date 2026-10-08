@@ -633,6 +633,26 @@ class TestTeamRounds(unittest.TestCase):
         self.assertIn("DESTRUCTIVE", delete_step.risk.value if hasattr(delete_step.risk, "value")
                       else str(delete_step.risk))
 
+    def test_mission_gate_applies_to_team_roles(self):
+        # §34 2026-10-08: o papel corria write_file fora da allow-list da Mission
+        from agent import missions
+        wd = self.td.name
+        actions = {"SPECIALIST": [{"tool": "write_file", "args": {"path": "novo.txt", "content": "x"},
+                                   "thought": "escreve"}]}
+        rt, cfg, _ = make_team_runtime(wd, worker_actions=actions)
+        rt._mission = missions.build_from_cli("objective=ler;tools=list_dir,read_file;ttl=1h",
+                                              config=cfg)
+        task = make_task(wd, request="escreve novo.txt")
+        log = EventLog(cfg.logs_dir, task.id)
+        coord = TeamCoordinator(rt, log)
+        team = [{"role": "PLANNER", "capability": "CODING"},
+                {"role": "SPECIALIST", "capability": "CODING"}]
+        coord._round_planner(task, log, team)
+        coord._round_workers(task, log, team)
+        self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
+        self.assertEqual(task.context["mission_block"]["code"], "TOOL_NOT_ALLOWED")
+        self.assertFalse(Path(wd, "novo.txt").exists(), "CRÍTICO: tool fora da missão correu")
+
     def test_confirmation_deferred_leaves_task_waiting_not_failed(self):
         wd = self.td.name
         Path(wd, "alvo.txt").write_text("conteudo")

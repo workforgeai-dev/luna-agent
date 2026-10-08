@@ -112,6 +112,20 @@ class TestToolDesconhecidaRecovery(unittest.TestCase):
         v = self._valida("lista os ficheiros do diretório atual", steps)
         self.assertFalse(_passos_sem_falha(v)["ok"])
 
+    def test_chaves_ao_estilo_cli_recuperam(self):
+        # bench c2a7098-r3: o modelo chamou `fs_ls {"--path": "."}` e a seguir
+        # `list_dir {"path": "."}`; o valor continua a ter de coincidir
+        for alvo, recupera in ((".", True), ("outro", False)):
+            steps = [
+                Step(n=1, description="lista", tool="fs_ls", args={"--path": "."},
+                     status=StepStatus.FAILED, ok=False, attempted=False,
+                     error="tool desconhecida: fs_ls"),
+                Step(n=2, description="lista", tool="list_dir", args={"path": alvo},
+                     status=StepStatus.DONE, ok=True),
+            ]
+            v = self._valida("lista os ficheiros do diretório atual", steps)
+            self.assertEqual(_passos_sem_falha(v)["ok"], recupera, alvo)
+
     def test_args_vazios_nao_recupera(self):
         steps = [
             Step(n=1, description="x", tool="fs_x", args={},

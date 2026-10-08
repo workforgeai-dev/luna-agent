@@ -22,11 +22,12 @@ from typing import Optional
 from . import hierarchy as hier
 
 STATUS = ("PENDING", "RUNNING", "COMPLETED", "FAILED", "INCOMPLETE", "OUT_OF_SCOPE",
-          "WAITING_CONFIRMATION", "UNKNOWN", "CANCELLED", "BLOCKED", "OBSOLETE")
+          "OUT_OF_MISSION", "WAITING_CONFIRMATION", "UNKNOWN", "CANCELLED", "BLOCKED",
+          "OBSOLETE")
 # terminais para a ronda: não voltam a correr nesta task. WAITING_CONFIRMATION
 # não é terminal (volta a PENDING no resume, depois de a confirmação ser dada).
-TERMINAL = frozenset({"COMPLETED", "FAILED", "INCOMPLETE", "OUT_OF_SCOPE", "UNKNOWN",
-                      "CANCELLED", "BLOCKED", "OBSOLETE"})
+TERMINAL = frozenset({"COMPLETED", "FAILED", "INCOMPLETE", "OUT_OF_SCOPE", "OUT_OF_MISSION",
+                      "UNKNOWN", "CANCELLED", "BLOCKED", "OBSOLETE"})
 RELATIONS = ("PARALLEL", "DEPENDENCY", "SPECIALIST")
 EVENTS = ("delegation.created", "delegation.started", "delegation.completed",
           "delegation.failed", "delegation.cancelled", "delegation.unknown",
