@@ -74,7 +74,8 @@ def _cmd_show(cfg, args) -> int:
     d = w.to_dict()
     print(BOLD(f"WATCH {w.watch_id}") + DIM(f"  ({W.ACTION_TEMPLATES[w.action]['describe']})"))
     for k in ("type", "target", "condition", "action", "authority", "scope", "project",
-              "root", "state", "enabled", "interval_s", "cooldown_s", "max_triggers"):
+              "root", "state", "enabled", "interval_s", "cooldown_s", "max_triggers",
+              "budget"):
         print(f"  {k:<16} {d[k]}")
     print(DIM("  --- observação ---"))
     for k in ("last_checked", "last_triggered", "last_signature", "pending_reads",
@@ -102,7 +103,8 @@ def _cmd_add(cfg, args) -> int:
         project=project, root=str(root), scope=args.scope, target=args.target or "",
         condition=args.condition or "", authority=args.authority,
         interval_s=float(args.interval), cooldown_s=float(args.cooldown),
-        max_triggers=int(args.max_triggers), note=args.note or "")
+        max_triggers=int(args.max_triggers), budget=args.budget or "",
+        note=args.note or "")
     try:
         W.validate_watch(w)
     except W.WatchError as e:
@@ -291,6 +293,9 @@ def main(argv: list[str]) -> int:
     p.add_argument("--cooldown", default="3600", help="segundos mínimos entre disparos")
     p.add_argument("--max-triggers", dest="max_triggers", default="0",
                    help="tecto total de disparos deste watch (0 = sem tecto próprio)")
+    p.add_argument("--budget", default="", metavar="SPEC",
+                   help="budget de cada task disparada, mesma sintaxe de `ai --budget` "
+                        "(esgotado -> INCOMPLETE; nunca autoriza ações)")
     p.add_argument("--note", default="")
 
     p = sub.add_parser("test", help="dry-run: mostra condição, disparo, task e autoridade")

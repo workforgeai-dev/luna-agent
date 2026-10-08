@@ -354,6 +354,64 @@ class TestTaskCreation(unittest.TestCase):
             self.assertEqual(next(iter(ep["evidence"].values()))["type"], "DETERMINISTIC_CHECK")
             self.assertTrue(any("PROACTIVA" in q for q in t.context["executive"]["open_questions"]))
 
+    def test_watch_budget_is_signed_and_bound_to_each_task(self):
+        # §22: evento -> trigger -> task nasce com o budget que o humano declarou
+        # no watch, e o runtime aceita-o (load_for_run = a admissão real).
+        from agent import budget as B
+        from agent.taskmanager import TaskManager
+        for authority in ("PREPARE", "AUTO"):
+            with tempfile.TemporaryDirectory() as td:
+                cfg = _cfg(td)
+                w = _mkwatch(td, authority=authority, budget="steps=4;tokens=20000")
+                W.validate_watch(w)
+                _touch(Path(w.root) / "src" / "a.py")
+                w.last_signature = "antiga"
+                ev = W.evaluate(w, cfg, store=W.store_for(cfg))
+                with mock.patch("agent.jobs.JobManager._spawn_worker"):
+                    ev = W.fire(w, ev, cfg)
+                t = TaskManager(cfg).get(ev.task_id)
+                lr = B.load_for_run(t, cfg)
+                self.assertEqual(lr.code, "", authority)
+                self.assertEqual((lr.budget.max_steps, lr.budget.max_tokens), (4, 20000))
+                # copiar o budget para outra task não vale: está ligado a esta
+                outra = Task(request="r", working_directory=w.root,
+                             context={"budget": t.context["budget"]})
+                self.assertEqual(B.load_for_run(outra, cfg).code, "BUDGET_INVALID")
+
+    def test_watch_without_budget_keeps_current_behaviour(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _cfg(td)
+            w = _mkwatch(td, authority="PREPARE")
+            _touch(Path(w.root) / "src" / "a.py")
+            w.last_signature = "antiga"
+            ev = W.fire(w, W.evaluate(w, cfg, store=W.store_for(cfg)), cfg)
+            from agent.taskmanager import TaskManager
+            self.assertNotIn("budget", TaskManager(cfg).get(ev.task_id).context)
+
+    def test_invalid_budget_spec_refused_at_creation(self):
+        with tempfile.TemporaryDirectory() as td:
+            for spec in ("steps=abc", "foo=1", "id=x"):
+                with self.assertRaises(W.WatchError, msg=spec):
+                    W.validate_watch(_mkwatch(td, budget=spec))
+
+    def test_corrupted_budget_in_store_fails_closed_without_task(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _cfg(td)
+            w = _mkwatch(td, authority="AUTO", budget="steps=4")
+            _touch(Path(w.root) / "src" / "a.py")
+            w.last_signature = "antiga"
+            store = W.store_for(cfg)
+            store.put(w)
+            w.budget = "steps=muitos"          # editado no store depois do `add`
+            store.put(w)
+            with mock.patch("agent.jobs.JobManager._spawn_worker") as spawn:
+                res = W.tick(cfg, store=store)
+            spawn.assert_not_called()
+            self.assertEqual(res["created"], 0)
+            self.assertEqual(store.get("wdog").state, "FAILED")
+            from agent.taskmanager import TaskManager
+            self.assertEqual(TaskManager(cfg).list(), [])
+
     def test_user_task_has_no_proactive_origin(self):
         from agent.executive import proactive_origin
         t = Task(request="faz isto", working_directory="/tmp")

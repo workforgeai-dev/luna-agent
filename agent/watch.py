@@ -225,6 +225,9 @@ class Watch:
     interval_s: float = 3600.0         # SCHEDULE: período; outros: intervalo mínimo entre leituras
     cooldown_s: float = 3600.0
     max_triggers: int = 0              # 0 = sem tecto próprio (os globais continuam a valer)
+    # §22: spec `--budget` declarada pelo humano no `watch add`; cada task
+    # disparada nasce com um TaskBudget assinado a partir dela. "" = sem budget.
+    budget: str = ""
     # observação
     last_checked: float = 0.0
     last_triggered: float = 0.0
@@ -450,6 +453,12 @@ def validate_watch(w: Watch) -> Watch:
         raise WatchError("cooldown_s fora de limites (0 .. 31d)")
     if w.max_triggers < 0:
         raise WatchError("max_triggers não pode ser negativo")
+    if w.budget:
+        from .budget import BudgetError, parse_budget_spec
+        try:
+            parse_budget_spec(w.budget)
+        except BudgetError as e:
+            raise WatchError(f"budget inválido: {e}") from e
 
     if w.type == "FILE":
         if w.scope == Scope.GLOBAL:
@@ -834,6 +843,17 @@ def _seed_task_state(task, w: Watch, ev: Evaluation) -> None:
     ]
 
 
+def _attach_budget(task, w: Watch, config, *, now: float) -> None:
+    """§22: o budget de uma task proactiva vem da spec que o HUMANO declarou no
+    `watch add`, assinada aqui e ligada a ESTA task (a mesma via de `--budget`,
+    origem human_cli). Só pára trabalho, nunca autoriza. A missão activa não
+    precisa de nada aqui: o runtime carrega-a para qualquer task."""
+    if w.budget:
+        from .budget import build_from_cli
+        task.context["budget"] = build_from_cli(w.budget, task_id=task.id, config=config,
+                                                now=now).to_dict()
+
+
 def fire(w: Watch, ev: Evaluation, config, *, now: Optional[float] = None,
          store: Optional[WatchStore] = None) -> Evaluation:
     """Materializa o gatilho: cria a Task (PREPARE) ou submete o Job
@@ -847,6 +867,16 @@ def fire(w: Watch, ev: Evaluation, config, *, now: Optional[float] = None,
         return ev
     if w.authority == "OBSERVE":
         return ev
+    if w.budget:
+        # o store não revalida ao carregar: spec estragada depois do `add` falha
+        # ANTES de criar a task (nunca uma task órfã sem budget) e desliga o watch.
+        from .budget import BudgetError, parse_budget_spec
+        try:
+            parse_budget_spec(w.budget)
+        except BudgetError as e:
+            w.state, w.last_error = "FAILED", f"budget inválido: {e}"[:300]
+            ev.suppressed = w.last_error
+            return ev
     from .contracts import Autonomy
     from .jobs import JobManager
     from .taskmanager import TaskManager
@@ -858,6 +888,7 @@ def fire(w: Watch, ev: Evaluation, config, *, now: Optional[float] = None,
                          autonomy=Autonomy(ev.autonomy), mode="agent",
                          context={"surface": "ai", "proactive": ctx})
         _seed_task_state(task, w, ev)
+        _attach_budget(task, w, config, now=now)
         tm.store.save(task)
         ev.task_id = task.id
         return ev
@@ -867,6 +898,7 @@ def fire(w: Watch, ev: Evaluation, config, *, now: Optional[float] = None,
                         context={"surface": "ai", "job": 1, "forced_cap": "",
                                  "team_mode": 0, "team_force": 0, "proactive": ctx})
     _seed_task_state(task, w, ev)
+    _attach_budget(task, w, config, now=now)
     jm.tm.store.save(task)
     jm._spawn_worker(task.id)
     ev.task_id = task.id
