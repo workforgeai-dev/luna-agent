@@ -648,6 +648,8 @@ _MENCAO_DE_FICHEIRO = re.compile(r"[~/\\]|[^\s.]\.[A-Za-z]")
 # recurso e liga-o a UMA evidência (`check:recurso:<nome>` de
 # `validation.resource_checks`, o probe de importlib), nunca a uma família.
 _RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
+# §20: molde `removal`; prova = `check:removido:<nome>` de `validation.removal_checks`
+_REMOCAO_DECLARADA = re.compile(r"ficheiro (\S+) ausente no fim", re.I)
 # D2: forma canónica de um critério de RESPOSTA verificável, produzida por
 # `executive.establish_goal` para uma PERGUNTA factual sem entregável nem estado
 # de mundo pedido. A prova é o claim da resposta final
@@ -717,6 +719,11 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _RECURSO_DECLARADO.search(criterion)
     if m:
         return ((f"check:recurso:{m.group(1)}",), ())
+    # §20: a remoção prova-se pela ausência DAQUELE ficheiro, e por mais nada;
+    # sem isto "ficheiro" casava `artifact:` e qualquer artefacto a provava.
+    m = _REMOCAO_DECLARADA.search(criterion)
+    if m:
+        return ((f"check:removido:{m.group(1)}",), ())
     # D2: a prova de uma resposta é O claim da resposta final, e nada mais. A
     # sub-família `claim:answer:` (dada por `gather_evidence` só a esse claim)
     # é o que impede o critério de casar QUALQUER claim de origem `claim:` —
@@ -790,7 +797,9 @@ _PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
                    # determinístico (está importável ou não), mas o que prova é
                    # existência, nunca uso correcto. STRUCTURAL isenta-o da
                    # exigência de independência: um probe tem uma origem só.
-                   "check:recurso:": "STRUCTURAL"}
+                   "check:recurso:": "STRUCTURAL",
+                   # §20: ausência de um ficheiro, mesma leitura que a existência
+                   "check:removido:": "STRUCTURAL"}
 
 
 def attainable_level(criterion: str) -> str:
@@ -834,7 +843,7 @@ def attainable_level(criterion: str) -> str:
 #
 # B3 acrescenta `check:recurso:` pela primeira razão: nomeia um recurso INTEIRO
 # e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
-_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:")
+_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:", "check:removido:")
 
 # M36.2: `claim:validation:X` é o re-wrap de `check:X` (`claim_from_validation`).
 # Só pode provar o que `check:X` prova: casa como o check original, nunca pela
@@ -1971,7 +1980,7 @@ _EFEITO = re.compile(_verbo(
 # operacional na mesma frase
 _EFEITO_COM_OBJECTO = re.compile(_verbo(
     r"apag(?:a|ue)|remov(?:e|a)|elimin(?:a|e)|mov(?:e|a)|copi(?:a|e)|cri(?:a|e)|delete|copy|create",
-    r"apagar|remover|eliminar|mover|copiar|criar") + r"\b(?P<obj>(?:[^.;!?\n]|\.(?=\w)){0,80})", re.I)
+    r"apagar|remover|eliminar|mover|copiar|criar") + r"\b(?P<obj>(?:[^.;!?\n]|\.(?=[\w/])){0,80})", re.I)
 _OBJECTO_OPERACIONAL = re.compile(
     r"\b(?:ficheiros?|arquivos?|pastas?|diret[óo]rios?|direct[óo]rios?|directorias?|diretorias?"
     r"|branch(?:es)?|ramos?|reposit[óo]rios?|repos?|venv|ambiente\s+virtual|containers?|contentores?"

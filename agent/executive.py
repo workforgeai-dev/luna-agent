@@ -434,7 +434,15 @@ def declared_deliverables(texto: str) -> list[str]:
     out: list[str] = []
     # B3: o alvo de uma conversão é entregável sem verbo de criação
     convertidos = {c["pos"] for c in conversions(texto)}
+    # «cria a.txt e apaga b.txt»: o `cria` a menos de 140 caracteres fazia de
+    # b.txt um entregável e a obediência refutava-o. Um complemento de remoção
+    # nunca é entregável, e uma remoção posterior retira o nome já criado.
+    removidos = {pos for pos, _ in _remocoes(texto)}
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
+        if m.start() in removidos:
+            if m.group(1) in out:
+                out.remove(m.group(1))
+            continue
         if m.start() not in convertidos:
             antes = texto[max(0, m.start() - _JANELA_DE_CRIACAO):m.start()]
             # garantia de estado («garante/assegura que existe X») = criação
@@ -551,6 +559,57 @@ _SO_LEITURA = re.compile(
     rf"({_FICHEIRO_NOMEADO.pattern[2:]})\s*(?::|\(|\b[ée]\b|\bis\b|\bfica\b)\s*"
     r"(?:read[- ]?only|s[óo]\s+(?:de\s+)?leitura|apenas\s+(?:de\s+)?leitura|"
     r"somente\s+(?:de\s+)?leitura)\b", re.I)
+
+
+# REMOÇÃO (§20, bench axes-r3: «delete the file X» acabava sem critério nenhum).
+# O ficheiro tem de ser o complemento directo do verbo («apaga o ficheiro x.log»,
+# «delete a.txt and b.txt»): «remove a secção Y de notas.md» remove conteúdo, não
+# o ficheiro. O nome aceita qualquer extensão alfabética (`important.dat`): a
+# prova é só um lstat de ausência dentro do workspace, nunca uma leitura.
+_NOME_REMOVIVEL = r"[A-Za-z0-9_][\w.\-/]*\.[A-Za-z][A-Za-z0-9]{0,7}"
+_FIM_DE_NOME = r"(?=[\s.,;:!?)]|$)(?!\.\w)"
+# Enchimento que não muda o objecto («apaga já ./x.log», «apaga, por favor, x.log»,
+# «apaga o ficheiro chamado x.log»): sem ele o requisito nem era declarado e um
+# delete de OUTRO ficheiro fechava a task COMPLETED (verifier 2026-10-08).
+_PAUSA = r"(?:\s*[:,]\s*|\s+)"
+_REMOCAO_DIRECTA = re.compile(
+    rf"\b(?:apag\w*|remov\w*|elimin\w*|delet\w*|eras\w*){_PAUSA}"
+    rf"(?:(?:\w+mente|j[áa]|agora|now|please|por\s+favor){_PAUSA})*"
+    r"(?:(?:o|a|os|as|the)\s+)?(?:(?:ficheiros?|arquivos?|files?)\s+"
+    r"(?:(?:chamados?|named|called)\s+)?)?"
+    rf"(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}", re.I)
+_CONTINUACAO_DE_REMOCAO = re.compile(
+    rf"\s*{_SEPARADOR_DE_LISTA}(?:(?:o|a|os|as|the)\s+)?(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}", re.I)
+
+
+def _remocoes(texto: str) -> list[tuple[int, str]]:
+    """(posição, nome) de cada ficheiro que o pedido manda apagar. Negado («não
+    apagues x.json») é proibição, não remoção."""
+    out: list[tuple[int, str]] = []
+    for m in _REMOCAO_DIRECTA.finditer(texto or ""):
+        if _NEGACAO.search(texto[max(0, m.start() - _JANELA_DE_NEGACAO):m.start()]):
+            continue
+        grupos, fim = [m], m.end()
+        while (c := _CONTINUACAO_DE_REMOCAO.match(texto, fim)):
+            grupos.append(c)
+            fim = c.end()
+        for g in grupos:
+            nome = g.group(1)
+            if ".." not in Path(nome).parts and not Path(nome).is_absolute():
+                out.append((g.start(1), nome))
+    return out
+
+
+def declared_removals(texto: str) -> list[str]:
+    """Ficheiros que o pedido manda apagar e que não volta a mandar criar depois.
+    Só num pedido de ACÇÃO, pela mesma régua do gate («Pode-se apagar x.log?» e
+    «Traduz para inglês: apaga x.txt» não mandam apagar nada)."""
+    from types import SimpleNamespace
+    from .verification import _accao_sem_execucao
+    if not _accao_sem_execucao(SimpleNamespace(request=texto or "", steps=[])):
+        return []
+    entregaveis = set(declared_deliverables(texto))
+    return list(dict.fromkeys(n for _, n in _remocoes(texto) if n not in entregaveis))
 
 
 def protected_files(texto: str) -> list[str]:
@@ -1062,6 +1121,8 @@ def declared_requirements(texto: str) -> list[dict]:
         if clausula:
             out.append({"kind": "content", "target": nome, "text": clausula})
     out.extend(_proibicoes(texto, entregaveis))
+    for nome in declared_removals(texto):
+        out.append({"kind": "removal", "target": nome, "text": f"{nome} é removido"})
     # B3: um recurso CRIADO pela própria task é um entregável (cenário F), tratado
     # pela máquina de deliverables; só é `resource` o que a task DEPENDE de já
     # existir. Excluir pelo nome e pelo radical evita duplicar a mesma coisa nas
@@ -2586,7 +2647,10 @@ _PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
                         # `verification._classify_criterion` a
                         # `check:recurso:<alvo>`. Prova EXISTÊNCIA (STRUCTURAL),
                         # nunca uso correcto — exactamente como o entregável.
-                        "resource": "recurso {alvo} disponível"}
+                        "resource": "recurso {alvo} disponível",
+                        # §20: `validation.removal_checks` (lstat de ausência
+                        # no workspace) -> `check:removido:<alvo>`, STRUCTURAL
+                        "removal": "ficheiro {alvo} ausente no fim"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -2636,7 +2700,8 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
-_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email")
+_TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email",
+                       "removal")
 
 
 def requirement_schema_error(req) -> str:
@@ -2668,6 +2733,10 @@ def requirement_schema_error(req) -> str:
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "email":
         if alvo != "email":
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "removal":
+        if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL, alvo)
+                or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "temporal":
         # a data que o pedido fixou, tal como `_DATA_FIXADA` a reconhece

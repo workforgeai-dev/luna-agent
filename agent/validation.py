@@ -48,7 +48,7 @@ class Validation:
 # byte, recurso importável). Contam para o veredicto como sempre; o que muda
 # é o que se diz ao utilizador sobre o PASS.
 # `protegido:` prova que OUTRO ficheiro não mudou, nada sobre o entregável.
-_PROVA_DE_EXISTENCIA = ("entregavel:", "recurso:", "protegido:")
+_PROVA_DE_EXISTENCIA = ("entregavel:", "recurso:", "protegido:", "removido:")
 
 
 def proof_note(verdict: str, checks: list) -> str:
@@ -374,6 +374,9 @@ def validate(task, working_directory: Path) -> Validation:
     protegidos, prot_lim = protected_checks(task, working_directory)
     v.checks.extend(protegidos)
     v.limitations.extend(prot_lim)
+    removidos, rem_lim = removal_checks(task, working_directory)
+    v.checks.extend(removidos)
+    v.limitations.extend(rem_lim)
 
     # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
@@ -1400,6 +1403,29 @@ def _spec_locations(spec, raiz: Path) -> tuple[bool, bool]:
         else:
             fora = True
     return dentro, fora
+
+
+def removal_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """§20: cada ficheiro que o pedido manda apagar está AUSENTE do workspace.
+    lstat sem seguir o próprio nome; um pai que resolve para fora do workspace
+    (symlink) não é sondado: seria um bit de existência de um caminho alheio."""
+    from .executive import declared_requirements
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    raiz = working_directory.resolve()
+    for r in declared_requirements(getattr(task, "request", "") or ""):
+        if r["kind"] != "removal":
+            continue
+        nome = r["target"]
+        pai = (raiz / nome).parent.resolve()
+        if not pai.is_relative_to(raiz):
+            limitacoes.append(f"remoção de {nome} não verificada: caminho fora do workspace")
+            continue
+        presente = os.path.lexists(pai / Path(nome).name)
+        checks.append({"check": f"removido:{nome}", "level": "content", "ok": not presente,
+                       "detail": f"{nome} ainda existe no workspace" if presente
+                       else f"{nome} ausente do workspace"})
+    return checks, limitacoes
 
 
 def resource_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:

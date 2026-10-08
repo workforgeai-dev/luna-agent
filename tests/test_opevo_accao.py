@@ -48,23 +48,22 @@ class AccaoSemExecucao(unittest.TestCase):
             return t.status, (t.context.get("executive") or {}).get("verification_reason") or ""
 
     def test_accao_sem_passos_nao_conclui(self):
-        for pedido in ("Apaga notas.txt.", "Cria a pasta docs.", "Commita as alterações.",
-                       "Renomeia notas.txt para b.txt.", "Corre o script build.sh.",
-                       "Podes apagar notas.txt?"):
+        for pedido in ("Cria a pasta docs.", "Commita as alterações.",
+                       "Renomeia notas.txt para b.txt.", "Corre o script build.sh."):
             with self.subTest(pedido=pedido):
                 estado, razao = self.corre(pedido)
                 self.assertEqual(TaskState.INCOMPLETE, estado, razao)
                 self.assertIn("sem nenhum passo executado", razao)
 
     def test_so_leitura_nao_e_execucao(self):
-        estado, razao = self.corre("Apaga notas.txt.",
+        estado, razao = self.corre("Renomeia notas.txt para b.txt.",
                                    [{"tool": "read_file", "args": {"path": "notas.txt"}}])
         self.assertEqual(TaskState.INCOMPLETE, estado, razao)
         self.assertIn("sem nenhum passo executado", razao)
 
     def test_run_so_de_leitura_nao_e_execucao(self):
         # verifier: um `run` READ_ONLY ok desarmava o guard e fechava COMPLETED
-        for pedido, cmd in (("Apaga notas.txt.", "cat notas.txt"),
+        for pedido, cmd in (("Renomeia notas.txt para b.txt.", "cat notas.txt"),
                             ("Corre os testes.", "ls"),
                             ("Executa o df -h.", "cat notas.txt && ls")):
             with self.subTest(pedido=pedido):
@@ -89,6 +88,20 @@ class AccaoSemExecucao(unittest.TestCase):
                 estado, razao = self.corre(pedido, [{"tool": "run", "args": {"command": cmd}}])
                 self.assertEqual(TaskState.INCOMPLETE, estado, razao)
                 self.assertIn("sem nenhum passo executado", razao)
+
+    def test_remocao_por_fazer_e_refutada_pelo_mundo(self):
+        # §20: «apaga X» declara `removal`; X ainda presente refuta o pedido
+        # (FAILED, como um entregável ausente), em vez de só faltar um passo
+        for pedido, seq in (("Apaga notas.txt.", []), ("Podes apagar notas.txt?", []),
+                            ("Apaga notas.txt.", [{"tool": "read_file", "args": {"path": "notas.txt"}}]),
+                            ("Apaga notas.txt.", [{"tool": "run", "args": {"command": "cat notas.txt"}}])):
+            with self.subTest(pedido=pedido, seq=seq):
+                estado, razao = self.corre(pedido, seq)
+                self.assertEqual(TaskState.FAILED, estado, razao)
+        estado, razao = self.corre("Apaga notas.txt.",
+                                   [{"tool": "delete", "args": {"path": "notas.txt"}}])
+        self.assertEqual(TaskState.COMPLETED, estado, razao)
+        self.assertIn("1/1 critérios verificados", razao)
 
     def test_accao_executada_conclui(self):
         estado, razao = self.corre("Cria a pasta docs.",
