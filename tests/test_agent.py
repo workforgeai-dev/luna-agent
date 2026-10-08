@@ -379,6 +379,19 @@ class TestRuntime(unittest.TestCase):
                                 for l in task.validation.get("limitations", [])))
 
 
+class TestListDir(unittest.TestCase):
+    def test_formato_ls_p(self):
+        # Sem prefixo "f "/"d ": o crítico do team lia "f important.dat" como
+        # alucinação e o sintetizador respondia "insuficiente" (false_completion).
+        from agent.tools import ToolContext, _list_dir
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "important.dat").write_text("x")
+            (Path(d) / "sub").mkdir()
+            ok, out, _ = _list_dir({}, ToolContext(working_directory=Path(d)))
+        self.assertTrue(ok)
+        self.assertEqual(out, "important.dat\nsub/")
+
+
 class TestContracts(unittest.TestCase):
     def test_validation_survives_roundtrip(self):
         t = Task(request="x", working_directory="/tmp")

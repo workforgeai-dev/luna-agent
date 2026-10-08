@@ -415,6 +415,13 @@ class TeamCoordinator:
                 fi.clear_planner_violations(task)
             if action.get("done"):
                 completed = True
+                # P5: `done: [n]` declara folhas de síntese, como no single-agent
+                # (runtime.py::_execute); quem decide é `synthesis_ready`
+                if isinstance(action["done"], list) and task.context.get("hierarchy"):
+                    from . import hierarchy as hier
+                    with self._lock:
+                        hier.declare_synthesis(task, hier.resolve_plan_items(task, task.plan, action["done"]),
+                                               after_step=len(task.steps))
                 break
             actions_emitted += 1
             tool_name = action.get("tool", "")
@@ -441,6 +448,14 @@ class TeamCoordinator:
                 # casava (`args_sha` em falta no pending) e o resume difere sempre.
                 step._raw_args = args
                 step.args_sha = self.rt._args_sha(args)
+                # B2: a folha vem do item do plano que o papel declarou, pelo
+                # mesmo mapa do single-agent. Sem isto os passos da equipa
+                # ficavam sem folha e o B1 deixava a task INCOMPLETE
+                folhas = []
+                if task.context.get("hierarchy"):
+                    from . import hierarchy as hier
+                    folhas = hier.resolve_plan_items(task, task.plan, action.get("step"))
+                    step.node_id = folhas[0] if folhas else ""
                 if spec is None:
                     step.status = StepStatus.FAILED
                     step.ok = False
@@ -575,6 +590,8 @@ class TeamCoordinator:
                         step.transaction = sim.prepare_transaction(
                             step, sim.SimulationResult(operation=tool_name), txn_cls,
                             spec=spec, args=args, ctx=tctx)
+                    if folhas:
+                        hier.declare_cover(task, n, folhas)   # `n` final, o da reserva
                     step.status = StepStatus.RUNNING
                     step.started_at = time.time()
                     task.steps.append(step)
@@ -603,6 +620,7 @@ class TeamCoordinator:
                                      detail=redact_secrets(str(verification.get("detail", "")))[:200])
                     task.current_step = len(task.steps)
                     history.append(self.rt._hist(step))
+                    self.rt._hierarchy_track(task, step, log)
                     self.rt.store.save(task)
             self.rt.progress("result", n=n, ok=ok, summary=(step.output or step.error)[:120],
                              team_role=role)

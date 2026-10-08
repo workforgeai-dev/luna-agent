@@ -435,6 +435,34 @@ class TestTeamRounds(unittest.TestCase):
         self.assertIn("CONTEUDO-A", prompts[0])
         self.assertIn("CONTEUDO-B", prompts[0])
 
+    def test_passos_do_papel_atribuidos_as_folhas_da_hierarquia(self):
+        # opevo s26v3-team: os passos da equipa ficavam com node_id='' e as
+        # folhas PENDING, e o B1 deixava INCOMPLETE uma resposta VERIFIED
+        from agent import hierarchy as hier
+        Path(self.td.name, "a.txt").write_text("A\n")
+        Path(self.td.name, "b.txt").write_text("B\n")
+        actions = {"SPECIALIST": [
+            {"thought": "ler", "step": 1, "tool": "read_file", "args": {"path": "a.txt"}},
+            {"thought": "ler", "step": 2, "tool": "read_file", "args": {"path": "b.txt"}},
+            {"done": [3], "result": "comparado"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions,
+                                       capabilities=("SECURITY", "OSINT"))
+        task = make_task(self.td.name, request="compara a.txt e b.txt")
+        dep = lambda *r: [{"kind": "REQUIRES_COMPLETION", "ref": x} for x in r]
+        hier.build(task, [
+            {"id": "t1", "type": "TASK", "objective": "Ler a.txt", "depends_on": []},
+            {"id": "t2", "type": "TASK", "objective": "Ler b.txt", "depends_on": []},
+            {"id": "t3", "type": "TASK", "objective": "Comparar", "depends_on": dep("t1", "t2")}])
+        task.plan = hier.plan_lines(task)
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        self.assertEqual([("read_file", "t1"), ("read_file", "t2")],
+                         [(s.tool, s.node_id) for s in task.steps])
+        self.assertEqual([1], hier.get(task, "t1")["step_refs"])
+        self.assertEqual([2], hier.get(task, "t2")["step_refs"])
+        self.assertTrue(hier.get(task, "t3").get("synthesis"))
+        self.assertFalse(hier.state_if_any(task).get("unattributed"))
+
     def test_sintetizador_recebe_os_seis_passos_longos_do_papel(self):
         # observações perto do limite de `_hist` (~900): o tecto de 2000 do
         # AgentMessage deixava os passos 3-6 fora da síntese

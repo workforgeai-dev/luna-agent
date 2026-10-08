@@ -725,7 +725,7 @@ def _list_dir(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", f"não é diretório: {p}"
     entries = []
     for e in sorted(p.iterdir()):
-        entries.append(("d " if e.is_dir() else "f ") + e.name)
+        entries.append(e.name + ("/" if e.is_dir() else ""))
     return True, "\n".join(entries), ""
 
 
