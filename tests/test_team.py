@@ -1472,7 +1472,10 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
             context={"team_mode": 1, "team_force": 1, "surface": "ai"})
         done = tm.run(task, confirm=lambda step, decision: True)
 
-        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED),
+        # INCOMPLETE (M35, posterior a este teste) também é terminal honesto: o
+        # modelo real às vezes chama tools que não existem (web_search) e o
+        # passo falhado impede COMPLETED. O que se prova aqui é a cadeia da equipa.
+        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED, TaskState.INCOMPLETE),
                       f"estado inesperado: {done.status}")
         team = done.context.get("team", {})
         self.assertTrue(team, "context['team'] devia existir — TeamCoordinator correu de facto")

@@ -235,6 +235,8 @@ def _preview_delete(args: dict, ctx) -> SimulationResult:
 def _preview_doc_write(args: dict, ctx) -> SimulationResult:
     from .tools import ToolError, _doc_blocks, _xml_clean
     path = str(args.get("path", ""))
+    if not path:
+        return _fail("doc_write", "doc_write sem `path`: indica o ficheiro .docx a escrever")
     try:
         p = ctx.resolve(path)
     except ToolError as e:
@@ -269,6 +271,8 @@ def _preview_doc_write(args: dict, ctx) -> SimulationResult:
 def _preview_sheet_write(args: dict, ctx) -> SimulationResult:
     from .tools import ToolError, _sheet_plan
     path = str(args.get("path", ""))
+    if not path:
+        return _fail("sheet_write", "sheet_write sem `path`: indica o ficheiro .xlsx a escrever")
     try:
         p = ctx.resolve(path)
     except ToolError as e:

@@ -1401,6 +1401,8 @@ def _sheet_write(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     except ImportError:
         return False, "", ("openpyxl não instalado (dependência de sheet_write; "
                            "pip install openpyxl no venv do projeto)")
+    if not args.get("path"):
+        return False, "", "sheet_write sem `path`: indica o ficheiro .xlsx a escrever"
     try:
         p = ctx.resolve(args["path"])
     except ToolError as e:
@@ -1529,6 +1531,8 @@ def _doc_write(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     except ImportError:
         return False, "", ("python-docx não instalado (dependência de doc_write; "
                            "pip install python-docx no venv do projeto)")
+    if not args.get("path"):
+        return False, "", "doc_write sem `path`: indica o ficheiro .docx a escrever"
     try:
         p = ctx.resolve(args["path"])
     except ToolError as e:

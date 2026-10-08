@@ -188,6 +188,14 @@ class TestSecurityShared(_Base):
         self.assertIn("só escreve .docx",
                       self.reg["doc_write"].run({"path": "a.pdf", "content": "x"}, self.ctx)[2])
 
+    def test_path_em_falta_diz_que_falta_o_path(self):
+        # bench 08a58f6 ops_log: sem `path`, «só escreve .docx» levou o modelo a
+        # repetir a mesma chamada a julgar que a extensão estava errada.
+        for tool, args in (("doc_write", {"content": "x"}), ("sheet_write", {"rows": [[1]]})):
+            err = self.reg[tool].run(args, self.ctx)[2]
+            self.assertIn("sem `path`", err, tool)
+            self.assertIn("sem `path`", self.reg[tool].preview(args, self.ctx).warnings[0], tool)
+
     def test_secret_rejected_before_write(self):
         sw = self.reg["sheet_write"]
         ok, out, err = sw.run({"path": "s.xlsx", "rows": [["chave", "AKIA" + "I" * 16]]}, self.ctx)
