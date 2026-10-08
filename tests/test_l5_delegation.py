@@ -615,7 +615,10 @@ class WorkerLoss(_L5):
 
         def complete(llm, messages, task="general", *a, **k):
             if messages and messages[0].get("content") == MARK:
-                vistos.append((self.consumed(self.rt.store.load(t.id)), self.issued() + 1))
+                # `issued` primeiro: o outro worker pode emitir entre as duas
+                # leituras e `consumed` só cresce (falso negativo (1, 2) na suite)
+                n = self.issued() + 1
+                vistos.append((self.consumed(self.rt.store.load(t.id)), n))
             return orig(llm, messages, task, *a, **k)
         self._complete = complete
         self._run(t, _Sub({"sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]}))

@@ -653,6 +653,26 @@ class TestTeamRounds(unittest.TestCase):
         self.assertEqual(task.context["mission_block"]["code"], "TOOL_NOT_ALLOWED")
         self.assertFalse(Path(wd, "novo.txt").exists(), "CRÍTICO: tool fora da missão correu")
 
+    def test_role_rechecks_waiting_after_next_action(self):
+        # sec-review 2026-10-08: outro papel parava a task durante o next_action
+        # deste; sem re-verificar sob o lock, o passo corria e uma aprovação
+        # escrevia RUNNING por cima da paragem
+        wd = self.td.name
+        rt, cfg, _ = make_team_runtime(wd, confirm_return=True)
+        task = make_task(wd, request="escreve novo.txt")
+        task.status = TaskState.RUNNING
+
+        def para_durante(*a, **kw):
+            task.status = TaskState.WAITING_CONFIRMATION
+            return {"tool": "write_file", "args": {"path": "novo.txt", "content": "x"},
+                    "thought": "escreve"}
+        log = EventLog(cfg.logs_dir, task.id)
+        with mock.patch.object(team_mod, "next_action", para_durante):
+            TeamCoordinator(rt, log)._run_role(task, log, role="SPECIALIST", capability="CODING",
+                                               focus="f", history=[], budget=2)
+        self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
+        self.assertFalse(Path(wd, "novo.txt").exists())
+
     def test_confirmation_deferred_leaves_task_waiting_not_failed(self):
         wd = self.td.name
         Path(wd, "alvo.txt").write_text("conteudo")

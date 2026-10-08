@@ -2342,7 +2342,7 @@ class AgentRuntime:
             result = sim.rollback_transaction(
                 step, registry=self.registry, tctx=tctx, policy=self.policy, autonomy=task.autonomy,
                 wd=tctx.working_directory, task=task, confirm=self.confirm, scope=self._scope,
-                persist=lambda: self.store.save(task),
+                mission=self._mission, persist=lambda: self.store.save(task),
                 target_lock=lambda: effect_lock(effect_lock_dir(self.config), step.tool or "",
                                                 step.args or {}, tctx))
             log.emit("failure.compensation_applied", n=step.n, rolled_back=result.get("rolled_back", False),

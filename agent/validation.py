@@ -93,8 +93,21 @@ def is_probe_step(step) -> bool:
 
 
 def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
+    # pytest executa código escrito pela task (test_*.py, conftest.py): mesma
+    # fronteira que a tool `run` — bwrap, estado protegido, sem IPC do host
+    # (sec-review 2026-10-08: corria no host com o env completo)
+    from . import tools
+    ws = cwd.resolve()
+    sbox, recusa = tools._confine(shlex.join(cmd), ws, tools._protected_state_dirs())
+    if recusa:
+        return -1, recusa
+    env = None
+    if sbox is not None:
+        env = tools._sandbox_env({**os.environ, "TMPDIR": str(ws)})
+        cmd = sbox
     try:
-        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
+                           timeout=timeout, env=env)
         return r.returncode, (r.stdout + r.stderr)[-2000:]
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         return -1, str(e)

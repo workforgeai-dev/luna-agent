@@ -409,6 +409,11 @@ class TeamCoordinator:
             # cada vez), NUNCA sob o lock do alvo: um humano a decidir não segura
             # o alvo de outro papel. `n` aqui é provisório.
             with self._lock:
+                # o lock foi largado durante next_action: outro papel pode ter
+                # parado a task (OUT_OF_SCOPE/OUT_OF_MISSION/CONFIRM); uma
+                # aprovação aqui escreveria RUNNING por cima dessa paragem
+                if task.status == TaskState.WAITING_CONFIRMATION:
+                    return history, False, False
                 n = len(task.steps) + 1
                 step = Step(n=n, description=f"[{role}] {action.get('thought','')[:180]}",
                            tool=tool_name, args=safe_args)
@@ -1093,6 +1098,10 @@ class TeamCoordinator:
                 safe_args = rt._safe_args(args)
                 spec = rt.registry.get(tool_name)
                 with self._lock:
+                    # idem _run_role: a task pode ter parado durante next_action
+                    if task.status != TaskState.RUNNING:
+                        self._sub_stop(sub, "PENDING", f"parent_{task.status.value}")
+                        return
                     n = len(task.steps) + 1
                     step = Step(n=n, description=f"[{sid}] {action.get('thought', '')[:180]}",
                                 tool=tool_name, args=safe_args)

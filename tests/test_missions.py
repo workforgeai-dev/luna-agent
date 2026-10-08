@@ -242,3 +242,29 @@ def test_load_missing_mission_returns_none(config):
     assert m.load("nao-existe", config) is None
     assert m.active_id(config) == ""
     assert m.load_active(config) is None
+
+
+def test_compensation_outside_mission_does_not_run(config, tmp_path):
+    # sec-review 2026-10-08: a compensação (delete de um ficheiro criado) corria
+    # mesmo com `delete` fora da allow-list da missão
+    import types
+    from agent import simulation as sim
+    from agent.contracts import Autonomy
+    from agent.policy import PolicyEngine
+    from agent.tools import ToolContext, build_registry
+    work = tmp_path / "ws"
+    work.mkdir()
+    fpath = work / "novo.txt"
+    fpath.write_text("x")
+    step = types.SimpleNamespace(
+        tool="write_file", args={"path": str(fpath)},
+        transaction={"class": sim.TransactionClass.REVERSIBLE.value, "committed": True})
+    kw = dict(registry=build_registry(), tctx=ToolContext(working_directory=work),
+              policy=PolicyEngine(), autonomy=Autonomy.AUTONOMOUS, wd=work, task=None,
+              confirm=lambda *a: True)
+    r = sim.rollback_transaction(step, mission=_mission(config, spec="objective=x;tools=write_file;ttl=1h"), **kw)
+    assert not r["rolled_back"] and "fora da missão" in r["reason"]
+    assert fpath.exists()
+    r = sim.rollback_transaction(step, mission=_mission(config, spec="objective=x;tools=write_file,delete;ttl=1h"), **kw)
+    assert r["rolled_back"], r["reason"]
+    assert not fpath.exists()

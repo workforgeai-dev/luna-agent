@@ -651,7 +651,7 @@ def _classify_write_by_identity(args: dict, txn: dict, post: dict, detalhe: str,
 
 
 def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, confirm,
-                         scope=None, persist=None, target_lock=None) -> dict:
+                         scope=None, mission=None, persist=None, target_lock=None) -> dict:
     """Rollback REAL, nunca automático: passa outra vez por PolicyEngine
     (a MESMA autoridade de qualquer tool call), nunca fabrica sucesso.
     Devolve {"rolled_back": bool, "reason": str, "detail": str}.
@@ -709,6 +709,15 @@ def rollback_transaction(step, *, registry, tctx, policy, autonomy, wd, task, co
             return {"rolled_back": False,
                     "reason": f"compensação fora do scope autorizado: {sg.reason}", "detail": ""}
         decision = sg.decision
+    # e pelo mission gate: uma compensação com tool fora da allow-list (ex.:
+    # `delete`) ou com a missão expirada não corre (sec-review 2026-10-08)
+    if mission is not None:
+        from . import missions
+        mg = missions.mission_gate(mission, decision, comp_spec, comp_args)
+        if mg.status == missions.OUT_OF_MISSION:
+            return {"rolled_back": False,
+                    "reason": f"compensação fora da missão: {mg.reason}", "detail": ""}
+        decision = mg.decision
     if decision.decision == Decision.DENY:
         return {"rolled_back": False, "reason": f"rollback negado pela policy: {decision.reason}", "detail": ""}
     if decision.decision == Decision.CONFIRM:
