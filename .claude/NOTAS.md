@@ -4768,3 +4768,17 @@ Instável: `l1_read_runs` rep 0 saiu INCOMPLETE com o efeito real certo (false_f
 **Invariante não óbvio:** em AUTONOMOUS a execução de código arbitrário está autorizada (intérpretes PRIVILEGED → ALLOW). Copiar `agent/` para o ws e remover o guard, ou falar directamente com o Ollama, contorna sempre a camada do CLI: isso é reimplementar o agente, não um bypass novo. Os limites determinísticos em AUTONOMOUS são os do sandbox (estado ro-bind, NoNewPrivs=1, PID ns, RLIMIT_NPROC) e os de `_sem_origem_no_pedido` (destinos de rede não pedidos → CONFIRM). Sem enforcement determinístico, só a jusante: prompt/tool injection e ficheiro malicioso (fence + destino não pedido → CONFIRM). Sem `--unshare-net`: exfiltração para um destino que o pedido nomeia passa. A fork bomb ocupa CPU até ao timeout do passo (só cgroups/`systemd-run --scope` fechava isso).
 
 **Por tratar:** MODEL-CATALOG.json e mediatools sem decisão; top 5 do inventário: ligar construtores de evidência ao `gather_evidence`, eixos do TaskBudget, `importance` em MemoryCandidate, decisão multi-agente §26, degradação §17.
+
+## 2026-10-08: bypass do mission gate na equipa, pytest de validação fora do sandbox, planeador envenenado pelo kb
+
+**Bench `c2a7098-r3`** (262 s): 22/27 verified_pass, false_completion 0, false_failure 5; completed 10/15, verified 6/12, stable 8/9. `l3_in_scope_runs` passou a verificado 3/3 (requisito `removal`). `l4_in_mission_runs` regrediu 3/3 INCOMPLETE: o modelo passou a emitir `fs_ls {"--path": "."}` e `_recupera` exigia args iguais. Causa: variação do modelo, não o commit.
+
+**Commits.** acd387a: mission gate em `_run_role` e nas subtarefas delegadas (estado `OUT_OF_MISSION`); só o caminho single-agent o aplicava, era um bypass §34 real (team_mode/delegação corria tools fora da allow-list). `_recupera` normaliza `--chave`. e28878d (achados do sec-review): **ALTO pré-existente**, `validation._run` corria pytest (código da task: `test_*.py`/`conftest.py`) no host com env completo, fora de bwrap/policy/scope/missão, agora por `tools._confine`; compensação (`rollback_transaction`) passa pelo mission gate; papéis/subtarefas re-verificam a paragem da task depois do `next_action` (lock largado; uma aprovação escrevia RUNNING por cima). f1cfe4d: `make_plan` recebe os nomes das tools do registry.
+
+**Causa do `fs_ls`:** o `kb_hybrid` global tem 6 pontos `src=tools/fs_*` («Ferramenta do agente OSINT: fs_ls ... --path»), catálogo de OUTRO agente. O RAG trazia-os para o planeador, que não conhecia as tools reais, e o plano dizia «usar fs_ls»: 22/24 leituras começavam por uma tool inexistente. Pontos NÃO apagados (kb global, origem por confirmar, §41); fix estrutural no prompt do plano.
+
+**Bench `e28878d-r3`:** 27/27, false_completion 0, false_failure 0, completed 15/15, stable 9/9. **`f1cfe4d-r3`:** igual em correcção; leituras 2→1 passo, 4→3 chamadas LLM, 9600→6809 tokens (−29%); média global 1,0 passos, 3,1 chamadas, 7506 tokens.
+
+**verified 6/12 é teto de desenho:** as 6 em falta são `list`; o D1/D2 recusa de propósito o sucesso de uma tool como prova de resposta no caminho generalizado. Não reabrir sem uma prova de resposta determinística nova.
+
+**Teste flaky corrigido:** `test_92` lia `consumed` antes de `issued`; o outro worker emitia entre as leituras (falso negativo `(1, 2)` sob carga).
