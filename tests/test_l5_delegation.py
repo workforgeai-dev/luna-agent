@@ -400,6 +400,16 @@ class Budget(_L5):
         self.assertTrue(paradas)
         self.assertTrue(all("budget" in s["stop"] for s in paradas), [s["stop"] for s in paradas])
 
+    def test_51b_writes_partilhado_entre_subtarefas_paralelas(self):
+        # §23: o eixo writes é verificado sob o lock da reserva, por isso três
+        # subtarefas paralelas nunca passam juntas o último lugar
+        self.arvore = PAR3
+        out = self._run(self._task(budget="writes=1"), self._tres())
+        self.assertEqual(len([st for st in out.steps if st.started_at]), 1)
+        self.assertEqual(out.status, TaskState.INCOMPLETE)
+        paradas = [s for s in self.subs(out).values() if s["status"] == "INCOMPLETE"]
+        self.assertTrue(paradas)
+
     def test_52_budget_ja_esgotado_nao_arranca_nada(self):
         t = self._task()
         b = bud.build_from_cli("llm_calls=2", task_id=t.id, config=self.cfg)

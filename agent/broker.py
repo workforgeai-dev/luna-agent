@@ -181,7 +181,8 @@ PLACEMENT_POLICY_VERSION = "L4.2-1"
 # chamadas LLM, replans e tool executions não depende do modelo, e o custo em
 # tokens por modelo não está medido (nunca inventado). Só elapsed_seconds tem
 # um custo por candidato medido (cold_ttft_s no catálogo).
-_NON_DISCRIMINATING_BUDGET = ("steps", "llm_calls", "tokens", "replans", "tool_executions")
+_NON_DISCRIMINATING_BUDGET = ("steps", "llm_calls", "tokens", "replans", "tool_executions",
+                              "writes", "network_requests")
 
 
 @dataclass

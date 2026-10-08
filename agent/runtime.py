@@ -1729,6 +1729,17 @@ class AgentRuntime:
                     self.store.save(task)
                     return
                 decision = mg.decision
+                # §23: eixos writes/network_requests do budget, por acção e antes
+                # de CONFIRM/execução. Esgotado, esta acção não corre e o topo do
+                # loop pára a task em INCOMPLETE (mesmo caminho L4.1).
+                if self._budget_tracker is not None and decision.decision != Decision.DENY:
+                    _edim = self._budget_tracker.effect_refused(task, decision.risk, tool_name)
+                    if _edim is not None:
+                        detail = self._budget_tracker.exhaustion_detail(task, self.llm, _edim)
+                        task.context["_budget_exhausted"] = detail
+                        log.emit("budget.exhausted", **detail, tool=tool_name)
+                        self.store.save(task)
+                        continue
                 step.risk = decision.risk
                 step.decision = decision.decision
                 step.reason = decision.reason

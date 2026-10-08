@@ -357,6 +357,10 @@ class TeamCoordinator:
                 # seguro entre papéis paralelos): esgotado -> nenhuma ação nova,
                 # o papel desiste (completed=False) e o coordenador para.
                 if self.rt._budget_tracker is not None:
+                    # §23: outro papel esgotou um eixo de efeito -> este também pára
+                    # (fold_and_check salta writes/network_requests)
+                    if task.context.get("_budget_exhausted"):
+                        return history, False, False
                     _bdim = self.rt._budget_tracker.fold_and_check(task, self.rt.llm)
                     if _bdim is not None:
                         detail = self.rt._budget_tracker.exhaustion_detail(task, self.rt.llm, _bdim)
@@ -465,6 +469,16 @@ class TeamCoordinator:
                     self.rt.store.save(task)
                     return history, False, False
                 decision = mg.decision
+                # §23: portão antecipado, antes do CONFIRM: nunca pedir ao humano
+                # uma acção que o budget vai recusar (o da reserva fica para corridas)
+                if self.rt._budget_tracker is not None and decision.decision != Decision.DENY:
+                    _edim = self.rt._budget_tracker.effect_refused(task, decision.risk, tool_name)
+                    if _edim is not None:
+                        detail = self.rt._budget_tracker.exhaustion_detail(task, self.rt.llm, _edim)
+                        task.context["_budget_exhausted"] = detail
+                        log.emit("budget.exhausted", team_role=role, tool=tool_name, **detail)
+                        self.rt.store.save(task)
+                        return history, False, False
                 step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
                 log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
                          decision=decision.decision.value, team_role=role)
@@ -511,6 +525,16 @@ class TeamCoordinator:
             # se esperam. M37.3: só depois da aprovação.
             with effect_lock(effect_lock_dir(self.rt.config), tool_name, args, tctx):
                 with self._lock:
+                    # §23: writes/network_requests sob o MESMO lock da reserva: dois
+                    # papéis paralelos nunca passam ambos o último lugar do eixo
+                    if self.rt._budget_tracker is not None:
+                        _edim = self.rt._budget_tracker.effect_refused(task, step.risk, tool_name)
+                        if _edim is not None:
+                            detail = self.rt._budget_tracker.exhaustion_detail(task, self.rt.llm, _edim)
+                            task.context["_budget_exhausted"] = detail
+                            log.emit("budget.exhausted", team_role=role, tool=tool_name, **detail)
+                            self.rt.store.save(task)
+                            return history, False, False
                     # outro papel pode ter gravado passos entre soltar self._lock e adquirir o alvo
                     n = step.n = len(task.steps) + 1
                     # reserva o slot ANTES de largar o lock: nenhum outro papel pode
@@ -1147,6 +1171,16 @@ class TeamCoordinator:
                         rt.store.save(task)
                         return
                     decision = mg.decision
+                    # §23: portão antecipado, antes do CONFIRM (o da reserva fica para corridas)
+                    if rt._budget_tracker is not None and decision.decision != Decision.DENY:
+                        _edim = rt._budget_tracker.effect_refused(task, decision.risk, tool_name)
+                        if _edim is not None:
+                            detail = rt._budget_tracker.exhaustion_detail(task, rt.llm, _edim)
+                            task.context["_budget_exhausted"] = detail
+                            log.emit("budget.exhausted", subtask=sid, tool=tool_name, **detail)
+                            rt.store.save(task)
+                            self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
+                            return
                     step.risk, step.decision, step.reason = decision.risk, decision.decision, decision.reason
                     log.emit("tool.requested", n=n, tool=tool_name, risk=decision.risk.value,
                              decision=decision.decision.value, subtask=sid)
@@ -1187,6 +1221,16 @@ class TeamCoordinator:
                         falta = self._headroom(task)
                         if falta:
                             self._sub_stop(sub, "INCOMPLETE", f"budget:{falta}")
+                            return
+                        # §23: mesmo portão por acção do single-agent, sob o lock da reserva
+                        _edim = (rt._budget_tracker.effect_refused(task, step.risk, tool_name)
+                                 if rt._budget_tracker is not None else None)
+                        if _edim is not None:
+                            detail = rt._budget_tracker.exhaustion_detail(task, rt.llm, _edim)
+                            task.context["_budget_exhausted"] = detail
+                            log.emit("budget.exhausted", subtask=sid, tool=tool_name, **detail)
+                            rt.store.save(task)
+                            self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
                             return
                         n = step.n = len(task.steps) + 1
                         txn_cls = sim.classify_transaction(spec, args, tctx)

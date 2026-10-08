@@ -4782,3 +4782,15 @@ Instável: `l1_read_runs` rep 0 saiu INCOMPLETE com o efeito real certo (false_f
 **verified 6/12 é teto de desenho:** as 6 em falta são `list`; o D1/D2 recusa de propósito o sucesso de uma tool como prova de resposta no caminho generalizado. Não reabrir sem uma prova de resposta determinística nova.
 
 **Teste flaky corrigido:** `test_92` lia `consumed` antes de `issued`; o outro worker emitia entre as leituras (falso negativo `(1, 2)` sob carga).
+
+## 2026-10-08: §23 eixos de efeito `writes` e `net` no budget
+
+**O que existe.** `--budget writes=N;net=M`. Os eixos são aplicados POR ACÇÃO (`BudgetTracker.effect_refused`), não no topo do loop: com o eixo no limite as leituras continuam; a primeira acção desse tipo é recusada e a task pára em INCOMPLETE (nunca FAILED). O eixo vem do risco que a POLICY deu, nunca do LLM: EXTERNAL conta em `net`; SAFE_WRITE/PRIVILEGED/DESTRUCTIVE contam em `writes`; um `run` EXTERNAL conta nos DOIS (`curl -o f`, `pip install` escrevem localmente). Contam os passos com `started_at` (reserva write-ahead), por isso os papéis paralelos em voo contam. Os campos só entram no conteúdo assinado quando são declarados, e os ledgers antigos continuam a verificar. Subir ou apagar o limite parte a assinatura.
+
+**Portões.** Três: o runtime (a seguir ao mission gate, antes do CONFIRM), `_run_role` e as subtarefas L5. Na equipa há dois por caminho: um antecipado, antes do CONFIRM (o humano nunca aprova o que o budget recusa a seguir), e outro sob o lock da reserva (corridas). O papel lê `_budget_exhausted` no topo, porque `fold_and_check` salta os eixos de efeito.
+
+**Achados do sec-review aplicados.** (1) `run` EXTERNAL fugia a `writes`: passou a contar nos dois eixos. (2) `net` sozinho não limita a rede, porque `git clone`, `python3 -c urllib`, `dig`... não são EXTERNAL na policy e contam em writes: `net` sem `writes` dá BudgetError. (3) O pytest de validação corre código do agente fora dos eixos (mesmo depois de esgotar). Com `writes`/`net` no budget corre com `--unshare-net`; sem bwrap não corre (fail-closed). Rejeitei a alternativa "não validar com budget_stop": partia `test_90` (a validação faz parte do contrato) e deixava o caminho `done` aberto. (4) Marca no topo do papel. Verifier: `broker._NON_DISCRIMINATING_BUDGET` inclui os eixos novos.
+
+**Limitações conhecidas (para o relatório).** Os eixos contam ACÇÕES, não syscalls: um `python3 x.py` com 1000 pedidos conta 1. As tools MCP `get_*/list_*` num servidor sem EXTERNAL_CAPABLE são READ_ONLY e não contam em nenhum eixo (configuração do operador). A compensação da simulação escreve sem portão (no máximo 1 por write falhada e já contada; decisão consciente). Os eixos "parallel agents" e "resource budget" da §23 são cobertos pelos workers da equipa e pela admissão do `resources.py`, não pelo TaskBudget.
+
+**Evidência.** Suite: 5255 passed. Mutações: os 4 achados mais o portão antecipado e o no_net, cada um com um teste que falha. Bench `d8da7f1-s23-r3` (283 s): 27/27, false_completion 0, false_failure 0, verified 6/12, stable 9/9, 1,0 passos, 3,0 chamadas LLM, 7222,6 tokens em média, mediana 10,3 s. Não há regressão face a `f1cfe4d-r3`.

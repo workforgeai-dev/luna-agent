@@ -33,7 +33,10 @@ from . import authorization
 # None = dimensão sem limite declarado (não se aplica). Reservado para clareza.
 UNLIMITED = None
 DIMENSIONS = ("elapsed_seconds", "steps", "llm_calls", "tokens",
-              "replans", "tool_executions")
+              "replans", "tool_executions", "writes", "network_requests")
+# §23: eixos aplicados POR ACÇÃO (effect_refused), não no topo do loop: com o eixo
+# no limite as leituras continuam; a primeira acção desse tipo é recusada e pára a task.
+EFFECT_DIMENSIONS = ("writes", "network_requests")
 # estado explícito de uma dimensão que NÃO se consegue medir com confiança
 # (ex.: tokens quando o backend LLM não devolve `usage`). Nunca se inventa um
 # número — uma dimensão UNAVAILABLE não esgota nem bloqueia (brief, secção 3).
@@ -62,6 +65,8 @@ class TaskBudget:
     max_tokens: Optional[int] = None
     max_replans: Optional[int] = None
     max_tool_executions: Optional[int] = None
+    max_writes: Optional[int] = None
+    max_network_requests: Optional[int] = None
     # consumo cumulativo PERSISTIDO das dimensões não deriváveis de task.steps
     consumed_elapsed_seconds: float = 0.0
     consumed_llm_calls: int = 0
@@ -75,7 +80,13 @@ class TaskBudget:
     def _content(self) -> bytes:
         import hashlib  # noqa: F401 - documenta dependência local
         import json
+        # §23: os eixos novos só entram no conteúdo assinado quando declarados,
+        # para as assinaturas de budgets anteriores continuarem válidas
+        extra = {k: v for k, v in (("max_writes", self.max_writes),
+                                   ("max_network_requests", self.max_network_requests))
+                 if v is not None}
         return json.dumps({
+            **extra,
             "v": 1,
             "budget_id": self.budget_id,
             "origin": self.origin,
@@ -144,6 +155,8 @@ class TaskBudget:
             "tokens": self.max_tokens,
             "replans": self.max_replans,
             "tool_executions": self.max_tool_executions,
+            "writes": self.max_writes,
+            "network_requests": self.max_network_requests,
         }
 
     # -- serialização ---------------------------------------------------
@@ -153,6 +166,7 @@ class TaskBudget:
             "max_elapsed_seconds": self.max_elapsed_seconds, "max_steps": self.max_steps,
             "max_llm_calls": self.max_llm_calls, "max_tokens": self.max_tokens,
             "max_replans": self.max_replans, "max_tool_executions": self.max_tool_executions,
+            "max_writes": self.max_writes, "max_network_requests": self.max_network_requests,
             "consumed_elapsed_seconds": round(float(self.consumed_elapsed_seconds), 3),
             "consumed_llm_calls": int(self.consumed_llm_calls),
             "consumed_tokens": int(self.consumed_tokens),
@@ -175,6 +189,8 @@ class TaskBudget:
             max_tokens=_opt(d.get("max_tokens")),
             max_replans=_opt(d.get("max_replans")),
             max_tool_executions=_opt(d.get("max_tool_executions")),
+            max_writes=_opt(d.get("max_writes")),
+            max_network_requests=_opt(d.get("max_network_requests")),
             consumed_elapsed_seconds=float(d.get("consumed_elapsed_seconds", 0.0)),
             consumed_llm_calls=int(d.get("consumed_llm_calls", 0)),
             consumed_tokens=int(d.get("consumed_tokens", 0)),
@@ -217,10 +233,12 @@ def _parse_int(v: str, key: str) -> int:
 
 def parse_budget_spec(spec_str: str) -> dict:
     """Gramática explícita e auditável: `chave=val;chave=val`. Chaves:
-    elapsed (300/5m/2h), steps, llm_calls, tokens, replans, tools, id.
+    elapsed (300/5m/2h), steps, llm_calls, tokens, replans, tools, writes,
+    net, id.
     Determinística, sem LLM. Pelo menos um limite tem de ser declarado."""
     out: dict = {"elapsed": None, "steps": None, "llm_calls": None,
-                 "tokens": None, "replans": None, "tools": None, "id": ""}
+                 "tokens": None, "replans": None, "tools": None,
+                 "writes": None, "net": None, "id": ""}
     known = set(out)
     for part in spec_str.split(";"):
         part = part.strip()
@@ -238,10 +256,14 @@ def parse_budget_spec(spec_str: str) -> dict:
             out["id"] = v
         else:
             out[k] = _parse_int(v, k)
-    if not any(out[k] is not None for k in
-               ("elapsed", "steps", "llm_calls", "tokens", "replans", "tools")):
+    if not any(out[k] is not None for k in out if k != "id"):
         raise BudgetError("budget vazio: declara pelo menos um limite "
-                          "(elapsed/steps/llm_calls/tokens/replans/tools)")
+                          "(elapsed/steps/llm_calls/tokens/replans/tools/writes/net)")
+    # net conta só acções que a policy classifica EXTERNAL; rede por `run` que
+    # ela não reconhece (git clone, python3 -c urllib, dig) conta como writes
+    if out["net"] is not None and out["writes"] is None:
+        raise BudgetError("net exige writes: rede via run que a policy não classifica "
+                          "EXTERNAL (git clone, python3 -c, dig...) conta como writes")
     return out
 
 
@@ -262,6 +284,7 @@ def build_from_cli(spec_str: str, *, task_id: str, config,
         max_elapsed_seconds=p["elapsed"], max_steps=p["steps"],
         max_llm_calls=p["llm_calls"], max_tokens=p["tokens"],
         max_replans=p["replans"], max_tool_executions=p["tools"],
+        max_writes=p["writes"], max_network_requests=p["net"],
         consumed_elapsed_seconds=(carry.consumed_elapsed_seconds if carry else 0.0),
         consumed_llm_calls=(carry.consumed_llm_calls if carry else 0),
         consumed_tokens=(carry.consumed_tokens if carry else 0),
@@ -323,6 +346,32 @@ def _tool_executions(task) -> int:
                if getattr(s, "finished_at", None))
 
 
+_WRITE_RISKS = ("SAFE_WRITE", "PRIVILEGED", "DESTRUCTIVE")
+
+
+def effect_dimensions(risk, tool: str) -> tuple:
+    """§23: eixos de efeito de uma acção pelo risco que a POLICY lhe deu (nunca
+    o que o LLM declara). EXTERNAL é rede; qualquer outra mutação é escrita. Um
+    `run` EXTERNAL conta nos dois: `curl -o f`, `> f`, `pip install` escrevem
+    localmente e o risco escalar da policy só guarda o maior."""
+    r = getattr(risk, "value", risk)
+    if r == "EXTERNAL":
+        return ("network_requests", "writes") if tool == "run" else ("network_requests",)
+    if r in _WRITE_RISKS:
+        return ("writes",)
+    return ()
+
+
+def _effects(task, dim: str) -> int:
+    """Acções desse eixo já INICIADAS (`started_at` é gravado na reserva
+    write-ahead, antes de `spec.run()`): as em voo de papéis paralelos contam,
+    e um efeito interrompido por crash também. DENY/scope/missão/simulação
+    recusada nunca chegam à reserva, por isso não contam."""
+    return sum(1 for s in (getattr(task, "steps", []) or [])
+               if getattr(s, "started_at", None)
+               and dim in effect_dimensions(getattr(s, "risk", None), getattr(s, "tool", "")))
+
+
 class BudgetTracker:
     """Estado em memória, per-run. O consumo real deste run é lido de sinais
     autoritativos (`task.steps`, telemetria do LLM) e DOBRADO no ledger
@@ -352,7 +401,7 @@ class BudgetTracker:
         return calls, int(tel.get("total_tokens", 0) or 0)
 
     def live(self, task, llm, now: Optional[float] = None) -> dict:
-        """Consumo cumulativo atual nas 6 dimensões. `tokens` é UNAVAILABLE se o
+        """Consumo cumulativo atual em todas as dimensões. `tokens` é UNAVAILABLE se o
         backend nunca devolveu usage (não se inventa)."""
         rc, rt = self._run_llm(llm)
         measured = self._base_tokens_measured or rt > 0
@@ -364,6 +413,8 @@ class BudgetTracker:
             "tokens": tokens,
             "replans": _derived_replans(task),
             "tool_executions": _tool_executions(task),
+            "writes": _effects(task, "writes"),
+            "network_requests": _effects(task, "network_requests"),
         }
 
     def check(self, task, llm, now: Optional[float] = None) -> Optional[str]:
@@ -374,7 +425,8 @@ class BudgetTracker:
             # L4.3: `replans` conta replans JÁ feitos; com >= aqui, o último replan
             # permitido parava a task antes de o plano novo correr. É aplicado no
             # portão do replan (runtime._replan_refused): recusa o replan N+1.
-            if lim is None or dim == "replans":
+            # §23: writes/network_requests idem, no portão da acção (effect_refused)
+            if lim is None or dim == "replans" or dim in EFFECT_DIMENSIONS:
                 continue
             val = cur[dim]
             if val == UNAVAILABLE:
@@ -385,7 +437,7 @@ class BudgetTracker:
 
     def fold(self, task, llm, now: Optional[float] = None, pending: int = 0) -> TaskBudget:
         """Dobra o consumo real no ledger assinado e persiste em
-        task.context['budget']. A vista `consumed` (todas as 6 dimensões,
+        task.context['budget']. A vista `consumed` (todas as dimensões,
         incl. derivadas) é informativa para observabilidade/telemetria — NÃO é
         assinada e é sempre re-derivada no load, nunca é fonte de autoridade.
         L4.5: `pending` = chamadas já admitidas e ainda não contadas pelo LLM."""
@@ -402,6 +454,16 @@ class BudgetTracker:
             d["consumed"] = self.live(task, llm, now)
             task.context["budget"] = d
         return self.budget
+
+    def effect_refused(self, task, risk, tool: str) -> Optional[str]:
+        """§23: eixo esgotado que recusa a PRÓXIMA acção com este risco, ou
+        None. Chamado antes da reserva do passo; o agente não tem via para
+        subir o limite (só um novo `--budget` humano)."""
+        lims = self.budget.limits()
+        for dim in effect_dimensions(risk, tool):
+            if lims[dim] is not None and _effects(task, dim) >= lims[dim]:
+                return dim
+        return None
 
     def fold_and_check(self, task, llm, now: Optional[float] = None) -> Optional[str]:
         self.fold(task, llm, now)

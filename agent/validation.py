@@ -92,7 +92,7 @@ def is_probe_step(step) -> bool:
     return False
 
 
-def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
+def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) -> tuple[int, str]:
     # pytest executa código escrito pela task (test_*.py, conftest.py): mesma
     # fronteira que a tool `run` — bwrap, estado protegido, sem IPC do host
     # (sec-review 2026-10-08: corria no host com o env completo)
@@ -101,6 +101,11 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
     sbox, recusa = tools._confine(shlex.join(cmd), ws, tools._protected_state_dirs())
     if recusa:
         return -1, recusa
+    if no_net:
+        # §23: sem netns próprio não há como cortar a rede: não corre (fail-closed)
+        if sbox is None:
+            return -1, "sem sandbox para cortar a rede (budget com writes/net)"
+        sbox = [sbox[0], "--unshare-net", *sbox[1:]]
     env = None
     if sbox is not None:
         env = tools._sandbox_env({**os.environ, "TMPDIR": str(ws)})
@@ -415,10 +420,15 @@ def validate(task, working_directory: Path) -> Validation:
         extra = ([] if any(working_directory.rglob("test_*.py"))
                  else sorted(str(p) for p in working_directory.rglob("test*.py"))[:50])
         if extra or any(working_directory.rglob("test_*.py")):
+            # §23: o pytest corre código do agente fora dos eixos contados; com
+            # writes/net declarados no budget corre sem rede
+            bud = task.context.get("budget") if isinstance(task.context, dict) else None
+            no_net = isinstance(bud, dict) and any(
+                bud.get(k) is not None for k in ("max_writes", "max_network_requests"))
             rc, out = _run(["python3", "-m", "pytest", "-q", "--no-header", *extra],
-                           working_directory, 180)
+                           working_directory, 180, no_net=no_net)
             if rc == -1:
-                v.limitations.append("pytest indisponível; testes não corridos")
+                v.limitations.append("pytest indisponível; testes não corridos: " + out[:200])
             elif extra and rc == 5:
                 # `test*.py` passados explicitamente sem nenhum teste (ex.:
                 # `testdata.py`): nada recolhido não é falha nem prova

@@ -49,7 +49,8 @@ def _print_budget(b) -> None:
     print(BOLD("EXECUTION BUDGET ") + DIM(f"{b.budget_id} (fp {b.fingerprint[:12]})"))
     nomes = {"max_elapsed_seconds": "elapsed(s)", "max_steps": "steps",
              "max_llm_calls": "llm_calls", "max_tokens": "tokens",
-             "max_replans": "replans", "max_tool_executions": "tools"}
+             "max_replans": "replans", "max_tool_executions": "tools",
+             "max_writes": "writes", "max_network_requests": "net"}
     for attr, label in nomes.items():
         v = getattr(b, attr)
         if v is not None:
@@ -850,7 +851,7 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", metavar="SPEC", default=None,
                     help="L4.1: orçamento CUMULATIVO de recursos para a task (acto humano). "
                          "Gramática 'chave=val;chave=val' com chaves elapsed,steps,llm_calls,"
-                         "tokens,replans,tools,id. Ex.: 'steps=20;llm_calls=10;elapsed=5m'. "
+                         "tokens,replans,tools,writes,net,id. Ex.: 'steps=20;llm_calls=10;elapsed=5m'. "
                          "Esgotado -> a task pára com INCOMPLETE (não FAILED); só um novo --budget "
                          "(humano) o alarga, preservando o consumo. Não autoriza nada, só limita.")
     ap.add_argument("--interaction", type=str.lower, default="",

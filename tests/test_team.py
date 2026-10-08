@@ -673,6 +673,66 @@ class TestTeamRounds(unittest.TestCase):
         self.assertEqual(task.status, TaskState.WAITING_CONFIRMATION)
         self.assertFalse(Path(wd, "novo.txt").exists())
 
+    def test_role_respects_writes_budget(self):
+        # §23: o eixo `writes` vale sob o lock da reserva também na equipa
+        from agent import budget as bud
+        wd = self.td.name
+        rt, cfg, _ = make_team_runtime(wd, confirm_return=True)
+        task = make_task(wd, request="escreve dois ficheiros")
+        task.status = TaskState.RUNNING
+        rt._budget = bud.build_from_cli("writes=1", task_id=task.id, config=cfg)
+        rt._budget_tracker = bud.BudgetTracker(rt._budget, cfg)
+        acts = iter([{"tool": "write_file", "args": {"path": p, "content": "x"}, "thought": "w"}
+                     for p in ("a.txt", "b.txt")])
+        log = EventLog(cfg.logs_dir, task.id)
+        with mock.patch.object(team_mod, "next_action", lambda *a, **k: next(acts)):
+            TeamCoordinator(rt, log)._run_role(task, log, role="SPECIALIST", capability="CODING",
+                                               focus="f", history=[], budget=3)
+        self.assertTrue(Path(wd, "a.txt").exists())
+        self.assertFalse(Path(wd, "b.txt").exists())
+        self.assertEqual(task.context["_budget_exhausted"]["dimension"], "writes")
+
+    def test_writes_esgotado_nao_pede_confirm(self):
+        # §23: o portão antecipado corre antes do CONFIRM; o humano nunca aprova
+        # uma acção que o budget recusaria a seguir
+        from agent import budget as bud
+        wd = self.td.name
+        Path(wd, "alvo.txt").write_text("conteudo")
+        rt, cfg, _ = make_team_runtime(wd)
+        rt.confirm = mock.Mock(return_value=True)
+        task = make_task(wd, request="escreve e apaga")
+        task.status = TaskState.RUNNING
+        rt._budget = bud.build_from_cli("writes=1", task_id=task.id, config=cfg)
+        rt._budget_tracker = bud.BudgetTracker(rt._budget, cfg)
+        acts = iter([{"tool": "write_file", "args": {"path": "a.txt", "content": "x"}, "thought": "w"},
+                     {"tool": "delete", "args": {"path": "alvo.txt"}, "thought": "apaga"}])
+        log = EventLog(cfg.logs_dir, task.id)
+        with mock.patch.object(team_mod, "next_action", lambda *a, **k: next(acts)):
+            TeamCoordinator(rt, log)._run_role(task, log, role="SPECIALIST", capability="CODING",
+                                               focus="f", history=[], budget=3)
+        rt.confirm.assert_not_called()
+        self.assertTrue(Path(wd, "alvo.txt").exists())
+        self.assertEqual(task.context["_budget_exhausted"]["dimension"], "writes")
+
+    def test_papel_para_com_marca_de_budget_de_outro_papel(self):
+        # §23: fold_and_check salta os eixos de efeito; a marca posta por outro
+        # papel pára este antes de pedir uma acção nova ao LLM
+        from agent import budget as bud
+        wd = self.td.name
+        rt, cfg, _ = make_team_runtime(wd)
+        task = make_task(wd, request="lê")
+        task.status = TaskState.RUNNING
+        rt._budget = bud.build_from_cli("writes=1", task_id=task.id, config=cfg)
+        rt._budget_tracker = bud.BudgetTracker(rt._budget, cfg)
+        task.context["_budget_exhausted"] = {"dimension": "writes", "consumed": 1, "limit": 1}
+        na = mock.Mock(return_value={"tool": "list_dir", "args": {"path": "."}, "thought": "v"})
+        log = EventLog(cfg.logs_dir, task.id)
+        with mock.patch.object(team_mod, "next_action", na):
+            TeamCoordinator(rt, log)._run_role(task, log, role="SPECIALIST", capability="CODING",
+                                               focus="f", history=[], budget=3)
+        na.assert_not_called()
+        self.assertEqual(task.steps, [])
+
     def test_confirmation_deferred_leaves_task_waiting_not_failed(self):
         wd = self.td.name
         Path(wd, "alvo.txt").write_text("conteudo")
