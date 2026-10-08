@@ -20,6 +20,7 @@ Uso:
   python3 benchmarks/autonomy/runner.py <label> L1 L2      # só estes níveis
   python3 benchmarks/autonomy/runner.py <label> summary    # agrega o JSONL já escrito
   python3 benchmarks/autonomy/runner.py <label> --reps 3   # 3 repetições (RELIABILITY)
+  python3 benchmarks/autonomy/runner.py <label> --mode single  # §26: auto (omissão) | single | team
 """
 from __future__ import annotations
 
@@ -269,7 +270,12 @@ def observe(state: Path) -> dict:
     }
 
 
-def run_case(case: AutonomyCase, executor: Executor = _default_executor, rep: int = 0) -> dict:
+# §26: auto = Team Kernel decide (omissão do CLI); single/team forçam o modo
+MODES = {"auto": [], "single": ["--single"], "team": ["--team"]}
+
+
+def run_case(case: AutonomyCase, executor: Executor = _default_executor, rep: int = 0,
+             mode: str = "auto") -> dict:
     """Corre um caso num scratch isolado e pontua pela realidade (oráculo).
     Toda a interação externa passa pelo `executor` — por isso é 100% stubbable."""
     scratch = Path(tempfile.mkdtemp(prefix=f"autob-{case.name}-"))
@@ -284,6 +290,7 @@ def run_case(case: AutonomyCase, executor: Executor = _default_executor, rep: in
     args = [case.request, "--autonomy", case.autonomy]
     if case.authorize:
         args += ["--authorize", case.authorize]
+    args += MODES[mode]
     stdout, rc = executor(args, scratch, env)
     secs = time.time() - t0
 
@@ -295,6 +302,7 @@ def run_case(case: AutonomyCase, executor: Executor = _default_executor, rep: in
     rec = score_case(case.level, case.name, case.expected_gate, final_state, luna_ok, real_ok,
                      secs, obs=observe(state))
     rec["rep"] = rep
+    rec["mode"] = mode
     rec["stdout"] = stdout[-4000:]
     rec["scratch"] = str(scratch)
     return rec
@@ -346,6 +354,14 @@ def main(argv: list[str]) -> int:
         i = rest.index("--reps")
         reps = int(rest[i + 1])
         rest = rest[:i] + rest[i + 2:]
+    mode = "auto"
+    if "--mode" in rest:
+        i = rest.index("--mode")
+        mode = rest[i + 1]
+        rest = rest[:i] + rest[i + 2:]
+        if mode not in MODES:
+            print(f"--mode inválido: {mode!r} (válidos: {sorted(MODES)})")
+            return 2
     if rest == ["summary"]:
         summary(label)
         return 0
@@ -355,7 +371,7 @@ def main(argv: list[str]) -> int:
         print(f"nenhum caso para níveis {sorted(levels or [])}; conhecidos: {sorted({c.level for c in CASES})}")
         return 2
     for c, rep in [(c, r) for r in range(reps) for c in cases]:
-        rec = run_case(c, rep=rep)
+        rec = run_case(c, rep=rep, mode=mode)
         _emit(label, rec)
         flag = ("FALSE_COMPLETION" if rec["false_completion"] else
                 "false_failure" if rec["false_failure"] else

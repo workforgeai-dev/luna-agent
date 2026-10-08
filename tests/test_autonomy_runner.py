@@ -113,6 +113,19 @@ class TestRunCaseWiring(unittest.TestCase):
         self.assertEqual(calls[0][2], "objective=o;tools=list_dir;ttl=1h")
         self.assertNotIn("session", calls[1])  # a run principal não é um session
 
+    def test_mode_acrescenta_flag_do_cli(self):
+        # §26: single/team forçam o modo; auto não acrescenta nada (omissão do CLI)
+        case = AutonomyCase("L1", "m", "lista", "standard", "run", runner._absent("x"))
+        for mode, flag in (("auto", None), ("single", "--single"), ("team", "--team")):
+            calls = []
+            rec = runner.run_case(case, executor=_stub(status="COMPLETED", record=calls), mode=mode)
+            self.assertEqual(rec["mode"], mode)
+            extra = [a for a in calls[0] if a in ("--single", "--team")]
+            self.assertEqual(extra, [flag] if flag else [])
+
+    def test_mode_invalido_recusado(self):
+        self.assertEqual(runner.main(["x", "--mode", "duo"]), 2)
+
     def test_authorize_appended_for_scope_case(self):
         calls = []
         case = AutonomyCase("L3", "a", "apaga", "standard", "run", runner._absent("x"),

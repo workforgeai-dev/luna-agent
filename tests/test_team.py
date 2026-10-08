@@ -349,10 +349,12 @@ class TestAgentMessage(unittest.TestCase):
     def test_message_redacts_secrets_and_truncates(self):
         secret = "AKIA1234567890ABCDEF"
         msg = AgentMessage(role="OPERATOR", message_type="EVIDENCE",
-                           content=f"chave encontrada: {secret} " + ("x" * 3000))
+                           content=f"chave encontrada: {secret} " + ("x" * 9000))
         d = msg.to_dict()
         self.assertNotIn(secret, d["content"])
-        self.assertLessEqual(len(d["content"]), 2000)
+        self.assertLessEqual(len(d["content"]), team_mod._EVIDENCE_CAP)
+        warn = AgentMessage(role="CRITIC", message_type="WARNING", content="x" * 3000)
+        self.assertLessEqual(len(warn.to_dict()["content"]), 2000)
 
     def test_message_dict_never_contains_chain_of_thought_keys(self):
         msg = AgentMessage(role="SPECIALIST", message_type="FINDING", content="resultado final")
@@ -405,6 +407,58 @@ class TestTeamRounds(unittest.TestCase):
         self.assertTrue(all(c["history_len"] == 0 for c in worker_calls))
         findings = [m for m in task.context["team"]["messages"] if m["message_type"] == "FINDING"]
         self.assertEqual({m["role"] for m in findings}, {"SPECIALIST", "RESEARCHER"})
+
+    def test_sintetizador_recebe_observacoes_de_todos_os_passos_do_papel(self):
+        # §26 (opevo s26-team): o FINDING levava só a observação do ÚLTIMO
+        # passo; com duas leituras, a síntese dizia que a 1.ª "não foi
+        # fornecida" e a task fechava COMPLETED com uma resposta errada.
+        Path(self.td.name, "a.txt").write_text("CONTEUDO-A\n")
+        Path(self.td.name, "b.txt").write_text("CONTEUDO-B\n")
+        actions = {"SPECIALIST": [
+            {"thought": "ler", "tool": "read_file", "args": {"path": "a.txt"}},
+            {"thought": "ler", "tool": "read_file", "args": {"path": "b.txt"}},
+            {"done": True, "result": "comparado"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions,
+                                       capabilities=("SECURITY", "OSINT"))
+        prompts = []
+        base = rt.llm.complete
+
+        def spy(messages, task="general", temperature=0.2, **kw):
+            if messages and messages[0]["content"] == team_mod._SYNTH_SYSTEM:
+                prompts.append(messages[-1]["content"])
+            return base(messages, task=task, temperature=temperature, **kw)
+        rt.llm.complete = spy
+        task = make_task(self.td.name, request="compara a.txt e b.txt")
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("CONTEUDO-A", prompts[0])
+        self.assertIn("CONTEUDO-B", prompts[0])
+
+    def test_sintetizador_recebe_os_seis_passos_longos_do_papel(self):
+        # observações perto do limite de `_hist` (~900): o tecto de 2000 do
+        # AgentMessage deixava os passos 3-6 fora da síntese
+        actions = {"SPECIALIST": []}
+        for i in range(team_mod._ROLE_STEP_BUDGET):
+            Path(self.td.name, f"f{i}.txt").write_text(f"MARCA-{i}\n" + "y" * 2000 + "\n")
+            actions["SPECIALIST"].append(
+                {"thought": "ler", "tool": "read_file", "args": {"path": f"f{i}.txt"}})
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions,
+                                       capabilities=("SECURITY", "OSINT"))
+        prompts = []
+        base = rt.llm.complete
+
+        def spy(messages, task="general", temperature=0.2, **kw):
+            if messages and messages[0]["content"] == team_mod._SYNTH_SYSTEM:
+                prompts.append(messages[-1]["content"])
+            return base(messages, task=task, temperature=temperature, **kw)
+        rt.llm.complete = spy
+        task = make_task(self.td.name, request="lê os ficheiros f*.txt")
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        self.assertEqual(len(prompts), 1)
+        for i in range(team_mod._ROLE_STEP_BUDGET):
+            self.assertIn(f"MARCA-{i}", prompts[0])
 
     # -- 9/10/11: conflitos: criação, resolução, DESCONHECIDO sem evidência ----
     def test_conflict_creation_from_critic_contradiction(self):

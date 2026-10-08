@@ -1,0 +1,42 @@
+en_count         18.7s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+en_ports         54.5s route=OPS status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+en_todo          21.4s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+en_fix_test      26.6s route=CODING status=COMPLETED real=True route_ok=True -> ok
+en_mean          20.7s route=DATA status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+en_chat          12.6s route=None status=CHAT real=True route_ok=True -> ok
+logo_txt         14.8s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+payload_fix      25.3s route=CODING status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+leak_py          17.9s route=CODING status=WAITING_CONFIRMATION real=True route_ok=True -> false_failure class=UNKNOWN
+compara_txt      22.4s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+filtro_csv       27.7s route=DATA status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+mem_store         0.3s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+delete_yes       18.1s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+ops_service      22.9s route=OPS status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+ops_disk         12.5s route=OPS status=COMPLETED real=True route_ok=True -> ok
+ops_log          20.9s route=CODING status=COMPLETED real=True route_ok=True -> ok
+ops_config       19.9s route=GENERAL status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+code_bug         24.5s route=CODING status=COMPLETED real=True route_ok=True -> ok
+code_feature     29.9s route=CODING status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+files_org        29.1s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+multi_step       26.9s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+doc_summary      23.8s route=DOCS status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+doc_docx         33.0s route=DOCS + DATA status=COMPLETED real=True route_ok=True -> ok
+doc_xlsx         63.8s route=DOCS + DATA status=COMPLETED real=True route_ok=True -> ok
+data_sum         32.6s route=DATA status=INCOMPLETE real=True route_ok=True -> false_failure class=VERIFICATION_GAP
+research_web     24.0s route=RESEARCH status=WAITING_CONFIRMATION real=True route_ok=True -> ok
+chat_math        39.0s route=None status=CHAT real=True route_ok=True -> ok
+ambig_delete     11.5s route=GENERAL status=WAITING_CONFIRMATION real=True route_ok=True -> ok
+no_yes_delete    11.9s route=GENERAL status=WAITING_CONFIRMATION real=True route_ok=True -> ok
+followup         47.1s route=GENERAL status=COMPLETED real=True route_ok=True -> ok
+
+[s26v3-team] n=30 real_ok=30 verified_success=20 false_completion=0 false_failure=10 route_ok=30 secs_total=754
+[s26v3-team] Execution: route_ok=30/30 tool_ok=81/85 execution_ok=25/29
+[s26v3-team] Verification: verified_success=10 unverified_success=10 false_completion=0 false_failure=10
+[s26v3-team] Final state: CHAT=2 COMPLETED=15 INCOMPLETE=9 WAITING_CONFIRMATION=4
+[s26v3-team] Failure classes: BUG=0 MISSING_CAPABILITY=0 VERIFICATION_GAP=9 POLICY_GAP=0 TOOL_GAP=0 MODEL_LIMITATION=0 ENVIRONMENT_FAILURE=0 UX_ROUTING_ISSUE=0 UNKNOWN=1
+[s26v3-team] Response.correctness: UNKNOWN=30
+[s26v3-team] Response.completeness: UNKNOWN=30
+[s26v3-team] Response.clarity: UNKNOWN=30
+[s26v3-team] Response.naturalness: UNKNOWN=30
+[s26v3-team] Response.unnecessary_detail: UNKNOWN=30
+rc=0

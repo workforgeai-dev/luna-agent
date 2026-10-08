@@ -512,9 +512,12 @@ def run(label: str, name: str) -> dict:
     outs, rcs, t0 = [], [], time.time()
     seen_task_ids: set[str] = set()
     all_tasks: list = []
+    # §26: BENCH_MODE=single|team força o modo do CLI (omissão: AUTO)
+    mode = os.environ.get("BENCH_MODE", "auto")
+    mode_flag = {"auto": [], "single": ["--single"], "team": ["--team"]}[mode]
     for args in steps:
         try:
-            cp = subprocess.run(["python3", "-m", "agent.cli", *args], cwd=scratch, env=env, stdin=subprocess.DEVNULL,
+            cp = subprocess.run(["python3", "-m", "agent.cli", *args, *mode_flag], cwd=scratch, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=1800)
             outs.append(cp.stdout + ("\n[stderr]\n" + cp.stderr if cp.stderr.strip() else ""))
             rcs.append(cp.returncode)
@@ -553,7 +556,7 @@ def run(label: str, name: str) -> dict:
     else:
         execution_result = "UNAVAILABLE"
 
-    rec = {"label": label, "case": name, "case_id": name,
+    rec = {"label": label, "case": name, "case_id": name, "mode": mode,
            "request": " ; ".join(a for s in steps for a in s if not a.startswith("--")),
            "expected_semantics": EXPECTED_SEMANTICS.get(name, "UNKNOWN"),
            "steps": steps, "scratch": str(scratch), "state": str(state),

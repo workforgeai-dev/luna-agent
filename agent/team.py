@@ -58,6 +58,11 @@ _ROLE_STEP_BUDGET = 6
 # reinício do trabalho do papel.
 _DELIBERATION_BUDGET = 3
 
+# §26: FINDING/EVIDENCE levam a observação de cada passo do papel (até ~950
+# chars por passo em `_hist`); com o tecto geral de 2000 os últimos passos
+# de um papel de 6 passos não chegavam ao sintetizador.
+_EVIDENCE_CAP = _ROLE_STEP_BUDGET * 1000
+
 # capability (routing.py) -> papel humano-legível para o SPECIALIST
 _CAP_LABEL = {"CODING": "Engenharia de Código", "DATA": "Análise de Dados",
              "CONTENT": "Media", "DOCS": "Documentos", "RESEARCH": "Investigação",
@@ -83,8 +88,9 @@ class AgentMessage:
             raise ValueError(f"message_type inválido: {self.message_type}")
 
     def to_dict(self) -> dict:
+        cap = _EVIDENCE_CAP if self.message_type in ("FINDING", "EVIDENCE") else 2000
         return {"agent_id": self.agent_id, "role": self.role, "ts": round(self.ts, 3),
-                "message_type": self.message_type, "content": redact_secrets(self.content)[:2000],
+                "message_type": self.message_type, "content": redact_secrets(self.content)[:cap],
                 "confidence": self.confidence, "evidence_refs": list(self.evidence_refs)}
 
 
@@ -222,7 +228,8 @@ _SYNTH_SYSTEM = (
     "conflito por consenso (3 concordarem não é evidência). Distingue "
     "explicitamente o que está VERIFICADO, o que é INFERIDO, e o que "
     "permanece DESCONHECIDO/insuficiente. Se um conflito não tiver evidência "
-    "que o resolva, diz isso — não escondas a incerteza.")
+    "que o resolva, diz isso — não escondas a incerteza. Não repitas os dados "
+    "brutos dos achados nem cálculos intermédios, e não numeres secções ou listas.")
 
 
 def _extract_json_array(text: str) -> list:
@@ -296,6 +303,14 @@ class TeamCoordinator:
             if m["message_type"] in types:
                 lines.append(f"[{m['role']}] {m['content']}")
         return "\n".join(lines) or "(sem achados ainda)"
+
+    def _role_observations(self, history: list[dict]) -> str:
+        # §26: a observação de CADA passo do papel (o mesmo `_hist` que o
+        # single-agent vê), não só a do último cortada a 600 — com só a última,
+        # o sintetizador não via a 1.ª de duas leituras e concluía sem ela.
+        # Os passos herdados de `_history_base` (retoma) não são deste papel.
+        own = history[len(self._history_base):]
+        return "\n".join(f"({h['tool']} {'ok' if h['ok'] else 'falhou'}) {h['summary']}" for h in own)
 
     def _cancelled(self, task: Task) -> bool:
         sig = self.rt.control(task.id)
@@ -674,7 +689,7 @@ class TeamCoordinator:
             if not history and not completed:
                 continue                       # este é o papel que ficou à espera de confirmação
             focus = _CAP_LABEL.get(member["capability"], member["capability"])
-            summary = history[-1]["summary"][:600] if history else "(sem acções de ferramenta necessárias)"
+            summary = self._role_observations(history) or "(sem acções de ferramenta necessárias)"
             ok_count = sum(1 for h in history if h["ok"])
             self._publish(task, AgentMessage(
                 role=member["role"], message_type="FINDING",
@@ -774,7 +789,7 @@ class TeamCoordinator:
         for (role, question), (history, _, completed) in zip(targets, results):
             if not history and not completed:
                 continue                       # este é o alvo que ficou à espera de confirmação
-            summary = history[-1]["summary"][:600] if history else "(sem nova evidência obtida)"
+            summary = self._role_observations(history) or "(sem nova evidência obtida)"
             self._publish(task, AgentMessage(
                 role=role, message_type="EVIDENCE",
                 content=f"[ronda 2 — em resposta a: {question[:120]}] {summary}",
@@ -841,7 +856,8 @@ class TeamCoordinator:
         user = (f"Missão: {task.request}\n\nAchados:\n{findings}\n\n"
                f"Críticas/avisos:\n{warnings}\n\nConflitos:\n{conflicts_txt}\n\n"
                f"Verificação: {verif.get('verdict', 'PARTIAL')} "
-               f"({len(verif.get('checks', []))} check(s))\n\nResposta final:")
+               f"({len(verif.get('checks', []))} check(s))\n\n"
+               f"Resposta final (sem dados brutos nem contas intermédias):")
         result = self.rt.llm.complete_resilient(
             [{"role": "system", "content": _SYNTH_SYSTEM}, {"role": "user", "content": user}],
             task="planning", temperature=0.2)
