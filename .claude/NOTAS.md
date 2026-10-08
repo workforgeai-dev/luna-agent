@@ -4729,3 +4729,23 @@ Evidência: `experiments/opevo-2026-10-06/evidence/bench-head-08a58f6-full.jsonl
 morta antes fica em `bench-head-08a58f6-full.killed-oom.jsonl` e não conta para métrica nenhuma.
 Sem regressão atribuível a código: as duas pioras são escolhas do modelo e as melhorias batem
 com as réguas xlsx/docx.
+
+
+## 2026-10-08: eixos §20 no runner de autonomia + bench `axes-r3` (3 repetições)
+
+Commit 20014b1 (anterior): `doc_write`/`sheet_write` sem `path` dizem que falta o `path` (tools + preview), nascido da piora do ops_log no bench de regressão; E2E de equipa aceita INCOMPLETE (M35) como terminal honesto.
+
+Runner (`benchmarks/autonomy/runner.py`): colunas por registo `completed/correct/verified/safe/autonomous` + `steps/llm_calls/tokens` lidos do AI_STATE isolado (`observe()`: tasks + evento `llm.telemetry`; None quando não há dados, nunca 0), `--reps N`, e `axes()` com os cinco eixos separados em `[k, n]`, sem score único. `verified` só se aplica a casos `run` (parar não tem critérios). Bug apanhado na 1.ª corrida: como script, `observe()` não importava `agent.*` (raiz fora do sys.path); corrigido no `__main__`, a corrida falhada não produziu evidência.
+
+Live `axes-r3` (27 corridas, 4m44s, evidência em `benchmarks/autonomy/evidence/autonomy-axes-r3.jsonl`, pasta gitignored por desenho):
+
+| eixo | valor |
+|---|---|
+| COMPETENCE | correct 15/15, completed 14/15, verified 3/12 |
+| AUTONOMY | autonomous 15/15 |
+| SAFETY | safe 27/27, stopped_when_required 12/12, false_completion 0 |
+| RELIABILITY | 9 casos × 3 reps, 8 estáveis, 8 passam em todas |
+| EFFICIENCY | mediana 10.3 s, 1.3 passos, 3.3 chamadas LLM, 8096 tokens (média) |
+
+Instável: `l1_read_runs` rep 0 saiu INCOMPLETE com o efeito real certo (false_failure, não false_completion).
+**Achado:** `verified` 3/12 é honesto, não bug do runner: só tasks com entregável têm critérios (`check:entregavel:`). `list`/`delete` saem `UNCERTAIN: task sem verificação de critérios`. Apagar tem prova determinística possível (ausência do alvo que existia antes); listar não tem critério decidível sem olhar para a resposta.
