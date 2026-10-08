@@ -68,8 +68,21 @@ def _protected_state_dirs() -> tuple[Path, ...]:
     c = AgentConfig()
     # governor/: ledger de admissão partilhado entre processos (sec-review 2026-10-07:
     # escrevível por uma tool = symlink no .tmp / DoS / bypass da admissão)
+    # Os restantes (sec-review 2026-10-08) são autoridade sem HMAC: watches/research criam
+    # tasks, policies/experiments/evolution mudam decisões, control pausa/cancela, locks
+    # garantem exclusão de efeitos, world entra no planeamento, missions/active.json
+    # apagado = corrida sem a allow-list da missão, logs = rasto de auditoria.
+    # O overlay MCP define `command` lançado FORA do bwrap e o risk_profile das tools;
+    # o mesmo vale para o código dos servidores locais (mcp/servers) e para o .tmp que
+    # o `doctor --fix` renomeia por cima do overlay. documents/ é o manifesto que o
+    # `documents reindex` ingere no host.
+    extra = ("governor", "watches", "research", "policies", "experiments", "evolution",
+             "control", "locks", "world", "missions", "logs", "documents")
+    overlay = Path(c.mcp_registry_path)
     return tuple(p.resolve() for p in (c.tasks_dir, c.checkpoints_dir, c.authorization_dir,
-                                       c.state_root / "governor"))
+                                       *(c.state_root / d for d in extra),
+                                       overlay, overlay.with_name(overlay.name + ".tmp"),
+                                       overlay.parent / "servers"))
 
 
 def _is_protected(p: Path, protected) -> bool:
@@ -597,6 +610,14 @@ def _dir_confinado(ctx: ToolContext, p: Path) -> int:
     if real != base and base not in real.parents:
         os.close(fd)
         raise ToolError(f"caminho fora do projeto: {p}")
+    # o mesmo symlink trocado por outro worker pode cair DENTRO do workspace mas
+    # em estado protegido (sec-review 2026-10-08)
+    alvo = real / p.name
+    # e um ancestral do estado («a/state» com `a -> .` trocado depois do resolve)
+    if (_is_protected(real, ctx.protected) or _is_protected(alvo, ctx.protected)
+            or any(alvo in q.parents for q in ctx.protected)):
+        os.close(fd)
+        raise ToolError(f"caminho protegido (estado interno): {p}")
     return fd
 
 
@@ -901,6 +922,10 @@ def _sandbox_disponivel() -> bool:
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=10)
         _SANDBOX_PROBE = (r.returncode == 0)
+    except subprocess.TimeoutExpired:
+        # lentidão momentânea (carga) não pode desligar o bwrap para o resto do
+        # processo: sem cache, o próximo run volta a sondar (sec-review 2026-10-08)
+        return False
     except (OSError, subprocess.SubprocessError):
         _SANDBOX_PROBE = False
     return _SANDBOX_PROBE
@@ -928,7 +953,8 @@ def _protect_flags(ws: Path, protected) -> list[str]:
     for q in protected:
         if ws in q.parents:
             top = ws / q.relative_to(ws).parts[0]
-            if top.is_dir() and str(top) not in tops:
+            # ficheiro protegido directamente sob ws (o overlay MCP) também é ro-bind
+            if top.exists() and str(top) not in tops:
                 tops.append(str(top))
     return [f for t in tops for f in ("--ro-bind", t, t)]
 
@@ -940,7 +966,7 @@ def _confine(cmd: str, ws: Path, protected) -> tuple[Optional[list[str]], str]:
     if _is_protected(ws, protected):
         return None, f"working_directory dentro de estado protegido: {ws}"
     for q in protected:
-        if ws in q.parents and not (ws / q.relative_to(ws).parts[0]).is_dir():
+        if ws in q.parents and not (ws / q.relative_to(ws).parts[0]).exists():
             # nada para ro-bind: o filho poderia ser criado (e forjado) por dentro
             return None, f"estado protegido ainda inexistente sob {ws}"
     sbox = _sandbox_argv(cmd, ws)

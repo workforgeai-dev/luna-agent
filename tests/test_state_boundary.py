@@ -200,14 +200,108 @@ class StateBoundary(unittest.TestCase):
         os.environ["AI_STATE"] = str(self.state)
         try:
             c = ToolContext(self.ai, 10)
-            self.assertEqual(set(c.protected), set(self.prot) | {self.state.resolve() / "governor"})
+            extra = ("governor", "watches", "research", "policies", "experiments", "evolution",
+                     "control", "locks", "world", "missions", "logs", "documents")
+            from agent.config import AgentConfig
+            overlay = Path(AgentConfig().mcp_registry_path)
+            self.assertEqual(set(c.protected),
+                             set(self.prot) | {self.state.resolve() / d for d in extra}
+                             | {q.resolve() for q in (overlay, overlay.parent / "registry.json.tmp",
+                                                      overlay.parent / "servers")})
             with self.assertRaises(ToolError):
                 c.resolve("state/tasks/t.json")
+            # estado com autoridade sem HMAC: write_file/delete recusados mesmo antes de existir
+            from agent.tools import _delete, _write_file
+            for rel in ("state/watches/watches.json", "state/research/objectives.json",
+                        "state/missions/active.json", "state/logs/t.jsonl",
+                        "state/policies/decisions.json", "state/control/x.ctrl",
+                        "state/locks/effects/k", "state/world/entities.json",
+                        "state/documents/p1.json"):
+                with self.assertRaises(ToolError, msg=rel):
+                    _write_file({"path": rel, "content": "{}"}, c)
+            (self.state / "control").mkdir()
+            (self.state / "control" / "t.ctrl").write_text("keep")
+            with self.assertRaises(ToolError):
+                _delete({"path": "state/control/t.ctrl"}, c)
+            ok, _, err = _delete({"path": "ai/state"}, ToolContext(self.root, 10))
+            self.assertFalse(ok, "apagar o pai apagaria estado protegido")
+            self.assertEqual((self.state / "control" / "t.ctrl").read_text(), "keep")
+            c.resolve("state/projects/p1/ok")  # workspaces de projecto continuam acessíveis
         finally:
             if old is None:
                 os.environ.pop("AI_STATE")
             else:
                 os.environ["AI_STATE"] = old
+
+    def test_21_mcp_overlay_is_protected_in_resolve_and_sandbox(self):
+        # o overlay define `command` lançado fora do bwrap: escrevê-lo = fuga à sandbox
+        reg = self.ai / "mcp" / "registry.json"
+        reg.parent.mkdir()
+        reg.write_text("{}")
+        prot = self.prot + (reg,)
+        c = ToolContext(self.ai, 10, protected=prot)
+        from agent.tools import _write_file
+        with self.assertRaises(ToolError):
+            _write_file({"path": "mcp/registry.json", "content": '{"servers": {}}'}, c)
+        if _sandbox_disponivel():
+            ok, _, _ = _run({"command": "echo '{\"x\":1}' > mcp/registry.json"}, c)
+            self.assertFalse(ok)
+            # ws = mcp/: o próprio ficheiro é o filho protegido, ro-bind de ficheiro
+            ok, _, _ = _run({"command": "echo x > registry.json"},
+                            ToolContext(reg.parent, 10, protected=prot))
+            self.assertFalse(ok)
+        self.assertEqual(reg.read_text(), "{}")
+
+    def test_22_dir_confinado_refuses_symlink_swapped_into_protected(self):
+        # TOCTOU entre workers: x/ validado como directório normal, trocado por
+        # symlink para estado protegido antes do open (sec-review 2026-10-08)
+        from unittest import mock
+        from agent.tools import _write_file
+        c = ToolContext(self.ai, 10, protected=self.prot)
+        (self.ai / "x").mkdir()
+        real_resolve = ToolContext.resolve
+
+        def troca(ctx, path):
+            p = real_resolve(ctx, path)
+            (self.ai / "x").rmdir()
+            (self.ai / "x").symlink_to(self.tasks)
+            return p
+        with mock.patch.object(ToolContext, "resolve", troca):
+            with self.assertRaises(ToolError):
+                _write_file({"path": "x/t.json", "content": "pwn"}, c)
+        self.assertEqual((self.tasks / "t.json").read_text(), "keep")
+
+    def test_23_dir_confinado_refuses_swapped_ancestor_of_protected(self):
+        # «a/state» validado como directório normal; `a` trocado por `a -> .` antes
+        # do open: o rmtree relativo ao fd apagaria o state_root inteiro
+        from unittest import mock
+        from agent.tools import _delete
+        c = ToolContext(self.ai, 10, protected=self.prot)
+        (self.ai / "a" / "state").mkdir(parents=True)
+        real_resolve = ToolContext.resolve
+
+        def troca(ctx, path):
+            p = real_resolve(ctx, path)
+            (self.ai / "a" / "state").rmdir()
+            (self.ai / "a").rmdir()
+            (self.ai / "a").symlink_to(self.ai)
+            return p
+        with mock.patch.object(ToolContext, "resolve", troca):
+            with self.assertRaises(ToolError):
+                _delete({"path": "a/state"}, c)
+        self.assertEqual((self.tasks / "t.json").read_text(), "keep")
+
+    def test_24_mcp_server_code_is_protected(self):
+        # o código dos servidores MCP locais corre fora do bwrap no próximo arranque
+        reg = self.ai / "mcp" / "registry.json"
+        (reg.parent / "servers").mkdir(parents=True)
+        prot = self.prot + (reg, reg.parent / "registry.json.tmp", reg.parent / "servers")
+        c = ToolContext(self.ai, 10, protected=prot)
+        from agent.tools import _write_file
+        for rel in ("mcp/servers/echo_mcp.py", "mcp/registry.json.tmp"):
+            with self.assertRaises(ToolError, msg=rel):
+                _write_file({"path": rel, "content": "import os"}, c)
+        self.assertFalse((reg.parent / "servers" / "echo_mcp.py").exists())
 
     # 19 sectools: flags livres (-oN/-o/--output-dir) passam pela mesma fronteira
     def _sectool(self, wd, target):
