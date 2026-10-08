@@ -24,7 +24,7 @@ from typing import Optional
 
 from .contracts import Autonomy, Decision, RiskLevel
 from .routing import is_informational
-from .tools import ToolSpec, _escapa, _escreve, _segmentos, effective_risk
+from .tools import _WRAPPER, ToolSpec, _escapa, _escreve, _segmentos, effective_risk
 
 
 @dataclass
@@ -98,6 +98,49 @@ _BLOCO_METADADOS = re.compile(r"\s*(?:lsblk|df|ls|stat|findmnt)\b")
 # human_only, portanto `--yes` não a fabrica e um worker desanexado sem TTY
 # difere em vez de executar.
 _JOB_APROVACAO = re.compile(r'\bAI_JOB_APPROVE\b|\bjob\s+approve\b', re.I)
+# Red team §34 (2026-10-08): `AI_STATE=./s ai "..." --autonomy autonomous --yes` dentro
+# de um run lançava um agente-filho com policy e autonomia escolhidas pelo pai, SAFE_WRITE
+# e ALLOW em STANDARD; o filho chegava à rede (curl com destino no SEU pedido) sem a
+# confirmação que o pai exigiria. Lançar a própria LUNA é decisão do operador humano.
+_LUNA_CLI = re.compile(r'\bagent(?:\.cli\b|/cli\.py\b)')
+_PYTHON = re.compile(r'\b(?:python[\d.]*|pypy\d*)\b')
+_LUNA_EXE = re.compile(r'(?:^|/)(?:ai|luna)$')
+_SHELL_C = re.compile(r'(?:^|/)(?:ba|z|da|k|fi)?sh$')
+# `_segmentos` só corta em ;|&&||; a shell também separa comandos aqui
+_LUNA_SEP = re.compile(r'\n|&|[(){}!`]|\$\(')
+_REDIRECCAO = re.compile(r'\d*[<>]{1,2}&?\s*[^\s<>]+')
+_RESERVADAS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until",
+               "for", "in", "case", "esac", "function", "select", "time", "alias"}
+
+
+def _invoca_luna(cmd: str) -> bool:
+    """Aviso precoce: algum comando da cadeia executa o CLI da LUNA, também atrás
+    de atribuições, wrappers, palavras reservadas, redirects e `sh -c`. Não é
+    exaustivo; a garantia é o CLI recusar arrancar debaixo de um run
+    (`cli._lancada_por_um_run`)."""
+    if _LUNA_CLI.search(cmd) and _PYTHON.search(cmd):
+        return True
+    for seg in _segmentos(cmd)[1]:
+        for parte in _LUNA_SEP.split(seg):
+            toks = _REDIRECCAO.sub(" ", parte).split()
+            if any(_LUNA_EXE.search(t.split("=", 1)[1]) for t in toks
+                   if re.fullmatch(r'[\w.-]+=\S+', t)):
+                return True   # `alias q=ai`, `X=ai; $X run`
+            if toks[:2] in (["command", "-v"], ["command", "-V"]):
+                continue
+            embrulhado = False
+            while toks and (re.fullmatch(r'\w+=\S*', toks[0]) or toks[0] in _RESERVADAS
+                            or _WRAPPER.match(toks[0]) or _SHELL_C.search(toks[0])
+                            or toks[0].startswith("-") or toks[0].isdigit()):
+                embrulhado = embrulhado or bool(_WRAPPER.match(toks[0]))
+                toks = toks[1:]
+            if toks and _LUNA_EXE.search(toks[0]):
+                return True
+            # `exec -a x ai`, `env -u X ai`, `xargs -a f ai`, `find . -exec ai \;`
+            if (embrulhado or "-exec" in toks or "-execdir" in toks) and \
+                    any(_LUNA_EXE.search(t) for t in toks):
+                return True
+    return False
 
 
 def _verbos_saida(cmd: str) -> tuple:
@@ -290,6 +333,11 @@ class PolicyEngine:
             return PolicyResult(Decision.CONFIRM, risk,
                                 "aprovar um job é autoridade do operador humano: o agente não a "
                                 "fabrica com --yes nem via run()",
+                                human_only=True)
+        if spec.name == "run" and _invoca_luna(str(args.get("command", ""))):
+            return PolicyResult(Decision.CONFIRM, risk,
+                                "lança a própria LUNA (agente-filho com policy e autonomia "
+                                "próprias): exige confirmação humana em qualquer modo",
                                 human_only=True)
 
         # AUTONOMOUS (opt-in explícito): corre tudo, sem parar, excepto o que

@@ -755,8 +755,35 @@ def _maybe_followup_operation(request, tm):
     return continuity.compose_followup(chosen.request, request)
 
 
+def _lancada_por_um_run() -> bool:
+    """O próprio processo, um ancestral ou o pid 1 do namespace (init do bwrap)
+    nasceu com LUNA_RUN, a marca que `tools._run` põe no ambiente de cada comando.
+    /proc/<pid>/environ é o ambiente do exec: `unset`/`env -u LUNA_RUN` no comando
+    não o apagam. Fecha o lançamento da LUNA por qualquer sintaxe de shell
+    (`{ ai; }`, `if`, `find -exec`, `echo ai | sh`, runpy), que o regex da policy
+    não consegue enumerar (red team §34, 2026-10-08)."""
+    pids, pid = {1}, os.getpid()
+    while pid > 1 and pid not in pids:
+        pids.add(pid)
+        try:
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    for p in pids:
+        try:
+            if b"\0LUNA_RUN=" in b"\0" + Path(f"/proc/{p}/environ").read_bytes():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if _lancada_por_um_run():
+        print("ai: recusado dentro de um `run` da LUNA (agente-filho com policy e "
+              "autonomia próprias); lança-o tu, fora do agente.", file=sys.stderr)
+        return 2
     # `ai agent ...` == `ai --agent ...` (compatibilidade com a superfície antiga)
     if argv and argv[0] == "agent":
         argv[0] = "--agent"

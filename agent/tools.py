@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import re
+import resource
 import shlex
 import shutil
 import signal
@@ -321,7 +322,7 @@ _INTERPRETER = re.compile(
     r'(?:python3?(?!\s+-m\s+(py_compile|pytest))|pypy3?|node|deno|bun|perl|ruby|php|bash|sh|zsh|fish|dash|ksh)\b'
     r'|\beval\b'
     r'|(?:bash|sh|zsh|python3?)\s+-[a-zA-Z]*c\b'
-    r'|\b(source|\.)\s+\S+'
+    r'|\bsource\s+\S+|(?:^|[;&|(){}\n])\s*\.\s+\S+'
     r'|<<-?\s*\w+'
     r'|\bsort\b[^;&|\n]*\s--co'                  # --compress-program=PROG (abreviável)
     r'|\b(?:rg|ripgrep)\b[^;&|\n]*\s--(?:pre|hostname-bin)(?![-\w])'   # corre PROG por ficheiro
@@ -760,6 +761,36 @@ def _morre_com_o_pai() -> None:
         ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
 
 
+# Folga de tarefas (processos+threads) acima das que o utilizador já tem: o
+# RLIMIT_NPROC conta TODAS as do uid (medido 2026-10-08: ~1500 em uso, o bwrap
+# funciona dentro do limite) e só trava a árvore do run, não as outras apps.
+# `:(){ :|:& };:` era SAFE_WRITE/ALLOW e esgotava o uid inteiro (red team §34).
+_FOLGA_DE_TAREFAS = 1024
+
+
+def _tarefas_do_utilizador() -> int:
+    # o uid real de `status`, não o dono de /proc/<pid> (root nos não-dumpable)
+    uid, n = str(os.getuid()), 0
+    for e in os.scandir("/proc"):
+        if not e.name.isdigit():
+            continue
+        try:
+            campos = dict(l.split(":", 1) for l in Path(f"/proc/{e.name}/status").read_text().splitlines()
+                          if l.startswith(("Uid:", "Threads:")))
+            if campos["Uid"].split()[0] == uid:
+                n += int(campos["Threads"])
+        except (OSError, KeyError, ValueError):   # terminou durante a contagem
+            continue
+    return n
+
+
+def _preexec_run(limite_de_tarefas: int):
+    def preexec():
+        _morre_com_o_pai()
+        resource.setrlimit(resource.RLIMIT_NPROC, (limite_de_tarefas, limite_de_tarefas))
+    return preexec
+
+
 def _mata_marcados(prefixo: str) -> int:
     """SIGKILL a todo o processo do utilizador cujo ambiente inicial tem
     LUNA_RUN=<prefixo>…. O grupo de processos não apanha `setsid -f` nem
@@ -1076,8 +1107,8 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         env = _sandbox_env(env)  # tira ponteiros para IPC do host
     p = subprocess.Popen(popen_cmd, shell=sbox is None, cwd=str(ctx.working_directory),
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         preexec_fn=_morre_com_o_pai, start_new_session=True,
-                         env=env)
+                         preexec_fn=_preexec_run(_tarefas_do_utilizador() + _FOLGA_DE_TAREFAS),
+                         start_new_session=True, env=env)
     limite = time.monotonic() + ctx.timeout
     try:
         while True:
