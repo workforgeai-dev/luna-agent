@@ -708,7 +708,8 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
     inventar uma refutação. A ausência do ficheiro já é refutada pelo check
     `entregavel:<alvo>`, que é o pré-requisito deste."""
     from .executive import (content_obligations, content_rule_result, conversion_source,
-                            line_count_source, sort_source, table_source)
+                            dictated_whole, line_count_source, sort_source, summary_source,
+                            table_source)
     checks: list[dict] = []
     limitacoes: list[str] = []
     raiz = working_directory.resolve()
@@ -728,7 +729,8 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
             continue
         fonte = None
         src = (conversion_source(ob["text"]) or sort_source(ob["text"])
-               or line_count_source(ob["text"]) or table_source(ob["text"]))
+               or line_count_source(ob["text"]) or table_source(ob["text"])
+               or summary_source(ob["text"]))
         if src:
             # B3: a conversão/ordenação prova-se contra a fonte TAL COMO ESTAVA
             # antes do primeiro passo (mesma âncora de `data_checks`). Sem
@@ -748,9 +750,11 @@ def content_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
             # puséssemos era uma refutação que ninguém mediu.
             limitacoes.append(f"conteúdo de {alvo} [{regra}] sem veredicto: {detalhe}")
             continue
-        checks.append({"check": f"conteudo:{alvo}#{regra}", "level": "content",
-                       "ok": ok, "ref": sha,
-                       "detail": f"{alvo} [{regra}]: {detalhe}"})
+        check = {"check": f"conteudo:{alvo}#{regra}", "level": "content",
+                 "ok": ok, "ref": sha, "detail": f"{alvo} [{regra}]: {detalhe}"}
+        if ok and dictated_whole(regra, texto, getattr(task, "request", "") or ""):
+            check["dictated"] = True
+        checks.append(check)
     return checks, limitacoes
 
 
@@ -849,12 +853,13 @@ def conversion_sources_snapshot(task, working_directory: Path) -> dict[str, str]
     """B3: sha de cada fonte de conversão declarada, lida ANTES da execução
     ("" se não é legível). Âncora de independência de `content_checks`."""
     from .executive import (content_obligations, conversion_source, line_count_source,
-                            sort_source, table_source)
+                            sort_source, summary_source, table_source)
     raiz = working_directory.resolve()
     out = {}
     for ob in content_obligations(getattr(task, "request", "") or ""):
         src = (conversion_source(ob["text"]) or sort_source(ob["text"])
-               or line_count_source(ob["text"]) or table_source(ob["text"]))
+               or line_count_source(ob["text"]) or table_source(ob["text"])
+               or summary_source(ob["text"]))
         if src:
             out[src] = _content_source(working_directory / src, raiz)[1]
     return out
@@ -1157,8 +1162,11 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     `conteudo:<alvo>#…` ok (pelo menos um), ou todos os `dados:` ok com o alvo
     como destino do valor pedido (`data_destinations`, nome exacto), ou, para
     código Python, `pytest` ok com um teste pré-existente que importa o alvo e
-    sem a task ter mexido na recolha (testes, conftest, config do pytest)."""
-    from .executive import data_destinations, refutes_only
+    sem a task ter mexido na recolha (testes, conftest, config do pytest).
+    Entre os `conteudo:` ok tem de haver um que ligue o alvo à fonte ou ao
+    texto INTEIRO do pedido (`proves_derivation`, ou `dictated`): «traduz a.md
+    e guarda em b.md com pelo menos 3 linhas» concluía com três linhas quaisquer."""
+    from .executive import data_destinations, proves_derivation, refutes_only
     wd = Path(getattr(task, "working_directory", "") or ".")
     artefactos, limitacao = derived_artifacts(task, wd)
     out = [limitacao] if limitacao else []
@@ -1185,7 +1193,9 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
         if base != alvo and base in a["sources"] and alvo not in conteudo:
             chave = base
         prova = conteudo.get(chave, [])
-        if prova and all(c.get("ok") is True for c in prova):
+        if prova and all(c.get("ok") is True for c in prova) \
+                and any(proves_derivation(str(c["check"]).split("#", 1)[1])
+                        or c.get("dictated") is True for c in prova):
             continue
         if alvo in destinos and dados and all(c.get("ok") is True for c in dados):
             continue

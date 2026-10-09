@@ -398,6 +398,86 @@ def line_counts(texto: str) -> list[dict]:
     return out
 
 
+# doc_summary (2026-10-09): «resume notas.md em exactamente 3 bullet points e
+# guarda em resumo.md». A cláusula de conteúdo vinha ANTES do alvo, colada à
+# fonte, e `_clausula_de_conteudo` só lê depois do nome: o derivado ficava sem
+# obrigação e o §42 deixava-o INCOMPLETE com o resumo certo.
+#
+# Forma fechada sobre o PEDIDO INTEIRO (fullmatch), como a cópia: qualquer
+# palavra a mais (língua, tom, foco, «só as decisões», outra frase) pode
+# qualificar o resumo, e a régua não a mede. Sem forma não sai regra e o
+# derivado fica por provar, que é a resposta honesta. A contagem é obrigatória:
+# sem ela a única obrigação é «ser um resumo», que nenhuma régua decide.
+_NUMERAL_POR_EXTENSO = {
+    "um": 1, "uma": 1, "dois": 2, "duas": 2, "três": 3, "tres": 3, "quatro": 4,
+    "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10}
+_N_DE_ITENS = r"(?:[1-9][0-9]?|" + "|".join(_NUMERAL_POR_EXTENSO) + r")"
+_ITENS_DE_LISTA = (r"(?:bullet[ -]?points?|bullets?|itens|items?|t[óo]picos?|marcadores"
+                   r"|pontos(?:-chave)?|key\s+points)")
+_EXACTO = (r"(?:(?:exactamente|exatamente|exactly|precisamente|precisely|apenas|s[óo]|only|just)"
+           r"\s+)?")
+_CONTAGEM_DE_ITENS = (rf"(?:em|com|in|into|with|as)\s+{_EXACTO}(?P<n>{_N_DE_ITENS})\s+"
+                      rf"{_ITENS_DE_LISTA}")
+_REF = r"[`\"'«]?(?P<{}>[^\s`\"'«»,;]+?)[`\"'»]?"
+_PEDIDO = r"\s*(?:(?:por\s+favor|please)\s*,?\s+)?"
+_MODAL_DE_PEDIDO = r"(?:(?:podes|pode|consegues|consegue|can\s+you|could\s+you)\s+)"
+_RESUME = (rf"(?:(?:resum(?:e|a)|sumari[zs](?:a|e)|summari[sz]e)"
+           rf"|{_MODAL_DE_PEDIDO}(?:resumir|sumari[zs]ar|summari[sz]e)"
+           rf"|{_MODAL_DE_PEDIDO}?(?:fa(?:z|ça|zer)\s+um\s+resumo\s+d[eoa]|make\s+a\s+summary\s+of))")
+_GUARDA = (r"(?:guard(?:a|e)|grav(?:a|e)|escrev(?:e|a)|salv(?:a|e)|p[õo]e|ponha|coloca|"
+           r"save|write|store|put)")
+_OBJECTO = (r"(?:-(?:o|a)|\s+(?:o\s+resultado|o\s+resumo|isso|tudo|it|the\s+result|"
+            r"the\s+summary))?")
+_PARA = r"\s+(?:em|no\s+ficheiro|no|na|para|in|into|to|on)\s+"
+_LIGA = (r"(?:\s*[,;]\s*(?:(?:e|and)\s+)?|\s+(?:e|and)\s+)"
+         r"(?:(?:depois|then|a\s+seguir|em\s+seguida)\s*,?\s+)?")
+_FIM_DO_PEDIDO = r"\s*[.!]?\s*"
+_FORMAS_DE_RESUMO = tuple(re.compile(p, re.I) for p in (
+    # resume A em N itens e guarda em X
+    _PEDIDO + _RESUME + r"\s+" + _REF.format("src") + r"\s+" + _CONTAGEM_DE_ITENS
+    + _LIGA + _GUARDA + _OBJECTO + _PARA + _REF.format("alvo") + _FIM_DO_PEDIDO,
+    # resume A e guarda em X, em N itens
+    _PEDIDO + _RESUME + r"\s+" + _REF.format("src") + _LIGA + _GUARDA + _OBJECTO + _PARA
+    + _REF.format("alvo") + r"\s*,?\s+" + _CONTAGEM_DE_ITENS + _FIM_DO_PEDIDO,
+    # escreve em X um resumo de A em N itens
+    _PEDIDO + _GUARDA + _PARA + _REF.format("alvo") + r"\s+(?:um|o|a|the)\s+(?:resumo|summary)"
+    r"\s+(?:d[eoa]|of)\s+" + _REF.format("src") + r"\s+" + _CONTAGEM_DE_ITENS + _FIM_DO_PEDIDO,
+    # escreve um resumo de A em N itens em X
+    _PEDIDO + r"(?:" + _GUARDA + r"|cri(?:a|e)|create)\s+(?:um|o|a|the)\s+(?:resumo|summary)"
+    r"\s+(?:d[eoa]|of)\s+" + _REF.format("src") + r"\s+" + _CONTAGEM_DE_ITENS + _PARA
+    + _REF.format("alvo") + _FIM_DO_PEDIDO,
+    # cria X com um resumo de A em N itens
+    _PEDIDO + r"(?:cri(?:a|e)|create)\s+" + _REF.format("alvo") + r"\s+(?:com|with)\s+"
+    r"(?:um|o|a|the)\s+(?:resumo|summary)\s+(?:d[eoa]|of)\s+" + _REF.format("src") + r"\s+"
+    + _CONTAGEM_DE_ITENS + _FIM_DO_PEDIDO,
+))
+
+
+def summaries(texto: str) -> list[dict]:
+    """`[{"source", "target", "count"}]` do resumo com contagem que o pedido
+    declara, só quando o pedido INTEIRO é uma das `_FORMAS_DE_RESUMO`. Fonte e
+    alvo tal como escritos: é `content_rule` que recusa a fonte fora do
+    workspace, para a obrigação não se perder em silêncio."""
+    texto = texto or ""
+    # tecto contra backtracking: um pedido desta forma é uma frase
+    if len(texto) > 400:
+        return []
+    for forma in _FORMAS_DE_RESUMO:
+        m = forma.fullmatch(texto)
+        if not m:
+            continue
+        fonte, alvo = m.group("src"), m.group("alvo")
+        if fonte == alvo or not all(
+                (f := _FICHEIRO_NOMEADO.search(x)) and f.end() == len(x) for x in (fonte, alvo)):
+            return []
+        n = m.group("n").lower()
+        return [{"source": fonte, "target": alvo,
+                 "count": int(n) if n.isdigit() else _NUMERAL_POR_EXTENSO[n]}]
+    return []
+
+
 def sort_claim(texto: str) -> Optional[dict]:
     """M36.2d: a AFIRMAÇÃO de ordenação que um critério de sucesso em linguagem
     natural faz, decomposta em `kind`/`dir`/`both`/`extra`, ou None quando o
@@ -828,6 +908,22 @@ _FORMATO_NOMEADO = (
     re.compile(r"\b(?:no|com o|usando o|seguindo o)\s+formato\b", re.I),
     re.compile(r"\bin\s+the\s+format\b", re.I),
 )
+# doc_summary: itens de lista por nome («3 bullet points»). Antes não era
+# sítio nenhum: «cria lista.md com exactamente 5 bullet points» só tinha a
+# obrigação de existir e qualquer conteúdo dava COMPLETED.
+_SITIO_DE_ITENS = re.compile(
+    r"\b\d+\s+(?:bullet[ -]?points?|bullets?|items?|t[óo]picos?|marcadores)\b", re.I)
+# A contagem de itens só se anexa a um ficheiro ligado por posse («lista.md
+# COM 5 itens»). Depois de «em» («resume notas.md EM 3 bullets») é a forma de
+# uma acção sobre o ficheiro, e com o nome em posição de complemento («um
+# resumo DE notas.md com 3 tópicos») o ficheiro é a fonte. Anexá-la aí refutava
+# a fonte (E2E: «escreve em resumo.md um resumo de notas.md em 3 bullets» saía
+# FAILED). Nesses casos a cláusula fica «(alvo por decidir)»: o requisito
+# continua declarado, sem regra (UNPROVABLE), como nas proibições.
+_COMPLEMENTO = re.compile(r"\b(?:de|do|da|dos|das|of|from)\s+(?:\S+\s+)?[`\"'«]?$", re.I)
+_LIGACAO_DE_POSSE = re.compile(r"\b(?:com|contendo|contenha|tenha|tem|ter|with|containing|"
+                               r"contains|has|have|having)\b", re.I)
+_POR_DECIDIR = " (alvo por decidir)"
 _ESTRUTURA_EXIGIDA = (
     # secção exigida
     re.compile(r"\bcom\s+(?:a|uma)\s+sec[çc][ãa]o\b", re.I),
@@ -836,6 +932,7 @@ _ESTRUTURA_EXIGIDA = (
     re.compile(r"\b(?:pelo menos|no m[íi]nimo|at least)\s+\d+\b", re.I),
     re.compile(r"\b\d+\s+(?:linhas|entradas|sec[çc][õo]es|itens|colunas|"
                r"lines|entries|sections|rows)\b", re.I),
+    _SITIO_DE_ITENS,
 )
 # Closeout: TEXTO LITERAL exigido. «saudacao.txt com o texto ola mundo» só
 # produzia o entregável, e um ficheiro com «adeus» dava COMPLETED. Duas formas,
@@ -937,6 +1034,7 @@ _LIGACAO = frozenset("""
     with containing contains contain that which has have having including
     include includes must should shall be of in and or a an the formatted
     structured organized filled
+    exactamente exatamente precisamente exactly precisely
 """.split())
 _PALAVRA = re.compile(r"[^\W\d_]+")
 # Para a CITAÇÃO, já depois de a condição ter casado: aí não há decisão por
@@ -987,6 +1085,11 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
         # meio podia perder ao mesmo tempo a obrigação e o sítio que a denuncia,
         # e o que sobrava passava por cobertura total (ver `content_rule`)
         clausula = clausula[:_JANELA_DE_CONTEUDO]
+        # o nome dentro de um caminho mais longo («../notas.md») é outro ficheiro
+        if clausula and _REGRA_ITENS_EXACTOS.search(clausula) and (
+                _COMPLEMENTO.search(texto[:m.start()]) or not _LIGACAO_DE_POSSE.search(ligacao)
+                or re.search(r"[\w./\\-]$", texto[:m.start()])):
+            clausula += _POR_DECIDIR
         if clausula and clausula not in achadas:
             achadas.append(clausula)
     return "; ".join(achadas)
@@ -1095,6 +1198,8 @@ def declared_requirements(texto: str) -> list[dict]:
     conta_de: dict[str, str] = {}
     for c in line_counts(texto):
         conta_de.setdefault(c["target"], c["source"])
+    resumo_de = {r["target"]: (r["source"], r["count"]) for r in summaries(texto)}
+    fontes_de_resumo = {src for src, _ in resumo_de.values()}
     tabela_de, sem_tabelas = _tabelas_em_docx(texto)
     for nome in entregaveis:
         out.append({"kind": "deliverable", "target": nome, "text": f"{nome} é criado"})
@@ -1115,10 +1220,17 @@ def declared_requirements(texto: str) -> list[dict]:
         elif nome in conta_de:
             out.append({"kind": "content", "target": nome,
                         "text": f"contagem de linhas de {conta_de[nome]} em {nome}"})
+        # doc_summary: resumo de uma fonte em N itens, ancorado como a contagem
+        elif nome in resumo_de:
+            src, n = resumo_de[nome]
+            out.append({"kind": "content", "target": nome,
+                        "text": f"resumo de {src} em {n} itens em {nome}"})
         elif nome in tabela_de:
             out.append({"kind": "content", "target": nome, "text": tabela_de[nome]})
         clausula = _clausula_de_conteudo(sem_tabelas if nome in tabela_de else texto, nome)
-        if clausula:
+        # no pedido que é um resumo (forma fechada) a contagem é do resumo:
+        # nem a fonte a recebe, nem o alvo a recebe uma segunda vez
+        if clausula and nome not in fontes_de_resumo and nome not in resumo_de:
             out.append({"kind": "content", "target": nome, "text": clausula})
     out.extend(_proibicoes(texto, entregaveis))
     for nome in declared_removals(texto):
@@ -1196,6 +1308,17 @@ def declared_requirements(texto: str) -> list[dict]:
 _REGRA_MIN_LINHAS = re.compile(
     r"\b(?:pelo\s+menos|no\s+m[íi]nimo|at\s+least)\s+(\d{1,3})\s+"
     r"(?:linhas?|lines?)\b", re.I)
+# doc_summary: contagem EXACTA de itens de lista, só com algarismos e só os
+# nomes inequívocos de item («3 bullet points», «exactamente 5 itens»)
+_REGRA_ITENS_EXACTOS = re.compile(
+    r"(?<![\w.-])(?:(?:exactamente|exatamente|exactly|precisamente|precisely)\s+)?"
+    r"([1-9][0-9]?)\s+(?:bullet[ -]?points?|bullets?|itens|items?|t[óo]picos?|marcadores)\b",
+    re.I)
+_QUANTIFICADOR_ANTES = re.compile(
+    r"(?:\b[0-9]+\s*(?:a|ou|at[ée]|-|–|to|or)\s*$)|"
+    r"\b(?:pelo\s+menos|no\s+m[íi]nimo|no\s+m[áa]ximo|at[ée]|mais\s+de|menos\s+de|"
+    r"cerca\s+de|aproximadamente|uns|umas|at\s+least|at\s+most|up\s+to|more\s+than|"
+    r"fewer\s+than|less\s+than|about|around|approximately|over|under)\s*$", re.I)
 _REGRA_MIN_SECCOES = re.compile(
     r"\b(?:pelo\s+menos|no\s+m[íi]nimo|at\s+least)\s+(\d{1,3})\s+"
     r"(?:sec[çc](?:[õo]es|[ãa]o)|sections?)\b", re.I)
@@ -1379,6 +1502,12 @@ _FECHO_DE_REGRA = re.compile(
     r"[ \t]*(?:$|[;\n)]|[.!?](?:\s|$)|,?[ \t]*(?:(?:e|and)[ \t]+)?"
     r"(?:com|with|sem|without|pelo|at|no\s+formato|in\s+the\s+format|"
     r"contendo|containing)\b)", re.I)
+# A contagem exacta só fecha no fim da cláusula ou em pontuação forte. A cauda
+# «com/sem/pelo/at ...» que `_FECHO_DE_REGRA` aceita qualifica os itens
+# («5 itens com frutas tropicais», «5 items at most»), não é outra cláusula, e
+# não é sítio de obrigação: aceitá-la deixava a regra cobrir «5 itens» e o
+# qualificador perdia-se (cinco itens quaisquer davam COMPLETED).
+_FECHO_DE_ITENS = re.compile(r"[ \t]*(?:$|[;\n)]|[.!?](?:\s|$))")
 _MAX_REGRA = 160
 
 
@@ -1392,13 +1521,15 @@ def _slug(texto: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", plano.lower()).strip("_")
 
 
-def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
+def _regras_atomicas(texto: str, markdown: bool,
+                     itens: bool = False) -> list[tuple[int, int, str]]:
     """TODAS as regras decidíveis da cláusula, cada uma com o texto que consome.
 
     O intervalo `(início, fim)` não é decoração: é ele que diz qual das
     obrigações visíveis no pedido é que aquela regra chega a cobrir.
 
-    `markdown` quer dizer, desde M36.2b, «o alvo tem parser de secções»."""
+    `markdown` quer dizer, desde M36.2b, «o alvo tem parser de secções»;
+    `itens`, que o alvo se lê como linhas de lista (`_ALVOS_DE_ITENS`)."""
     achados: list[tuple[int, int, str]] = []
     for m in _REGRA_FORMATO.finditer(texto):
         if not _FECHO_DE_REGRA.match(texto, m.end()):
@@ -1424,6 +1555,12 @@ def _regras_atomicas(texto: str, markdown: bool) -> list[tuple[int, int, str]]:
         n = int(m.group(1))
         if n > 0:
             achados.append((m.start(), m.end(), f"min_lines:{n}"))
+    for m in _REGRA_ITENS_EXACTOS.finditer(texto):
+        # «pelo menos/no máximo/até 3 itens» não é contagem exacta: o sítio
+        # fica por cobrir e a cláusula inteira sem regra
+        if itens and not _QUANTIFICADOR_ANTES.search(texto[:m.start()]) \
+                and _FECHO_DE_ITENS.match(texto, m.end()):
+            achados.append((m.start(), m.end(), f"exact_items:{int(m.group(1))}"))
     for rx in (_REGRA_SECCAO, _REGRA_SECCAO_COORDENADA):
         for m in rx.finditer(texto):
             nome = _slug(m.group(1) or m.group(2) or "")
@@ -1485,6 +1622,17 @@ _TEXTO_DE_CONTAGEM = re.compile(r"contagem de linhas de (\S+) em (\S+)")
 def line_count_source(texto: str) -> str:
     """A fonte de uma obrigação de contagem de linhas (o `text`), ou ""."""
     m = _TEXTO_DE_CONTAGEM.fullmatch(texto or "")
+    return m.group(1) if m else ""
+
+
+# doc_summary: «resumo de notas.md em 3 itens em resumo.md». Mesmo contrato:
+# a fonte vai no `text` e é ancorada por snapshot antes da execução.
+_TEXTO_DE_RESUMO = re.compile(r"resumo de (\S+) em ([1-9][0-9]?) itens em (\S+)")
+
+
+def summary_source(texto: str) -> str:
+    """A fonte de uma obrigação de resumo (o `text`), ou ""."""
+    m = _TEXTO_DE_RESUMO.fullmatch(texto or "")
     return m.group(1) if m else ""
 
 
@@ -1759,6 +1907,205 @@ def _contagem_de_linhas(nome_fonte: str, fonte: str, alvo: str) -> tuple[bool | 
     return True, f"alvo afirma {obtido} linha(s), igual à fonte {nome_fonte}"
 
 
+# doc_summary: `exact_items:N`. Item = linha de lista markdown/texto: marcador
+# (`-`, `*`, `+`, `•`, `‣`, `◦`, `1.`, `1)`) seguido de espaço e de texto com
+# letra ou dígito. Linhas dentro de blocos ``` não contam. Títulos, linhas em
+# branco e prosa são permitidos (o pedido conta itens, não proíbe um título).
+# Sem veredicto quando a contagem não é única: itens com indentações diferentes
+# (sub-itens contam ou não?), itens repetidos, bloco de código por fechar.
+_ALVOS_DE_ITENS = frozenset({".md", ".markdown", ".txt"})
+_ITEM_DE_LISTA = re.compile(r"([ \t]*)(?:[-*+•‣◦]|[0-9]{1,3}[.)])[ \t]+(?P<item>\S.*)")
+_CERCA = re.compile(r"[ \t]{0,3}(?:```|~~~)")
+
+
+def _itens_de_lista(texto: str) -> tuple[list[str] | None, str]:
+    """(itens, "") ou (None, porquê não há contagem única)."""
+    itens, recuos, cerca = [], set(), False
+    for linha in texto.splitlines():
+        if _CERCA.match(linha):
+            cerca = not cerca
+            continue
+        m = None if cerca else _ITEM_DE_LISTA.fullmatch(linha)
+        if m and _slug(m.group("item")):
+            itens.append(m.group("item").strip())
+            recuos.add(m.group(1))
+    if cerca:
+        return None, "bloco de código por fechar"
+    if len(recuos) > 1:
+        return None, "itens com indentações diferentes (sub-itens)"
+    if len({_slug(i) for i in itens}) != len(itens):
+        return None, "itens repetidos"
+    return itens, ""
+
+
+def _itens_exactos(arg: str, texto: str) -> tuple[bool | None, str]:
+    n = _cardinal(arg)
+    itens, porque = _itens_de_lista(texto)
+    if itens is None:
+        return None, f"{porque}: contagem de itens sem veredicto"
+    if len(itens) != n:
+        return False, f"{len(itens)} item(ns) de lista, exigidos exactamente {n}"
+    return True, f"{n} item(ns) de lista, exigidos exactamente {n}"
+
+
+# doc_summary: `summary_of:<fonte>`. NÃO prova que o resumo é bom nem que cobre
+# a fonte; prova as condições necessárias que se medem sem modelo, contra o
+# snapshot da fonte:
+#   1. cada linha com conteúdo (fora de títulos) tem mais de metade dos seus
+#      radicais de conteúdo (palavras de 4+ letras sem acentos, fora da lista
+#      de palavras vazias, cortadas a 5 letras) presentes na fonte;
+#   2. cada número do alvo aparece como número na fonte;
+#   3. cada palavra com maiúscula a meio de uma frase existe na fonte; a 1.ª
+#      de cada frase também, por prefixo de 4 letras («Decisão» ~ «decidiu»),
+#      fora de palavras vazias e de 1-2 letras («Pedro» com Ana na fonte);
+#   4. uma negação no alvo exige alguma negação na fonte;
+#   5. uma palavra que inverte o facto (cancelada, rejeitado, adiado...) que a
+#      fonte não tem é sem veredicto;
+#   6. o alvo tem menos palavras do que a fonte: uma cópia não é um resumo;
+#   7. um item de lista sem radicais comparáveis («- sim») é sem veredicto;
+#   8. uma palavra que não está na fonte e é prefixo de negação + radical
+#      dela («inaceitável» contra «aceitável») é sem veredicto.
+# A regra é lexical: «orçamento de 12 mil euros rejeitado» passaria sem a 5, e
+# outras inversões sem palavra da lista passam. Limitação declarada.
+# «Pelo menos metade» é estrito: mais de metade dos radicais (calibrado em 21
+# resumos reais do bench opevo: mínimo 2/3).
+# Nunca refuta (False): falhar uma destas condições não prova que o resumo está
+# errado (paráfrase, tradução, formato do número), só que a régua não o
+# confirma. Responde True ou None; a refutação do pedido vem de `exact_items`.
+_VAZIAS = frozenset("""
+    para como mais pelo pela pelos pelas sobre entre durante este esta estes estas esse essa
+    isso isto aquele aquela aquilo também tambem onde quando porque pois ainda depois antes
+    sendo será sera está estao estão seja foram foi tinha temos todos todas cada muito muita
+    qual quais desde até ate após apos assim então entao mesmo mesma outro outra outros
+    outras seus suas dele dela deles delas aqui pode podem deve devem
+    with that this from have will been into which their about also there these those
+    what when where while than then them they were would could should after before
+    other some such only over very more most each
+""".split())
+_NEGACOES = frozenset("não nao nunca jamais nenhum nenhuma nem sem not never none nor no cannot "
+                      "without".split())
+_INVERSORES = ("cancel", "rejei", "recus", "adiad", "adia", "suspen", "anula", "revog",
+               "aband", "desist", "falhou", "falhad", "perdid", "inval", "impossiv", "nega",
+               "rejec", "refus", "postpon", "delay", "revok", "failed", "abandon", "deni",
+               "chumb")
+# antónimo por prefixo: «inaceitável» no alvo, «aceitável» na fonte
+_PREFIXOS_DE_NEGACAO = ("in", "im", "ir", "des", "dis", "un", "non")
+_MIN_RAIZES_NA_FONTE = 3
+
+
+def _sem_acentos(texto: str) -> str:
+    plano = unicodedata.normalize("NFKD", texto)
+    return "".join(c for c in plano if not unicodedata.combining(c)).lower()
+
+
+def _raizes(texto: str) -> set[str]:
+    return {p[:5] for p in re.findall(r"[a-z]{4,}", _sem_acentos(texto)) if p not in _VAZIAS}
+
+
+def _resumo_de(fonte: str, texto: str) -> tuple[bool | None, str]:
+    raizes_fonte = _raizes(fonte)
+    if len(raizes_fonte) < _MIN_RAIZES_NA_FONTE:
+        return None, "fonte sem conteúdo suficiente para comparar: sem veredicto"
+    palavras_fonte = set(re.findall(r"\w+", _sem_acentos(fonte)))
+    numeros_fonte = set(re.findall(r"[0-9]+", fonte))
+    nega_fonte = bool(palavras_fonte & _NEGACOES)
+    if len(re.findall(r"\w+", texto)) >= len(re.findall(r"\w+", fonte)):
+        return None, "alvo não é mais curto do que a fonte (cópia?): sem veredicto"
+    prefixos_fonte = {p[:4] for p in palavras_fonte if len(p) >= 4}
+    # lookup O(1): os radicais têm 4 ou 5 letras (ver `comuns` em baixo)
+    raizes4_fonte = {f[:4] for f in raizes_fonte}
+    linhas = 0
+    for linha in texto.splitlines():
+        titulo = bool(re.match(r"[ \t]{0,3}#{1,6}\s", linha))
+        item = _ITEM_DE_LISTA.fullmatch(linha)
+        corpo = re.sub(r"[*_`~]+", "", item.group("item") if item else linha).strip()
+        if not corpo:
+            continue
+        estranhos = [n for n in re.findall(r"[0-9]+", corpo) if n not in numeros_fonte]
+        if estranhos:
+            return None, f"número {estranhos[0]} não está na fonte: sem veredicto"
+        palavras = set(re.findall(r"\w+", _sem_acentos(corpo)))
+        if not nega_fonte and palavras & _NEGACOES:
+            return None, "negação que a fonte não tem: sem veredicto"
+        inversao = next((p for p in palavras if p.startswith(_INVERSORES)
+                         and not any(f.startswith(p[:5]) for f in palavras_fonte)), "")
+        if inversao:
+            return None, f"«{inversao}» inverte um facto e não está na fonte: sem veredicto"
+        antonimo = next((p for p in palavras if p not in palavras_fonte
+                         and any(p.startswith(x) and p[len(x):][:5] in raizes_fonte
+                                 and len(p) - len(x) >= 4 for x in _PREFIXOS_DE_NEGACAO)), "")
+        if antonimo:
+            return None, f"«{antonimo}» nega uma palavra da fonte: sem veredicto"
+        if titulo:
+            continue
+        for frase in re.split(r"[.!?:;]\s+|\(|\)", corpo):
+            palavras_frase = re.findall(r"\w+", frase)
+            for i, palavra in enumerate(palavras_frase):
+                plana = _sem_acentos(palavra)
+                if not palavra[:1].isupper() or plana in palavras_fonte \
+                        or plana[:5] in raizes_fonte:
+                    continue
+                if i == 0 and (len(plana) <= 2 or plana in _VAZIAS
+                               or (len(plana) >= 4 and plana[:4] in prefixos_fonte)):
+                    continue
+                return None, f"nome «{palavra[:40]}» não está na fonte: sem veredicto"
+        raizes = _raizes(corpo)
+        if not raizes:
+            if item:
+                return None, f"item «{corpo[:40]}» sem radicais comparáveis: sem veredicto"
+            continue
+        # um radical de 4 letras (palavra de 4) casa com o de 5 que o prolonga:
+        # «fica» na fonte, «ficará» no resumo
+        comuns = {r for r in raizes if r in raizes_fonte or r[:4] in raizes_fonte
+                  or (len(r) == 4 and r in raizes4_fonte)}
+        if 2 * len(comuns) <= len(raizes):
+            return None, (f"linha «{corpo[:40]}» com {len(comuns)}/{len(raizes)} radicais "
+                          f"da fonte: sem veredicto")
+        linhas += 1
+    if not linhas:
+        return None, "alvo sem linhas com conteúdo: sem veredicto"
+    return True, f"{linhas} linha(s) ancoradas na fonte (radicais, números, nomes)"
+
+
+# Regras que ligam o alvo à FONTE (recalculado ou ancorado no snapshot dela).
+# Só estas provam um entregável derivado (§42/B1); as de estrutura (linhas,
+# secções, formato, contagem de itens) dizem como o ficheiro é, não de onde
+# vem. `copia:` (bytes iguais à fonte, `validation.copy_checks`) também.
+# `has_text` não: um fragmento ditado pelo pedido («com o texto Meeting») não
+# diz nada sobre o resto do ficheiro, e um alvo só com esse fragmento provava
+# a tradução inteira. Só quando o literal É o ficheiro inteiro
+# (`dictated_whole`, marcado no check por `validation.content_checks`).
+_REGRAS_DE_DERIVACAO = ("convert:", "sorted:", "line_count:", "docx_table:", "summary_of:",
+                        "copia:")
+
+
+def proves_derivation(regra: str) -> bool:
+    """Alguma parte da regra liga o alvo à fonte."""
+    return any(p.startswith(_REGRAS_DE_DERIVACAO) for p in regra.split("+"))
+
+
+# Um verbo que TRANSFORMA a fonte no alvo: aí o conteúdo vem da fonte, e um
+# literal ditado («com o texto Meeting») é só parte dele. A lista falha para o
+# lado seguro: um verbo a mais deixa o derivado por provar (INCOMPLETE).
+_VERBO_DE_TRANSFORMACAO = re.compile(
+    r"\b(?:tradu[zçc]\w*|translat\w*|resum\w*|sumari[zs]\w*|summari[sz]\w*|"
+    r"convert\w*|reescrev\w*|rewrit\w*|reformul\w*|parafrase\w*|paraphras\w*|"
+    r"adapt\w*|extra[iíc]\w*|simplific\w*|simplif\w*|condens\w*|"
+    r"(?:em|para\s+o?)\s+(?:ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano)|"
+    r"(?:in|into|to)\s+(?:english|portuguese|spanish|french|german|italian))\b", re.I)
+
+
+def dictated_whole(regra: str, texto: str, pedido: str) -> bool:
+    """O alvo é, inteiro, o literal que o pedido ditou (`has_text:` igual ao
+    texto todo, por slug), e o pedido não transforma a fonte. Aí o conteúdo
+    vem do pedido, não da fonte, e não há nada por derivar: «lê notas.txt e
+    cria saudacao.txt com o texto ola mundo». Com «traduz notas.md ... com o
+    texto Meeting», um en.md só com «Meeting» não é a tradução."""
+    plano = _slug(texto)
+    return bool(plano) and not _VERBO_DE_TRANSFORMACAO.search(pedido or "") \
+        and any(p == f"has_text:{plano}" for p in regra.split("+"))
+
+
 def _documento_docx(texto: str) -> dict | None:
     """O JSON canónico de `validation._docx_texto`, ou None se não o é."""
     import json
@@ -1855,7 +2202,7 @@ def content_rule(req: dict) -> str:
         return ""
     alvo = str(req.get("target", ""))
     texto = str(req.get("text", ""))
-    if not alvo:
+    if not alvo or texto.endswith(_POR_DECIDIR):
         return ""
     tabela = _TEXTO_DE_TABELA.fullmatch(texto)
     if tabela:
@@ -1892,6 +2239,14 @@ def content_rule(req: dict) -> str:
             return ""
         regra = f"line_count:{src}"
         return regra if len(regra) <= _MAX_REGRA else ""
+    resumo = _TEXTO_DE_RESUMO.fullmatch(texto)
+    if resumo:
+        src, n, alv = resumo.groups()
+        if alv != alvo or Path(alvo).suffix.lower() not in _ALVOS_DE_ITENS \
+                or not _CAMINHO_DE_FONTE.fullmatch(src) or ".." in Path(src).parts:
+            return ""
+        regra = f"exact_items:{int(n)}+summary_of:{src}"
+        return regra if len(regra) <= _MAX_REGRA else ""
     proibicao = _TEXTO_DE_PROIBICAO.fullmatch(texto)
     if proibicao:
         # «C#», «C++», «1.0»: o slug perderia a pontuação e refutaria «C» ou «1 0»
@@ -1899,7 +2254,8 @@ def content_rule(req: dict) -> str:
             return ""
         regra = f"forbidden_text:{_slug(proibicao.group(1))}"
         return regra if regra != "forbidden_text:" and len(regra) <= _MAX_REGRA else ""
-    regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None)
+    regras = _regras_atomicas(texto, _parser_de_seccoes(alvo) is not None,
+                              Path(alvo).suffix.lower() in _ALVOS_DE_ITENS)
     if not regras:
         return ""
     for padrao in _SITIOS_DE_OBRIGACAO:
@@ -1987,6 +2343,12 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         if fonte is None:
             return None, "fonte da contagem não lida: sem veredicto"
         return _contagem_de_linhas(arg, fonte, texto)
+    if nome == "exact_items":
+        return _itens_exactos(arg, texto)
+    if nome == "summary_of":
+        if fonte is None:
+            return None, "fonte do resumo não lida: sem veredicto"
+        return _resumo_de(fonte, texto)
     if nome == "docx_table":
         if fonte is None:
             return None, "fonte da tabela não lida: sem veredicto"

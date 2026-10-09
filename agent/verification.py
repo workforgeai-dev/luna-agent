@@ -346,7 +346,10 @@ def _compara_com_fonte(task, criterio: str, positivos: list) -> bool:
     critério da conversão que o PEDIDO declara, e só com o check exacto.
     M36.2f: a contagem de linhas (`line_count:`) tem a mesma âncora e entra
     pela mesma porta. A tabela de uma fonte num .docx (`docx_table:`, a que
-    o título se junta, comparado com o próprio pedido) também."""
+    o título se junta, comparado com o próprio pedido) também. O resumo
+    (`summary_of:`, doc_summary) NÃO: a comparação com a fonte é lexical
+    (radicais, números, nomes), não um recálculo, e um resumo que contradiz a
+    fonte passava como segunda raiz no nível HIGH."""
     from .executive import content_obligations
     m = _CONTEUDO_DECLARADO.fullmatch(criterio or "")
     if not m or not m.group(2).startswith(("convert:", "line_count:", "docx_table:")):
@@ -1918,12 +1921,14 @@ def _derivado_sem_prova(task) -> str:
     quando o pedido refere uma fonte (ficheiro no início, ou referência com
     forma de caminho que não existe), reconhecidos pelo disco
     (`validation.derived_artifacts`) e não por extensão ou verbo. Prova: todos
-    os `conteudo:<alvo>#…` ok, ou todos os `dados:` ok com o alvo como destino
+    os `conteudo:<alvo>#…` ok com um que ligue o alvo à fonte
+    (`proves_derivation`) ou que seja o texto inteiro ditado sem verbo de
+    transformação (`dictated`, ver `executive.dictated_whole`), ou todos os `dados:` ok com o alvo como destino
     do valor pedido, ou (alvo `.py`) pytest ok com um teste pré-existente e não
     tocado que importa o módulo, sem a task mexer na recolha do pytest. Script
     auxiliar não pedido e executado pela task é instrumento, não artefacto.
     Sem regra aplicável fica por provar, nunca COMPLETED."""
-    from .executive import derived_deliverables, refutes_only
+    from .executive import derived_deliverables, proves_derivation, refutes_only
     from .routing import route
     from .validation import unproven_artifacts
     pedido = getattr(task, "request", "") or ""
@@ -1938,7 +1943,10 @@ def _derivado_sem_prova(task) -> str:
     for d in derivados:
         prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")
                  and not refutes_only(str(c["check"]).split("#", 1)[1])]
-        if not prova or not all(c.get("ok") is True for c in prova):
+        # estrutura (linhas, secções, itens, formato) não liga o alvo à fonte
+        if not prova or not all(c.get("ok") is True for c in prova) \
+                or not any(proves_derivation(str(c["check"]).split("#", 1)[1])
+                           or c.get("dictated") is True for c in prova):
             sem_prova.append(f"{d['target']} (de {', '.join(d['sources'][:3])})")
     ja = {d["target"] for d in derivados}
     sem_prova += [s for s in unproven_artifacts(task, checks) if s.split(" (de ", 1)[0] not in ja]

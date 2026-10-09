@@ -2228,7 +2228,7 @@ class AgentRuntime:
             return
         hier.mark_failed(task, nid, reason=reason)
         log.emit("hierarchy.node_failed", node=nid, reason=reason[:160])
-        for fecho in hier.close_parents(task):
+        for fecho in hier.close_parents(task, artifact_store=self._artifact_lookup(task)):
             log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                      closed=fecho["closed"], reason=fecho["reason"][:160])
         bloqueados = hier.blocked_set(task, world=self._world_observed(task, log))
@@ -3079,7 +3079,7 @@ class AgentRuntime:
         for s in hier.record_synthesis(task):
             log.emit("hierarchy.synthesis", node=s["node_id"], satisfied=s["satisfied"],
                      reason=s["reason"][:160])
-        for fecho in hier.close_parents(task):
+        for fecho in hier.close_parents(task, artifact_store=self._artifact_lookup(task)):
             log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                      closed=fecho["closed"], reason=fecho["reason"][:160])
         p = hier.goal_progress(task)

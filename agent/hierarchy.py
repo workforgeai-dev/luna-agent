@@ -885,7 +885,7 @@ def mark_failed(task, node_id: str, *, reason: str, now: Optional[float] = None)
     return no
 
 
-def close_parents(task, *, now: Optional[float] = None) -> list[dict]:
+def close_parents(task, *, now: Optional[float] = None, artifact_store=None) -> list[dict]:
     """Fecha SUBGOALs de baixo para cima.
 
     FILHOS COMPLETOS != PAI COMPLETO. Um subobjectivo só fecha quando (a)
@@ -920,7 +920,7 @@ def close_parents(task, *, now: Optional[float] = None) -> list[dict]:
             no["updated_at"] = time.time() if now is None else now
             fechados.append({"node_id": nid, "closed": False, "reason": no["reason"]})
             continue
-        proprio = _own_criteria_met(task, no)
+        proprio = _own_criteria_met(task, no, artifact_store)
         if not proprio["met"]:
             no["status"] = "BLOCKED"
             no["reason"] = f"critério próprio por satisfazer: {proprio['reason']}"
@@ -936,7 +936,7 @@ def close_parents(task, *, now: Optional[float] = None) -> list[dict]:
     return fechados
 
 
-def _own_criteria_met(task, no: dict) -> dict:
+def _own_criteria_met(task, no: dict, artifact_store=None) -> dict:
     """Critério próprio do subobjectivo, avaliado contra evidência real da
     task (validação determinística e claims epistémicos), nunca contra uma
     opinião. Sem critérios avaliáveis, devolve não-satisfeito: a resposta
@@ -950,7 +950,10 @@ def _own_criteria_met(task, no: dict) -> dict:
     # delegar no verificador, que liga cada critério à evidência que o prova.
     # Duas lógicas de verificação em dois módulos divergiam; agora é uma.
     from . import verification as _v
-    evidencia = _v.gather_evidence(task)
+    # a MESMA evidência que o runtime junta: sem a store, um critério «o
+    # ficheiro X existe» ficava INSUFFICIENT («sem evidência do tipo
+    # artifact:») com o artefacto registado (opevo doc_summary, 3/6 corridas)
+    evidencia = _v.gather_evidence(task, artifact_store=artifact_store)
     if evidencia:
         r = _v.verify_goal(task, criterios, evidencia)
         if r["status"] == "VERIFIED":

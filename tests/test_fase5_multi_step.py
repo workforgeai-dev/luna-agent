@@ -129,8 +129,9 @@ class TestUnprovenArtifactsBasenameEmSubpasta(unittest.TestCase):
         )
         task.context = {}
         checks = [
-            {"check": "conteudo:a.txt#has_text:um", "ok": True},
-            {"check": "conteudo:b.txt#has_text:dois", "ok": True},
+            # `dictated`: o ficheiro é o literal inteiro (`validation.content_checks`)
+            {"check": "conteudo:a.txt#has_text:um", "ok": True, "dictated": True},
+            {"check": "conteudo:b.txt#has_text:dois", "ok": True, "dictated": True},
         ]
         artefactos = [
             {"target": "out/a.txt", "sources": ["a.txt", "b.txt"], "own_tests": False, "tested": False},

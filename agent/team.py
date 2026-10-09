@@ -1157,7 +1157,7 @@ class TeamCoordinator:
                         st_h = hier.state_if_any(task)
                         if st_h.get("active") == nid:
                             st_h["active"] = ""
-                        for fecho in hier.close_parents(task):
+                        for fecho in hier.close_parents(task, artifact_store=self.rt._artifact_lookup(task)):
                             log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                                      closed=fecho["closed"], reason=fecho["reason"][:160])
                         self._sub_stop(sub, "COMPLETED" if sub["verified"] else "INCOMPLETE",
@@ -1369,7 +1369,7 @@ class TeamCoordinator:
                     self._sub_stop(sub, "FAILED", f"llm:{e.kind}")
                     hier.mark_failed(task, nid, reason=f"LLM indisponível ({e.kind})")
                     log.emit("hierarchy.node_failed", node=nid, reason=f"llm:{e.kind}")
-                    for fecho in hier.close_parents(task):
+                    for fecho in hier.close_parents(task, artifact_store=self.rt._artifact_lookup(task)):
                         log.emit("hierarchy.parent_closed", node=fecho["node_id"],
                                  closed=fecho["closed"], reason=fecho["reason"][:160])
                 rt.store.save(task)
@@ -1502,7 +1502,7 @@ class TeamCoordinator:
                                 dlg.set_status(sub, "FAILED", stop=f"infra:{type(e).__name__}")
                                 hier.mark_failed(task, sub["node_id"],
                                                  reason=f"falha de infraestrutura: {type(e).__name__}")
-                                hier.close_parents(task)
+                                hier.close_parents(task, artifact_store=self.rt._artifact_lookup(task))
                 with self._lock:
                     for sub in vaga:
                         st = sub["status"]
