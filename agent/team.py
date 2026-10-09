@@ -618,6 +618,20 @@ class TeamCoordinator:
                         if ok and not verification.get("ok", True):
                             log.emit("transaction.verification_failed", n=n, tool=tool_name,
                                      detail=redact_secrets(str(verification.get("detail", "")))[:200])
+                    # Mesmo registo de `_execute()`: sem o artefacto, os critérios
+                    # `artifact:` ficavam INSUFFICIENT em team (opevo doc_summary)
+                    if ok and tool_name == "write_file" and out:
+                        path = args.get("path") or ""
+                        safe_path = redact_secrets(path)
+                        task.artifacts.append(safe_path)
+                        if self.rt.on_artifact and path:
+                            try:
+                                aid = self.rt.on_artifact(path, task)
+                                if aid:
+                                    task.artifact_ids.append(aid)
+                                    log.emit("artifact.created", artifact_id=aid, path=safe_path)
+                            except Exception as e:  # noqa: BLE001 - registo de artefacto nunca derruba a task
+                                log.emit("artifact.failed", path=path, error=str(e)[:200])
                     task.current_step = len(task.steps)
                     history.append(self.rt._hist(step))
                     self.rt._hierarchy_track(task, step, log)

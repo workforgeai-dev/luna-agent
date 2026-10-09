@@ -4822,3 +4822,14 @@ Instável: `l1_read_runs` rep 0 saiu INCOMPLETE com o efeito real certo (false_f
 **Armadilhas de ambiente.** (1) `test_freeze_a4_rag_ghosts` usa uma collection fixa no Qdrant real: duas suites em paralelo (por exemplo, a minha e a do stop-hook) colidem e dão 2 a 4 F espúrios. (2) O stop-hook `stop-run-tests.sh` tem um timeout de 240 s e a suite demora cerca de 310 s: dá sempre exit 124 sem nenhuma falha. Corre também em paralelo com os benches lançados em background.
 
 **Bottlenecks seguintes.** O ff restante: VERIFICATION_GAP em doc_summary, filtro_csv, ops_config, ops_service, payload_fix e code_feature; leak_py WAITING (UNKNOWN). Continuam por resolver os pontos 2-4 da §26 (usado/livre do df, COMPLETED sem critérios, `sed` DESTRUCTIVE). Gap estrutural: a task fica COMPLETED quando a própria síntese declara "informação insuficiente".
+
+## 2026-10-09: artefactos do `write_file` no team
+
+**Causa.** `_run_role` não registava o `write_file` como artefacto (`task.artifacts`/`artifact_ids`/`on_artifact`), ao contrário de `runtime._execute` (runtime.py:~1879) e do L5. Em team, `artifact_ids` ficava vazio e os critérios com evidência `artifact:` ("artefacto existe" do domínio DOCS) ficavam INSUFFICIENT. Correcção: o mesmo bloco, sob `self._lock`, no fecho do passo. Teste: `test_write_file_do_papel_regista_artefacto` (com mutação confirmada).
+
+**Evidência.** `art-team` (30 casos): real_ok 30, fc 0, ff 8, verified 22, 798 s. Contra `lsfmt-team`: ops_log real_fail→ok e doc_xlsx ok→ff (WAITING: o modelo escolheu `python3 -c`, que é PRIVILEGED; variância conhecida, porque os artefactos não entram em nenhum prompt). Autonomia `art-team-r3`: 27/27, fc 0. Suite: 5222 passed. Não muda nenhum ff por si só: o doc_summary fica INCOMPLETE pelo §42 (ver abaixo).
+
+**Diagnóstico dos ff restantes (não corrigidos; são a classe A da auditoria de 2026-10, "sem verificador mecânico para o que o pedido pede").**
+- doc_summary: o `declared_requirements` só apanha cláusulas de conteúdo na forma "cria X com ..."; "resume A em ... e guarda em X" não gera nenhuma, e não existe regra de contagem exacta nem de bullets (só `min_lines`). O `_derivado_sem_prova` (§42) bloqueia. É uma extensão possível: a forma "guarda em X" mais uma regra `exact_items:N`, com fuzz diferencial como nas regras anteriores.
+- ops_config: "porta" casa o hint `world:` em `_CRITERION_HINTS`, e um pedido de edição de ficheiro recebe o critério "estado real observado", que é impossível de provar. Corrigir só isso não o passa a ok (não há regra para "corrige a porta para 8080 sem mexer no resto").
+- Inconsistência latente, sem efeito demonstrado: `hierarchy._own_criteria_met` chama `gather_evidence(task)` sem `artifact_store` (o runtime passa-o). No doc_summary o nó pai fecha pelo fallback dos filhos verificados.

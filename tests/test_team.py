@@ -463,6 +463,22 @@ class TestTeamRounds(unittest.TestCase):
         self.assertTrue(hier.get(task, "t3").get("synthesis"))
         self.assertFalse(hier.state_if_any(task).get("unattributed"))
 
+    def test_write_file_do_papel_regista_artefacto(self):
+        # opevo doc_summary: em team `artifact_ids` ficava vazio e os critérios
+        # `artifact:` ficavam INSUFFICIENT; o single regista em `_execute()`
+        actions = {"SPECIALIST": [
+            {"thought": "escrever", "tool": "write_file", "args": {"path": "r.md", "content": "x\n"}},
+            {"done": True, "result": "escrito"}]}
+        rt, cfg, _ = make_team_runtime(self.td.name, worker_actions=actions,
+                                       capabilities=("SECURITY", "OSINT"))
+        vistos = []
+        rt.on_artifact = lambda path, task, **kw: vistos.append(path) or "art_1"
+        task = make_task(self.td.name, request="escreve r.md")
+        log = EventLog(cfg.logs_dir, task.id)
+        TeamCoordinator(rt, log).run(task, log)
+        self.assertEqual(["r.md"], vistos)
+        self.assertEqual(["art_1"], task.artifact_ids)
+
     def test_sintetizador_recebe_os_seis_passos_longos_do_papel(self):
         # observações perto do limite de `_hist` (~900): o tecto de 2000 do
         # AgentMessage deixava os passos 3-6 fora da síntese
