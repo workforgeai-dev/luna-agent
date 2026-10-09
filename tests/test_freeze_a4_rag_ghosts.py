@@ -3,12 +3,21 @@ manifesto não pode deixar chunks de uma versão antiga (ghosts) recuperáveis.
 
 Teste REAL contra o Qdrant que o LUNA usa (não um mock), numa collection com
 prefixo closeout0927_, removida no fim. Skip se o Qdrant/embed não responderem.
+
+Cada teste usa a sua collection (`<prefixo>_<pid>_<uuid>`): duas suites em
+paralelo no mesmo Qdrant (a do stop-hook e outra) apagavam a collection fixa
+uma da outra a meio do teste e davam F espúrios.
 """
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.request
+import uuid
 from pathlib import Path
 
 from agent.config import AgentConfig
@@ -17,6 +26,33 @@ from agent.knowledge import KnowledgeUnavailable
 
 COLL = "closeout0927_freeze_docs"
 PID = "rag-ghost"
+
+
+def _coll_unica() -> str:
+    return f"{COLL}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+
+
+def _drop(cfg, coll: str) -> None:
+    try:
+        urllib.request.urlopen(urllib.request.Request(
+            f"{cfg.qdrant_url}/collections/{coll}", method="DELETE"), timeout=8).read()
+    except Exception:
+        pass
+
+
+def _varre_orfas(cfg) -> None:
+    """Apaga as collections deste teste cujo processo dono já morreu (corrida
+    morta por SIGKILL/timeout, sem chegar ao cleanup)."""
+    try:
+        cols = json.loads(urllib.request.urlopen(
+            f"{cfg.qdrant_url}/collections", timeout=4).read())["result"]["collections"]
+    except Exception:
+        return
+    for c in cols:
+        partes = c["name"].removeprefix(COLL + "_").split("_")
+        if c["name"].startswith(COLL + "_") and len(partes) == 2 and partes[0].isdigit() \
+                and not Path(f"/proc/{partes[0]}").exists():
+            _drop(cfg, c["name"])
 
 
 def _qdrant_ok(cfg) -> bool:
@@ -32,24 +68,22 @@ def _qdrant_ok(cfg) -> bool:
 
 @unittest.skipUnless(_qdrant_ok(AgentConfig()), "Qdrant/embed indisponíveis")
 class VersaoActivaInequivoca(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _varre_orfas(AgentConfig())
+
     def setUp(self):
         self.cfg = AgentConfig()
+        self.coll = os.environ.get("LUNA_TEST_A4_COLL") or _coll_unica()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name) / "state"
-        self._drop()
-        self.addCleanup(self._drop)
+        _drop(self.cfg, self.coll)
+        self.addCleanup(_drop, self.cfg, self.coll)
 
     def _store(self):
         return DocumentStore(qdrant_url=self.cfg.qdrant_url, embed_endpoint=self.cfg.embed_endpoint,
-                             embed_model=self.cfg.embed_model, state_dir=self.state, collection=COLL)
-
-    def _drop(self):
-        try:
-            urllib.request.urlopen(urllib.request.Request(
-                f"{self.cfg.qdrant_url}/collections/{COLL}", method="DELETE"), timeout=8).read()
-        except Exception:
-            pass
+                             embed_model=self.cfg.embed_model, state_dir=self.state, collection=self.coll)
 
     def _doc(self, texto: str) -> Path:
         p = Path(self.tmp.name) / "manual.md"
@@ -57,7 +91,7 @@ class VersaoActivaInequivoca(unittest.TestCase):
         return p
 
     def _search(self, store, q, doc_id):
-        pts = store.writer.scroll(COLL, {"must": [
+        pts = store.writer.scroll(self.coll, {"must": [
             {"key": "document_id", "match": {"value": doc_id}}]}, limit=256)
         return pts
 
@@ -99,10 +133,10 @@ class VersaoActivaInequivoca(unittest.TestCase):
         store = self._store()
         p = self._doc("# Doc\nConteúdo estável.\n")
         r = store.ingest(p, project_id=PID)
-        n1 = store.writer.count(COLL, {"must": [
+        n1 = store.writer.count(self.coll, {"must": [
             {"key": "document_id", "match": {"value": r["doc_id"]}}]})
         store.ingest(p, project_id=PID, force=True)            # reindex sem mudar conteúdo
-        n2 = store.writer.count(COLL, {"must": [
+        n2 = store.writer.count(self.coll, {"must": [
             {"key": "document_id", "match": {"value": r["doc_id"]}}]})
         self.assertEqual(n1, n2, "reingest forçado duplicou chunks")
 
@@ -126,6 +160,30 @@ class VersaoActivaInequivoca(unittest.TestCase):
         versoes = {pt["payload"]["version"] for pt in pts}
         self.assertEqual(len(versoes), 1)
         self.assertIn("E5F6", " ".join(pt["payload"]["text"] for pt in pts))
+
+
+@unittest.skipUnless(_qdrant_ok(AgentConfig()), "Qdrant/embed indisponíveis")
+class SuitesParalelasNaoColidem(unittest.TestCase):
+    """Regressão: duas execuções da classe real ao mesmo tempo, no mesmo
+    Qdrant, passam ambas e não deixam collections. Com a collection fixa
+    (LUNA_TEST_A4_COLL igual nas duas) uma apaga a da outra a meio."""
+    def test_duas_execucoes_em_paralelo(self):
+        env = {k: v for k, v in os.environ.items() if k != "LUNA_TEST_A4_COLL"}
+        cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+               f"{__file__}::VersaoActivaInequivoca"]
+        procs = [subprocess.Popen(cmd, cwd=Path(__file__).resolve().parents[1], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                 for _ in range(2)]
+        saidas = [p.communicate(timeout=300)[0] for p in procs]
+        for p, out in zip(procs, saidas):
+            self.assertEqual(p.returncode, 0, out[-2000:])
+            self.assertIn("5 passed", out)
+        cfg = AgentConfig()
+        nomes = [c["name"] for c in json.loads(urllib.request.urlopen(
+            f"{cfg.qdrant_url}/collections", timeout=4).read())["result"]["collections"]]
+        for p in procs:
+            self.assertFalse([n for n in nomes if n.startswith(f"{COLL}_{p.pid}_")],
+                             f"collections de {p.pid} ficaram no Qdrant")
 
 
 class _WriterQdrantEmBaixo:
