@@ -2701,21 +2701,75 @@ def directory_count_obligations(texto: str) -> list[dict]:
     return [] if out and _mencao_por_extrair(mencoes, aceites) else out
 
 
+# Opevo ops_log: erros de UM ficheiro .log nomeado. Mesma forma de obrigação
+# DATA: `source` = o .log, `op` = "erros" (total de linhas de nível ERROR) ou
+# "erro_mais_frequente" (a mensagem modal dessas linhas), `column` = "ERROR".
+# Tudo ou nada, e mais estreito do que o P6: tirando as perguntas extraídas e o
+# log, o pedido só pode ter palavras de moldura («analisa», «diz-me», «qual
+# é»). Qualquer outra coisa («incluindo avisos», «deduplica», «por serviço»,
+# «desde ontem», um segundo log) pode mudar o valor pedido e anula o pedido.
+_OPERACOES_DE_LOG = ("erros", "erro_mais_frequente")
+_FONTE_DE_LOG = re.compile(r"(?<![\w./\-])(?P<src>[\w\-][\w./\-]*\.log)\b(?!\.\w)", re.I)
+_NO_LOG = (r"(?:\s+(?:em|no|na|in|on)\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file|log)\s+)?"
+           r"`?[\w\-][\w./\-]*\.log`?)?")
+_QUANTOS_ERROS = re.compile(
+    r"\b(?:quant[oa]s\s+erros|how\s+many\s+errors)(?:\s+(?:h[áa]|existem|houve|ocorreram|"
+    r"aparecem|are\s+there|there\s+are|are|exist))?" + _NO_LOG, re.I)
+_ERRO_MAIS_FREQUENTE = re.compile(
+    r"\b(?:erro\s+mais\s+(?:frequente|comum)|most\s+(?:frequent|common)\s+error)" + _NO_LOG, re.I)
+_MOLDURA_DO_PEDIDO = frozenset("""
+    analisa analise analisar analyze analyse lê le ler read verifica verificar check vê ve
+    examina inspect diz diz-me diga diga-me indica indica-me mostra mostra-me tell show me e
+    and qual what which é is o a the em no na in of do da ficheiro arquivo file log por favor
+    please há existem there are""".split())
+# Qualquer nível de erro, em qualquer caixa e em qualquer ponto da linha: se as
+# linhas que o casam não forem exactamente as de nível ERROR, o total é ambíguo.
+_NIVEL_DE_ERRO = re.compile(r"\b(?:error|err|fatal|critical|crit|severe|panic|emerg|alert)\b",
+                            re.I)
+# O nível da linha é o PRIMEIRO token de nível; «INFO recovered from ERROR» é INFO.
+_NIVEL_DA_LINHA = re.compile(r"\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|"
+                             r"CRITICAL|CRIT|SEVERE|PANIC|EMERG|ALERT)\b")
+
+
+def log_obligations(texto: str) -> list[dict]:
+    """As obrigações de erros de um log nomeado. Extracção parcial dá []."""
+    texto = texto or ""
+    fontes = {m.group("src") for m in _FONTE_DE_LOG.finditer(texto)}
+    if len(fontes) != 1:
+        return []
+    src = fontes.pop()
+    out, aceites = [], []
+    for rx, op in ((_QUANTOS_ERROS, "erros"), (_ERRO_MAIS_FREQUENTE, "erro_mais_frequente")):
+        spans = [m.span() for m in rx.finditer(texto) if _FIM_DE_ORACAO.match(texto, m.end())]
+        if spans:
+            aceites.extend(spans)
+            out.append({"source": src, "op": op, "column": "ERROR", "text": texto[slice(*spans[0])]})
+    resto = texto
+    for a, b in sorted(aceites, reverse=True):
+        resto = resto[:a] + " " + resto[b:]
+    resto = _FONTE_DE_LOG.sub(" ", resto)
+    if (re.search(r"[^\w\s:?.,!;\-]", resto)
+            or any(p.lower() not in _MOLDURA_DO_PEDIDO for p in re.findall(r"\w+(?:-\w+)*", resto))):
+        return []
+    return out
+
+
 def data_value_requested(texto: str, *, forced: str = "") -> bool:
     """O pedido exige um VALOR de dados? Autoridade: o pedido (e o domínio
     forçado, que é a mesma chave que o runtime usa para o encaminhar), nunca o
     critério persistido no checkpoint. P6: uma contagem de directório decidível
-    exige-o em qualquer rota."""
+    exige-o em qualquer rota; os erros de um log nomeado também."""
     from .routing import route
     return ((route(texto, forced=forced).intent == "DATA"
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
-            or bool(directory_count_obligations(texto)))
+            or bool(directory_count_obligations(texto)) or bool(log_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
-    """As obrigações DATA decidíveis do pedido: as tabulares e (P6) as de
-    contagem de directório."""
-    return [*_tabular_obligations(texto), *directory_count_obligations(texto)]
+    """As obrigações DATA decidíveis do pedido: as tabulares, (P6) as de
+    contagem de directório e as de erros de um log nomeado."""
+    return [*_tabular_obligations(texto), *directory_count_obligations(texto),
+            *log_obligations(texto)]
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor
@@ -2864,6 +2918,8 @@ def data_value(op: str, coluna: str, fonte: str):
     from decimal import Decimal
     if op == "contagem":
         return _directory_count(coluna, fonte)
+    if op in _OPERACOES_DE_LOG:
+        return _log_value(op, coluna, fonte)
     if op not in _OPERACOES_DE_DADOS:
         raise ValueError(f"operação de dados desconhecida: {op!r}")
     try:
@@ -2916,6 +2972,195 @@ def _directory_count(padrao: str, entradas) -> tuple:
                                    f"regular(es) em {len(entradas)} entrada(s) directa(s)")
 
 
+def _mensagens_de_erro(nivel: str, fonte: str):
+    """`(Counter das mensagens das linhas de nível `nivel`, motivo)`. A mensagem
+    é o resto da linha depois do nível. Sem Counter quando o conjunto de linhas
+    de erro é ambíguo (outro nível de erro, outra caixa, ERROR fora do campo de
+    nível) ou há mensagem vazia."""
+    from collections import Counter
+    literal, msgs = [], []
+    linhas = (fonte or "").splitlines()
+    for i, linha in enumerate(linhas):
+        m = _NIVEL_DA_LINHA.search(linha)
+        if m and m.group(1) == nivel:
+            literal.append(i)
+            msgs.append(linha[m.end():].strip(" \t:-[]"))
+    alargada = [i for i, linha in enumerate(linhas) if _NIVEL_DE_ERRO.search(linha)]
+    if literal != alargada:
+        return None, (f"erros({nivel}) ambíguos: {len(literal)} linha(s) {nivel}, "
+                      f"{len(alargada)} com erro noutro nível, caixa ou posição")
+    if any(not m for m in msgs):
+        return None, f"erros({nivel}): linha sem mensagem"
+    return Counter(msgs), ""
+
+
+def _log_value(op: str, nivel: str, fonte: str) -> tuple:
+    """`(valor, detalhe)`: o total de linhas `nivel` (Decimal) ou a mensagem
+    modal (str). Empate no máximo, fonte ambígua ou mensagens que só diferem
+    em números (ids, códigos: o «tipo» de erro não é decidível): None."""
+    from collections import Counter
+    contagem, motivo = _mensagens_de_erro(nivel, fonte)
+    if contagem is None:
+        return None, motivo
+    total = sum(contagem.values())
+    if op == "erros":
+        return Decimal(total), f"erros({nivel}) = {total} linha(s)"
+    if len(Counter(re.sub(r"\d+", "#", m) for m in contagem)) != len(contagem):
+        return None, f"erro mais frequente({nivel}) indecidível: mensagens com identificadores"
+    topo = contagem.most_common(2)
+    if not topo or (len(topo) > 1 and topo[0][1] == topo[1][1]):
+        return None, f"erro mais frequente({nivel}) indecidível: {topo}"
+    return topo[0][0], f"erro mais frequente({nivel}) = {topo[0][0]!r} ({topo[0][1]}/{total})"
+
+
+# Na resposta: datas, horas e nomes de ficheiro (linhas citadas, hosts) não são
+# valores. O total só se lê afirmado como tal: «N erros» (sem «de/do/com …»,
+# que é a contagem de uma categoria, nem «distintos/tipos») ou «total de erros:
+# N». Prova exige que TODOS os números da resposta fiquem explicados: o total
+# esperado, ou a contagem real de uma mensagem nomeada na mesma frase. Um
+# número por explicar («só 3 são ERROR», «em 4 minutos») não refuta, mas impede
+# a prova. Refuta só um «N erros» que não se explica como categoria.
+_DATA_HORA = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)?\b|"
+                        r"\b\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\b")
+_UNIDADE_DE_ERRO = r"(?:entradas?|linhas?|ocorr[êe]ncias?|registos?|eventos?)"
+_QUALIFICA_ERRO = (r"(?:de\s+erros?|com\s+(?:o\s+)?n[íi]vel\s+[\"'«“]?ERROR[\"'»”]?|"
+                   r"classificad[oa]s\s+como\s+[\"'«“]?(?:erros?|ERROR)[\"'»”]?|ERROR)")
+_NAO_CATEGORIA = (r"(?!\s+(?:de|do|da|dos|das|com|por|of|from|with|type|distint\w*|diferentes|"
+                  r"[úu]nic\w*|distinct|different|unique)\b)")
+_TOTAL_AFIRMADO = re.compile(
+    r"\b[Tt]otal\s+de\s+erros\s*(?:[:=]|é|e\s+de)?\s*(?P<t>\d+)\b"
+    r"|\b(?:[Tt]otal|n[úu]mero\s+(?:total\s+)?)\s+de\s+" + _UNIDADE_DE_ERRO + r"\s+" + _QUALIFICA_ERRO
+    + r"\s*(?:[:=]|é|e\s+de|foi)\s*(?P<d>\d+)\b"
+    r"|\b[Tt]otal\s+de\s+(?P<e>\d+)\s+" + _UNIDADE_DE_ERRO + r"\s+" + _QUALIFICA_ERRO + _NAO_CATEGORIA
+    + r"|(?<![\w.,])(?P<n>\d+)\s+(?:[Ee]rros?|[Ee]rrors?|" + _UNIDADE_DE_ERRO + r"\s+"
+    + _QUALIFICA_ERRO + r")\b" + _NAO_CATEGORIA)
+_FRASE = re.compile(r"[!?;\n]+|\.(?:\s+|$)")
+_NEGACAO_NA_RESPOSTA = re.compile(r"\b(?:n[ãa]o|nunca|nem|not|never|isn'?t)\b", re.I)
+# reserva, comparação, condição ou alternativa: a afirmação da moda deixa de ser
+# uma afirmação simples e a resposta não prova nada sobre ela
+_RESERVA = re.compile(r"\b(?:mas|por[ée]m|contudo|todavia|embora|ou|ambos|ambas|empat\w*|"
+                      r"se|caso|diria|acho|pensei|parece|talvez|provavelmente|ignor\w*|"
+                      r"exclu\w*|excepto|exceto|depois|ap[óo]s|antes|segundo|terceiro|"
+                      r"but|however|or|both|tie\w*|tied|if|unless|maybe|perhaps|probably|"
+                      r"seems|after|before|except|excluding|second|third)\b", re.I)
+_MAIS_FREQUENTE = r"(?:mais\s+(?:frequente|comum)|most\s+(?:frequent|common)(?:\s+error)?)"
+# «o erro mais frequente é X», «erro mais frequente: X»; e «X é o erro mais frequente»
+_MODA_DEPOIS = re.compile(r"(?:erro|error|tipo\s+de\s+erro)?\s*" + _MAIS_FREQUENTE
+                          + r"\s*(?:(?:é|foi|is|was)\b|[:=])\s*(?P<resto>[^\n]*)", re.I)
+_MODA_ANTES = re.compile(r"(?P<antes>[^\n;:!?]*?)\s*(?:é|foi|is|was)\s+(?:o|the)\s+"
+                         r"(?:erro\s+|error\s+)?" + _MAIS_FREQUENTE + r"(?P<depois>\s*\??)", re.I)
+_NUMERO_POR_EXTENSO = {"zero": 0, "nenhum": 0, "nenhuma": 0, "um": 1, "uma": 1, "one": 1,
+                       "once": 1, "dois": 2, "duas": 2, "two": 2, "twice": 2, "três": 3,
+                       "tres": 3, "three": 3, "quatro": 4, "four": 4, "cinco": 5, "five": 5,
+                       "seis": 6, "six": 6, "sete": 7, "seven": 7, "oito": 8, "eight": 8,
+                       "nove": 9, "nine": 9, "dez": 10, "ten": 10}
+_POR_EXTENSO = re.compile(r"\b(?:" + "|".join(k for k in _NUMERO_POR_EXTENSO
+                                              if k not in ("once", "twice")) + r")\b", re.I)
+
+
+def _norm_msg(s: str) -> str:
+    return " ".join((s or "").lower().split())
+
+
+def _numeros_da_frase(frase: str) -> list:
+    """Os números de uma frase da resposta: dígitos e (0 a 5) por extenso, estes
+    só seguidos de nome de contagem («três vezes»; «um total» não é 1)."""
+    out = [_numero(t) for t in _NUMERO_NO_TEXTO.findall(frase) if not t.endswith("%")]
+    out += [Decimal(_NUMERO_POR_EXTENSO[p]) for p in re.findall(
+        r"([^\W\d_]+)\s+(?:vez|vezes|ocorr\w*|registos?|erros?|linhas?|entradas?|times|"
+        r"errors?|occurrences?|lines?|entries)\b", frase.lower()) if p in _NUMERO_POR_EXTENSO]
+    out += [Decimal(_NUMERO_POR_EXTENSO[p]) for p in re.findall(r"\b(once|twice)\b", frase.lower())]
+    return [v for v in out if v is not None]
+
+
+def _frases_da_resposta(resposta: str) -> list[str]:
+    texto = _NOME_DE_FICHEIRO.sub(" ", _DATA_HORA.sub(" ", resposta or ""))
+    return [f for f in _FRASE.split(texto) if f.strip()]
+
+
+def _explicado_por_categoria(valor, frase: str, contagem) -> bool:
+    """O número é a contagem real de uma mensagem nomeada nesta frase?"""
+    f = _norm_msg(frase)
+    return any(_norm_msg(m) in f and Decimal(n) == valor for m, n in contagem.items())
+
+
+def _total_de_erros_result(esperado, detalhe: str, resposta: str, contagem) -> tuple:
+    """Veredicto do total. True: há um total afirmado igual ao esperado e todos
+    os números da resposta estão explicados. False: há um «N erros» diferente
+    do esperado que não é contagem de categoria, e nenhum igual. Resto: None."""
+    certos, errados, soltos = 0, [], []
+    for frase in _frases_da_resposta(resposta):
+        afirmados = []
+        # «não há 4 erros», «se contarmos o WARN, 4 erros»: nem prova nem refuta
+        duvida = _RESERVA.search(frase) or _NEGACAO_NA_RESPOSTA.search(frase)
+        em_digitos = _POR_EXTENSO.sub(lambda w: str(_NUMERO_POR_EXTENSO[w.group(0).lower()]), frase)
+        for m in _TOTAL_AFIRMADO.finditer(em_digitos):
+            v = Decimal(m.group("t") or m.group("d") or m.group("e") or m.group("n"))
+            afirmados.append(v)
+            if duvida:
+                soltos.append(v)
+            elif v == esperado:
+                certos += 1
+            elif not _explicado_por_categoria(v, frase, contagem):
+                errados.append(v)
+        for v in _numeros_da_frase(frase):
+            if v != esperado and v not in afirmados and not _explicado_por_categoria(v, frase, contagem):
+                soltos.append(v)
+    det = f"{detalhe}; total afirmado: {certos} certo(s), errado(s) {errados}, por explicar {soltos}"
+    if errados and not certos:
+        return False, det, esperado
+    if certos and not errados and not soltos:
+        return True, det, esperado
+    return None, det, esperado
+
+
+def _mais_frequente_result(esperado: str, detalhe: str, contagem, resposta: str) -> tuple:
+    """Veredicto da mensagem modal: só AFIRMAÇÕES simples («o erro mais
+    frequente é X», «X é o erro mais frequente») decidem. Pergunta, negação ou
+    reserva/comparação em qualquer ponto da resposta não decidem. Para provar,
+    todas as afirmações nomeiam a esperada e cada outra mensagem referida vem
+    numa frase com a SUA contagem real."""
+    todas = sorted({_norm_msg(m) for m in contagem}, key=len, reverse=True)
+    alvo = _norm_msg(esperado)
+    texto = _norm_msg(resposta or "")
+    limpa = lambda s: s.strip(" \t\"'`«»“”‘’()")
+    classes = []
+    for m in _MODA_DEPOIS.finditer(texto):
+        resto = limpa(m.group("resto"))
+        clausula = re.split(r"[;!\n]|\.(?:\s|$)", resto, maxsplit=1)[0]
+        # «'ERROR db timeout'»: o nível colado à mensagem citada
+        sem_nivel = limpa(re.sub(r"^(?:error|erro|err)\b\s*[:\-]?", "", resto))
+        nomeada = (next((t for t in todas if resto.startswith(t)), None)
+                   or next((t for t in todas if sem_nivel.startswith(t)), None))
+        if nomeada is None or "?" in clausula or _NEGACAO_NA_RESPOSTA.search(clausula):
+            classes.append("talvez")
+        else:
+            classes.append("sim" if nomeada == alvo else "nao")
+    for m in _MODA_ANTES.finditer(texto):
+        antes = limpa(m.group("antes"))
+        nomeada = next((t for t in todas if antes.endswith(t)), None)
+        if nomeada is None or "?" in m.group("depois") or _NEGACAO_NA_RESPOSTA.search(m.group("antes")):
+            classes.append("talvez")
+        else:
+            classes.append("sim" if nomeada == alvo else "nao")
+    # a reserva conta nas frases sobre a moda ou sobre uma mensagem; o resto de
+    # uma síntese («não há conflitos, mas…») não fala da resposta
+    reserva = any(_RESERVA.search(f) for f in _FRASE.split(texto)
+                  if re.search(_MAIS_FREQUENTE, f) or any(t in f for t in todas))
+    if classes and all(c == "nao" for c in classes) and not reserva:
+        return False, f"{detalhe}; resposta afirma outra mensagem", esperado
+    reais = {_norm_msg(m): Decimal(n) for m, n in contagem.items()}
+    for frase in _FRASE.split(texto):
+        for t in todas:
+            # a mais longa primeiro: «connection refused by db» não conta «connection refused»
+            if t != alvo and t in frase and not any(t in o and o != t and o in frase for o in todas):
+                if reais[t] not in _numeros_da_frase(frase):
+                    return None, f"{detalhe}; resposta refere {t!r} sem a sua contagem", esperado
+    if classes and all(c == "sim" for c in classes) and not reserva:
+        return True, f"{detalhe}; resposta afirma {esperado!r}", esperado
+    return None, f"{detalhe}; resposta sem afirmação simples do mais frequente", esperado
+
+
 # P6: na resposta a uma contagem, nomes de ficheiro («3.txt») não são valores e
 # «zero/nenhum/nenhuma» são 0. Só para a contagem; nada de números por extenso.
 _NOME_DE_FICHEIRO = re.compile(r"[\w\-.*]*\.[^\W\d_]\w*")
@@ -2941,6 +3186,11 @@ def data_rule_result(op: str, coluna: str, fonte: str, resposta: str, *,
     esperado, detalhe = data_value(op, coluna, fonte)
     if esperado is None:
         return None, detalhe, None
+    if op in _OPERACOES_DE_LOG:
+        contagem = _mensagens_de_erro(coluna, fonte)[0]
+        if op == "erro_mais_frequente":
+            return _mais_frequente_result(esperado, detalhe, contagem, resposta)
+        return _total_de_erros_result(esperado, detalhe, resposta, contagem)
     if op == "contagem":
         resposta = _ZERO_POR_EXTENSO.sub("0", _NOME_DE_FICHEIRO.sub(" ", resposta or ""))
     ignorados = set()

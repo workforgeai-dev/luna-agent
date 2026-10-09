@@ -1,0 +1,77 @@
+{
+ "variante": "sem_total",
+ "modo": "single",
+ "rc": 1,
+ "chamadas_modelo": [
+  {
+   "tipo": "plan",
+   "task": "coding",
+   "system": "És o planeador de um agente autónomo local (terminal, offlin"
+  },
+  {
+   "tipo": "action",
+   "task": "coding",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "action",
+   "task": "coding",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  }
+ ],
+ "estado_final": "INCOMPLETE",
+ "resposta": "VERIFICADO: A análise do ficheiro app.log confirma a presença de erros. O registo contém três ocorrências distintas da mensagem \"db timeout\" e uma ocorrência da mensagem \"disk full\".\n\nINFERIDO: Com base na contagem das mensagens identificadas, o erro mais frequente é \"db timeout\", que aparece três vezes, superando o único registo de \"disk full\".\n\nDESCONHECIDO/INSUFICIENTE: Não foi possível verificar a integridade completa do ficheiro nem confirmar se existem erros em outras secções não apresentadas nos achados. A contagem final está limitada estritamente aos dados fornecidos nesta sessão.",
+ "criterios": [
+  "testes automatizados passam",
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "criterios_descartados": [
+  {
+   "criterion": "comportamento pedido funciona",
+   "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+  }
+ ],
+ "criterios_obrigatorios": [
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "verificacao": [
+  {
+   "criterion": "testes automatizados passam",
+   "status": "INSUFFICIENT",
+   "reason": "sem evidência do tipo check:pytest, check:py_compile"
+  },
+  {
+   "criterion": "cálculo/validação de dados confirmado de forma independente",
+   "status": "INSUFFICIENT",
+   "reason": "sem evidência do tipo check:dados:"
+  }
+ ],
+ "gate_completion": {
+  "completion_state": "UNCERTAIN",
+  "verified": 0,
+  "total": 1,
+  "reason": "0/1 critérios verificados; pior estado INSUFFICIENT: sem evidência do tipo check:dados:",
+  "completion_gaps": [
+   {
+    "gap_class": "UNPROVEN",
+    "kind": "criterion",
+    "target": "cálculo/validação de dados confirmado de forma independente",
+    "criterion": "cálculo/validação de dados confirmado de forma independente",
+    "reason": "critério declarado por provar (INSUFFICIENT)",
+    "text": "cálculo/validação de dados confirmado de forma independente"
+   }
+  ]
+ },
+ "passos": [
+  {
+   "n": 1,
+   "tool": "read_file",
+   "args": {
+    "path": "app.log"
+   },
+   "ok": true
+  }
+ ],
+ "evidencias": [],
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 99aacff4049c\nA planear...\nA analisar...\nA verificar o resultado...\n\n● INCOMPLETE  Incompleto: o objectivo não ficou provado. Nada foi alterado.  (task 99aacff4049c)\nPorquê: 0/1 critérios verificados; pior estado INSUFFICIENT: sem evidência do tipo check:dados:\n\nResultado reportado (não confirmado):\nVERIFICADO: A análise do ficheiro app.log confirma a presença de erros. O registo contém três ocorrências distintas da mensagem \"db timeout\" e uma ocorrência da mensagem \"disk full\".\n\nINFERIDO: Com base na contagem das mensagens identificadas, o erro mais frequente é \"db timeout\", que aparece três vezes, superando o único registo de \"disk full\".\n\nDESCONHECIDO/INSUFICIENTE: Não foi possível verificar a integridade completa do ficheiro nem confirmar se existem erros em outras secções não apresentadas nos achados. A contagem final está limitada estritamente aos dados fornecidos nesta sessão.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ! dados de app.log [erros:ERROR] sem veredicto: erros(ERROR) = 4 linha(s); total afirmado: 0 certo(s), errado(s) [], por explicar []\n  ! dados de app.log [erro_mais_frequente:ERROR] sem veredicto: erro mais frequente(ERROR) = 'db timeout' (3/4); resposta refere 'disk full' sem a sua contagem\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n"
+}

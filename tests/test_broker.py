@@ -158,7 +158,8 @@ def test_runtime_persists_exec_plan_and_surface():
             task = tm.create("lê o calc.py e diz qual é o bug",
                              working_directory=td, context={"surface": "ai"})
             done = tm.run(task, confirm=lambda step, decision: True)
-            assert done.status == TaskState.COMPLETED
+            # opevo ops_log: ficheiro nomeado e nada verificado ("ok") não conclui
+            assert done.status == TaskState.INCOMPLETE
             assert done.model, "model do broker tem de ficar na task"
             assert done.agents and ":agents=" in done.agents[0]
             ep = done.context.get("exec_plan")

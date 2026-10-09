@@ -2316,6 +2316,20 @@ def gate_completion(task) -> Optional[dict]:
     negativo = _negativo_por_reportar(task)
     if negativo:
         bloqueios.append(("UNCERTAIN", negativo))
+    # Opevo ops_log: a verificação correu, nenhum critério entrou na amostra
+    # (só critérios de domínio INSUFFICIENT, fora por M35), nenhum ficou
+    # VERIFIED, e o pedido nomeia ficheiros: o resultado é verificável contra o
+    # workspace. `None` lia "nada a opor" como conclusão: passos sem erro e zero
+    # prova davam COMPLETED, com a resposta certa ou errada. M35 mantém-se
+    # quando existe prova (o critério inventado e sem evidência não decide ao
+    # lado de outro VERIFIED) e no pedido sem fonte nomeada («explica o
+    # pytest»), que não tem contra que ser provado.
+    from .executive import named_files
+    if (ag is None and st and st["results"]
+            and not any(r.get("status") == "VERIFIED" for r in st["results"].values())
+            and named_files(getattr(task, "request", "") or "")):
+        bloqueios.append(("UNCERTAIN", "nenhum critério verificado sobre os ficheiros "
+                                       "nomeados: execução sem erro não prova a conclusão"))
     if ag is None:
         if not bloqueios:
             return None

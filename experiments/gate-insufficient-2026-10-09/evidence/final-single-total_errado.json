@@ -1,0 +1,72 @@
+{
+ "variante": "total_errado",
+ "modo": "single",
+ "rc": 1,
+ "chamadas_modelo": [
+  {
+   "tipo": "plan",
+   "task": "coding",
+   "system": "És o planeador de um agente autónomo local (terminal, offlin"
+  },
+  {
+   "tipo": "action",
+   "task": "coding",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "action",
+   "task": "coding",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "action",
+   "task": "coding",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  }
+ ],
+ "estado_final": "FAILED",
+ "resposta": "Existem 5 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.",
+ "criterios": [
+  "testes automatizados passam",
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "criterios_descartados": [
+  {
+   "criterion": "comportamento pedido funciona",
+   "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+  }
+ ],
+ "criterios_obrigatorios": [
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "verificacao": [
+  {
+   "criterion": "testes automatizados passam",
+   "status": "INSUFFICIENT",
+   "reason": "sem evidência do tipo check:pytest, check:py_compile"
+  },
+  {
+   "criterion": "cálculo/validação de dados confirmado de forma independente",
+   "status": "FAILED",
+   "reason": "app.log [erros:ERROR]: erros(ERROR) = 4 linha(s); total afir; analisa app.log: quantos erros há e qual é o erro mais frequ"
+  }
+ ],
+ "gate_completion": {
+  "completion_state": "FAILED",
+  "verified": 0,
+  "total": 1,
+  "reason": "0/1 critérios verificados; pior estado FAILED: app.log [erros:ERROR]: erros(ERROR) = 4 linha(s); total afir; analisa app.log: quantos erros há e qual é o erro mais frequ"
+ },
+ "passos": [
+  {
+   "n": 1,
+   "tool": "read_file",
+   "args": {
+    "path": "app.log"
+   },
+   "ok": true
+  }
+ ],
+ "evidencias": [],
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK af4e3a87f522\nA planear...\nA analisar...\nA verificar o resultado...\n\n● FAILED (validação FAIL)  Falhou. Nada foi alterado.  (task af4e3a87f522)\n\nResultado reportado (não confirmado):\nExistem 5 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.\n\nValidação: FAIL (verificação falhou: o resultado está errado)\n  ✗ dados:app.log#erros:ERROR [content]\n\nErros:\n  [validation] verificação FAILED: 0/2 critérios verificados\n  [validation] entregável quebrado: validação FAIL após execução e self-review\n"
+}

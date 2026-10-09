@@ -1,0 +1,64 @@
+{
+ "variante": "total_errado",
+ "modo": "team",
+ "rc": 0,
+ "chamadas_modelo": [
+  {
+   "tipo": "plan",
+   "task": "coding",
+   "system": "És o planeador de um agente autónomo local (terminal, offlin"
+  },
+  {
+   "tipo": "action",
+   "task": "planning",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "action",
+   "task": "planning",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "critic",
+   "task": "planning",
+   "system": "És o CRÍTICO de uma equipa de agentes locais. A tua função é"
+  },
+  {
+   "tipo": "synth",
+   "task": "planning",
+   "system": "És o SINTETIZADOR de uma equipa de agentes locais. Produz UM"
+  }
+ ],
+ "estado_final": "COMPLETED",
+ "resposta": "Existem 5 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.",
+ "criterios": [
+  "testes automatizados passam"
+ ],
+ "criterios_descartados": [
+  {
+   "criterion": "comportamento pedido funciona",
+   "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+  }
+ ],
+ "criterios_obrigatorios": [],
+ "verificacao": [
+  {
+   "criterion": "testes automatizados passam",
+   "status": "INSUFFICIENT",
+   "reason": "sem evidência do tipo check:pytest, check:py_compile"
+  }
+ ],
+ "gate_completion": null,
+ "passos": [
+  {
+   "n": 1,
+   "tool": "read_file",
+   "args": {
+    "path": "app.log"
+   },
+   "ok": true
+  }
+ ],
+ "evidencias": [],
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 31e9b11972ab\nA trabalhar...\nA planear...\n✓ Plano\n✓ Análise\n✓ Revisão independente\n✓ Síntese\nA verificar o resultado...\n\n● COMPLETED  Executado, mas não totalmente verificado.  (task 31e9b11972ab)\nExistem 5 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.\n\nValidação: EXECUTED (correu sem erros; conteúdo não verificado)\n  ! execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)\n"
+}

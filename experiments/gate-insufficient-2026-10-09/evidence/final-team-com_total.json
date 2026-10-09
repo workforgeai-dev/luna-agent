@@ -1,0 +1,77 @@
+{
+ "variante": "com_total",
+ "modo": "team",
+ "rc": 0,
+ "chamadas_modelo": [
+  {
+   "tipo": "plan",
+   "task": "coding",
+   "system": "És o planeador de um agente autónomo local (terminal, offlin"
+  },
+  {
+   "tipo": "action",
+   "task": "planning",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "action",
+   "task": "planning",
+   "system": "És o executor de um agente autónomo local. A cada passo esco"
+  },
+  {
+   "tipo": "critic",
+   "task": "planning",
+   "system": "És o CRÍTICO de uma equipa de agentes locais. A tua função é"
+  },
+  {
+   "tipo": "synth",
+   "task": "planning",
+   "system": "És o SINTETIZADOR de uma equipa de agentes locais. Produz UM"
+  }
+ ],
+ "estado_final": "COMPLETED",
+ "resposta": "Existem 4 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.",
+ "criterios": [
+  "testes automatizados passam",
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "criterios_descartados": [
+  {
+   "criterion": "comportamento pedido funciona",
+   "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+  }
+ ],
+ "criterios_obrigatorios": [
+  "cálculo/validação de dados confirmado de forma independente"
+ ],
+ "verificacao": [
+  {
+   "criterion": "testes automatizados passam",
+   "status": "INSUFFICIENT",
+   "reason": "sem evidência do tipo check:pytest, check:py_compile"
+  },
+  {
+   "criterion": "cálculo/validação de dados confirmado de forma independente",
+   "status": "VERIFIED",
+   "reason": "4 evidência(s), nível DETERMINISTIC"
+  }
+ ],
+ "gate_completion": {
+  "completion_state": "COMPLETE",
+  "verified": 1,
+  "total": 1,
+  "reason": "1/1 critérios verificados; pior estado VERIFIED: 4 evidência(s), nível DETERMINISTIC"
+ },
+ "passos": [
+  {
+   "n": 1,
+   "tool": "read_file",
+   "args": {
+    "path": "app.log"
+   },
+   "ok": true
+  }
+ ],
+ "evidencias": [],
+ "stdout_tail": "[rota: CODING]\n[exec: FAST · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 6d47835dc451\nA trabalhar...\nA planear...\n✓ Plano\n✓ Análise\n✓ Revisão independente\n✓ Síntese\nA verificar o resultado...\n\n● COMPLETED  Concluído e verificado.  (task 6d47835dc451)\nExistem 4 erros em app.log. O erro mais frequente é 'db timeout', que ocorre 3 vezes.\n\nValidação: PASS (conteúdo verificado)\n"
+}

@@ -163,10 +163,26 @@ class TestGateDeConclusao(unittest.TestCase):
     def test_criterio_do_dominio_sem_evidencia_nao_bloqueia(self):
         """Um critério que o SISTEMA inventou e sobre o qual não reuniu
         evidência nenhuma não é motivo para recusar a conclusão: seria
-        inventar um fracasso, o espelho do defeito que M35 encontrou."""
+        inventar um fracasso, o espelho do defeito que M35 encontrou. Num pedido
+        sem ficheiro nomeado o caminho de sempre fica intacto."""
+        t = _task("explica como funciona o pytest")
+        st = state(t)
+        st["success_criteria"] = ["testes automatizados passam"]
+        _store(t, Verification(criterion="testes automatizados passam",
+                               status="INSUFFICIENT", task_id=t.id))
+        self.assertIsNone(gate_completion(t))
+
+    def test_criterio_do_dominio_sem_evidencia_nao_e_prova(self):
+        """Opevo ops_log: com ficheiros nomeados, o critério inventado não
+        bloqueia ao lado de prova, mas também não é prova: sozinho dá UNCERTAIN
+        (INCOMPLETE), nunca FAILED nem COMPLETE."""
         t = self._com_criterio("testes automatizados passam", "INSUFFICIENT",
                                declarado=False)
-        self.assertIsNone(gate_completion(t))
+        self.assertEqual("UNCERTAIN", gate_completion(t)["completion_state"])
+        _store(t, Verification(criterion="entregável RELATORIO.md existe",
+                               status="VERIFIED", task_id=t.id))
+        state(t)["declared_criteria"] = ["entregável RELATORIO.md existe"]
+        self.assertEqual("COMPLETE", gate_completion(t)["completion_state"])
 
     def test_criterio_do_dominio_REFUTADO_bloqueia_na_mesma(self):
         t = self._com_criterio("testes automatizados passam", "FAILED",
