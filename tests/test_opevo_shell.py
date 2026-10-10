@@ -523,6 +523,37 @@ class Runtime(unittest.TestCase):
                 if estado is TaskState.INCOMPLETE:
                     self.assertIn("não o reporta", razao)
 
+    def test_predicado_positivo_desmentido_nao_conclui(self):
+        # 2026-10-10: o espelho do rc=1. Sem critério nenhum, «Não, não
+        # contém» com o grep a encontrar acabava COMPLETED
+        (self.wd / "a.txt").write_text("maçã\npera\n")
+        (self.wd / "b.txt").write_text("maçã\npera\n")
+        for pedido, cmd, final, estado in (
+                ("Verifica se a.txt contém maçã.", "grep maçã a.txt",
+                 "Sim, a.txt contém maçã.", TaskState.COMPLETED),
+                ("Verifica se a.txt contém maçã.", "grep maçã a.txt",
+                 "Não, não contém.", TaskState.INCOMPLETE),
+                ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
+                 "São iguais.", TaskState.COMPLETED),
+                ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
+                 "Diferem na linha 2.", TaskState.INCOMPLETE),
+                ("Diz-me se existe o ficheiro a.txt.", "test -e a.txt", "Sim, existe.",
+                 TaskState.COMPLETED),
+                ("Diz-me se existe o ficheiro a.txt.", "test -e a.txt", "Não existe.",
+                 TaskState.INCOMPLETE),
+                # cadeia: o rc não é o do predicado, nada a decidir
+                ("Verifica se a.txt contém maçã.", "cat a.txt | grep maçã", "Não.",
+                 TaskState.COMPLETED)):
+            with self.subTest(cmd=cmd, final=final):
+                t = self.corre(pedido, [{"thought": "x", "tool": "run", "args": {"command": cmd}},
+                                        {"done": True, "result": final}])
+                self.assertTrue(t.steps[0].ok)
+                razao = t.context["executive"].get("verification_reason") or ""
+                self.assertEqual(estado, t.status, razao)
+                self.assertNotEqual(TaskState.FAILED, t.status)
+                if estado is TaskState.INCOMPLETE:
+                    self.assertIn("desmente-o", razao)
+
     def test_predicado_seguido_de_escrita_e_instrumento(self):
         # grep rc=1 que decide uma escrita a seguir não é a resposta final
         (self.wd / "a.txt").write_text("maçã\n")

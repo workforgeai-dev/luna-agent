@@ -2131,6 +2131,37 @@ def _negativo_por_reportar(task) -> str:
     return ""
 
 
+# O espelho: rc=0 de um predicado em comando simples é a resposta «sim» do
+# mundo (grep encontrou, test verdadeiro, diff sem diferenças). Não prova a
+# resposta (não há critério que a compare), mas uma resposta que a DESMENTE
+# não conclui: «Verifica se a.txt contém maçã» com o grep a encontrar e «Não,
+# não contém» acabava COMPLETED. Só a contradição explícita bloqueia.
+_NEGA_DE_ENTRADA = re.compile(r"^\W*(?:n[ãa]o|no|nope|nenhum\w*|nada|nunca|never|none)\b", re.I)
+
+
+def _positivo_desmentido(task) -> str:
+    from .contracts import RiskLevel
+    from .tools import _resposta_negativa
+    steps = list(getattr(task, "steps", None) or [])
+    resposta = (getattr(task, "result", "") or "")[:4000]
+    primeira = re.split(r"[.!?](?:\s|$)|\n", resposta.strip(), maxsplit=1)[0]
+    for i, s in enumerate(steps):
+        comando = str((s.args or {}).get("command", ""))
+        if not (s.tool == "run" and s.ok is True and s.exit_code == 0):
+            continue
+        tipo = _resposta_negativa(comando)
+        if not tipo or any(d.ok is True and d.risk not in (None, RiskLevel.READ_ONLY)
+                           for d in steps[i + 1:]):
+            continue
+        if tipo == "os ficheiros diferem":
+            desmente = _REPORTA_DIFERENCA.search(resposta) and not _NEGA_DIFERENCA.search(resposta)
+        else:
+            desmente = _NEGA_DE_ENTRADA.search(primeira) and not _RESPOSTA_SIM.search(primeira)
+        if desmente:
+            return f"`{comando[:60]}` respondeu «sim» (exit 0) e a resposta desmente-o"
+    return ""
+
+
 def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
     """M36.2d: liga um critério de sucesso em LINGUAGEM NATURAL que afirma
     ORDENAÇÃO a uma obrigação de conteúdo DECLARADA e já VERIFICADA cuja prova
@@ -2345,7 +2376,7 @@ def gate_completion(task) -> Optional[dict]:
     sem_execucao = _accao_sem_execucao(task)
     if sem_execucao and not (ag and ag["completion_state"] == "COMPLETE"):
         bloqueios.append(("UNCERTAIN", sem_execucao))
-    negativo = _negativo_por_reportar(task)
+    negativo = _negativo_por_reportar(task) or _positivo_desmentido(task)
     if negativo:
         bloqueios.append(("UNCERTAIN", negativo))
     # Opevo ops_log: a verificação correu, nenhum critério entrou na amostra
