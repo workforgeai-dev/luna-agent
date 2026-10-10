@@ -572,5 +572,80 @@ class ArtefactosPorProvar(unittest.TestCase):
                                           {"check": "conteudo:en.md#min_lines:3", "ok": True}]))
 
 
+# 2026-10-10: factos trocados mas ancorados (números e radicais da fonte)
+ERRADO = ("- Decidida a migração da base de dados para PostgreSQL em novembro.\n"
+          "- Orçamento aprovado de 3 mil euros; a Ana fica responsável pela migração.\n"
+          "- Testes de carga a 12 de novembro, com o risco principal de downtime.\n")
+# rota do pedido (DOCS → STRICT → HIGH) e rota forçada `--cap GENERAL` (MODERATE)
+_ROTAS = (("DOCS", None), ("GENERAL", {"forced_cap": "GENERAL"}))
+
+
+class ResumoSemProvaSemantica(_Base):
+    """A régua `summary_of` é lexical: não conclui um resumo a NENHUMA
+    profundidade. Antes, com `--cap GENERAL`, um resumo com o orçamento e a
+    data trocados ficava COMPLETED (VERIFIED_SUCCESS, aprendido)."""
+    ds = Integracao.ds
+    check = Integracao.check
+
+    def _todas_as_rotas(self, actions, **kw):
+        for rota, contexto in _ROTAS:
+            with self.subTest(rota=rota):
+                self.wd = self.wd.parent / f"wd-{len(list(self.wd.parent.iterdir()))}"
+                self.wd.mkdir()
+                t = self.ds(actions, contexto=contexto, **kw)
+                self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
+                yield rota, t
+
+    def _razoes(self, t):
+        return str([r.get("reason") for r in
+                    ((t.context.get("verification") or {}).get("results") or {}).values()])
+
+    def test_resumo_certo_fica_por_provar_sem_falhar(self):
+        # limitação declarada: não há segunda raiz para a fidelidade de um
+        # resumo (o modelo não tem autoridade de verificador; USER não ligado)
+        for _, t in self._todas_as_rotas([_LER, _escreve("resumo.md", BOM)]):
+            self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
+            self.assertEqual([True], self.check(t))
+            self.assertIn("caminho independente", self._razoes(t))
+
+    def test_factos_trocados_nao_concluem(self):
+        for _, t in self._todas_as_rotas([_LER, _escreve("resumo.md", ERRADO)]):
+            self.assertEqual(TaskState.INCOMPLETE, t.status, self.resumo(t))
+            record = ((t.context.get("learning") or {}).get("record") or {})
+            self.assertNotEqual("VERIFIED_SUCCESS", record.get("trust"), self.resumo(t))
+
+    def test_conteudo_sem_relacao_com_a_fonte(self):
+        sem_relacao = "- O gato dorme.\n- Comprar pão.\n- Ligar ao João.\n"
+        for _, t in self._todas_as_rotas([_LER, _escreve("resumo.md", sem_relacao)]):
+            self.assertEqual([], self.check(t))
+
+    def test_entregavel_ausente_vazio_ou_noutro_caminho(self):
+        casos = {"ausente": [_LER, {"done": True, "result": BOM + "guardei em resumo.md"}],
+                 "vazio": [_LER, _escreve("resumo.md", "")],
+                 "caminho errado": [_LER, _escreve("sumario.md", BOM)]}
+        for nome, actions in casos.items():
+            with self.subTest(caso=nome):
+                list(self._todas_as_rotas(actions))
+
+    def test_truncado_ou_contagem_errada_falha(self):
+        cortado = BOM.split("\n- Testes")[0] + "\n"
+        for texto in (cortado, BOM + "- O risco principal é o downtime.\n"):
+            with self.subTest(texto=texto):
+                for _, t in self._todas_as_rotas([_LER, _escreve("resumo.md", texto)]):
+                    self.assertEqual(TaskState.FAILED, t.status, self.resumo(t))
+                    self.assertEqual([False], self.check(t))
+
+    def test_truncado_a_meio_do_item_nao_conclui(self):
+        # 3 itens, o último cortado: a régua não o distingue, o gate sim
+        meio = BOM.split("\n- Testes")[0] + "\n- Testes de\n"
+        list(self._todas_as_rotas([_LER, _escreve("resumo.md", meio)]))
+
+    def test_pedido_sem_fonte_nomeada_fica_prudente(self):
+        for pedido in ("resume notas.md e guarda em resumo.md",
+                       "resume notas.md em 3 bullets em inglês e guarda em resumo.md"):
+            with self.subTest(pedido=pedido):
+                list(self._todas_as_rotas([_LER, _escreve("resumo.md", BOM)], pedido=pedido))
+
+
 if __name__ == "__main__":
     unittest.main()

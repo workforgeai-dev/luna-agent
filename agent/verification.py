@@ -1286,7 +1286,12 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         tecto = attainable_level(criterio)
         minimo = LEVEL[min(_LEVEL_RANK[_DEPTH_MIN_LEVEL[depth]], _LEVEL_RANK[tecto])]
         atinge = _LEVEL_RANK[v.level] >= _LEVEL_RANK[minimo]
-        precisa_ind = (depth in _DEPTH_NEEDS_INDEPENDENCE
+        # a régua `summary_of:` é lexical (ver `_compara_com_fonte`): sozinha
+        # não prova o resumo a NENHUMA profundidade. Sem isto, `--cap GENERAL`
+        # (MODERATE) concluía um resumo com factos trocados.
+        m_conteudo = _CONTEUDO_DECLARADO.fullmatch(criterio or "")
+        so_lexical = bool(m_conteudo) and "summary_of:" in m_conteudo.group(2)
+        precisa_ind = ((depth in _DEPTH_NEEDS_INDEPENDENCE or so_lexical)
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
         comparada = precisa_ind and (_cobre_obrigacoes_de_dados(task, positivos)
                                      or _compara_com_fonte(task, criterio, positivos))
