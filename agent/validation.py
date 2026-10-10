@@ -971,7 +971,8 @@ def referenced_paths(texto: str) -> list[str]:
 
 
 def _caminho(tok: str, wd: Path) -> Path:
-    p = Path(tok).expanduser()
+    # `os.path` devolve «~$lock.docx» intacto; `Path.expanduser` levanta
+    p = Path(os.path.expanduser(tok))
     return p if p.is_absolute() else wd / p
 
 
@@ -1204,6 +1205,83 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
             continue
         out.append(f"{alvo} (de {', '.join(a['sources'][:3])})")
     return out
+
+
+_TOOLS_DE_LEITURA = frozenset({"read_file", "doc_read", "grep"})
+_TOOLS_DE_ESCRITA = frozenset({"write_file", "doc_write", "sheet_write"})
+
+
+def _lidos_por_passo(s, wd: Path) -> list[str]:
+    """Caminhos que um passo ok leu: o `path` das tools de leitura (o `grep`
+    sem `path` lê o projeto), os ficheiros citados num `data_query` e os
+    argumentos de um `run` (`cat a.md`, `python3 -c "open('a.md')"`): estes
+    só contam se forem ficheiros que já existiam, ver `read_sources`."""
+    a = s.args or {}
+    if s.tool in _TOOLS_DE_LEITURA:
+        return [str(a.get("path") or ".")] if s.tool == "grep" or a.get("path") else []
+    if s.tool == "data_query":
+        return re.findall(r"'([^']+)'", str(a.get("query", "")))
+    if s.tool == "run":
+        cmd = str(a.get("command", ""))
+        # `cat *.md`, `cd docs && cat notas.md`: o glob expande-se e o token
+        # resolve-se também a partir de cada `cd` do comando
+        pastas = [""] + re.findall(r"\bcd\s+([^\s;&|]+)", cmd)
+        out = []
+        for tok in re.findall(r"[^\s'\"<>|;&()=]+", cmd):
+            for pasta in pastas:
+                c = os.path.join(pasta, tok) if pasta else tok
+                out += sorted(glob.glob(c, root_dir=wd)) if re.search(r"[*?\[]", tok) else [c]
+        return out
+    return []
+
+
+def read_sources(task) -> list[str]:
+    """Proveniência OBSERVADA: o que a task leu num passo ok e que já existia
+    antes do 1.º passo (snapshot inicial). Não é o que o modelo diz que leu: é
+    o passo executado. Um ficheiro que a própria task criou não é fonte. Pastas
+    que o snapshot não percorre (ocultas, caches) e caminhos fora do workspace:
+    conta se existir e a task não o tiver escrito. Sem snapshot legível ou
+    truncado, conta tudo o que existir (na dúvida, é fonte)."""
+    wd = Path(getattr(task, "working_directory", "") or ".")
+    lidos, escritos = [], set()
+    for s in getattr(task, "steps", []) or []:
+        if not s.ok:
+            continue
+        if s.tool in _TOOLS_DE_ESCRITA and (s.args or {}).get("path"):
+            escritos.add(_rel(str(s.args["path"]), wd))
+            continue
+        for c in _lidos_por_passo(s, wd):
+            r = _rel(c, wd)
+            # a tool de leitura ok É a observação; num `run`/`data_query` só
+            # os argumentos que são ficheiros
+            if r not in escritos and (s.tool in _TOOLS_DE_LEITURA or _caminho(c, wd).is_file()):
+                lidos.append(r)
+    lidos = list(dict.fromkeys(lidos))
+    ctx = getattr(task, "context", None)
+    snap = ctx.get("_workspace_snapshot") if isinstance(ctx, dict) else None
+    if not lidos or not isinstance(snap, dict) or snap.get("truncated"):
+        return lidos
+    try:
+        corpo = Path(snap["files"]).read_bytes()
+        if hashlib.sha256(corpo).hexdigest() != snap["files_sha"]:
+            raise ValueError("sidecar alterada")
+        antes = json.loads(corpo)
+    except (OSError, ValueError, KeyError, TypeError):
+        return lidos
+
+    def percorrido(r: str) -> bool:
+        partes = Path(r).parts
+        return not os.path.isabs(r) and ".." not in partes and not any(
+            p.startswith(".") or p in _DIRS_IGNORADOS for p in partes[:-1])
+
+    return [r for r in lidos if r in antes or not percorrido(r) or _caminho(r, wd).is_dir()]
+
+
+def written_files(task) -> list[str]:
+    """Ficheiros escritos por uma tool de escrita num passo ok."""
+    wd = Path(getattr(task, "working_directory", "") or ".")
+    return list(dict.fromkeys(_rel(str(s.args["path"]), wd) for s in getattr(task, "steps", []) or []
+                              if s.ok and s.tool in _TOOLS_DE_ESCRITA and (s.args or {}).get("path")))
 
 
 # A cópia que se prova por bytes iguais é a frase INTEIRA «Copia [o conteúdo

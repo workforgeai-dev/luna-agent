@@ -1933,9 +1933,11 @@ def _derivado_sem_prova(task) -> str:
     tocado que importa o módulo, sem a task mexer na recolha do pytest. Script
     auxiliar não pedido e executado pela task é instrumento, não artefacto.
     Sem regra aplicável fica por provar, nunca COMPLETED."""
-    from .executive import derived_deliverables, proves_derivation, refutes_only
+    from .executive import (_EXTENSOES_DE_CODIGO, asks_for_source, declared_deliverables,
+                            derived_deliverables, derives_from_reading, names_transformation,
+                            proves_derivation, refutes_only)
     from .routing import route
-    from .validation import unproven_artifacts
+    from .validation import read_sources, unproven_artifacts, written_files
     pedido = getattr(task, "request", "") or ""
     ctx = getattr(task, "context", None)
     ctx = ctx if isinstance(ctx, dict) else {}
@@ -1945,16 +1947,41 @@ def _derivado_sem_prova(task) -> str:
         derivados = []
     checks = (getattr(task, "validation", None) or {}).get("checks", [])
     sem_prova = []
-    for d in derivados:
-        prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{d['target']}#")
+
+    def provado(alvo: str) -> bool:
+        prova = [c for c in checks if str(c.get("check", "")).startswith(f"conteudo:{alvo}#")
                  and not refutes_only(str(c["check"]).split("#", 1)[1])]
         # estrutura (linhas, secções, itens, formato) não liga o alvo à fonte
-        if not prova or not all(c.get("ok") is True for c in prova) \
-                or not any(proves_derivation(str(c["check"]).split("#", 1)[1])
-                           or c.get("dictated") is True for c in prova):
+        return bool(prova) and all(c.get("ok") is True for c in prova) \
+            and any(proves_derivation(str(c["check"]).split("#", 1)[1])
+                    or c.get("dictated") is True for c in prova)
+
+    for d in derivados:
+        if not provado(d["target"]):
             sem_prova.append(f"{d['target']} (de {', '.join(d['sources'][:3])})")
     ja = {d["target"] for d in derivados}
     sem_prova += [s for s in unproven_artifacts(task, checks) if s.split(" (de ", 1)[0] not in ja]
+    # Fonte por OBSERVAÇÃO, não por nome («resume as notas e guarda em
+    # resumo.md»): o entregável declarado de uma task que leu ficheiros que já
+    # existiam é derivado deles e a existência não o prova. Sem leitura, um
+    # pedido que manda resumir/traduzir não tem fonte observada (conteúdo do
+    # nada, ou do próprio pedido): também por provar. Um destino que já existia
+    # e não foi escrito cai aqui pela mesma razão.
+    if route(pedido, forced=forced).intent != "DATA":
+        ja |= {s.split(" (de ", 1)[0] for s in sem_prova}
+        fontes, escritos = read_sources(task), written_files(task)
+        for alvo in dict.fromkeys(declared_deliverables(pedido) + escritos):
+            if alvo in ja or alvo.rsplit(".", 1)[-1].lower() in _EXTENSOES_DE_CODIGO \
+                    or provado(alvo):
+                continue
+            lidas = [r for r in fontes if r != alvo]
+            if lidas and derives_from_reading(pedido, alvo):
+                sem_prova.append(f"{alvo} (de leitura: {', '.join(lidas[:3])})")
+            # sem leitura: o verbo que pede fonte basta; o substantivo
+            # («o resumo deste texto: …») só para um alvo que a task escreveu
+            elif not lidas and (asks_for_source(pedido) or (
+                    alvo in escritos and names_transformation(pedido))):
+                sem_prova.append(f"{alvo} (sem fonte observada)")
     if not sem_prova:
         return ""
     return ("conteúdo derivado não verificado mecanicamente: "

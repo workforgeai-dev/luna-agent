@@ -2091,7 +2091,7 @@ _VERBO_DE_TRANSFORMACAO = re.compile(
     r"\b(?:tradu[zçc]\w*|translat\w*|resum\w*|sumari[zs]\w*|summari[sz]\w*|"
     r"convert\w*|reescrev\w*|rewrit\w*|reformul\w*|parafrase\w*|paraphras\w*|"
     r"adapt\w*|extra[iíc]\w*|simplific\w*|simplif\w*|condens\w*|"
-    r"(?:em|para\s+o?)\s+(?:ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano)|"
+    r"(?:em|para(?:\s+o)?)\s+(?:ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano)|"
     r"(?:in|into|to)\s+(?:english|portuguese|spanish|french|german|italian))\b", re.I)
 
 
@@ -2104,6 +2104,53 @@ def dictated_whole(regra: str, texto: str, pedido: str) -> bool:
     plano = _slug(texto)
     return bool(plano) and not _VERBO_DE_TRANSFORMACAO.search(pedido or "") \
         and any(p == f"has_text:{plano}" for p in regra.split("+"))
+
+
+# Só os verbos que PEDEM uma fonte (resumir, sintetizar, traduzir), nunca os
+# substantivos nem «em inglês»: «escreve um poema em inglês» e «escreve
+# RELATORIO.md com o resumo» são criação. Serve para RETER a conclusão quando
+# nenhuma fonte foi observada, nunca como prova de nada.
+_VERBO_QUE_PEDE_FONTE = re.compile(
+    r"\b(?:resum(?:e|es|em|ir|a|as|am|ido|ida|idos|idas)|sumariz\w*|summari[sz]e\w*|"
+    r"sintetiz\w*|traduz\w*|translate\w*)\b", re.I)
+
+
+def _sem_nomes(pedido: str) -> str:
+    nomes = named_files(pedido)
+    return re.sub("|".join(map(re.escape, nomes)), " ", pedido) if nomes else pedido
+
+
+def asks_for_source(pedido: str) -> bool:
+    """O pedido manda resumir, sintetizar ou traduzir algo. Procura-se sem os
+    nomes de ficheiro: em «cria resumo.md», `resumo` é o alvo, não o verbo."""
+    return bool(_VERBO_QUE_PEDE_FONTE.search(_sem_nomes(pedido or "")))
+
+
+# Com uma fonte OBSERVADA (a task leu), o alvo é derivado dela quando é prosa
+# ou documento, ou quando o pedido fala de transformação em sentido largo
+# (verbo, «resumo», «tradução», «para inglês»). Um config.json ou um .js
+# escritos depois de ler o package.json para contexto não são derivados.
+_EXTENSOES_DE_PROSA = frozenset({"md", "markdown", "txt", "rst", "docx", "doc", "odt", "pdf",
+                                 "rtf"})
+_SUBSTANTIVO_DE_TRANSFORMACAO = re.compile(
+    r"\b(?:resumo|sum[áa]rio|s[íi]ntese|tradu[çc][ãa]o|summary|translation|digest)\b", re.I)
+
+
+def asks_transformation(pedido: str) -> bool:
+    """Sentido largo: verbo de transformação, «resumo», «tradução», «para
+    inglês». Só para reter a conclusão, nunca como prova."""
+    sem = _sem_nomes(pedido or "")
+    return bool(_VERBO_DE_TRANSFORMACAO.search(sem) or _SUBSTANTIVO_DE_TRANSFORMACAO.search(sem))
+
+
+def names_transformation(pedido: str) -> bool:
+    """Só o substantivo («o resumo deste texto», «a tradução»): sem «em
+    inglês», que também descreve uma criação («um poema em inglês»)."""
+    return bool(_SUBSTANTIVO_DE_TRANSFORMACAO.search(_sem_nomes(pedido or "")))
+
+
+def derives_from_reading(pedido: str, alvo: str) -> bool:
+    return alvo.rsplit(".", 1)[-1].lower() in _EXTENSOES_DE_PROSA or asks_transformation(pedido)
 
 
 def _documento_docx(texto: str) -> dict | None:

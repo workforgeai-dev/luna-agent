@@ -388,8 +388,12 @@ class TestRuntimeRealFimAFim(unittest.TestCase):
                               "args": {"path": "RELATORIO.md", "content": "resumo\n"}},
                              {"done": True, "result": "feito"}])
             self.assertTrue((Path(tmp) / "RELATORIO.md").exists())
-            self.assertIn(gate_completion(t)["completion_state"],
-                          ("COMPLETE", "PARTIAL"))
+            g = gate_completion(t)
+            # 2026-10-10: o «resumo» do projecto escrito sem nenhuma leitura
+            # não tem fonte observada (UNCERTAIN), e só por essa razão
+            self.assertIn(g["completion_state"], ("COMPLETE", "PARTIAL", "UNCERTAIN"))
+            if g["completion_state"] == "UNCERTAIN":
+                self.assertIn("RELATORIO.md (sem fonte observada)", g["reason"])
             resultados = (t.context["verification"]["results"]).values()
             entregavel = next(r for r in resultados
                               if r["criterion"] == "entregável RELATORIO.md existe")
