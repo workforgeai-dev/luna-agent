@@ -592,7 +592,9 @@ class ResumoSemProvaSemantica(_Base):
             with self.subTest(rota=rota):
                 self.wd = self.wd.parent / f"wd-{len(list(self.wd.parent.iterdir()))}"
                 self.wd.mkdir()
-                t = self.ds(actions, contexto=contexto, **kw)
+                # cópia: o runtime escreve no contexto (snapshot, fontes) e o
+                # dicionário partilhado contaminava as corridas seguintes
+                t = self.ds(actions, contexto=dict(contexto) if contexto else None, **kw)
                 self.assertNotEqual(TaskState.COMPLETED, t.status, self.resumo(t))
                 yield rota, t
 
