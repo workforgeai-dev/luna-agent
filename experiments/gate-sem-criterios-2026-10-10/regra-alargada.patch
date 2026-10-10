@@ -1,0 +1,28 @@
+diff --git a/agent/verification.py b/agent/verification.py
+index a9dd355..02dc87c 100644
+--- a/agent/verification.py
++++ b/agent/verification.py
+@@ -2356,9 +2356,21 @@ def gate_completion(task) -> Optional[dict]:
+     # quando existe prova (o critério inventado e sem evidência não decide ao
+     # lado de outro VERIFIED) e no pedido sem fonte nomeada («explica o
+     # pytest»), que não tem contra que ser provado.
++    # O mesmo vale quando a verificação nem correu por não haver critério
++    # nenhum («compara a.txt e b.txt», «explica o calc.py» com a resposta
++    # errada concluíam): a regra lia «sem critérios» como «nada a opor».
+     from .executive import named_files
+-    if (ag is None and st and st["results"]
+-            and not any(r.get("status") == "VERIFIED" for r in st["results"].values())
++    # Uma prova que só existe como check de conteúdo ok (cópia byte a byte,
++    # predicado de shell) também conta: «sem critério» não é «sem prova».
++    # Idem para o predicado de shell (rc=1 de grep/diff/test) que a resposta
++    # final reporta: é a resposta «não» do mundo, comparada com a do modelo.
++    checks_ok = any(c.get("ok") is True and c.get("level") == "content"
++                    for c in ((getattr(task, "validation", None) or {}).get("checks") or [])) \
++        or (any(s.tool == "run" and s.ok is True and s.exit_code == 1
++                and _PREDICADO_NEGATIVO.search(s.output or "") for s in task.steps or [])
++            and not negativo)
++    if (ag is None and (st and st["results"] or not checks_ok)
++            and not any(r.get("status") == "VERIFIED" for r in ((st or {}).get("results") or {}).values())
+             and named_files(getattr(task, "request", "") or "")):
+         bloqueios.append(("UNCERTAIN", "nenhum critério verificado sobre os ficheiros "
+                                        "nomeados: execução sem erro não prova a conclusão"))
