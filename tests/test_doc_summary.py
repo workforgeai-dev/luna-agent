@@ -640,11 +640,26 @@ class ResumoSemProvaSemantica(_Base):
         meio = BOM.split("\n- Testes")[0] + "\n- Testes de\n"
         list(self._todas_as_rotas([_LER, _escreve("resumo.md", meio)]))
 
-    def test_pedido_sem_fonte_nomeada_fica_prudente(self):
+    def test_pedido_sem_regra_fica_prudente(self):
         for pedido in ("resume notas.md e guarda em resumo.md",
                        "resume notas.md em 3 bullets em inglês e guarda em resumo.md"):
             with self.subTest(pedido=pedido):
                 list(self._todas_as_rotas([_LER, _escreve("resumo.md", BOM)], pedido=pedido))
+
+    def test_criterio_com_texto_a_volta_tambem_exige_segunda_raiz(self):
+        # verifier 2026-10-10: `map_criterion` casa por `search`; o guard
+        # por `fullmatch` deixava «o conteúdo de … satisfaz […]» VERIFIED
+        from agent.contracts import Task
+        from agent.verification import verify_criterion
+        ev = [{"method": "DETERMINISTIC", "origin": f"check:{CHECK}", "independence": "SEPARATE",
+               "ok": True, "detail": "x", "ref": "", "observed_at": 1e12, "verifier": "validation"}]
+        for criterio in (f"conteúdo de resumo.md satisfaz [{REGRA}]",
+                         f"o conteúdo de resumo.md satisfaz [{REGRA}] no fim"):
+            for depth in ("LOW", "MODERATE", "HIGH"):
+                with self.subTest(criterio=criterio, depth=depth):
+                    t = Task(request=PEDIDO, working_directory=str(self.wd))
+                    r = verify_criterion(t, criterio, ev, depth=depth, now=1e12)
+                    self.assertEqual("PARTIAL", r["status"], r["reason"])
 
 
 if __name__ == "__main__":

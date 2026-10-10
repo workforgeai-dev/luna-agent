@@ -1289,7 +1289,7 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         # a régua `summary_of:` é lexical (ver `_compara_com_fonte`): sozinha
         # não prova o resumo a NENHUMA profundidade. Sem isto, `--cap GENERAL`
         # (MODERATE) concluía um resumo com factos trocados.
-        m_conteudo = _CONTEUDO_DECLARADO.fullmatch(criterio or "")
+        m_conteudo = _CONTEUDO_DECLARADO.search(criterio or "")
         so_lexical = bool(m_conteudo) and "summary_of:" in m_conteudo.group(2)
         precisa_ind = ((depth in _DEPTH_NEEDS_INDEPENDENCE or so_lexical)
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
