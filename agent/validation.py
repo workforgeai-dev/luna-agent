@@ -778,12 +778,17 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     from .disk_qa import OPERACOES as _DISCO
     from .disk_qa import anchor, disk_state
     from .file_qa import OPERACOES as _QA
+    from .ports_qa import OPERACOES as _PORTOS
+    from .ports_qa import anchor as ports_anchor
+    from .ports_qa import ports_state
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
             out[_chave_de_contagem(ob)] = "" if motivo else _count_anchor(entradas, ob["column"])
         elif ob["op"] in _DISCO:
             out[_chave_de_qa(ob)] = anchor(disk_state(ob["source"]))
+        elif ob["op"] in _PORTOS:
+            out[_chave_de_qa(ob)] = ports_anchor(ports_state())
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
         else:
@@ -912,6 +917,32 @@ def _disk_checks(task, obrigacoes: list) -> tuple[list, list]:
             limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
             continue
         ok, det = disk_result(ob, [antes, agora], resposta)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": anchor(agora), "detail": f"{src} [{regra}]: {det}"})
+    return checks, limitacoes
+
+
+def _ports_checks(task, obrigacoes: list) -> tuple[list, list]:
+    """Os portos em escuta da máquina (`ports_qa`): a leitura antes do 1.º
+    passo e a do fecho; sem a âncora ou ilegível, limitação."""
+    from .ports_qa import anchor, from_anchor, ports_result, ports_state
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    resposta = getattr(task, "result", "") or ""
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        antes, agora = from_anchor(inicial.get(chave, "")), ports_state()
+        motivo = ("sem leitura anterior à execução" if chave not in inicial
+                  else "ilegível antes da execução" if not antes else "ilegível no fecho" if not agora else "")
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        ok, det = ports_result(ob, [antes, agora], resposta)
         if ok is None:
             limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
             continue
@@ -1710,9 +1741,12 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     from .file_qa import OPERACOES as _QA
     qa_checks, qa_lim = _qa_checks(task, working_directory,
                                    [o for o in obrigacoes if o["op"] in _QA])
+    from .ports_qa import OPERACOES as _PORTOS
     dk_checks, dk_lim = _disk_checks(task, [o for o in obrigacoes if o["op"] in _DISCO])
-    qa_checks, qa_lim = qa_checks + dk_checks, qa_lim + dk_lim
-    obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO]
+    pt_checks, pt_lim = _ports_checks(task, [o for o in obrigacoes if o["op"] in _PORTOS])
+    qa_checks, qa_lim = qa_checks + dk_checks + pt_checks, qa_lim + dk_lim + pt_lim
+    obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO
+                  and o["op"] not in _PORTOS]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()

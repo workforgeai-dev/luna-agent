@@ -2863,16 +2863,19 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
     return ((route(texto, forced=forced).intent == "DATA"
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
             or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
-            or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto)))
+            or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto))
+            or bool(ports_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
     """As obrigações DATA decidíveis do pedido: as tabulares, (P6) as de
     contagem de directório, as de erros de um log nomeado e (pontos 2/3) as
-    perguntas verificáveis sobre ficheiros nomeados (`file_qa`) e sobre o
-    espaço em disco de um caminho nomeado (`disk_qa`)."""
+    perguntas verificáveis sobre ficheiros nomeados (`file_qa`), sobre o
+    espaço em disco de um caminho nomeado (`disk_qa`) e sobre os portos em
+    escuta da máquina (`ports_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
-            *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto)]
+            *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto),
+            *ports_obligations(texto)]
 
 
 def file_qa_obligations(texto: str) -> list[dict]:
@@ -2883,6 +2886,11 @@ def file_qa_obligations(texto: str) -> list[dict]:
 def disk_obligations(texto: str) -> list[dict]:
     from .disk_qa import disk_obligations as _dq
     return _dq(texto)
+
+
+def ports_obligations(texto: str) -> list[dict]:
+    from .ports_qa import ports_obligations as _pq
+    return _pq(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor
