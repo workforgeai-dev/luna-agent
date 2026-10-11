@@ -2810,20 +2810,26 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
     return ((route(texto, forced=forced).intent == "DATA"
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
             or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
-            or bool(file_qa_obligations(texto)))
+            or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
     """As obrigações DATA decidíveis do pedido: as tabulares, (P6) as de
     contagem de directório, as de erros de um log nomeado e (pontos 2/3) as
-    perguntas verificáveis sobre ficheiros nomeados (`file_qa`)."""
+    perguntas verificáveis sobre ficheiros nomeados (`file_qa`) e sobre o
+    espaço em disco de um caminho nomeado (`disk_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
-            *log_obligations(texto), *file_qa_obligations(texto)]
+            *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto)]
 
 
 def file_qa_obligations(texto: str) -> list[dict]:
     from .file_qa import file_qa_obligations as _fq
     return _fq(texto)
+
+
+def disk_obligations(texto: str) -> list[dict]:
+    from .disk_qa import disk_obligations as _dq
+    return _dq(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor

@@ -772,11 +772,15 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
         return {}
     raiz = working_directory.resolve()
     out = {}
+    from .disk_qa import OPERACOES as _DISCO
+    from .disk_qa import anchor, disk_state
     from .file_qa import OPERACOES as _QA
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
             out[_chave_de_contagem(ob)] = "" if motivo else _count_anchor(entradas, ob["column"])
+        elif ob["op"] in _DISCO:
+            out[_chave_de_qa(ob)] = anchor(disk_state(ob["source"]))
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
         else:
@@ -882,6 +886,35 @@ def _text_tree(src: str, raiz: Path, termo: str = "") -> tuple:
     except OSError as e:
         return None, "", f"ilegível ({type(e).__name__})"
     return out, h.hexdigest()[:16], ""
+
+
+def _disk_checks(task, obrigacoes: list) -> tuple[list, list]:
+    """O espaço em disco de um caminho nomeado (`disk_qa`): o estado lido antes
+    do 1.º passo e o do fecho; sem a âncora, ilegível, ou com o uso mudado
+    mais de 2 pontos entretanto, limitação."""
+    from .disk_qa import anchor, disk_result, disk_state, from_anchor, percent_used
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    resposta = getattr(task, "result", "") or ""
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        antes, agora = from_anchor(inicial.get(chave, "")), disk_state(src)
+        motivo = ("sem leitura anterior à execução" if chave not in inicial
+                  else "ilegível antes da execução" if not antes else "ilegível no fecho" if not agora
+                  else f"uso mudou durante a task ({percent_used(antes)}% → {percent_used(agora)}%)"
+                  if abs(percent_used(antes) - percent_used(agora)) > 2 else "")
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        ok, det = disk_result(ob, [antes, agora], resposta)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": anchor(agora), "detail": f"{src} [{regra}]: {det}"})
+    return checks, limitacoes
 
 
 def _qa_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
@@ -1670,10 +1703,13 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     if not obrigacoes:
         return [], ["valor de dados pedido sem especificação decidível "
                     "(fonte, operação, coluna): não verificado"]
+    from .disk_qa import OPERACOES as _DISCO
     from .file_qa import OPERACOES as _QA
     qa_checks, qa_lim = _qa_checks(task, working_directory,
                                    [o for o in obrigacoes if o["op"] in _QA])
-    obrigacoes = [o for o in obrigacoes if o["op"] not in _QA]
+    dk_checks, dk_lim = _disk_checks(task, [o for o in obrigacoes if o["op"] in _DISCO])
+    qa_checks, qa_lim = qa_checks + dk_checks, qa_lim + dk_lim
+    obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()
