@@ -29,6 +29,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -771,13 +772,149 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
         return {}
     raiz = working_directory.resolve()
     out = {}
+    from .file_qa import OPERACOES as _QA
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
             out[_chave_de_contagem(ob)] = "" if motivo else _count_anchor(entradas, ob["column"])
+        elif ob["op"] in _QA:
+            out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
         else:
             out[ob["source"]] = _content_source(working_directory / ob["source"], raiz)[1]
     return out
+
+
+# Pontos 2/3: a fonte de uma pergunta sobre ficheiro(s) nomeado(s) (`file_qa`).
+# Âncora obrigatória, como a da contagem: sem leitura anterior ao primeiro
+# passo, ou com a fonte mudada desde então, não há veredicto.
+_MAX_FICHEIROS_DA_ARVORE = 2000
+_MAX_BYTES_DA_ARVORE = 32 * 1024 * 1024
+
+
+def _chave_de_qa(ob: dict) -> str:
+    return f"{ob['source']}#{ob['op']}:{ob['column']}"
+
+
+def _qa_source(ob: dict, working_directory: Path, raiz: Path) -> tuple:
+    """`(fonte, sha, motivo)`: o texto; o par de textos (igual/diferencas); ou
+    `[(caminho relativo, texto|None)]` (lista, ficheiro ou árvore)."""
+    if ob["op"] in ("igual", "diferencas"):
+        ta, sa, ma = _content_source(working_directory / ob["source"], raiz)
+        tb, sb, mb = _content_source(working_directory / ob["column"], raiz)
+        if ma or mb:
+            return None, "", f"{ob['source'] if ma else ob['column']}: {ma or mb}"
+        return (ta, tb), f"{sa}+{sb}", ""
+    if ob["op"] == "lista":
+        return _text_tree(ob["source"], raiz, ob["column"])
+    if ob["op"] == "existe":
+        p = working_directory / ob["source"]
+        try:
+            if not p.parent.resolve().is_relative_to(raiz):
+                return None, "", "fora do workspace"
+            estado = ("ausente" if not os.path.lexists(p) else "outro" if p.is_symlink()
+                      else "ficheiro" if p.is_file() else "outro")
+            # ausente aqui mas presente numa subpasta («existe em docs/a.txt»)
+            if estado == "ausente" and _existe_abaixo(p.parent, p.name):
+                estado = "outro"
+        except OSError as e:
+            return None, "", f"ilegível ({type(e).__name__})"
+        return estado, estado, ""
+    return _content_source(working_directory / ob["source"], raiz)
+
+
+def _existe_abaixo(pasta: Path, nome: str) -> bool:
+    vistos = 0
+    for _, subpastas, nomes in os.walk(pasta):
+        vistos += 1 + len(nomes)
+        if nome in nomes or nome in subpastas or vistos > _MAX_ENTRADAS:
+            return True     # acima do limite: não se sabe, logo indecidível
+    return False
+
+
+def _text_tree(src: str, raiz: Path, termo: str = "") -> tuple:
+    """`([(rel, texto|None)], sha, motivo)` de um ficheiro ou de uma árvore do
+    workspace, sem seguir symlinks (nem no caminho nem nas entradas). texto
+    None: binário (NUL ou não UTF-8) que contém o termo; um binário sem o
+    termo não entra. Limites: ficheiros, pastas percorridas e bytes totais."""
+    from .config import AgentConfig
+    rel = Path(src)
+    if rel.is_absolute() or ".." in rel.parts:
+        return None, "", "fora do workspace"
+    p = raiz / rel
+    try:
+        if os.path.realpath(p) != os.path.normpath(p):
+            return None, "", "caminho com ligação simbólica"
+        if p.is_relative_to(AgentConfig().state_root.resolve()):
+            return None, "", "infraestrutura interna do LUNA"
+        if p.is_file():
+            caminhos = [p]
+        elif p.is_dir():
+            caminhos, pastas = [], 0
+            for pasta, subpastas, nomes in os.walk(p):
+                subpastas.sort()
+                pastas += 1
+                for n in sorted(nomes):
+                    f = Path(pasta) / n
+                    if not f.is_symlink() and f.is_file():
+                        caminhos.append(f)
+                if len(caminhos) > _MAX_FICHEIROS_DA_ARVORE or pastas > _MAX_FICHEIROS_DA_ARVORE:
+                    return None, "", f"mais de {_MAX_FICHEIROS_DA_ARVORE} ficheiros ou pastas"
+        else:
+            return None, "", "ausente"
+        out, h, total = [], hashlib.sha256(), 0
+        alvo = unicodedata.normalize("NFC", termo).encode()
+        for f in caminhos:
+            tamanho = f.stat().st_size
+            total += tamanho
+            if tamanho > _MAX_CONTENT_BYTES or total > _MAX_BYTES_DA_ARVORE:
+                return None, "", f"{f.relative_to(raiz)}: árvore acima do limite de leitura"
+            bruto = f.read_bytes()
+            r = f.relative_to(raiz).as_posix()
+            h.update(r.encode() + b"\0" + hashlib.sha256(bruto).digest())
+            try:
+                texto = None if b"\0" in bruto else bruto.decode("utf-8")
+            except UnicodeDecodeError:
+                texto = None
+            if texto is None and alvo and alvo.lower() not in unicodedata.normalize(
+                    "NFC", bruto.decode("utf-8", "replace")).encode().lower():
+                continue
+            out.append((r, texto))
+    except OSError as e:
+        return None, "", f"ilegível ({type(e).__name__})"
+    return out, h.hexdigest()[:16], ""
+
+
+def _qa_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
+    """Pontos 2/3: um check `dados:<fonte>#<op>:<coluna>` por pergunta sobre
+    ficheiro nomeado com veredicto; sem veredicto, limitação."""
+    from .file_qa import file_qa_result
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    raiz = working_directory.resolve()
+    resposta = getattr(task, "result", "") or ""
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra = ob["source"], f"{ob['op']}:{ob['column']}"
+        fonte, sha, motivo = _qa_source(ob, working_directory, raiz)
+        chave = _chave_de_qa(ob)
+        if not motivo:
+            ancora = inicial.get(chave)
+            if not ancora:
+                motivo = ("sem leitura anterior à execução" if chave not in inicial
+                          else "fonte ausente ou ilegível antes da execução")
+            elif ancora != sha:
+                motivo = f"fonte alterada durante a task (âncora {ancora}, actual {sha})"
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        ok, det = file_qa_result(ob, fonte, resposta)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": sha, "detail": f"{src} [{regra}]: {det}"})
+    return checks, limitacoes
 
 
 # P6: a fonte de uma contagem é a listagem de UM directório do workspace, lida
@@ -1157,6 +1294,116 @@ def _importado_por(alvo: str, testes: list[Path]) -> bool:
     return False
 
 
+# Pontos 2/3: a prova ligada ao pedido, ficheiro a ficheiro. Checks cuja
+# especificação vem do PEDIDO e nomeiam o ficheiro (entregável, conteúdo/cópia,
+# valor de dados, remoção, recurso, protecção); pytest/py_compile/media provam
+# o que o agente correu, não o que foi pedido.
+_COBERTURA_DO_PEDIDO = ("entregavel:", "conteudo:", "dados:", "removido:", "recurso:", "protegido:")
+_EXECUCAO_PEDIDA = re.compile(r"^\s*(?:por\s+favor\s*,?\s*)?(?:corre|correr|executa|executar|run|"
+                              r"execute)\b", re.I)
+_PEDE_RELATO = re.compile(r"\?|\b(?:diz|diga|dizer|explica\w*|indica\w*|mostra\w*|compara\w*|"
+                          r"verifica\w*|confirma\w*|conta|quant[oa]s|qual|quais|tell|explain|show|"
+                          r"compare|check|confirm|how\s+many|which|what)\b", re.I)
+_SO_EXECUCAO = re.compile(
+    r"\s*(?:por\s+favor\s*,?\s*)?(?:corre|correr|executa|executar|run|execute)\s+(?:(?:o|a|the)\s+)?"
+    r"(?:(?:script|programa|program|ficheiro|file)\s+)?(?P<x>(?:\./)?[\w\-.]+(?:/[\w\-.]+)*)"
+    r"\s*(?:,?\s*(?:por\s+favor|please))?\s*[.!]?\s*", re.I)
+_FALHA_NA_RESPOSTA = re.compile(r"\b(?:falh\w*|fail\w*|erro\w*|error\w*|exce[pç]\w*|traceback)\b", re.I)
+
+
+def unproven_named_inputs(task, checks: list[dict]) -> list[str] | None:
+    """Ficheiros que o pedido nomeia, que já existiam antes do 1.º passo, e que
+    nenhuma prova ligada ao pedido cobre. «compara a.txt e b.txt» sem
+    obrigação, «explica o calc.py», «cria x.txt e diz-me se a.txt e b.txt são
+    iguais»: a execução sem erro (ou um VERIFIED de outra coisa) não prova a
+    conclusão sobre eles. Cobertura:
+      - check do pedido ok que nomeia o ficheiro (`dados:a.txt#…`, `conteudo:b#copia:a`…);
+      - fonte de artefactos derivados todos provados (§42);
+      - código ALTERADO pela task (conteúdo diferente) e provado por pytest com
+        teste pré-existente que o importa, num pedido que não é pergunta;
+      - teste pré-existente não tocado, com pytest ok e resposta sem falhas;
+      - pedido exactamente «corre X»: um `run` de rc 0 do comando exacto X cuja
+        última linha de saída (se houver) a resposta cita."""
+    from .executive import _is_verifiable_question, proves_derivation
+    wd = Path(getattr(task, "working_directory", "") or ".")
+    ctx = getattr(task, "context", None)
+    ctx = ctx if isinstance(ctx, dict) else {}
+    pedido = getattr(task, "request", "") or ""
+    entradas = ctx.get("_named_inputs")
+    if not isinstance(entradas, list):
+        return None     # sem snapshot (task anterior a B1): o gate decide sem isto
+    # um nomeado que não existia mas que a task tentou usar («lê o calc.py e
+    # diz qual é o bug» sem calc.py) também é do workspace; um que ninguém
+    # tocou («o que é o package.json?») é conceptual
+    from .executive import named_files
+    passos = " ".join(json.dumps(st.args or {}, ensure_ascii=False)
+                      for st in getattr(task, "steps", []) or [])
+    entradas = list(entradas) + [n for n in named_files(pedido)
+                                 if n not in entradas and re.search(
+                                     rf"(?<![\w.-]){re.escape(n)}(?![\w-])", passos)]
+    if not entradas:
+        return []
+    resposta = getattr(task, "result", "") or ""
+    artefactos, limite = derived_artifacts(task, wd)
+    escritos = {a["target"] for a in artefactos} | {_rel(w, wd) for w in written_files(task)}
+    preexistentes = {_rel(n, wd) for n in ctx.get("_named_inputs") or []}
+    cobertos = set()
+    for c in checks:
+        nome = str(c.get("check", ""))
+        if c.get("ok") is True and c.get("level") == "content" and nome.startswith(_COBERTURA_DO_PEDIDO):
+            alvos = {_rel(t, wd) for t in re.split(r"[#:+,|\s]", nome.split(":", 1)[1]) if t}
+            # a existência de um ficheiro que já existia e a task não escreveu
+            # não prova nada sobre ele («cria x e diz se a.txt e b.txt…»)
+            if nome.startswith("entregavel:"):
+                alvos = {a for a in alvos if a not in preexistentes or a in escritos}
+            cobertos |= alvos
+    pytest_ok = any(c.get("check") == "pytest" and c.get("ok") is True for c in checks)
+    if artefactos and not limite and not unproven_artifacts(task, checks):
+        antes = (ctx.get("_workspace_snapshot") or {}).get("sources") or {}
+        pergunta = _is_verifiable_question(pedido)
+        for a in artefactos:
+            if a["tested"]:
+                # reescrever calc.py igual e correr um pytest alheio não prova
+                # nada; numa pergunta («o calc.py soma bem?») mudar o código
+                # também não responde
+                sha = next((v for t, v in antes.items() if _rel(t, wd) == a["target"]), None)
+                if pergunta or (sha is not None and sha == _sha_ficheiro(wd / a["target"])):
+                    continue
+            cobertos.add(a["target"])
+            # as fontes ficam cobertas por uma prova que as LIGA ao alvo
+            # (derivação recalculada, ou o teste). Texto ditado («lê notas.txt
+            # e cria saudacao.txt com ola mundo») também, se o pedido não pede
+            # um relato: «cria notas.txt com olá e diz-me se a.txt e b.txt são
+            # iguais» não diz nada sobre a.txt e b.txt (o léxico só retém)
+            if a["tested"] or not _PEDE_RELATO.search(pedido) or any(
+                    c.get("ok") is True and str(c.get("check", "")).startswith(f"conteudo:{a['target']}#")
+                    and proves_derivation(str(c["check"]).split("#", 1)[1]) for c in checks):
+                cobertos |= {_rel(f, wd) for f in a["sources"]}
+    # «corre os testes» com resposta de falha e pytest ok: contradição; noutro
+    # pedido («corrigi o erro em calc.py») a palavra não diz nada dos testes
+    if pytest_ok and not (_EXECUCAO_PEDIDA.match(pedido) and _FALHA_NA_RESPOSTA.search(resposta)):
+        cobertos |= {_rel(n, wd) for n in entradas
+                     if _TESTE_PY.search(Path(n).name) and _rel(n, wd) not in escritos}
+    # «corre X» e nada mais (o pedido não pede relato nenhum: «e analisa se
+    # está seguro» pede mais do que correr), o comando é exactamente X por um
+    # interpretador (o rc de «x; echo fim» é o do echo, o de «! x» o inverso) e,
+    # havendo saída, a última linha citada e com conteúdo («0» citado não liga)
+    so = _SO_EXECUCAO.fullmatch(pedido)
+    alvo = so and _rel(so.group("x"), wd)
+    for st in (getattr(task, "steps", []) or []) if alvo in {_rel(n, wd) for n in entradas} else []:
+        cmd = str((st.args or {}).get("command", "")) if st.tool == "run" else ""
+        if not (cmd and st.ok and st.exit_code == 0 and re.fullmatch(
+                rf"\s*(?:(?:python3?|bash|sh|node|perl|ruby)\s+(?:\./)?|\./){re.escape(so.group('x').removeprefix('./'))}"
+                rf"(?:\s+2>&1)?\s*", cmd)):
+            continue
+        linhas = [ln.strip() for ln in (st.output or "").splitlines() if ln.strip()]
+        if linhas and (linhas[-1] not in resposta or len(linhas[-1]) < 4
+                       or not re.search(r"[^\W\d_]", linhas[-1])):
+            continue
+        cobertos.add(alvo)
+    return [n for n in entradas if _rel(n, wd) not in cobertos]
+
+
 def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     """§42, para o gate: cada artefacto derivado sem prova («alvo (de fontes)»)
     e a limitação de `derived_artifacts`. Provado = todos os
@@ -1423,6 +1670,12 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     if not obrigacoes:
         return [], ["valor de dados pedido sem especificação decidível "
                     "(fonte, operação, coluna): não verificado"]
+    from .file_qa import OPERACOES as _QA
+    qa_checks, qa_lim = _qa_checks(task, working_directory,
+                                   [o for o in obrigacoes if o["op"] in _QA])
+    obrigacoes = [o for o in obrigacoes if o["op"] not in _QA]
+    if not obrigacoes:
+        return qa_checks, qa_lim
     raiz = working_directory.resolve()
     inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
     inicial = inicial if isinstance(inicial, dict) else {}
@@ -1487,7 +1740,7 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
             continue
         checks.append({"check": f"dados:{src}#{regra}", "level": "content",
                        "ok": ok, "ref": sha, "detail": f"{src} [{regra}]: {detalhe}"})
-    return checks, limitacoes
+    return checks + qa_checks, limitacoes + qa_lim
 
 
 # ---------------------------------------------------------------------------

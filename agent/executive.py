@@ -2809,14 +2809,21 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
     from .routing import route
     return ((route(texto, forced=forced).intent == "DATA"
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
-            or bool(directory_count_obligations(texto)) or bool(log_obligations(texto)))
+            or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
+            or bool(file_qa_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
     """As obrigações DATA decidíveis do pedido: as tabulares, (P6) as de
-    contagem de directório e as de erros de um log nomeado."""
+    contagem de directório, as de erros de um log nomeado e (pontos 2/3) as
+    perguntas verificáveis sobre ficheiros nomeados (`file_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
-            *log_obligations(texto)]
+            *log_obligations(texto), *file_qa_obligations(texto)]
+
+
+def file_qa_obligations(texto: str) -> list[dict]:
+    from .file_qa import file_qa_obligations as _fq
+    return _fq(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor

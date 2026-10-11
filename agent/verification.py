@@ -2387,12 +2387,28 @@ def gate_completion(task) -> Optional[dict]:
     # quando existe prova (o critério inventado e sem evidência não decide ao
     # lado de outro VERIFIED) e no pedido sem fonte nomeada («explica o
     # pytest»), que não tem contra que ser provado.
-    from .executive import named_files
-    if (ag is None and st and st["results"]
-            and not any(r.get("status") == "VERIFIED" for r in st["results"].values())
-            and named_files(getattr(task, "request", "") or "")):
-        bloqueios.append(("UNCERTAIN", "nenhum critério verificado sobre os ficheiros "
-                                       "nomeados: execução sem erro não prova a conclusão"))
+    # Pontos 2/3 (2026-10-11): o mesmo FICHEIRO A FICHEIRO, com ou sem
+    # verificação: «compara a.txt e b.txt», «explica o calc.py» (zero
+    # critérios, gate None, COMPLETED com a resposta errada), um VERIFIED fora
+    # do objectivo (pytest de um teste alheio a «o calc.py soma bem?») ou uma
+    # prova de OUTRA parte do pedido («cria x.txt e diz-me se a.txt e b.txt
+    # são iguais») não cobrem os ficheiros nomeados. As perguntas verificáveis
+    # (linhas, igualdade, pesquisa, existência) têm prova pela obrigação
+    # `file_qa`; só o que fica sem verificador cai aqui.
+    from .validation import _COBERTURA_DO_PEDIDO, unproven_named_inputs
+    checks = (getattr(task, "validation", None) or {}).get("checks") or []
+    descobertos = unproven_named_inputs(task, checks)
+    if descobertos is None:
+        # sem snapshot dos nomeados (task anterior a B1, ou construída à mão):
+        # a regra de 961ff91, sem exigir verificação corrida
+        from .executive import named_files
+        descobertos = [] if ag is not None or any(
+            c.get("ok") is True and str(c.get("check", "")).startswith(_COBERTURA_DO_PEDIDO)
+            for c in checks) else named_files(getattr(task, "request", "") or "")
+    if descobertos:
+        bloqueios.append(("UNCERTAIN", f"nenhuma prova positiva ligada ao pedido sobre "
+                                       f"{', '.join(descobertos[:4])}: execução sem erro não prova "
+                                       f"a conclusão"))
     if ag is None:
         if not bloqueios:
             return None

@@ -492,25 +492,29 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(TaskState.COMPLETED, t.status, t.context.get("verification"))
 
     def test_predicado_negativo_contradito_nao_conclui(self):
-        # pergunta + rc=1 é resposta «não»; o modelo que diz «sim» não conclui
+        # pergunta + rc=1 é resposta «não»; o modelo que diz «sim» não conclui.
+        # 2026-10-11: as perguntas com verificador (`file_qa`) são decididas
+        # pela fonte ancorada: a resposta contrariada é FAILED (refutada), a
+        # ambígua fica INCOMPLETE e a certa conclui
         (self.wd / "a.txt").write_text("maçã\npera\n")
         (self.wd / "b.txt").write_text("maçã\nuva\n")
         for pedido, cmd, final, estado in (
                 ("Verifica se a.txt contém banana.", "grep banana a.txt",
-                 "Sim, a.txt contém banana.", TaskState.INCOMPLETE),
+                 "Sim, a.txt contém banana.", TaskState.FAILED),
                 ("Verifica se a.txt contém banana.", "grep banana a.txt",
                  "Não, a.txt não contém banana.", TaskState.COMPLETED),
-                # verifier: o «sim» que abre um relato negativo não o desmente
+                # verifier: o «sim» que abre um relato negativo não o desmente;
+                # mas também não é uma afirmação simples: sem prova
                 ("Verifica se a.txt contém banana.", "grep banana a.txt",
-                 "Sim, verifiquei: a.txt não contém banana.", TaskState.COMPLETED),
+                 "Sim, verifiquei: a.txt não contém banana.", TaskState.INCOMPLETE),
                 ("Verifica se a.txt contém banana.", "grep banana a.txt",
                  "Sim. Não há nenhuma linha com banana.", TaskState.INCOMPLETE),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
                  "Sim, são iguais. Diferem só no fim de linha.", TaskState.INCOMPLETE),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
-                 "São iguais.", TaskState.INCOMPLETE),
+                 "São iguais.", TaskState.FAILED),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
-                 "Não há diferenças.", TaskState.INCOMPLETE),
+                 "Não há diferenças.", TaskState.FAILED),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
                  "Diferem na linha 2.", TaskState.COMPLETED),
                 ("Diz-me se existe o ficheiro c.txt.", "test -e c.txt", "Não existe.", TaskState.COMPLETED)):
@@ -521,38 +525,51 @@ class Runtime(unittest.TestCase):
                 razao = t.context["executive"].get("verification_reason") or ""
                 self.assertEqual(estado, t.status, razao)
                 if estado is TaskState.INCOMPLETE:
-                    self.assertIn("não o reporta", razao)
+                    self.assertTrue("não o reporta" in razao or "nenhuma prova positiva" in razao, razao)
+
+    def test_predicado_negativo_sem_verificador_continua_protegido(self):
+        # 8043539 nas formas que o `file_qa` não extrai: a contradição com o
+        # predicado de shell continua a impedir a conclusão
+        (self.wd / "a.txt").write_text("maçã\npera\n")
+        for pedido, cmd, final in (
+                ("Procura banana no a.txt e diz-me se está lá.", "grep banana a.txt",
+                 "Sim, a.txt contém banana."),
+                ("Procura maçã no a.txt e diz-me se está lá.", "grep maçã a.txt", "Não, não contém.")):
+            with self.subTest(final=final):
+                t = self.corre(pedido, [{"thought": "x", "tool": "run", "args": {"command": cmd}},
+                                        {"done": True, "result": final}])
+                razao = t.context["executive"].get("verification_reason") or ""
+                self.assertEqual(TaskState.INCOMPLETE, t.status, razao)
+                self.assertTrue("não o reporta" in razao or "desmente-o" in razao, razao)
 
     def test_predicado_positivo_desmentido_nao_conclui(self):
         # 2026-10-10: o espelho do rc=1. Sem critério nenhum, «Não, não
-        # contém» com o grep a encontrar acabava COMPLETED
+        # contém» com o grep a encontrar acabava COMPLETED. 2026-10-11: com
+        # verificador, a resposta contrariada pela fonte é refutada (FAILED);
+        # a cadeia que o predicado não decidia também
         (self.wd / "a.txt").write_text("maçã\npera\n")
         (self.wd / "b.txt").write_text("maçã\npera\n")
         for pedido, cmd, final, estado in (
                 ("Verifica se a.txt contém maçã.", "grep maçã a.txt",
                  "Sim, a.txt contém maçã.", TaskState.COMPLETED),
                 ("Verifica se a.txt contém maçã.", "grep maçã a.txt",
-                 "Não, não contém.", TaskState.INCOMPLETE),
+                 "Não, não contém.", TaskState.FAILED),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
                  "São iguais.", TaskState.COMPLETED),
                 ("Diz-me se a.txt e b.txt são iguais.", "diff a.txt b.txt",
-                 "Diferem na linha 2.", TaskState.INCOMPLETE),
+                 "Diferem na linha 2.", TaskState.FAILED),
                 ("Diz-me se existe o ficheiro a.txt.", "test -e a.txt", "Sim, existe.",
                  TaskState.COMPLETED),
                 ("Diz-me se existe o ficheiro a.txt.", "test -e a.txt", "Não existe.",
-                 TaskState.INCOMPLETE),
-                # cadeia: o rc não é o do predicado, nada a decidir
+                 TaskState.FAILED),
                 ("Verifica se a.txt contém maçã.", "cat a.txt | grep maçã", "Não.",
-                 TaskState.COMPLETED)):
+                 TaskState.FAILED)):
             with self.subTest(cmd=cmd, final=final):
                 t = self.corre(pedido, [{"thought": "x", "tool": "run", "args": {"command": cmd}},
                                         {"done": True, "result": final}])
                 self.assertTrue(t.steps[0].ok)
                 razao = t.context["executive"].get("verification_reason") or ""
                 self.assertEqual(estado, t.status, razao)
-                self.assertNotEqual(TaskState.FAILED, t.status)
-                if estado is TaskState.INCOMPLETE:
-                    self.assertIn("desmente-o", razao)
 
     def test_predicado_seguido_de_escrita_e_instrumento(self):
         # grep rc=1 que decide uma escrita a seguir não é a resposta final

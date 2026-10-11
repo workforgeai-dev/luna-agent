@@ -344,7 +344,9 @@ class AgentRuntime:
             establish_goal(task, self._exec_route)
             # closeout: sha das fontes DATA antes de qualquer passo; um resume
             # mantém a âncora original (a fonte pode já ter sido alterada)
-            if "_data_sources" not in task.context:
+            # sem passos: num resume de uma task sem âncora, a de agora já viria
+            # depois deles (fica sem âncora: limitação, nunca veredicto)
+            if "_data_sources" not in task.context and not task.steps:
                 from .validation import data_sources_snapshot
                 _fontes = data_sources_snapshot(task, wd)
                 if _fontes:

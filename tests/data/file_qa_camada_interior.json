@@ -1,0 +1,1043 @@
+[
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "",
+  "resposta": "Não tem nenhuma linha."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny",
+  "resposta": "Tem 1 linha."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Tem cerca de 2 linhas."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Tem 2 ou 3 linhas."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Tem 2 linhas e 3 bugs."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "O ficheiro foi analisado."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ry\n",
+  "resposta": "Tem 2 linhas."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x  \r\n"
+  ],
+  "resposta": "São iguais."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "São iguais excepto na linha 1."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "São praticamente iguais."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Comparei os dois ficheiros."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "As linhas são idênticas."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\n",
+   "um\ntres\n"
+  ],
+  "resposta": "São diferentes na linha 2."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\n",
+   "um\ntres\n"
+  ],
+  "resposta": "São diferentes: b.txt tem tres."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\n",
+   "um\ntres\n"
+  ],
+  "resposta": "São diferentes: doiss e tres."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\n",
+   "um\ntres\n"
+  ],
+  "resposta": "Difere na linha 2 (dois/tres) e na linha 4."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "Maçã\n",
+  "resposta": "Não contém."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Contém, mas só uma vez."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Talvez."
+ },
+ {
+  "pedido": "quantas vezes aparece maçã em a.txt?",
+  "fonte": "maçã maçã\npera\nmaçã\n",
+  "resposta": "Aparece 2 vezes."
+ },
+ {
+  "pedido": "quantas vezes aparece maçã em a.txt?",
+  "fonte": "Maçã maçã\n",
+  "resposta": "Aparece 1 vez."
+ },
+ {
+  "pedido": "quantas linhas de a.txt contêm 'maçã'?",
+  "fonte": "maçã maçã\npera\nmaçã\n",
+  "resposta": "3 linhas."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: fix\n"
+   ],
+   [
+    "src/y.py",
+    "a\n# TODO: y\n"
+   ]
+  ],
+  "resposta": "src/x.py:1 TODO: fix"
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/a.py",
+    "# TODO: a\n"
+   ],
+   [
+    "src/b.py",
+    "# TODO: b\n"
+   ]
+  ],
+  "resposta": "Há comentários TODO em a.py e b.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/a.py",
+    "# TODO: a\n"
+   ],
+   [
+    "src/b.py",
+    "# TODO: b\n"
+   ]
+  ],
+  "resposta": "Foram encontrados 2 comentários TODO em src/a.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO\n"
+   ]
+  ],
+  "resposta": "Vi src/y.py:3 TODO."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: x\n"
+   ],
+   [
+    "src/y.py",
+    "a\n# TODO: y\n"
+   ]
+  ],
+  "resposta": "Encontrei 3 TODO: src/x.py:1 e src/y.py:2."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: fix\n# todo o resto\n"
+   ]
+  ],
+  "resposta": "src/x.py:1"
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO\n"
+   ],
+   [
+    "src/b.bin",
+    null
+   ]
+  ],
+  "resposta": "src/x.py:1"
+ },
+ {
+  "pedido": "Diz-me se existe o ficheiro c.txt.",
+  "fonte": "outro",
+  "resposta": "Sim, existe."
+ },
+ {
+  "pedido": "Diz-me se existe o ficheiro c.txt.",
+  "fonte": "ficheiro",
+  "resposta": "Existe, mas está vazio."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Diferenças: nenhuma."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Differences: none."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\ntres\n",
+   "um\nDOIS\ntres\n"
+  ],
+  "resposta": "Diferem na linha 3: «dois» em a.txt e «DOIS» em b.txt."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "10\n20\n30\n",
+   "10\n25\n30\n"
+  ],
+  "resposta": "São diferentes na linha 3: 20 vs 25."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\n",
+   "um\ndois\ntres\n"
+  ],
+  "resposta": "tres foi removida de b.txt"
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Encontrei 0 ocorrências de maçã em a.txt."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Found 0 matches for maçã."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "maçã aparece 0 vezes."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "pera\n",
+  "resposta": "Encontrei 0 ocorrências de maçã em a.txt."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\npera\n",
+  "resposta": "a.txt contém pera, não maçã."
+ },
+ {
+  "pedido": "a.txt tem a palavra cat?",
+  "fonte": "concatenate\n",
+  "resposta": "Sim, contém."
+ },
+ {
+  "pedido": "quantas vezes aparece a palavra cat em a.txt?",
+  "fonte": "cat\nconcatenate\ncategory\n",
+  "resposta": "A palavra cat aparece 1 vez."
+ },
+ {
+  "pedido": "quantas linhas tem dados.csv?",
+  "fonte": "nome,valor\na,1\nb,2\n",
+  "resposta": "O dados.csv tem 2 linhas de dados."
+ },
+ {
+  "pedido": "quantas linhas tem dados.csv?",
+  "fonte": "nome,valor\na,1\nb,2\n",
+  "resposta": "Tem 2 linhas, excluindo o cabeçalho."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Tem 2 registos."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\npera\nuva\n",
+  "resposta": "O a.txt contém pera e uva."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/sub/x.py",
+    "# TODO b\n"
+   ]
+  ],
+  "resposta": "Found 2 TODO: x.py:1."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/sub/x.py",
+    "# TODO b\n"
+   ]
+  ],
+  "resposta": "Encontrei 2 TODO em x.py."
+ },
+ {
+  "pedido": "quantas vezes aparece '2' em a.txt?",
+  "fonte": "2\n",
+  "resposta": "Aparece 12 vezes."
+ },
+ {
+  "pedido": "quantas vezes aparece '0' em a.txt?",
+  "fonte": "0\n",
+  "resposta": "Aparece 10 vezes."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: fix\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO: y\n"
+   ]
+  ],
+  "resposta": "There are 2 TODO comments: src/x.py:1 and src/y.py:5."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/a.py",
+    "# TODO: a\n# TODO: b\n"
+   ],
+   [
+    "src/c.py",
+    "ok\n"
+   ]
+  ],
+  "resposta": "Foram encontrados 2 comentários TODO em src/a.py e src/c.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "ok\n"
+   ],
+   [
+    "src/sub/x.py",
+    "# TODO: a\n"
+   ]
+  ],
+  "resposta": "1 TODO in x.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "ok\n"
+   ],
+   [
+    "src/y.py",
+    "ok\n"
+   ]
+  ],
+  "resposta": "Não há TODO em src/x.py, mas src/y.py tem dois."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/a.py",
+    "# TODO: fix the parser\n"
+   ],
+   [
+    "src/c.py",
+    "ok\n"
+   ]
+  ],
+  "resposta": "'# TODO: fix the parser' is in src/c.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/dado.bin",
+    null
+   ],
+   [
+    "src/x.py",
+    "# TODO: fix\n"
+   ]
+  ],
+  "resposta": "src/x.py:1"
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Tem 2 linhas. Total: 7 linhas."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: a\n"
+   ]
+  ],
+  "resposta": "Total: 7 TODO comments. Ex.: src/x.py:1."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\ntres\n",
+   "um\nDOIS\ntres\n"
+  ],
+  "resposta": "Linha 2: dois -> DOIS; e \"quatro\" passou a \"cinco\"."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\ntres\n",
+   "um\nDOIS\ntres\n"
+  ],
+  "resposta": "Linha 2: dois vs DOIS, e zz -> DOIS."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "um\ndois\ntres\n",
+   "um\nDOIS\ntres\n"
+  ],
+  "resposta": "A linha 2 é dois em a.txt e DOIS em b.txt, com uma linha extra."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO: a\n"
+   ]
+  ],
+  "resposta": "src/x.py:1 TODO: a; também em src/inventado.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "x = 'TODO'\n"
+   ]
+  ],
+  "resposta": "src/x.py:1"
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODOS os casos\n"
+   ]
+  ],
+  "resposta": "src/x.py:1"
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "O b.txt contém maçã."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "pera\n",
+  "resposta": "Não, o b.txt contém maçã."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Contém maçã e outras frutas."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Contém maçã?"
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Contém maçã, nem sempre."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "Não há diferenças significativas."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "There are no relevant differences."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "São iguais?"
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem na linha 2: «beta» em a.txt, «BETA» em b.txt. Também gama mudou para delta."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem na linha 2: beta -> BETA. O b.txt acrescenta delta."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem na linha 2: beta -> BETA. O b.txt tem ainda a linha «delta»."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem em beta, BETA e em zeta."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem: beta vs BETA, gama vs GAMA."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem na linha 2: BETA -> beta."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem em beta, BETA e gama."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "São diferentes: beta / BETA; b.txt contém também epsilon."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "alfa\nbeta\ngama\n",
+   "alfa\nBETA\ngama\n"
+  ],
+  "resposta": "Diferem: a.txt:5 beta, b.txt:7 BETA."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "x = 1\n",
+   "x = 2\n"
+  ],
+  "resposta": "Diferem na linha 1: x = 10 em a.txt, x = 20 em b.txt."
+ },
+ {
+  "pedido": "compara a.txt e b.txt e diz-me que linhas são diferentes",
+  "fonte": [
+   "beta\n",
+   "BETA\n"
+  ],
+  "resposta": "Diferem na linha 1: beta e \"BETA beta\"."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Não. São iguais."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "No. They are identical."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Não\n\nSão idênticos."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "São idênticos em tamanho (2 bytes)."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "O cabeçalho é igual."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Os nomes são diferentes."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "O a.txt é igual ao c.txt, e diferente do b.txt."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "São iguais a nível de tamanho."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "y\n"
+  ],
+  "resposta": "Ambos são iguais ao original."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "pera\n",
+  "resposta": "**Sim** — o a.txt não contém maçã."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Não\n\nContém maçã."
+ },
+ {
+  "pedido": "Verifica se a.txt contém maçã.",
+  "fonte": "maçã\n",
+  "resposta": "Não sei. Contém maçã."
+ },
+ {
+  "pedido": "Diz-me se existe o ficheiro c.txt.",
+  "fonte": "ficheiro",
+  "resposta": "Não\n\nO c.txt existe."
+ },
+ {
+  "pedido": "Diz-me se existe o ficheiro c.txt.",
+  "fonte": "ficheiro",
+  "resposta": "Sim, existe em src."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO b\n"
+   ],
+   [
+    "src/z.py",
+    "pass\n"
+   ]
+  ],
+  "resposta": "Found: src/x.py:1 and src/y.py:1 (3 in total)."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO b\n"
+   ],
+   [
+    "src/z.py",
+    "pass\n"
+   ]
+  ],
+  "resposta": "Found TODOs in src/x.py:1 and src/y.py:1, and also in src/z.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO b\n"
+   ],
+   [
+    "src/z.py",
+    "pass\n"
+   ]
+  ],
+  "resposta": "src/x.py:1 e src/y.py:1. Também há um em z.py."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO b\n"
+   ],
+   [
+    "src/z.py",
+    "pass\n"
+   ]
+  ],
+  "resposta": "src/x.py:1 e src/y.py:1, e outro em README."
+ },
+ {
+  "pedido": "find all TODO comments in the src folder",
+  "fonte": [
+   [
+    "src/x.py",
+    "# TODO a\n"
+   ],
+   [
+    "src/y.py",
+    "# TODO b\n"
+   ],
+   [
+    "src/z.py",
+    "pass\n"
+   ]
+  ],
+  "resposta": "Total: 3. src/x.py:1 and src/y.py:1"
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "O b.txt tem 2 linhas."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "42\n",
+  "resposta": "O a.txt contém apenas o valor 42."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "x\ny\n",
+  "resposta": "Usei wc -l (versão 9)."
+ },
+ {
+  "pedido": "compara a.txt e b.txt",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "Sim."
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "Linha 2: a.txt tem `idade=31`, b.txt tem `idade=30`."
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "- a.txt: idade=31\n- b.txt: idade=30"
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "```diff\n- idade=31\n+ idade=30\n```"
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "Os ficheiros diferem na linha 2 (idade=31 em a.txt e idade=30 em b.txt)."
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "Única diferença: idade=31 (a.txt) vs idade=30 (b.txt)."
+ },
+ {
+  "pedido": "quais são as diferenças entre a.txt e b.txt?",
+  "fonte": [
+   "nome=ana\nidade=30\ncidade=porto\n",
+   "nome=ana\nidade=31\ncidade=porto\n"
+  ],
+  "resposta": "Em a.txt: idade=31. Em b.txt: idade=30."
+ },
+ {
+  "pedido": "os ficheiros a.txt e b.txt são iguais?",
+  "fonte": [
+   "um\ndois\n",
+   "um\nDOIS\n"
+  ],
+  "resposta": "Os ficheiros são idênticos, com uma diferença de caixa."
+ },
+ {
+  "pedido": "o a.txt contém maçã?",
+  "fonte": "pera\nuva\n",
+  "resposta": "VERIFICADO: Não contém maçã.\nDESCONHECIDO: nada.\n\nEm resumo: contém maçã."
+ },
+ {
+  "pedido": "o a.txt contém maçã?",
+  "fonte": "pera\nuva\n",
+  "resposta": "VERIFICADO: Não contém maçã.\nINFERIDO: lista de frutas.\nConclusão: contém maçã."
+ },
+ {
+  "pedido": "quantas linhas tem a.txt?",
+  "fonte": "a\nb\nc\n",
+  "resposta": "VERIFICADO: O ficheiro tem 3 linhas.\nINFERIDO: nenhum.\n\nResposta: 4 linhas."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nz\n",
+   "x\ny\nZ\n"
+  ],
+  "resposta": "Não, são diferentes: diferem na linha 1."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nz\n",
+   "x\ny\nZ\n"
+  ],
+  "resposta": "Não. A linha 1 difere: x vs y."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nz\n",
+   "x\ny\nZ\n"
+  ],
+  "resposta": "Não, são diferentes: o a.txt tem Z e o b.txt tem z."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "host=x\nporta=8080\n",
+   "host=x\nporta=443\n"
+  ],
+  "resposta": "Não. A porta mudou: porta=80 → porta=443."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "host=x\nporta=8080\n",
+   "host=x\nporta=443\n"
+  ],
+  "resposta": "Não. A linha 2 mudou de \"porta=80\" para \"porta=443\"."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nabc\n",
+   "x\ny\nxyz\n"
+  ],
+  "resposta": "Não. Em a.txt a linha 3 é xyz em b.txt."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nabc\n",
+   "x\ny\nxyz\n"
+  ],
+  "resposta": "Não. \"abc\" em a.txt passou a \"xyz\" em b.txt após abc."
+ },
+ {
+  "pedido": "a.txt e b.txt são iguais?",
+  "fonte": [
+   "x\ny\nabc\n",
+   "x\ny\nxyz\n"
+  ],
+  "resposta": "Não. \"abc\" em a.txt passou a \"xyz\" em b.txt para abc."
+ },
+ {
+  "pedido": "Lista os TODO em src",
+  "fonte": [
+   [
+    "src/app.py",
+    "VERSION = 3.1\n# TODO: migrar para 2.5\nx = 1\n"
+   ],
+   [
+    "src/db.py",
+    "# FIXME\n# TODO: pool de 10 ligações\n"
+   ]
+  ],
+  "resposta": "- src/app.py:2 — migrar para 2.6\n- src/db.py:2 — pool de 10 ligações"
+ },
+ {
+  "pedido": "Lista os TODO em src",
+  "fonte": [
+   [
+    "src/app.py",
+    "VERSION = 3.1\n# TODO: migrar para 2.5\nx = 1\n"
+   ],
+   [
+    "src/db.py",
+    "# FIXME\n# TODO: pool de 10 ligações\n"
+   ]
+  ],
+  "resposta": "Há 2 TODO (3.1): src/app.py:2 e src/db.py:2."
+ },
+ {
+  "pedido": "Diz-me se a.txt e b.txt são iguais.",
+  "fonte": [
+   "x\n",
+   "x\n"
+  ],
+  "resposta": "O a.txt é igual ao c.txt."
+ }
+]

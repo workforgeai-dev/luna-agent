@@ -114,8 +114,11 @@ class TestObrigacaoB(unittest.TestCase):
             self._nada(p)
 
     def test_p6b_contagem_de_linhas(self):
-        self._nada("Conta quantas linhas tem notas.txt.")
-        self._nada("Quantas linhas tem o ficheiro notas.txt?")
+        # não é contagem de directório; desde 2026-10-11 é a obrigação de
+        # linhas do `file_qa` (ver tests/test_file_qa.py)
+        for p in ("Conta quantas linhas tem notas.txt.", "Quantas linhas tem o ficheiro notas.txt?"):
+            self.assertEqual(ex.directory_count_obligations(p), [], p)
+            self.assertEqual([o["op"] for o in ex.data_obligations(p)], ["linhas"], p)
 
     def test_sem_operacao_deterministica(self):
         self._nada("Há 27 ficheiros, escreve isso em n.txt")
