@@ -2243,6 +2243,13 @@ def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
     return next(iter(candidatos.values())) if len(candidatos) == 1 else None
 
 
+# Pedido cujo produto é o RELATO do que se observou («mostra a versão do
+# kernel»): só verbos de comunicar. Fora: «lista» (a listagem é a própria
+# observação), predicados («verifica/confirma/check se os testes passam»: o
+# rc responde) e pesquisas («encontra e apaga velho.tmp» é uma acção).
+_RELATO_PEDIDO = re.compile(r"^(?:mostra|diz|indica|show|tell)\b", re.I)
+
+
 def gate_completion(task) -> Optional[dict]:
     """M35: o que a verificação sustenta sobre os critérios RELEVANTES para
     decidir o estado terminal. Não é um segundo gate nem uma segunda
@@ -2419,6 +2426,31 @@ def gate_completion(task) -> Optional[dict]:
         bloqueios.append(("UNCERTAIN", f"nenhuma prova positiva ligada ao pedido sobre "
                                        f"{', '.join(descobertos[:4])}: execução sem erro não prova "
                                        f"a conclusão"))
+    # O mesmo para a PERGUNTA ou o pedido de RELATO sem ficheiro nomeado
+    # respondidos com passos («qual é a versão do kernel?» → «5.4.0», «mostra a
+    # versão do kernel», «quanta RAM está livre?» → «12 GB»: zero critérios,
+    # gate None, COMPLETED com a resposta errada). Decide a resposta um
+    # critério DA RESPOSTA com resultado (o DATA das obrigações `dados:` de
+    # file_qa/disk_qa/ports_qa, o claim da resposta, o estado do mundo, a
+    # polaridade negativa), que entra na agregação. Com ou sem verificação,
+    # «passos sem falha» ou a prova de OUTRA parte do pedido não: «notas.txt
+    # existe» em «diz-me a versão do kernel e cria notas.txt», o `credenciais:`
+    # de uma auditoria pedida ao lado. Sem passos (conversa) não há observação
+    # a provar e fica como estava.
+    # Com requisitos declarados, a pergunta precisa do «?»: «podes criar
+    # notas.txt com olá?» e «Quando puderes, cria notas.txt» são acções.
+    from .executive import _POR_FAVOR, _QUESTION_WORD, requirement_criterion
+    pedido = _POR_FAVOR.sub("", (getattr(task, "request", "") or "").strip(), count=1)
+    requisitos = _requisitos_declarados(task)
+    da_resposta = set(required_criteria(task)) - {
+        requirement_criterion(r) for r in requisitos if isinstance(r, dict)}
+    pergunta = ((_QUESTION_WORD.match(pedido) and ("?" in pedido or not requisitos))
+                or (pedido.endswith("?") and not requisitos))
+    if (task.steps and (pergunta or _RELATO_PEDIDO.match(pedido))
+            and not any(r.get("criterion") in da_resposta
+                        for r in ((st or {}).get("results") or {}).values())):
+        bloqueios.append(("UNCERTAIN", "pergunta respondida só com execução: nenhum verificador "
+                                       "prova a resposta"))
     if ag is None:
         if not bloqueios:
             return None
