@@ -397,6 +397,9 @@ def validate(task, working_directory: Path) -> Validation:
     removidos, rem_lim = removal_checks(task, working_directory)
     v.checks.extend(removidos)
     v.limitations.extend(rem_lim)
+    organizados, org_lim = organization_checks(task, working_directory)
+    v.checks.extend(organizados)
+    v.limitations.extend(org_lim)
 
     # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
@@ -1826,6 +1829,112 @@ def removal_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
         checks.append({"check": f"removido:{nome}", "level": "content", "ok": not presente,
                        "detail": f"{nome} ainda existe no workspace" if presente
                        else f"{nome} ausente do workspace"})
+    return checks, limitacoes
+
+
+def organization_snapshot(task, working_directory: Path) -> dict:
+    """files_org: antes do 1.º passo, `{pasta: {nome: sha}}` dos ficheiros
+    (não ocultos) da pasta que o pedido manda organizar por extensão; sha ""
+    num ficheiro que não se lê (symlink, acima do limite); pasta acima dos
+    limites ou ilegível -> None."""
+    from .executive import declared_organizations
+    out = {}
+    for o in declared_organizations(getattr(task, "request", "") or ""):
+        try:
+            nomes = sorted(p for p in (working_directory / o["target"]).iterdir()
+                           if not p.name.startswith(".") and (p.is_symlink() or p.is_file()))
+            grande = (len(nomes) > _MAX_FICHEIROS_DA_ARVORE or sum(
+                p.lstat().st_size for p in nomes) > _MAX_BYTES_DA_ARVORE)
+        except OSError:
+            nomes, grande = [], True
+        out[o["target"]] = None if grande else {p.name: _sha_ficheiro(p) for p in nomes}
+    return out
+
+
+# files_org: uma frase da resposta que nega o próprio trabalho («A organização
+# não foi concluída», «couldn't move») desmente o estado que o prova
+_NEGA_ORGANIZACAO = re.compile(
+    r"\b(?:n[ãa]o|nenhum\w*|nada|not|no\s+(?:files?|folders?|changes?|action)|none|nothing|never|\w+n't|cannot|unable|imposs[íi]ve\w*|falh\w*|fail\w*|"
+    r"erro\w*|errors?)\b[^.;!?\n]*\b(?:organiz|organis|mov|mud|transfer|conclu|complet|feit|done|finish|termin|"
+    r"arrum|separ)\w*|\b(?:organiz|organis|mov|mud|transfer|conclu|complet|feit|done|finish|termin|arrum|separ)\w*"
+    r"[^.;!?\n]*\b(?:n[ãa]o|not|\w+n't|falh\w*|fail\w*|erro\w*|errors?)\b", re.I)
+
+
+# negações que CONFIRMAM o movimento: «sem erros», «já não estão na raiz»,
+# «nenhum ficheiro ficou na raiz», «nothing left»
+_SEM_ERROS = re.compile(
+    r"\b(?:sem|without|no|nenhum)\s+(?:erros?|falhas?|errors?|failures?|problem\w*)\b|"
+    r"(?:\b(?:j[áa]\s+)?n[ãa]o\s+(?:est[ãa]o|est[áa]|ficou|ficaram|rest\w*|sobr\w*)(?:\s+mais)?|"
+    r"\bnenhum\w*(?:\s+\w+)?\s+(?:ficou|est[áa]|restou|sobrou)|"
+    r"\bno\s+longer(?:\s+(?:in|at))?|\b(?:nothing|no\s+files?)\s+(?:left|remain\w*)(?:\s+(?:in|at))?)"
+    r"\s+(?:n[ao]|em|the)\s+(?:raiz|root)\b", re.I)
+
+
+def organization_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """files_org: cada ficheiro do âmbito (as extensões declaradas, ou todas)
+    que estava na pasta antes do 1.º passo está na subpasta da sua extensão
+    com os MESMOS bytes, e já não na pasta. Ficou na pasta, sumiu ou mudou de
+    bytes -> refuta; subpasta por decidir (não declarada e sem uma só
+    `<ext>/`), ficheiro fora do âmbito ou sem extensão, sem leitura anterior
+    -> limitação."""
+    from .executive import declared_organizations
+    ctx = getattr(task, "context", None)
+    snap = ctx.get("_organized_sources") if isinstance(ctx, dict) else None
+    snap = snap if isinstance(snap, dict) else {}
+    checks, limitacoes = [], []
+    for o in declared_organizations(getattr(task, "request", "") or ""):
+        alvo, exts = o["target"], set(o["exts"])
+        antes = snap.get(alvo)
+        pasta = working_directory / alvo
+        motivo = ("sem leitura anterior à execução" if alvo not in snap
+                  else "pasta ilegível ou acima dos limites antes da execução" if antes is None else "")
+        ext = {n: Path(n).suffix[1:].lower() for n in antes or {}}
+        fora = [n for n, e in ext.items() if not e or (exts and e not in exts)]
+        if not motivo and fora:
+            motivo = f"ficheiros fora do âmbito declarado: {', '.join(fora[:5])}"
+        if not motivo and not antes:
+            motivo = "nenhum ficheiro a organizar antes da execução"
+        if not motivo and not all(antes.values()):
+            motivo = "ficheiro ilegível antes da execução"
+        if motivo:
+            limitacoes.append(f"organização de {alvo} não verificada: {motivo}")
+            continue
+        try:
+            subpastas: dict[str, list[Path]] = {}
+            for d in pasta.iterdir():
+                if d.is_dir() and not d.is_symlink():
+                    subpastas.setdefault(d.name.lower(), []).append(d)
+        except OSError as e:
+            limitacoes.append(f"organização de {alvo} não verificada: pasta ilegível no fecho ({type(e).__name__})")
+            continue
+        falhas, por_decidir = [], []
+        for nome, sha in antes.items():
+            e = ext[nome]
+            destinos = subpastas.get(e, [])
+            if os.path.lexists(pasta / nome):
+                falhas.append(f"{nome} ficou em {alvo}")
+            elif len(destinos) == 1 and _sha_ficheiro(destinos[0] / nome) == sha:
+                # uma cópia a mais noutra subpasta, ou já lá estava (o snapshot
+                # não vê as subpastas): nem prova nem refuta
+                extra = [k for k, ds in subpastas.items() if k != e and k in exts
+                         for d in ds if _sha_ficheiro(d / nome) == sha]
+                if extra:
+                    por_decidir.append(f"{nome} também em {extra[0]}/")
+            elif len(destinos) > 1 or (not destinos and not exts):
+                por_decidir.append(f"{nome}: subpasta de .{e} por decidir")
+            else:
+                falhas.append(f"{nome} não está em {e}/ com os bytes de antes")
+        if falhas:
+            checks.append({"check": f"organizado:{alvo}", "level": "content", "ok": False,
+                           "detail": f"organização de {alvo} por extensão: {'; '.join(falhas[:5])}"})
+        elif por_decidir:
+            limitacoes.append(f"organização de {alvo} não verificada: {'; '.join(por_decidir[:5])}")
+        elif (nega := _NEGA_ORGANIZACAO.search(_SEM_ERROS.sub(" ", getattr(task, "result", "") or ""))):
+            limitacoes.append(f"organização de {alvo} feita, mas a resposta nega-a: «{nega.group(0)[:80]}»")
+        else:
+            checks.append({"check": f"organizado:{alvo}", "level": "content", "ok": True,
+                           "detail": f"{len(antes)} ficheiro(s) de {alvo} na subpasta da extensão, "
+                                     "com os bytes de antes do 1.º passo"})
     return checks, limitacoes
 
 

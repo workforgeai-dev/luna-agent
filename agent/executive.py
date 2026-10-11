@@ -692,6 +692,55 @@ def declared_removals(texto: str) -> list[str]:
     return list(dict.fromkeys(n for _, n in _remocoes(texto) if n not in entregaveis))
 
 
+# files_org: «organiza os ficheiros desta pasta em subpastas por extensão
+# (txt/ e md/)». Tudo-ou-nada, como o `disk_qa`: retirados o verbo (só o de
+# MOVER para subpastas, no imperativo ou depois de «podes/can you»), «por
+# extensão», a pasta actual, as subpastas e as extensões listadas, o resto
+# do pedido só pode ser moldura. Listar/agrupar/verificar/simular, outra
+# pasta («do Downloads»), outro âmbito («as imagens», «excluindo…»), outro
+# critério («e data»), outra acção («e apaga…», «copiando») -> sem requisito:
+# um requisito lido mal refutaria trabalho legítimo.
+_ORGANIZA = re.compile(r"\b(?:organiza|arruma|separa|organizar|arrumar|separar|organi[sz]e)\b", re.I)
+_POR_EXTENSAO = re.compile(r"\b(?:por\s+(?:extens[ãa]o|extens[õo]es|tipo\s+de\s+(?:ficheiro|arquivo)|"
+                           r"tipo)|by\s+(?:file\s+)?(?:extensions?|type))\b", re.I)
+_PASTA_ACTUAL = re.compile(r"\b(?:dest[ae]|nest[ae]|this|the\s+current|current)\s+(?:pasta|diret[óo]rio|"
+                           r"directório|directory|folder)\b|\b(?:da|na|do|no)\s+(?:pasta|diret[óo]rio|directório)\s+"
+                           r"(?:atual|actual|corrente|de\s+trabalho)\b", re.I)
+# o destino: «em subpastas», «into (their own) folders», «numa subpasta (por extensão)».
+# Fora desta forma, «subpasta/each/all folders» é o objecto («organiza cada
+# subpasta», «this folder and its subfolders»): não é a pasta actual. «in
+# (the) subfolders» é onde estão os ficheiros, não o destino
+_DESTINO = re.compile(r"\b(?:em|para|into|to)\s+(?:(?:as|the|their|respe(?:c)?tivas|suas|own)\s+)*"
+                      r"(?:sub)?(?:pastas|folders|directories|diret[óo]rios|directórios)\b|"
+                      r"\b(?:numa|into\s+a)\s+(?:sub)?(?:pasta|folder|directory)\b", re.I)
+_SUBPASTA = re.compile(r"(?<![\w./-])([A-Za-z0-9_]{1,16})/(?![\w./])")
+_EXTENSAO = re.compile(r"(?<![\w/.])\*?\.([A-Za-z][A-Za-z0-9]{0,7})\b")
+_MOLDURA_DE_ORGANIZACAO = frozenset("""
+    os todos de do da dos em na para por favor podes pode consegues ficheiros arquivos e
+    please can could you the all files in into to a and""".split())
+
+
+def declared_organizations(texto: str) -> list[dict]:
+    """`[{"target": ".", "exts": [...]}]` quando o pedido manda organizar os
+    ficheiros da pasta actual em subpastas por extensão; `exts` (minúsculas)
+    é o âmbito declarado (subpastas «txt/» ou extensões «.txt»), vazio = todas."""
+    texto = texto or ""
+    if not _ORGANIZA.search(texto) or not _POR_EXTENSAO.search(texto):
+        return []
+    pastas = {m.lower() for m in _SUBPASTA.findall(texto)}
+    exts = {m.lower() for m in _EXTENSAO.findall(texto)}
+    resto = texto
+    for r in (_ORGANIZA, _POR_EXTENSAO, _PASTA_ACTUAL, _DESTINO, _SUBPASTA, _EXTENSAO):
+        resto = r.sub(" ", resto)
+    # «os ficheiros de src/»: a pasta é a origem, não uma subpasta de destino
+    origem = re.search(r"\b(?:de|da|do|dos|das|from|of)\s+" + _SUBPASTA.pattern, texto, re.I)
+    if (origem or (pastas and exts and pastas != exts)
+            or any(w.lower() not in _MOLDURA_DE_ORGANIZACAO for w in re.findall(r"[^\W\d_]+", resto))
+            or re.search(r"[^\w\s(),.?!:]", resto) or re.search(r"\d", resto)):
+        return []
+    return [{"target": ".", "exts": sorted(pastas | exts)}]
+
+
 def protected_files(texto: str) -> list[str]:
     """Ficheiros que o pedido proíbe alterar, por ordem e sem repetir.
 
@@ -1235,6 +1284,10 @@ def declared_requirements(texto: str) -> list[dict]:
     out.extend(_proibicoes(texto, entregaveis))
     for nome in declared_removals(texto):
         out.append({"kind": "removal", "target": nome, "text": f"{nome} é removido"})
+    for o in declared_organizations(texto):
+        out.append({"kind": "organization", "target": o["target"],
+                    "text": f"ficheiros de {o['target']} em subpastas por extensão"
+                            + (f" ({', '.join(e + '/' for e in o['exts'])})" if o["exts"] else "")})
     # B3: um recurso CRIADO pela própria task é um entregável (cenário F), tratado
     # pela máquina de deliverables; só é `resource` o que a task DEPENDE de já
     # existir. Excluir pelo nome e pelo radical evita duplicar a mesma coisa nas
@@ -3322,7 +3375,11 @@ _PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
                         "resource": "recurso {alvo} disponível",
                         # §20: `validation.removal_checks` (lstat de ausência
                         # no workspace) -> `check:removido:<alvo>`, STRUCTURAL
-                        "removal": "ficheiro {alvo} ausente no fim"}
+                        "removal": "ficheiro {alvo} ausente no fim",
+                        # files_org: `validation.organization_checks` (cada
+                        # ficheiro na subpasta da extensão com os bytes de
+                        # antes do 1.º passo, nenhum na raiz) -> `check:organizado:<alvo>`
+                        "organization": "ficheiros de {alvo} organizados por extensão"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -3373,7 +3430,7 @@ def requirement_covered(req: dict) -> bool:
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
 _TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email",
-                       "removal")
+                       "removal", "organization")
 
 
 def requirement_schema_error(req) -> str:
@@ -3409,6 +3466,9 @@ def requirement_schema_error(req) -> str:
     elif kind == "removal":
         if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL, alvo)
                 or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "organization":
+        if alvo != ".":
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "temporal":
         # a data que o pedido fixou, tal como `_DATA_FIXADA` a reconhece

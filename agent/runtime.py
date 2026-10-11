@@ -381,6 +381,11 @@ class AgentRuntime:
                 # sem snapshot (retomada) a proibição fica por verificar
                 task.context["_protected_files"] = (
                     protected_files_snapshot(task, wd) if not task.steps else {})
+            if "_organized_sources" not in task.context:
+                from .validation import organization_snapshot
+                # files_org: sem snapshot (retomada) a organização fica por verificar
+                task.context["_organized_sources"] = (
+                    organization_snapshot(task, wd) if not task.steps else {})
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)

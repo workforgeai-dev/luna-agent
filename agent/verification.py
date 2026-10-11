@@ -653,6 +653,9 @@ _MENCAO_DE_FICHEIRO = re.compile(r"[~/\\]|[^\s.]\.[A-Za-z]")
 _RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
 # §20: molde `removal`; prova = `check:removido:<nome>` de `validation.removal_checks`
 _REMOCAO_DECLARADA = re.compile(r"ficheiro (\S+) ausente no fim", re.I)
+# files_org: molde `organization`; prova = `check:organizado:<alvo>` de
+# `validation.organization_checks`
+_ORGANIZACAO_DECLARADA = re.compile(r"ficheiros de (\S+) organizados por extens[ãa]o", re.I)
 # D2: forma canónica de um critério de RESPOSTA verificável, produzida por
 # `executive.establish_goal` para uma PERGUNTA factual sem entregável nem estado
 # de mundo pedido. A prova é o claim da resposta final
@@ -727,6 +730,9 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _REMOCAO_DECLARADA.search(criterion)
     if m:
         return ((f"check:removido:{m.group(1)}",), ())
+    m = _ORGANIZACAO_DECLARADA.search(criterion)
+    if m:
+        return ((f"check:organizado:{m.group(1)}",), ())
     # D2: a prova de uma resposta é O claim da resposta final, e nada mais. A
     # sub-família `claim:answer:` (dada por `gather_evidence` só a esse claim)
     # é o que impede o critério de casar QUALQUER claim de origem `claim:` —
@@ -802,7 +808,10 @@ _PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
                    # exigência de independência: um probe tem uma origem só.
                    "check:recurso:": "STRUCTURAL",
                    # §20: ausência de um ficheiro, mesma leitura que a existência
-                   "check:removido:": "STRUCTURAL"}
+                   "check:removido:": "STRUCTURAL",
+                   # files_org: o estado observado da pasta (sha antes/depois),
+                   # uma origem só, como a ausência
+                   "check:organizado:": "STRUCTURAL"}
 
 
 def attainable_level(criterion: str) -> str:
@@ -846,7 +855,8 @@ def attainable_level(criterion: str) -> str:
 #
 # B3 acrescenta `check:recurso:` pela primeira razão: nomeia um recurso INTEIRO
 # e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
-_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:", "check:removido:")
+_ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:", "check:removido:",
+                  "check:organizado:")
 
 # M36.2: `claim:validation:X` é o re-wrap de `check:X` (`claim_from_validation`).
 # Só pode provar o que `check:X` prova: casa como o check original, nunca pela
