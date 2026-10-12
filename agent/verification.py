@@ -1947,7 +1947,8 @@ def _derivado_sem_prova(task) -> str:
                             derived_deliverables, derives_from_reading, names_transformation,
                             proves_derivation, refutes_only)
     from .routing import route
-    from .validation import proven_data_destination, read_sources, unproven_artifacts, written_files
+    from .validation import (auxiliary_artifacts, proven_data_destination, read_sources,
+                             unproven_artifacts, written_files)
     pedido = getattr(task, "request", "") or ""
     ctx = getattr(task, "context", None)
     ctx = ctx if isinstance(ctx, dict) else {}
@@ -1980,6 +1981,7 @@ def _derivado_sem_prova(task) -> str:
     if route(pedido, forced=forced).intent != "DATA":
         ja |= {s.split(" (de ", 1)[0] for s in sem_prova}
         fontes, escritos = read_sources(task), written_files(task)
+        ja |= set(auxiliary_artifacts(task, checks)) if escritos else set()
         for alvo in dict.fromkeys(declared_deliverables(pedido) + escritos):
             # o destino do valor pedido com todos os `dados:` ok está provado, como
             # em `unproven_artifacts` («lê /proc/version e guarda a versão em k.txt»)

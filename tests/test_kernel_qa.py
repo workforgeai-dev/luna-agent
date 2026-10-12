@@ -284,7 +284,8 @@ def test_sem_destino_a_resposta_tem_de_ter_a_versao():
 
 
 # --- runtime real, modelo scriptado, três rotas ---------------------------------
-class Runtime(_Base):
+class _RuntimeBase(_Base):
+    """Runtime real, modelo scriptado, três rotas (sem testes: reutilizável)."""
     ROTAS = (("auto", None), ("GENERAL", {"forced_cap": "GENERAL"}), ("OPS", {"forced_cap": "OPS"}))
 
     def _t(self, pedido, acoes, contexto=None):
@@ -307,7 +308,7 @@ class Runtime(_Base):
         for rota, ctx in self.ROTAS:
             with self.subTest(pedido=pedido[:40], rota=rota):
                 for f in sorted(self.wd.rglob("*"), reverse=True):
-                    f.unlink() if f.is_file() or f.is_symlink() else f.rmdir()
+                    f.rmdir() if f.is_dir() and not f.is_symlink() else f.unlink()
                 for nome, conteudo in (ficheiros or {}).items():
                     (self.wd / nome).parent.mkdir(parents=True, exist_ok=True)
                     (self.wd / nome).write_text(conteudo)
@@ -321,6 +322,8 @@ class Runtime(_Base):
                 out.append(t)
         return out
 
+
+class Runtime(_RuntimeBase):
     # --- o cenário e as suas variantes -----------------------------------------------
     def test_valor_observado_e_guardado(self):
         def prova(t):

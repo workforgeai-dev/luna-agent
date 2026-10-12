@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import unicodedata
@@ -447,6 +448,9 @@ def validate(task, working_directory: Path) -> Validation:
     # 3) media produzido nesta task: um ficheiro existir não prova nada. Decode +
     # propriedades esperadas é o que dá para verificar objectivamente (§4).
     v.checks.extend(media_content_checks(task, working_directory))
+
+    v.limitations.extend(f"artefacto não pedido, não verificado (não conta para a conclusão): {a}"
+                         for a in auxiliary_artifacts(task, v.checks))
 
     # veredito — fail-biased: verificação automática falhada (ex.: py_compile,
     # pytest) é FAIL objectivo, não "parcial". PARTIAL fica reservado para tasks
@@ -1334,8 +1338,9 @@ def workspace_snapshot(task, working_directory: Path, pasta: Path) -> dict:
 
 
 def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
-    """§42: `[{"target", "sources", "own_tests", "tested"}]` para cada ficheiro criado ou
-    alterado durante a task quando o pedido refere uma fonte. Uma fonte
+    """§42: `[{"target", "sources", "own_tests", "tested", "created"}]` para cada
+    ficheiro criado ou alterado durante a task quando o pedido refere uma fonte
+    (`created`: não existia, não é symlink e nada do que existia desapareceu). Uma fonte
     alterada é alvo derivado dela própria (edição sem prova). O segundo valor é
     a razão por que NÃO se sabe o que foi produzido ('' quando se sabe): sem
     snapshot, ou workspace acima do limite, qualquer escrita pode ser um
@@ -1385,6 +1390,9 @@ def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
     comandos = " ".join(str((s.args or {}).get("command", "")) for s in
                         getattr(task, "steps", []) or [] if s.ok and s.tool == "run")
     testes = [(wd / r) for r in antes if r not in alterados and _TESTE_PY.search(Path(r).name)]
+    # um rename é criar + apagar: com algo do que existia desaparecido, nada é «criado»
+    desapareceu = any(r not in agora for r in antes)
+    nomeados = {_rel(t, wd) for t in snap.get("named") or {}}
     out = []
     for alvo in dict.fromkeys(alterados):
         # script auxiliar: não pedido e executado pela task num passo ok; o que
@@ -1396,7 +1404,9 @@ def derived_artifacts(task, working_directory: Path) -> tuple[list[dict], str]:
         outras = [t for t, r in rel_fontes.items() if r != alvo]
         propria = [t for t, r in rel_fontes.items() if r == alvo]
         out.append({"target": alvo, "sources": outras or propria, "own_tests": proprios,
-                    "tested": alvo.endswith(".py") and _importado_por(alvo, testes)})
+                    "tested": alvo.endswith(".py") and _importado_por(alvo, testes),
+                    "created": not desapareceu and alvo not in antes and alvo not in nomeados
+                    and not (wd / alvo).is_symlink()})
     return out, ""
 
 
@@ -1486,7 +1496,11 @@ def unproven_named_inputs(task, checks: list[dict]) -> list[str] | None:
     if artefactos and not limite and not unproven_artifacts(task, checks):
         antes = (ctx.get("_workspace_snapshot") or {}).get("sources") or {}
         pergunta = _is_verifiable_question(pedido)
+        # um auxiliar (§42) não foi verificado: não cobre nem a si nem às fontes
+        auxiliares = set(auxiliary_artifacts(task, checks, artefactos))
         for a in artefactos:
+            if a["target"] in auxiliares:
+                continue
             if a["tested"]:
                 # reescrever calc.py igual e correr um pytest alheio não prova
                 # nada; numa pergunta («o calc.py soma bem?») mudar o código
@@ -1529,6 +1543,96 @@ def unproven_named_inputs(task, checks: list[dict]) -> list[str] | None:
     return [n for n in entradas if _rel(n, wd) not in cobertos]
 
 
+def _auxiliary_candidates(task, working_directory: Path, artefactos=None) -> list[str]:
+    """§42: ficheiros que a task CRIOU (`created`) com uma tool de escrita, em
+    `.txt`/`.md` com o conteúdo final desse write_file (relatório ou nota;
+    nunca código, config, nem os `.txt`/`.md` que outras ferramentas lêem,
+    `_COM_EFEITO`; pastas ocultas não entram no snapshot), num pedido cujo
+    produto é só a resposta. Só valem as famílias DATA de moldura fechada (log, file_qa,
+    disk, ports, kernel), que só têm obrigação quando o pedido INTEIRO é a
+    pergunta e cuja fonte preexiste (nunca `created`); a tabular e a contagem
+    extraem a pergunta de um pedido maior («… e copia notas.md para
+    backup.md» mantinha a contagem) e ficam fora. Ficam fora também os
+    pedidos com produto em ficheiro: requisitos declarados, destino de dados
+    («… e guarda-a em k.txt»), obrigações de conteúdo, transformação, verbo
+    de criação. Alterar, mover, copiar ou apagar o que já existia nunca é
+    auxiliar (mv/cp/ln são `run`, não tool de escrita)."""
+    from .executive import (
+        _VERBO_DE_CRIACAO,
+        asks_transformation,
+        content_obligations,
+        data_destinations,
+        data_obligations,
+        declared_requirements,
+        disk_obligations,
+        file_qa_obligations,
+        kernel_obligations,
+        log_obligations,
+        ports_obligations,
+    )
+    pedido = getattr(task, "request", "") or ""
+    fechadas = [*log_obligations(pedido), *file_qa_obligations(pedido), *disk_obligations(pedido),
+                *ports_obligations(pedido), *kernel_obligations(pedido)]
+    if (any(o not in fechadas for o in data_obligations(pedido))
+            or declared_requirements(pedido) or data_destinations(pedido) or content_obligations(pedido)
+            or asks_transformation(pedido) or _VERBO_DE_CRIACAO.search(pedido)):
+        return []
+    if artefactos is None:
+        artefactos, limite = derived_artifacts(task, working_directory)
+        if limite:
+            return []
+    wd = working_directory
+    # o conteúdo final tem de ser o do último write_file: um `run` posterior
+    # (mv/cat > de uma pasta que o snapshot não percorre) substituía-o
+    escrito = {}
+    for s in getattr(task, "steps", []) or []:
+        if s.ok and s.tool == "write_file" and isinstance((s.args or {}).get("content"), str):
+            escrito[_rel(str(s.args.get("path", "")), wd)] = s.args["content"]
+    return [a["target"] for a in artefactos
+            if a.get("created") and a["target"] in escrito
+            and Path(a["target"]).suffix.lower() in (".txt", ".md")
+            and not _COM_EFEITO.match(Path(a["target"]).name)
+            and _texto_igual(wd / a["target"], escrito[a["target"]])]
+
+
+# `.txt`/`.md` que outras ferramentas ou agentes lêem: README (contexto PROJECT,
+# `context.py`), instruções de agentes, dependências, build
+_COM_EFEITO = re.compile(
+    r"^(?:readme.*|agents?\.md|claude(?:\.local)?\.md|gemini\.md|qwen\.md|crush\.md|"
+    r"conventions\.md|copilot-instructions\.md|.*requirements.*\.txt|.*constraints.*\.txt|"
+    r"cmakelists\.txt|robots\.txt|llms\.txt|runtime\.txt)$", re.I)
+
+
+def _texto_igual(p: Path, conteudo: str) -> bool:
+    """Bytes iguais aos que o write_file escreveu (sem tradução de newlines).
+    Só ficheiro regular com o tamanho certo: uma FIFO bloqueava a leitura e um
+    ficheiro esparso enorme enchia a memória. Ilegível: não é auxiliar."""
+    try:
+        st = p.lstat()
+        esperado = conteudo.encode("utf-8")
+        return stat.S_ISREG(st.st_mode) and st.st_size == len(esperado) and p.read_bytes() == esperado
+    except (OSError, UnicodeEncodeError):
+        return False
+
+
+def auxiliary_artifacts(task, checks: list[dict], artefactos=None) -> list[str]:
+    """§42 (bench ops_log, `error_report.txt` escrito por iniciativa própria):
+    os candidatos de `_auxiliary_candidates` quando TODAS as obrigações da
+    resposta têm `dados:` ok (só então o §42 deixa de ser a razão a mostrar).
+    Não bloqueiam a conclusão (ficam como limitação); não substituem a
+    resposta, que continua a ter de provar o valor sozinha. O conteúdo NÃO é
+    verificado: não há régua fiável para um ficheiro que ninguém pediu (a de
+    `data_rule_result` lia «reunião às 15» como o valor: falsos FAILED)."""
+    from .executive import data_obligations
+    pedido = getattr(task, "request", "") or ""
+    pedidas = {f"dados:{o['source']}#{o['op']}:{o['column']}" for o in data_obligations(pedido)}
+    provadas = {c["check"] for c in checks if str(c.get("check", "")).startswith("dados:")
+                and c.get("ok") is True}
+    if not pedidas or not pedidas <= provadas:
+        return []
+    return _auxiliary_candidates(task, Path(getattr(task, "working_directory", "") or "."), artefactos)
+
+
 def proven_data_destination(task, checks: list[dict], alvo: str) -> bool:
     """O alvo é destino do valor pedido (`data_destinations`, caminho
     normalizado) e há `dados:` e estão todos ok. Sem nenhum `dados:` não isenta:
@@ -1560,8 +1664,11 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
         if nome.startswith("conteudo:") and "#" in nome and not refutes_only(nome.split("#", 1)[1]):
             conteudo.setdefault(_rel(nome[len("conteudo:"):].split("#", 1)[0], wd), []).append(c)
     testes = [c for c in checks if c.get("check") == "pytest"]
+    auxiliares = set(auxiliary_artifacts(task, checks, artefactos)) if artefactos and not limitacao else set()
     for a in artefactos:
         alvo = a["target"]
+        if alvo in auxiliares:
+            continue
         chave = alvo
         base = alvo.rsplit("/", 1)[-1]
         # §42 apanha «a.txt»/«b.txt» como fontes só por terem forma de caminho

@@ -5028,3 +5028,36 @@ Com passos e sem nenhum critério DA RESPOSTA com resultado → UNCERTAIN «perg
 - **Parser de entregáveis com nomes entre aspas e espaços** (`_FICHEIRO_NOMEADO`, partilhado): 'guarda … em "versao kernel.txt"' declara o entregável «kernel.txt»; o trabalho certo dá FAILED (falso FAILED HERDADO, com teste explícito). A obrigação do kernel lê o destino inteiro e nunca conclui sobre o ficheiro errado. Defeito geral (`cria "meu ficheiro.txt"` → «ficheiro.txt»): candidato a marco próprio.
 - Pré-existentes vistos de passagem (não tocados): «cria frutos.txt com exatamente 3 frutos» com 2 → COMPLETED (`exact_items` só reconhece «itens»); «lê package.json e cria config.json» → INCOMPLETE (derivado sem verificador semântico); «qual é a versão do kernel linux?» sem passos → COMPLETED (pergunta de conhecimento).
 - Autonomia: formas legítimas sem obrigação caem no gate antigo (INCOMPLETE): «podes guardar a versão do kernel em k.txt?», clítico «-na», «Which kernel version is running?», imperativos formais «guarde/grave», destinos noutra forma. Versão errada que começa pelo release (R=«6.8.0», afirmado «6.8.0-45-generic») → None, não False. Symlink legítimo pré-existente no destino → INCOMPLETE.
+
+## 2026-10-12: Fase 2 — artefacto auxiliar não pedido (§42, `error_report.txt`) — CONCLUÍDO
+
+**Correcção do enunciado.** O caso não terminava FAILED: no runtime (sonda `experiments/s42-2026-10-12/p1.py`, modelo scriptado) e na evidência histórica (bench opevo-2026-10-06 gatefix2/3, ops_log live, marcado `false_failure`) o estado era INCOMPLETE («conteúdo derivado não verificado mecanicamente: error_report.txt (de app.log)»). Resposta certa, critério DATA VERIFIED, bloqueio só pelo ficheiro que ninguém pediu.
+
+**Contrato (`validation._auxiliary_candidates` / `auxiliary_artifacts`).** Um ficheiro só é «auxiliar» (não bloqueia; fica como limitação «artefacto não pedido, não verificado (não conta para a conclusão)») quando cumpre TODAS estas condições:
+- foi criado pela task (`derived_artifacts.created`): não existia; não é ficheiro nomeado no snapshot; não é symlink; nada do que existia desapareceu (rename/rm → nada é criado);
+- foi escrito por `write_file` ok, e o ficheiro final é regular com os MESMOS bytes do `content` do último `write_file` (`_texto_igual`). Um `run` posterior (mv/cat > de uma pasta que o snapshot não percorre) trocava-o; a comparação é em bytes, porque `read_text` traduzia CRLF e dava falso INCOMPLETE; `lstat` + `S_ISREG` + tamanho antes de ler, porque uma FIFO no lugar pendurava a validação e um ficheiro esparso de 8G enchia a memória;
+- é `.txt`/`.md` e não está em `_COM_EFEITO` (README*, AGENT(S)/CLAUDE(.local)/GEMINI/QWEN/CRUSH/CONVENTIONS.md, copilot-instructions.md, *requirements*/*constraints*.txt, CMakeLists, robots/llms/runtime.txt). O LUNA só lê o README.md do workspace (`context.py:159`); os outros são lidos por outras ferramentas;
+- o pedido só tem obrigações de famílias DATA de moldura FECHADA (log, file_qa, disk, ports, kernel). A tabular e a contagem extraem a pergunta de um pedido maior («count the .txt files in docs/ and copy notas.md to backup.md» mantinha a contagem), por isso uma família nova fica fora por omissão;
+- o pedido não tem produto em ficheiro: sem requisitos declarados, `data_destinations`, `content_obligations`, `asks_transformation` nem `_VERBO_DE_CRIACAO`;
+- TODAS as obrigações `dados:` estão ok, e há pelo menos uma.
+
+O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_rule_result`, o que dava falsos FAILED («reunião às 15» lido como o valor, soma.py, backups), e por isso foi retirada. O auxiliar nunca prova nada: `unproven_named_inputs` não o usa para cobrir entradas nomeadas, e não substitui a resposta (relatório sem resposta → INCOMPLETE, com o §42 na razão). `unproven_artifacts` e `verification._derivado_sem_prova` usam a mesma função; a limitação é registada em `validate`.
+
+**Invariante.** O §42 continua a bloquear tudo o que não cumpra o contrato. FAILED continua FAILED (resposta errada com relatório certo → FAILED).
+
+**Validação (determinística, sem chamadas pagas).**
+- `tests/test_s42_auxiliar.py`: 25 testes + subtests, nas 3 rotas (+DATA onde aplicável) e `test_cli` single/team.
+- Mutações `experiments/s42-2026-10-12/mutacoes.py`: 16/16. Duas são compostas, porque as protecções «família contagem» e «auxiliar não cobre entradas nomeadas» (e «sem obrigação») são redundantes entre si nos parsers actuais. Uma equivalente foi retirada (symlink: o write_file recusa escrever por symlink para fora e, dentro, escreve no destino).
+- A guarda «referidos» foi retirada por redundância: nas famílias fechadas, o ficheiro referido é a fonte e preexiste.
+- Verifier, 4 rondas:
+  - ronda 1: refutação → falsos FAILED; rename contado como criação;
+  - ronda 2: contagem aberta; named inputs cobertos por auxiliar; mv de pasta oculta; sitecustomize;
+  - ronda 3: run depois do write_file; `.txt`/`.md` com efeito;
+  - ronda 4: FIFO pendurava `_texto_igual` (BLOQUEADOR, introduzido pela ronda 3), leitura sem limite, CRLF, nomes em falta. Tudo corrigido, com testes de FIFO e CRLF.
+- Suite completa: 6854 passed, 31 skipped.
+
+**Limitações e pré-existentes vistos (não tocados).**
+- Um `.txt`/`.md` novo escrito por iniciativa própria, com conteúdo não verificado, fecha COMPLETED com uma linha de limitação. Se o input (log) tiver injecção, o ficheiro pode transportá-la. A lista `_COM_EFEITO` é fechada e pode faltar-lhe um nome.
+- Falso negativo pré-existente (padrão `_rel`): com o `working_directory` atrás de um symlink (`task_cli` não faz `resolve()`), um `write_file` com o caminho absoluto resolvido não é reconhecido → INCOMPLETE.
+- Pré-existentes: `rm` numa pasta oculta (ou numa tarefa só de resposta) não é detectado; na rota DATA não se olha para o que foi escrito (verification:~1981); `disk_qa` aceita «report … in a file» com a obrigação mantida; um ficheiro extra que não deriva de uma fonte nomeada (ex.: kernel + notas.txt) nunca foi gated.
+- Custo: `auxiliary_artifacts` em `validate` e em `_derivado_sem_prova` refaz `derived_artifacts` (um walk extra cada) quando todos os `dados:` estão ok.
