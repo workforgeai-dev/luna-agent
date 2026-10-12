@@ -5113,3 +5113,24 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
   - custo: `_ITEM_ANTERIOR` faz backtracking num prefixo de 80 caracteres (~1-2 ms por caminho de fuga; 90 KB de pedido patológico ≈ 1 s);
   - `cria a partir de /tmp/x.txt` e `save using /tmp/out.md` não deixam requisito (se o caminho for o destino, é falso COMPLETED, igual ao HEAD);
   - `gera um resumo a partir de "dados.csv"` faz da fonte um entregável.
+
+## 2026-10-12: Fase 3, item 2 — contagem exacta de uma coisa qualquer (`executive._CONTAGEM_EXACTA`) — CONCLUÍDO
+
+**Reprodução (HEAD 9587666, `experiments/fase3-2026-10-12/p_exacto.py`).** «cria frutos.txt com exatamente 3 frutos» com 2 frutos dava COMPLETED: `_ESTRUTURA_EXIGIDA` só conhecia nomes fechados (linhas, itens, secções…), e o pedido não tinha requisito de conteúdo nenhum.
+
+**Contrato.**
+- «exatamente/exactamente/exactly/precisamente/precisely N <palavra>» (N em algarismos ou por extenso) é sítio de obrigação. Só `exact_items` o mede (itens/bullets/tópicos), por cobertura de intervalo em `content_rule`; o resto fica UNPROVABLE, por isso INCOMPLETE.
+- Sem advérbio («app.py com 2 funções», «frutos.txt com 3 frutos») fica como antes: é descrição, não contagem exigida. Alargar dava falsos INCOMPLETE em pedidos de código comuns.
+- `_contagem_exacta` ignora contagens depois do início de um texto literal SEM aspas na mesma cláusula (as cláusulas de um ficheiro juntam-se com «; »): «com o texto: corre exatamente 3 vezes» é texto, e esse literal pára cedo (prova MENOS). Fica como no HEAD. Um literal entre aspas tem fim certo e não anula nada; um literal noutra frase também não (r2: o resultado dependia da ordem das frases).
+- A guarda «(alvo por decidir)» de `_clausula_de_conteudo` vale também para a contagem exacta: «um resumo de notas.md com exatamente 3 frases» não fica atribuído à fonte.
+
+**Validação.** `tests/test_contagem_exacta.py`; suite completa 6966 passed, 31 skipped; mutações `experiments/fase3-2026-10-12/mutacoes_exacto.py` 7/7 (a bateria `mutacoes.py` passou a aceitar a lista de testes); verifier 2 rondas (a correcção da r2 não teve 3.ª ronda; coberta por testes e mutações 7/7).
+
+**Falsos INCOMPLETE aceites e limitações.**
+- Cláusulas mistas perdem refutações: «com a secção Uso e exatamente 2 parágrafos» sem a secção era FAILED e passa a INCOMPLETE (`content_rule` é tudo-ou-nada).
+- «exatamente três itens» (por extenso) fica UNPROVABLE: `exact_items` só aceita algarismos.
+- «exactly 2 decimal places», «exatamente 100 caracteres» passam a UNPROVABLE (legítimo: não há régua).
+- «exatamente 3 pontos-chave» fica UNPROVABLE (o `_REGRA_ITENS_EXACTOS` não conhece «pontos-chave», o doc_summary conhece).
+- Contagens que não são conteúdo também criam o requisito: «escreve a.md em exatamente 5 minutos», «create a.txt and exactly 2 other files» (falso INCOMPLETE, lado seguro).
+- O rótulo «(alvo por decidir)» aparece também quando o alvo está certo mas a ligação não tem palavra de posse («com o texto "olá" e com exatamente 3 frutos»): o estado é o mesmo (UNPROVABLE), só o texto engana.
+- Pré-existente: o literal sem aspas engole a contagem que vem a seguir («com o texto olá exatamente 2 vezes» → `has_text:ola_exatamente_2_vezes`).

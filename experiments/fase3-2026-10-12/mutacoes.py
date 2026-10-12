@@ -44,7 +44,10 @@ MUTACOES = [
 ]
 
 
-def main() -> int:
+TESTES = ["tests/test_nomes_citados.py", "tests/test_kernel_qa.py"]
+
+
+def main(MUTACOES=MUTACOES, TESTES=TESTES) -> int:
     sobreviventes = []
     for nome, ficheiro, antes, depois in MUTACOES:
         with tempfile.TemporaryDirectory() as tmp:
@@ -70,7 +73,7 @@ def main() -> int:
                 sobreviventes.append(nome)
                 continue
             r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
-                                "tests/test_nomes_citados.py", "tests/test_kernel_qa.py"], cwd=dst, capture_output=True, text=True)
+                                *TESTES], cwd=dst, capture_output=True, text=True)
             morta = r.returncode != 0
             print(("MORTA  " if morta else "VIVA   ") + nome, flush=True)
             if not morta:

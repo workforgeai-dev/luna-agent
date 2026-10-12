@@ -1102,6 +1102,10 @@ _COMPLEMENTO = re.compile(r"\b(?:de|do|da|dos|das|of|from)\s+(?:\S+\s+)?[`\"'«]
 _LIGACAO_DE_POSSE = re.compile(r"\b(?:com|contendo|contenha|tenha|tem|ter|with|containing|"
                                r"contains|has|have|having)\b", re.I)
 _POR_DECIDIR = " (alvo por decidir)"
+# «com exatamente 3 frutos»: contagem exacta de uma coisa qualquer. Só
+# `exact_items` a sabe medir; o resto fica UNPROVABLE (antes nem requisito)
+_CONTAGEM_EXACTA = re.compile(r"\b(?:exactamente|exatamente|exactly|precisamente|precisely)\s+"
+                              r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_]", re.I)
 _ESTRUTURA_EXIGIDA = (
     # secção exigida
     re.compile(r"\bcom\s+(?:a|uma)\s+sec[çc][ãa]o\b", re.I),
@@ -1110,6 +1114,7 @@ _ESTRUTURA_EXIGIDA = (
     re.compile(r"\b(?:pelo menos|no m[íi]nimo|at least)\s+\d+\b", re.I),
     re.compile(r"\b\d+\s+(?:linhas|entradas|sec[çc][õo]es|itens|colunas|"
                r"lines|entries|sections|rows)\b", re.I),
+    _CONTAGEM_EXACTA,
     _SITIO_DE_ITENS,
 )
 # Closeout: TEXTO LITERAL exigido. «saudacao.txt com o texto ola mundo» só
@@ -1153,6 +1158,17 @@ _TEXTO_LITERAL = (
                rf"(?=[ \t]*(?:$|[.,;:!?\n)])|[ \t]+{_FIM_DE_LITERAL}\b)", re.I),
 )
 _REQUISITO_DE_CONTEUDO = _DISTRIBUTIVA + _FORMATO_NOMEADO + _ESTRUTURA_EXIGIDA + _TEXTO_LITERAL
+
+
+def _contagem_exacta(texto: str) -> list[re.Match]:
+    """As contagens exactas (`_CONTAGEM_EXACTA`) que não vêm depois de um texto
+    literal SEM aspas na mesma cláusula. «com o texto: corre exatamente 3 vezes»:
+    esse literal pára cedo (prova MENOS) e a contagem depois dele pode ser parte
+    dele; conta-se como antes de `_CONTAGEM_EXACTA` existir. O literal entre
+    aspas tem fim certo, e a cláusula seguinte («; ») é outra (verifier r1/r2)."""
+    literais = [m.start() for m in _TEXTO_LITERAL[1].finditer(texto)]
+    return [m for m in _CONTAGEM_EXACTA.finditer(texto)
+            if not any(texto.rfind("; ", 0, m.start()) < i < m.start() for i in literais)]
 # Obrigação NEGATIVA de texto literal, espelho fechado de `_TEXTO_LITERAL`: «Não
 # incluas a palavra "adeus"», «que não contenha "adeus"», «sem a palavra adeus».
 # Sem isto a obrigação não existia em lado nenhum e um ficheiro COM «adeus» dava
@@ -1264,7 +1280,7 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
         # e o que sobrava passava por cobertura total (ver `content_rule`)
         clausula = clausula[:_JANELA_DE_CONTEUDO]
         # o nome dentro de um caminho mais longo («../notas.md») é outro ficheiro
-        if clausula and _REGRA_ITENS_EXACTOS.search(clausula) and (
+        if clausula and (_REGRA_ITENS_EXACTOS.search(clausula) or _contagem_exacta(clausula)) and (
                 _COMPLEMENTO.search(texto[:m.start()]) or not _LIGACAO_DE_POSSE.search(ligacao)
                 or re.search(r"[\w./\\-]$", texto[:m.start()])):
             clausula += _POR_DECIDIR
@@ -2494,8 +2510,11 @@ def content_rule(req: dict) -> str:
                               Path(alvo).suffix.lower() in _ALVOS_DE_ITENS)
     if not regras:
         return ""
+    contagens = {m.span() for m in _contagem_exacta(texto)}
     for padrao in _SITIOS_DE_OBRIGACAO:
         for sitio in padrao.finditer(texto):
+            if padrao is _CONTAGEM_EXACTA and sitio.span() not in contagens:
+                continue
             if not any(inicio < sitio.end() and sitio.start() < fim
                        for inicio, fim, _ in regras):
                 return ""
