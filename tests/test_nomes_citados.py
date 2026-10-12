@@ -108,6 +108,8 @@ def test_fonte_url_ou_dotfile_nao_sao_ambiguos(pedido):
     ('cria x.md com o texto olá e, a partir de /tmp/a.csv, "meu y.md"', "meu y.md"),
     ('create, from a.csv, "my report.md"', "my report.md"),
     ('cria o relatório a partir de a.csv e "meu relatorio final.md"', "meu relatorio final.md"),
+    # `\` isolado só é escape colado a uma aspa: «C:\x.txt» é caminho (auditoria final)
+    ("cria C:\\x.txt com o texto olá", "\\x.txt"), ("cria %USERPROFILE%\\notas.txt com o texto olá", "\\notas.txt"),
     # o HEAD exigia o nome: nunca passa a descartável, mesmo com entregável limpo (verifier r10)
     ('cria a.md com o texto olá e "/tmp/meu x.txt" com o texto adeus', "/tmp/meu x.txt"),
     ('cria a.md com o texto olá e ~/"x.txt" com o texto adeus', "~/x.txt"),

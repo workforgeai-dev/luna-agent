@@ -64,6 +64,13 @@ class Runtime(_RuntimeBase):
         self.caso(self.P, [escreve("Índice.md", "olá\n"), fim("Criei.")], TaskState.COMPLETED)
         self.caso(self.P, [escreve("Índice.md", "adeus\n"), fim("Criei.")], TaskState.FAILED)
 
+    def test_remocao_nfd_contra_ficheiro_nfc(self):
+        # auditoria final: o lexists do nome exacto em bytes dava COMPLETED com o ficheiro lá
+        self.caso("apaga I\u0301ndice.md", [run("true"), fim("Apaguei.")], TaskState.FAILED, {"Índice.md": "x\n"})
+        self.caso("apaga Índice.md", [run("true"), fim("Apaguei.")], TaskState.FAILED, {"I\u0301ndice.md": "x\n"})
+        self.caso("apaga I\u0301ndice.md", [run("rm Índice.md"), fim("Apaguei.")], TaskState.COMPLETED,
+                  {"Índice.md": "x\n"})
+
     def test_remocao_acentuada(self):
         self.caso("apaga Índice.md", [run("rm Índice.md"), fim("Apaguei.")], TaskState.COMPLETED,
                   {"Índice.md": "x\n"})

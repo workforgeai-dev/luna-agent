@@ -40,6 +40,7 @@ MUTACOES = [
     ('aspa escapada é caminho (verifier r10)', E, '            truncado = None                        # `\\"x.txt\\"`', '            pass                        # `\\"x.txt\\"`'),
     ('dotfile citado é ambíguo (verifier r10)', E, '                if not mantido:\n', '                if not mantido and False:\n'),
     ('remoção citada larga como fonte (verifier r11)', E, '    while not (_FONTE_COLADA if lista else _FONTE_DE_LEITURA).search(antes):', '    while not _FONTE_COLADA.search(antes):'),
+    ('barra isolada sem aspa é escape (auditoria final)', E, '        if truncado and truncado.group(0) == "\\\\" and janela_p[-1:] in _ABERTURAS:', '        if truncado and truncado.group(0) == "\\\\":'),
     ('sem rede quando tudo cai por fonte', E, '    if not out and not ambiguos:\n        ambiguos = largados\n', ''),
 ]
 

@@ -1,7 +1,7 @@
 import os
 os.environ.setdefault("AI_MEMORY", "0"); os.environ.setdefault("AI_DOCUMENTS", "0"); os.environ.setdefault("AI_RAG", "0")
 import agent.runtime as rt_mod
-from test_kernel_qa import _RuntimeBase, escreve, fim, run
+from test_kernel_qa import _RuntimeBase, escreve, fim
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
 def tearDownModule():
     rt_mod.make_plan, rt_mod.next_action = _ORIG

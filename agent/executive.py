@@ -645,7 +645,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
         # sempre match não vazio e nunca é "./", exactamente como daria inteiro.
         janela_p = texto[max(0, m.start() - _JANELA_DE_PREFIXO):m.start()]
         truncado = _PREFIXO_TRUNCADO.search(janela_p)
-        if truncado and truncado.group(0) == "\\":
+        if truncado and truncado.group(0) == "\\" and janela_p[-1:] in _ABERTURAS:
             truncado = None                        # `\"x.txt\"`: aspa escapada, não caminho
         p_head = _PREFIXO_HEAD.search(janela_p)
         mantido = not ((p_head and p_head.group(0) != "./") or ".." in Path(m.group(1)).parts

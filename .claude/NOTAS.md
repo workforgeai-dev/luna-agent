@@ -5025,7 +5025,7 @@ Com passos e sem nenhum critério DA RESPOSTA com resultado → UNCERTAIN «perg
 **Validação (determinística, sem chamadas pagas).** `tests/test_kernel_qa.py` (186 testes + subtests: pedido, gramática de comandos, superfícies, agregação, runtime 3 rotas, cli single/team). Mutações (`experiments/kernel-qa-2026-10-12/mutacoes.py`, sozinha): 38/38 (3 retiradas por equivalência, documentadas no script). Verifier: 5 rondas (1: particípios lidos como ordem, «e» na moldura, ficheiro «R-», resposta que desmente com destino, ./, symlink; 2: segunda pergunta noutra frase, «e guarda a versão do sistema», 3.ª pessoa, symlink na pasta pai, caminho absoluto → gramática fechada; 3: «e diz-me qual é» ignorava a resposta, «linux», NUL no destino; 4: sem bloqueadores nem importantes; 5: refactor da isenção para `validation.proven_data_destination` — `verification.py` não pode importar `os` (invariante de test_m29) — sem achados). Suite: 6827 passed, 31 skipped.
 
 **Limitações conhecidas.**
-- **Parser de entregáveis com nomes entre aspas e espaços** (`_FICHEIRO_NOMEADO`, partilhado): 'guarda … em "versao kernel.txt"' declara o entregável «kernel.txt»; o trabalho certo dá FAILED (falso FAILED HERDADO, com teste explícito). A obrigação do kernel lê o destino inteiro e nunca conclui sobre o ficheiro errado. Defeito geral (`cria "meu ficheiro.txt"` → «ficheiro.txt»): candidato a marco próprio.
+- **Parser de entregáveis com nomes entre aspas e espaços** (`_FICHEIRO_NOMEADO`, partilhado): 'guarda … em "versao kernel.txt"' declara o entregável «kernel.txt»; o trabalho certo dá FAILED (falso FAILED HERDADO, com teste explícito; desde 9587666 dá INCOMPLETE). A obrigação do kernel lê o destino inteiro e nunca conclui sobre o ficheiro errado. Defeito geral (`cria "meu ficheiro.txt"` → «ficheiro.txt»): candidato a marco próprio.
 - Pré-existentes vistos de passagem (não tocados): «cria frutos.txt com exatamente 3 frutos» com 2 → COMPLETED (`exact_items` só reconhece «itens»); «lê package.json e cria config.json» → INCOMPLETE (derivado sem verificador semântico); «qual é a versão do kernel linux?» sem passos → COMPLETED (pergunta de conhecimento).
 - Autonomia: formas legítimas sem obrigação caem no gate antigo (INCOMPLETE): «podes guardar a versão do kernel em k.txt?», clítico «-na», «Which kernel version is running?», imperativos formais «guarde/grave», destinos noutra forma. Versão errada que começa pelo release (R=«6.8.0», afirmado «6.8.0-45-generic») → None, não False. Symlink legítimo pré-existente no destino → INCOMPLETE.
 
@@ -5046,7 +5046,7 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
 **Invariante.** O §42 continua a bloquear tudo o que não cumpra o contrato. FAILED continua FAILED (resposta errada com relatório certo → FAILED).
 
 **Validação (determinística, sem chamadas pagas).**
-- `tests/test_s42_auxiliar.py`: 25 testes + subtests, nas 3 rotas (+DATA onde aplicável) e `test_cli` single/team.
+- `tests/test_s42_auxiliar.py`: 27 testes + subtests, nas 3 rotas (+DATA onde aplicável) e `test_cli` single/team.
 - Mutações `experiments/s42-2026-10-12/mutacoes.py`: 16/16. Duas são compostas, porque as protecções «família contagem» e «auxiliar não cobre entradas nomeadas» (e «sem obrigação») são redundantes entre si nos parsers actuais. Uma equivalente foi retirada (symlink: o write_file recusa escrever por symlink para fora e, dentro, escreve no destino).
 - A guarda «referidos» foi retirada por redundância: nas famílias fechadas, o ficheiro referido é a fonte e preexiste.
 - Verifier, 4 rondas:
@@ -5105,7 +5105,7 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
   - `named_files` não junta `out/"c.txt"`, por isso dá falso INCOMPLETE;
   - as regexes derivadas (proibição, preservação, só-leitura) não consomem aspas: «não alteres "config.json"» não é detectado;
   - a cópia restrita citada perde a restrição (`copy_restricted`);
-  - nomes que começam por letra acentuada («Índice.md») não são vistos;
+  - nomes que começam por letra acentuada («Índice.md») não são vistos (corrigido no item 3, 30f4dab);
   - a negação de 30 caracteres atravessa orações («não cries "x.txt"; cria y.txt»);
   - `copia /tmp/x.txt para x.txt` dá COMPLETED;
   - `sorts` e `conversions` tratam `..` de forma diferente;
@@ -5145,4 +5145,23 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
 
 **Validação.** `tests/test_nome_acentuado.py`; suite completa 6978 passed, 31 skipped; mutações `experiments/fase3-2026-10-12/mutacoes_acento.py` 5/5; verifier 1 ronda (a correcção dos seus 2 achados não teve 2.ª ronda; coberta por testes e mutações).
 
-**Limitações.** O nome em NFD fica em NFD: se o modelo escrever o ficheiro em NFC (outros bytes no Linux), o trabalho certo dá FAILED (falso FAILED, nunca falso COMPLETED). Diacríticos combinantes fora de U+0300–U+036F não são cobertos.
+**Limitações.** O ENTREGÁVEL em NFD fica em NFD: se o modelo escrever o ficheiro em NFC (outros bytes no Linux), o trabalho certo dá FAILED (falso FAILED, nunca falso COMPLETED). A REMOÇÃO provava-se só pelo nome exacto em bytes e dava falso COMPLETED com a outra forma no disco (auditoria final); corrigido: só está removido se nem a forma NFC nem a NFD existirem. Diacríticos combinantes fora de U+0300–U+036F não são cobertos.
+
+## 2026-10-12: Encerramento — auditoria final independente (527dda2..30f4dab) e correcções
+
+**Achados corrigidos.**
+- NOVO (item 1): a excepção «`\` isolado = aspa escapada» não exigia a aspa a seguir; «cria C:\x.txt com o texto olá» declarava `x.txt` e um `x.txt` qualquer dava COMPLETED. Agora só anula o prefixo colado a uma aspa de abertura; `C:\x.txt` volta a ambíguo.
+- Remoção NFD/NFC (pré-existente, afirmação errada nas notas do item 3): `removal_checks` exige que nem a forma NFC nem a NFD existam.
+- NOTAS desactualizadas corrigidas no sítio (Fase 1 «versao kernel.txt» agora INCOMPLETE; item 1 «Índice.md» corrigido no item 3; Fase 2: 27 testes).
+
+**Achados aceites como limitações (não corrigidos; para o próximo marco).**
+- Remoção de nome citado com espaços sem verbo de criação («apaga "old file.txt"», só `run("true")`) → COMPLETED com o ficheiro lá. Pré-existente: `_remocoes` não lê citações. O título de 9587666 promete mais do que cobre: cobre CRIAÇÃO de nomes citados, não remoção.
+- Contagem exacta fora da forma «com exatamente N X» depois do nome («escreve exatamente 3 frutos em frutos.txt», «com 3 frutos exatamente») → COMPLETED com 1 fruto. Pré-existente (igual em 527dda2).
+- Pares de aspas não cobertos (`”…”`, `"…”`, `「…」`, `‹…›`): o nome parcial volta a ser entregável. Pré-existente.
+- `cria out/"c.txt" com o texto olá`: perde o requisito de conteúdo; conteúdo errado passa de FAILED a INCOMPLETE e o trabalho certo de COMPLETED a INCOMPLETE. Novo, lado seguro, mas quebra «FAILED continua FAILED» nesse caso.
+- Custo: `_FICHEIRO_NOMEADO` é quadrático em sequências «X.X.X.…» sem espaços (ASCII já era em 527dda2: 20 KB ≈ 25 s; com inicial acentuada o gatilho é novo: 4 KB ≈ 0,7 s). `task.request` não tem tecto de comprimento. Maior risco de recursos em aberto.
+- Kernel: respostas naturais («O kernel em execução é o R», «R, conforme `uname -r`») ficam sem veredicto → INCOMPLETE.
+
+**Validação das correcções.** Testes em test_nomes_citados.py e test_nome_acentuado.py; mutações 28/28 (mutacoes.py) e 6/6 (mutacoes_acento.py); suite completa 6981 passed, 31 skipped. As correcções não tiveram nova ronda de auditoria.
+
+**Confirmado pela auditoria.** Policy, autorização, sandbox e isolamento intocados (diff só em executive, kernel_qa, team, validation, verification); `team.py` sem corrida entre threads (`tctx` por acção); nenhum caminho novo lê fora do workspace a partir do texto do pedido; 16 sondas de kernel e as sondas §42 sem falso COMPLETED.

@@ -2036,7 +2036,10 @@ def removal_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
         if not pai.is_relative_to(raiz):
             limitacoes.append(f"remoção de {nome} não verificada: caminho fora do workspace")
             continue
-        presente = os.path.lexists(pai / Path(nome).name)
+        # NFC e NFD são bytes diferentes no Linux mas o mesmo nome para quem o
+        # pede: só está removido se nenhuma das formas existir (auditoria Fase 3)
+        base = Path(nome).name
+        presente = any(os.path.lexists(pai / unicodedata.normalize(f, base)) for f in ("NFC", "NFD"))
         checks.append({"check": f"removido:{nome}", "level": "content", "ok": not presente,
                        "detail": f"{nome} ainda existe no workspace" if presente
                        else f"{nome} ausente do workspace"})
