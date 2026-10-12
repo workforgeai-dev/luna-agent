@@ -101,8 +101,11 @@ _EXTENSOES_DE_ENTREGAVEL = (
 # task falhava por não escrever o ficheiro errado. `(?!\.\w)` rejeita só quando
 # o que se segue é outra extensão — "escreve RELATORIO.md." no fim de uma
 # frase continua a casar.
+# Fase 3: a 1.ª letra é qualquer `\w` («Índice.md»); só ASCII, o nome sumia e
+# um run vazio concluía. Os diacríticos combinantes (NFD, U+0300–U+036F) não
+# são `\w`: sem eles «I\u0301ndice.md» virava o entregável «ndice.md»
 _FICHEIRO_NOMEADO = re.compile(
-    rf"\b([A-Za-z0-9_][\w.\-/]*\.(?:{_EXTENSOES_DE_ENTREGAVEL}))\b(?!\.\w)", re.I)
+    rf"\b(\w[\w\u0300-\u036f.\-/]*\.(?:{_EXTENSOES_DE_ENTREGAVEL}))\b(?!\.\w)", re.I)
 # O que vem IMEDIATAMENTE antes do nome, quando é sintaxe de caminho. A regex
 # acima só começa a casar num alfanumérico, por isso "../../segredos/x.json"
 # era capturado como "segredos/x.json" — um caminho de fuga a passar por
@@ -775,7 +778,7 @@ _SO_LEITURA = re.compile(
 # «delete a.txt and b.txt»): «remove a secção Y de notas.md» remove conteúdo, não
 # o ficheiro. O nome aceita qualquer extensão alfabética (`important.dat`): a
 # prova é só um lstat de ausência dentro do workspace, nunca uma leitura.
-_NOME_REMOVIVEL = r"[A-Za-z0-9_][\w.\-/]*\.[A-Za-z][A-Za-z0-9]{0,7}"
+_NOME_REMOVIVEL = r"\w[\w\u0300-\u036f.\-/]*\.[A-Za-z][A-Za-z0-9]{0,7}"
 _FIM_DE_NOME = r"(?=[\s.,;:!?)]|$)(?!\.\w)"
 # Enchimento que não muda o objecto («apaga já ./x.log», «apaga, por favor, x.log»,
 # «apaga o ficheiro chamado x.log»): sem ele o requisito nem era declarado e um
@@ -1783,7 +1786,7 @@ def _regras_atomicas(texto: str, markdown: bool,
 # lida do disco (snapshot anterior ao primeiro passo, ver
 # `validation.content_checks`); fora destes pares a conversão fica UNPROVABLE.
 _TEXTO_DE_CONVERSAO = re.compile(r"conversão de (\S+) em (\S+)")
-_CAMINHO_DE_FONTE = re.compile(r"[A-Za-z0-9_][\w.\-/]*")
+_CAMINHO_DE_FONTE = re.compile(r"\w[\w\u0300-\u036f.\-/]*")
 _CONVERSOES = frozenset({("csv", "json"), ("tsv", "json"), ("json", "csv"), ("json", "tsv"),
                          ("csv", "tsv"), ("tsv", "csv"), ("txt", "json"),
                          ("csv", "xlsx"), ("tsv", "xlsx")})

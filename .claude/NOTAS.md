@@ -5134,3 +5134,15 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
 - Contagens que não são conteúdo também criam o requisito: «escreve a.md em exatamente 5 minutos», «create a.txt and exactly 2 other files» (falso INCOMPLETE, lado seguro).
 - O rótulo «(alvo por decidir)» aparece também quando o alvo está certo mas a ligação não tem palavra de posse («com o texto "olá" e com exatamente 3 frutos»): o estado é o mesmo (UNPROVABLE), só o texto engana.
 - Pré-existente: o literal sem aspas engole a contagem que vem a seguir («com o texto olá exatamente 2 vezes» → `has_text:ola_exatamente_2_vezes`).
+
+## 2026-10-12: Fase 3, item 3 — nomes de ficheiro com inicial não ASCII (`_FICHEIRO_NOMEADO`, `_NOME_REMOVIVEL`, `_CAMINHO_DE_FONTE`) — CONCLUÍDO
+
+**Reprodução (HEAD f89819f, sonda de candidatos).** «cria Índice.md com o texto olá» + `run("true")` dava COMPLETED: as três regexes exigiam a 1.ª letra em `[A-Za-z0-9_]`, o nome não era visto e o pedido ficava sem requisito. «apaga Índice.md» não tinha requisito de remoção. Em NFD («Índice.md», texto colado de macOS) o entregável era «ndice.md», um alvo falso.
+
+**Contrato.** 1.ª letra é qualquer `\w`; o resto aceita também os diacríticos combinantes U+0300–U+036F. Aplicado aos três sítios que lêem nomes (entregável/`named_files`/proibições, remoção, fonte de conteúdo), porque um critério aplicado num sítio e não noutro deixava a régua de ordenação/conversão/contagem a recusar uma fonte que a extracção já devolvia.
+
+**Segurança (verifier).** Os separadores homógrafos (`／`, `．`) não são `\w` e nunca entram no nome; prefixos de fuga com nome acentuado comportam-se como os ASCII. `_SUBPASTA` e `_ALVO_RECURSO` continuam ASCII (fora dos nomes de ficheiro).
+
+**Validação.** `tests/test_nome_acentuado.py`; suite completa 6978 passed, 31 skipped; mutações `experiments/fase3-2026-10-12/mutacoes_acento.py` 5/5; verifier 1 ronda (a correcção dos seus 2 achados não teve 2.ª ronda; coberta por testes e mutações).
+
+**Limitações.** O nome em NFD fica em NFD: se o modelo escrever o ficheiro em NFC (outros bytes no Linux), o trabalho certo dá FAILED (falso FAILED, nunca falso COMPLETED). Diacríticos combinantes fora de U+0300–U+036F não são cobertos.
