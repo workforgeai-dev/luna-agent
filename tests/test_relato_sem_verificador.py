@@ -1,7 +1,9 @@
 """Pergunta ou pedido de relato sem ficheiro nomeado, respondido com passos e
 sem verificador da resposta: não conclui («qual é a versão do kernel?» →
 «5.4.0», «quanta RAM está livre?» → «12 GB» concluíam com zero critérios, e
-um «notas.txt existe» VERIFIED calava a resposta no pedido misto)."""
+um «notas.txt existe» VERIFIED calava a resposta no pedido misto). O kernel
+ganhou verificador (`kernel_qa`, tests/test_kernel_qa.py); aqui o exemplo sem
+verificador passou a ser a glibc."""
 import os
 import platform
 from pathlib import Path
@@ -77,13 +79,13 @@ class Runtime(_Base):
     # --- sem verificador: não conclui ----------------------------------------------
 
     def test_pergunta_errada(self):
-        self.caso("qual é a versão do kernel desta máquina?",
-                  [run("uname -r"), fim("A versão do kernel é 5.4.0-generic.")], TaskState.INCOMPLETE)
+        self.caso("qual é a versão da glibc desta máquina?",
+                  [run("ldd --version"), fim("A versão da glibc é 2.30.")], TaskState.INCOMPLETE)
 
     def test_pergunta_certa_sem_verificador_tambem_nao(self):
         # a resposta certa não se distingue da errada sem verificador
-        self.caso("qual é a versão do kernel desta máquina?",
-                  [run("uname -r"), fim(f"A versão do kernel é {platform.release()}.")],
+        self.caso("qual é a versão da glibc desta máquina?",
+                  [run("ldd --version"), fim(f"A versão da glibc é {platform.libc_ver()[1]}.")],
                   TaskState.INCOMPLETE)
 
     def test_so_ponto_de_interrogacao(self):
@@ -91,8 +93,8 @@ class Runtime(_Base):
                   [run("uptime -p"), fim("Está ligada há 3 dias.")], TaskState.INCOMPLETE)
 
     def test_relato_imperativo(self):
-        self.caso("mostra a versão do kernel desta máquina",
-                  [run("uname -r"), fim("Kernel 5.4.0-generic.")], TaskState.INCOMPLETE)
+        self.caso("mostra a versão da glibc desta máquina",
+                  [run("ldd --version"), fim("glibc 2.30.")], TaskState.INCOMPLETE)
         self.caso("por favor, diz-me quanta memória RAM está livre",
                   [run("free -h"), fim("Tens 12 GB livres.")], TaskState.INCOMPLETE)
 
@@ -108,13 +110,13 @@ class Runtime(_Base):
                   TaskState.INCOMPLETE)
 
     def test_resposta_guardada_nao_prova_a_resposta(self):
-        self.caso("qual é a versão do kernel? guarda-a em k.txt",
-                  [run("uname -r"), escreve("k.txt", "5.4.0"), fim("É a 5.4.0, guardada em k.txt.")],
+        self.caso("qual é a versão da glibc? guarda-a em k.txt",
+                  [run("ldd --version"), escreve("k.txt", "2.30"), fim("É a 2.30, guardada em k.txt.")],
                   TaskState.INCOMPLETE)
 
     def test_cortesia_antes_da_pergunta(self):
-        self.caso("Por favor, qual é a versão do kernel desta máquina",
-                  [run("uname -r"), fim("É a 5.4.0-generic.")], TaskState.INCOMPLETE)
+        self.caso("Por favor, qual é a versão da glibc desta máquina",
+                  [run("ldd --version"), fim("É a 2.30.")], TaskState.INCOMPLETE)
 
     def test_auditoria_ao_lado_nao_prova_a_resposta(self):
         # o `credenciais:` prova o relatório, não a RAM (verifier, ronda 1)
@@ -172,8 +174,8 @@ class Runtime(_Base):
         # um critério da RESPOSTA VERIFIED (claim da resposta, estado do mundo)
         # prova-a; o de um requisito («k.txt existe») não
         from agent.verification import gate_completion
-        pedido = "qual é a versão do kernel desta máquina?"
-        t = self._t(pedido, [run("uname -r"), fim(f"É a {platform.release()}.")])
+        pedido = "qual é a versão da glibc desta máquina?"
+        t = self._t(pedido, [run("ldd --version"), fim(f"É a {platform.libc_ver()[1]}.")])
         self.assertIn("nenhum verificador", gate_completion(t)["reason"])
         crit = f"resposta fundamentada em evidência: {pedido}"
         t.context.setdefault("executive", {})["declared_criteria"] = [crit]

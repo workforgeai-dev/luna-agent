@@ -781,6 +781,7 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     from .ports_qa import OPERACOES as _PORTOS
     from .ports_qa import anchor as ports_anchor
     from .ports_qa import ports_state
+    from .kernel_qa import OPERACOES as _KERNEL
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
@@ -789,6 +790,8 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
             out[_chave_de_qa(ob)] = anchor(disk_state(ob["source"]))
         elif ob["op"] in _PORTOS:
             out[_chave_de_qa(ob)] = ports_anchor(ports_state())
+        elif ob["op"] in _KERNEL:
+            out[_chave_de_qa(ob)] = _kernel_anchor(ob, working_directory, raiz)
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
         else:
@@ -948,6 +951,61 @@ def _ports_checks(task, obrigacoes: list) -> tuple[list, list]:
             continue
         checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
                        "ref": anchor(agora), "detail": f"{src} [{regra}]: {det}"})
+    return checks, limitacoes
+
+
+def _kernel_anchor(ob: dict, working_directory: Path, raiz: Path) -> str:
+    """A versão do kernel e o sha de cada destino ("" se ausente ou ilegível),
+    antes do 1.º passo: sem ela, um destino antigo com o valor certo provava
+    sem a task ter escrito nada."""
+    from .kernel_qa import kernel_release
+    return json.dumps({"release": kernel_release(), "destinos": {
+        d: _content_source(working_directory / d, raiz)[1] for d in ob.get("destinos") or ()}})
+
+
+def _kernel_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
+    """A versão do kernel (`kernel_qa`): o valor lido pelo validador antes do
+    1.º passo e no fecho, a observação no trace, e cada destino pedido (com o
+    sha anterior). Sem âncora ou com o valor ilegível, limitação."""
+    from .kernel_qa import kernel_release, kernel_result, observed, written
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    raiz = working_directory.resolve()
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        try:
+            antes = json.loads(inicial.get(chave) or "null") or {}
+        except ValueError:
+            antes = {}
+        agora = kernel_release()
+        motivo = ("sem leitura anterior à execução" if chave not in inicial
+                  else "ilegível antes da execução" if not antes.get("release")
+                  else "ilegível no fecho" if not agora
+                  else "valor mudou durante a task" if antes["release"] != agora else "")
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        passos = getattr(task, "steps", []) or []
+        escritos = written(passos, list(ob.get("destinos") or ()), raiz)
+        destinos = {}
+        for d in ob.get("destinos") or ():
+            texto, sha, m = _content_source(working_directory / d, raiz)
+            anterior = (antes.get("destinos") or {}).get(d)
+            # um symlink (no destino ou numa pasta do caminho) para um ficheiro
+            # antigo não é escrita
+            m = m or ("ligação simbólica no caminho"
+                      if (working_directory / d).resolve() != raiz / os.path.normpath(d) else "")
+            destinos[d] = (texto, m or ("sem leitura anterior à execução" if anterior is None else ""),
+                           sha != anterior or d in escritos)
+        obs = observed(passos, agora, list(ob.get("destinos") or ()))
+        ok, det = kernel_result(ob, agora, getattr(task, "result", "") or "", destinos, obs)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": agora, "detail": f"{src} [{regra}]: {det}"})
     return checks, limitacoes
 
 
@@ -1471,6 +1529,17 @@ def unproven_named_inputs(task, checks: list[dict]) -> list[str] | None:
     return [n for n in entradas if _rel(n, wd) not in cobertos]
 
 
+def proven_data_destination(task, checks: list[dict], alvo: str) -> bool:
+    """O alvo é destino do valor pedido (`data_destinations`, caminho
+    normalizado) e há `dados:` e estão todos ok. Sem nenhum `dados:` não isenta:
+    «lê as notas e guarda o resultado em r.txt» casa o destino sem obrigação."""
+    from .executive import data_destinations
+    wd = Path(getattr(task, "working_directory", "") or ".")
+    dados = [c for c in checks if str(c.get("check", "")).startswith("dados:")]
+    return bool(dados) and all(c.get("ok") is True for c in dados) and _rel(alvo, wd) in {
+        _rel(t, wd) for t in data_destinations(getattr(task, "request", "") or "")}
+
+
 def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     """§42, para o gate: cada artefacto derivado sem prova («alvo (de fontes)»)
     e a limitação de `derived_artifacts`. Provado = todos os
@@ -1481,7 +1550,7 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     Entre os `conteudo:` ok tem de haver um que ligue o alvo à fonte ou ao
     texto INTEIRO do pedido (`proves_derivation`, ou `dictated`): «traduz a.md
     e guarda em b.md com pelo menos 3 linhas» concluía com três linhas quaisquer."""
-    from .executive import data_destinations, proves_derivation, refutes_only
+    from .executive import proves_derivation, refutes_only
     wd = Path(getattr(task, "working_directory", "") or ".")
     artefactos, limitacao = derived_artifacts(task, wd)
     out = [limitacao] if limitacao else []
@@ -1490,9 +1559,7 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
         nome = str(c.get("check", ""))
         if nome.startswith("conteudo:") and "#" in nome and not refutes_only(nome.split("#", 1)[1]):
             conteudo.setdefault(_rel(nome[len("conteudo:"):].split("#", 1)[0], wd), []).append(c)
-    dados = [c for c in checks if str(c.get("check", "")).startswith("dados:")]
     testes = [c for c in checks if c.get("check") == "pytest"]
-    destinos = {_rel(t, wd) for t in data_destinations(getattr(task, "request", "") or "")}
     for a in artefactos:
         alvo = a["target"]
         chave = alvo
@@ -1512,7 +1579,7 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
                 and any(proves_derivation(str(c["check"]).split("#", 1)[1])
                         or c.get("dictated") is True for c in prova):
             continue
-        if alvo in destinos and dados and all(c.get("ok") is True for c in dados):
+        if proven_data_destination(task, checks, alvo):
             continue
         if a.get("tested") and not a.get("own_tests") and testes \
                 and all(c.get("ok") is True for c in testes):
@@ -1744,9 +1811,12 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     from .ports_qa import OPERACOES as _PORTOS
     dk_checks, dk_lim = _disk_checks(task, [o for o in obrigacoes if o["op"] in _DISCO])
     pt_checks, pt_lim = _ports_checks(task, [o for o in obrigacoes if o["op"] in _PORTOS])
-    qa_checks, qa_lim = qa_checks + dk_checks + pt_checks, qa_lim + dk_lim + pt_lim
+    from .kernel_qa import OPERACOES as _KERNEL
+    kn_checks, kn_lim = _kernel_checks(task, working_directory,
+                                       [o for o in obrigacoes if o["op"] in _KERNEL])
+    qa_checks, qa_lim = qa_checks + dk_checks + pt_checks + kn_checks, qa_lim + dk_lim + pt_lim + kn_lim
     obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO
-                  and o["op"] not in _PORTOS]
+                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()

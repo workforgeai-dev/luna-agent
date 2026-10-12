@@ -608,6 +608,11 @@ class TeamCoordinator:
                     step.ok = ok
                     step.output, step.error = redact_secrets(out[:8000]), redact_secrets(err[:2000])
                     step.status = StepStatus.DONE if ok else StepStatus.FAILED
+                    # o rc do processo, como em `_execute()` e no caminho paralelo:
+                    # sem isto os `run` da equipa ficavam com exit_code None
+                    for ev in tctx.take_structured():
+                        if ev.get("kind") == "process_result":
+                            step.exit_code = ev.get("returncode")
                     # M18: uma transação preparada TEM de ser fechada aqui. Sem
                     # isto, `revalidate_before_resume()` via PREPARE sem COMMIT e
                     # declarava obsoleto um passo de equipa que terminou bem.

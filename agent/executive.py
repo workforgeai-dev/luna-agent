@@ -2864,18 +2864,18 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
             or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
             or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto))
-            or bool(ports_obligations(texto)))
+            or bool(ports_obligations(texto)) or bool(kernel_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
     """As obrigações DATA decidíveis do pedido: as tabulares, (P6) as de
     contagem de directório, as de erros de um log nomeado e (pontos 2/3) as
     perguntas verificáveis sobre ficheiros nomeados (`file_qa`), sobre o
-    espaço em disco de um caminho nomeado (`disk_qa`) e sobre os portos em
-    escuta da máquina (`ports_qa`)."""
+    espaço em disco de um caminho nomeado (`disk_qa`), sobre os portos em
+    escuta da máquina (`ports_qa`) e sobre a versão do kernel (`kernel_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
             *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto),
-            *ports_obligations(texto)]
+            *ports_obligations(texto), *kernel_obligations(texto)]
 
 
 def file_qa_obligations(texto: str) -> list[dict]:
@@ -2891,6 +2891,11 @@ def disk_obligations(texto: str) -> list[dict]:
 def ports_obligations(texto: str) -> list[dict]:
     from .ports_qa import ports_obligations as _pq
     return _pq(texto)
+
+
+def kernel_obligations(texto: str) -> list[dict]:
+    from .kernel_qa import kernel_obligations as _kq
+    return _kq(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor
@@ -2976,8 +2981,10 @@ _DESTINO_DO_VALOR = re.compile(
 
 def data_destinations(texto: str) -> list[str]:
     """Ficheiros onde o pedido manda escrever o valor de dados pedido."""
-    fontes = {o["source"] for o in data_obligations(texto)}
-    out = []
+    obrigacoes = data_obligations(texto)
+    fontes = {o["source"] for o in obrigacoes}
+    # os destinos que a obrigação lê ela própria (`kernel_qa`: entre aspas, com espaços)
+    out = list(dict.fromkeys(d for o in obrigacoes for d in o.get("destinos") or ()))
     for m in _DESTINO_DO_VALOR.finditer(texto or ""):
         dst = m.group("dst")
         if ".." not in dst.split("/") and dst not in fontes and dst not in out:
