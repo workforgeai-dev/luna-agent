@@ -481,9 +481,8 @@ class Runtime(_RuntimeBase):
                   TaskState.COMPLETED, {"notas.md": "# notas\n"})
 
     def test_caminho_entre_aspas_com_espacos_nunca_conclui_errado(self):
-        # o parser de entregáveis lê «kernel.txt» (defeito anterior, fora deste
-        # marco); a obrigação do kernel lê o destino inteiro e não conclui sobre
-        # o ficheiro errado
+        # «kernel.txt» é só parte da citação: não é entregável (Fase 3; antes
+        # dava o falso FAILED herdado); a obrigação do kernel lê o destino inteiro
         pedido = 'guarda a versão do kernel em "versao kernel.txt"'
         for acoes in ([escreve("kernel.txt", "5.4.0"), escreve("versao kernel.txt", "5.4.0"), fim("Feito.")],
                       [run("uname -r"), escreve("kernel.txt", R), fim(f"É a {R}.")]):
@@ -492,15 +491,14 @@ class Runtime(_RuntimeBase):
                     f.unlink()
                 t = self._t(pedido, acoes, ctx)
                 self.assertNotEqual(TaskState.COMPLETED, t.status, (rota, acoes))
-        # falso FAILED HERDADO: o trabalho certo no destino pedido falha pelo
-        # entregável «kernel.txt» (parser de nomes entre aspas, NOTAS 2026-10-12);
-        # a prova do valor está certa
-        def herdado(t):
+
+        def prova(t):
             checks = {c["check"]: c["ok"] for c in t.validation["checks"]}
             self.assertIs(checks["dados:localhost#kernel:release"], True)
-            self.assertIs(checks["entregavel:kernel.txt"], False)
-        self.caso(pedido, [run("uname -r > 'versao kernel.txt'"), fim(f"É a {R}.")], TaskState.FAILED,
-                  depois=herdado)
+            self.assertNotIn("entregavel:kernel.txt", checks)
+        # o trabalho certo deixa de falhar; sem entregável com nome não conclui
+        self.caso(pedido, [run("uname -r > 'versao kernel.txt'"), fim(f"É a {R}.")], TaskState.INCOMPLETE,
+                  depois=prova)
 
     def test_valor_mudou_ou_sem_ancora(self):
         orig = kq.kernel_release

@@ -5061,3 +5061,55 @@ O conteúdo do auxiliar NÃO é verificado. A 1.ª versão refutava-o com `data_
 - Falso negativo pré-existente (padrão `_rel`): com o `working_directory` atrás de um symlink (`task_cli` não faz `resolve()`), um `write_file` com o caminho absoluto resolvido não é reconhecido → INCOMPLETE.
 - Pré-existentes: `rm` numa pasta oculta (ou numa tarefa só de resposta) não é detectado; na rota DATA não se olha para o que foi escrito (verification:~1981); `disk_qa` aceita «report … in a file» com a obrigação mantida; um ficheiro extra que não deriva de uma fonte nomeada (ex.: kernel + notas.txt) nunca foi gated.
 - Custo: `auxiliary_artifacts` em `validate` e em `_derivado_sem_prova` refaz `derived_artifacts` (um walk extra cada) quando todos os `dados:` estão ok.
+
+## 2026-10-12: Fase 3, item 1 — nomes dentro de citações e nomes fora do workspace (`executive._entregaveis`) — CONCLUÍDO
+
+**Reprodução (HEAD 5ea9001, `experiments/fase3-2026-10-12/p_aspas.py`).** Em 'cria "meu ficheiro.txt" com o texto olá', `_FICHEIRO_NOMEADO` (sem espaços) só via «ficheiro.txt»: o trabalho certo dava FAILED e um `ficheiro.txt` qualquer COMPLETED. Mesma classe: `cria ../x.txt` e `cria ../"x.txt"` + `run("true")` → COMPLETED. Um nome descartado não deixava requisito nenhum, e sem requisitos qualquer execução concluía.
+
+**Becos sem saída (não repetir).**
+- *Ler a citação inteira como nome.* O verifier (r1 e r2) mostrou que comandos entre backticks, frases citadas e restrições citadas («"ignorando a coluna id de a.csv"») passavam a nomes ou desapareciam, com falso COMPLETED em conversões.
+- *Largar o nome parcial sem requisito.* Com `run("true")` a task concluía (r3).
+- *Heurística «palavras entre o verbo e o nome»* para decidir se o nome era o alvo. Apanhava substantivos («checklist», «download») e reabria o falso COMPLETED (r5).
+
+**Contrato final.**
+- `_entregaveis(texto)` devolve (entregáveis, ambíguos); `declared_deliverables` devolve só os primeiros.
+- Um nome que um verbo de criação não negado manda criar é **ambíguo** em três casos:
+  - é PARTE de uma citação (`_CITACAO_COM_NOME`, pares emparelhados `""`, `«»`, `“”`, `„“`, `„”`, `‘’`, ` `` `, e `''` sem letra antes); `./` no início da citação é tolerado;
+  - é uma citação sem nome legível («"relatório (v2).md"»);
+  - tem prefixo de fuga (`..`, `/`, `~`, `\`), excepto URL `scheme://`.
+- O ambíguo vira o requisito `{"kind": "ambiguous"}`. É um kind novo, nunca lido de disco, sem molde de prova, UNPROVABLE e portanto INCOMPLETE. O alvo é normalizado, só com caracteres imprimíveis, redigido (`redact_secrets`) e com no máximo `_MAX_AMBIGUO`=300 caracteres; o schema recusa não imprimíveis.
+- O que está colado a uma fonte (`_FONTE_COLADA`: from, a partir de, com base em, usando, lê, resumo de, apaga, remove, …) é largado. Só para caminhos de fuga, a fonte vale também para os caminhos coordenados a seguir (`_ITEM_ANTERIOR`: «a partir de /var/a.log e /var/b.log»). Para citações não: a vírgula que fecha um aposto («e, a partir de /tmp/a.csv, "meu y.md"») engolia o destino e dava falso COMPLETED (r9).
+- **Monotonia face ao HEAD (r10).** Um nome que o HEAD mantinha como entregável (prefixo pela regex antiga `_PREFIXO_HEAD`) nunca passa a descartável: se deixa de ser legível, vira ambíguo. Só o que o HEAD já largava (prefixo `/`, `~`, `..`, `.`) pode ser descartado. Excepção deliberada: citação parcial não-fuga colada a uma fonte de LEITURA (`_FONTE_DE_LEITURA`: «com base em "dados brutos.csv"») vai para os largados (o HEAD exigia «brutos.csv», um falso FAILED). Remoção e download citados não contam como fonte: «apaga "old file.txt"» não tem requisito `removal` (nome com espaços) e largá-lo dava falso COMPLETED (r11, fuzz de 44k pedidos HEAD vs WT).
+- `\"x.txt\"`: um `\` isolado colado à aspa é escape, não prefixo Windows.
+- Um caminho de fuga que o HEAD largava (com ou sem aspas) só é ambíguo quando não há entregável limpo. Com um, é quase sempre fonte («cria resumo.md com os dados de /var/log/a.log») e é descartado como no HEAD (r9).
+- Rede de segurança: se não sobrar entregável nem ambíguo, as CITAÇÕES largadas passam a ambíguas, por isso um verbo de criação que cita alguma coisa nunca acaba sem requisito. Os caminhos de fuga (com ou sem aspas) colados a fonte ou remoção ficam fora da rede e são descartados como no HEAD (verifier r7/r8: «gera um relatório a partir de /var/log/syslog.log» dava falso INCOMPLETE).
+- O texto do requisito é «nome de ficheiro ambíguo no pedido: «X» (não se verifica)», porque o X também pode ser uma fonte.
+- `_PREFIXO_TRUNCADO` passa a considerar também um caminho (a acabar em `/`, `\` ou `~`) colado a uma aspa de abertura. Um prefixo relativo limpo colado à aspa junta-se ao nome (`out/"c.txt"` → `out/c.txt`).
+- Dotfile sem aspas e URL ficam como no HEAD (descartados).
+
+**Invariante.** Um kind sem via de prova só bloqueia. Um `ambiguous` vindo de fora (LLM, checkpoint) tem critério "" e `covered` False. Verificado pelo verifier r4: os consumidores não lêem kinds.
+
+**Validação.**
+- `tests/test_nomes_citados.py`.
+- `tests/test_kernel_qa.py::test_caminho_entre_aspas…`: o falso FAILED herdado da Fase 1 passa a INCOMPLETE.
+- Mutações `experiments/fase3-2026-10-12/mutacoes.py`: 27/27.
+- Verifier: 12 rondas; r11 e r12 com fuzz de requisitos HEAD vs WT (44k e 40k pedidos). A r12 não encontrou perdas fora da excepção de fonte de leitura.
+- Suite completa: 6942 passed, 31 skipped (antes do item: 6854, Fase 2).
+
+**Falsos INCOMPLETE aceites (lado seguro) e limitações.**
+- A fonte só conta colada ao nome (ou a uma lista de caminhos): «gera um relatório com dados de /var/a.log» dá ambíguo (r5 pediu «na dúvida, ambíguo»).
+- Frases citadas que acabam num nome («escreve em a.txt a frase "lê o README.md"», «com o texto "versão 1.md"»). No HEAD eram falsos FAILED; «com o texto "não apagues b.md"» passou de COMPLETED a INCOMPLETE.
+- Comandos sem verbo de leitura entre backticks («correndo `python build.py`»).
+- Nomes com espaços legítimos nunca concluem: não há forma segura de os ler.
+- Pré-existentes, não tocados:
+  - `named_files` não junta `out/"c.txt"`, por isso dá falso INCOMPLETE;
+  - as regexes derivadas (proibição, preservação, só-leitura) não consomem aspas: «não alteres "config.json"» não é detectado;
+  - a cópia restrita citada perde a restrição (`copy_restricted`);
+  - nomes que começam por letra acentuada («Índice.md») não são vistos;
+  - a negação de 30 caracteres atravessa orações («não cries "x.txt"; cria y.txt»);
+  - `copia /tmp/x.txt para x.txt` dá COMPLETED;
+  - `sorts` e `conversions` tratam `..` de forma diferente;
+  - `cria a.txt e ../b.txt` só verifica a.txt (o ../b.txt é descartado como fonte);
+  - custo: `_ITEM_ANTERIOR` faz backtracking num prefixo de 80 caracteres (~1-2 ms por caminho de fuga; 90 KB de pedido patológico ≈ 1 s);
+  - `cria a partir de /tmp/x.txt` e `save using /tmp/out.md` não deixam requisito (se o caminho for o destino, é falso COMPLETED, igual ao HEAD);
+  - `gera um resumo a partir de "dados.csv"` faz da fonte um entregável.

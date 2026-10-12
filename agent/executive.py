@@ -18,6 +18,7 @@ passo em Step.decision; do broker em task.context["exec_plan"]), `evidence`
 """
 from __future__ import annotations
 
+import bisect
 import re
 import time
 import unicodedata
@@ -107,7 +108,25 @@ _FICHEIRO_NOMEADO = re.compile(
 # era capturado como "segredos/x.json" — um caminho de fuga a passar por
 # relativo e limpo. O prefixo truncado é reconstruído aqui para se poder
 # decidir sobre ele: `./` é inofensivo, `../`, `~/` e `/` não são.
-_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$")
+# Fase 3: também um caminho (acaba em `/`, `\` ou `~`) colado a uma aspa de
+# abertura (`../"x.txt"`, `out/"c.txt"`); o grupo não inclui a aspa.
+_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$|[\w.\-/\\~]*[/\\~](?=[«\"“„‘'`]$)")
+# o prefixo que o HEAD (5ea9001) via: o que ele mantinha como entregável nunca
+# pode passar a descartável (verifier r10)
+_PREFIXO_HEAD = re.compile(r"[\w.\-/\\~]+$")
+# Fase 3: citação (aspas coladas; ' só sem letra antes) que acaba num nome. A
+# regex de nomes não tem espaços, por isso em 'cria "meu ficheiro.txt"' só via
+# «ficheiro.txt»: o trabalho certo dava FAILED e um ficheiro.txt qualquer
+# COMPLETED. Um nome que é só PARTE de uma citação não é entregável: o nome
+# verdadeiro é ambíguo (nome com espaços, comando, frase): vira requisito
+# `ambiguous`, sem via de prova (INCOMPLETE). Só largá-lo não chegava: sem
+# entregável nenhum, um `run("true")` concluía.
+_PARES_DE_ASPAS = (('"', '"'), ("«", "»"), ("“", "”"), ("„", "“"), ("„", "”"), ("‘", "’"), ("`", "`"),
+                   ("'", "'"))
+_CITACAO_COM_NOME = re.compile("|".join(
+    ("(?<!\\w)'" if a == "'" else re.escape(a))
+    + f"[^{re.escape(f)}\\n]{{1,255}}?\\.(?:{_EXTENSOES_DE_ENTREGAVEL})(?={re.escape(f)})"
+    for a, f in _PARES_DE_ASPAS), re.I)
 _VERBO_DE_CRIACAO = re.compile(
     r"\b(escrev\w*|cria\w*|gera\w*|produz\w*|grav\w*|guard\w*|export\w*|"
     r"regist\w*|document\w*|actualiz\w*|atualiz\w*|"
@@ -511,13 +530,75 @@ def declared_deliverables(texto: str) -> list[str]:
     Devolve [] quando o pedido não nomeia nenhum — e isso é um resultado, não
     uma falha: a maioria dos pedidos não declara entregáveis, e inventar um
     seria pior do que não ter nenhum."""
+    return _entregaveis(texto)[0]
+
+
+# Fase 3: o nome que vem IMEDIATAMENTE depois de uma fonte ou de outra acção
+# («a partir de /tmp/x.txt», «lê /var/log/a.log», «apaga /tmp/lixo.txt») não é
+# o que se manda criar. Só colado ao nome: no meio da frase apanhava
+# substantivos («checklist», «download») e um nome por criar sumia.
+_LEITURA = (r"from|a\s+partir\s+d[eoa]s?|com\s+base\s+(?:em|n[oa]s?)|based\s+on|usando|using|"
+            r"l[êe]|ler|leia|lendo|reads?|reading|resumo\s+d[eoa]s?|summary\s+of")
+_COLADO = r"\s+(?:(?:o|a|os|as|do|da|the|ficheiro|arquivo|file)\s+)*$"
+_FONTE_COLADA = re.compile(
+    rf"\b(?:{_LEITURA}|apag\w*|remov\w*|elimin\w*|delet\w*|eras\w*|descarreg\w*){_COLADO}", re.I)
+# para o que o HEAD exigia (citação parcial) só a leitura pura larga: uma
+# remoção ou um download citado com espaços não tem outro requisito, e
+# largá-lo dava falso COMPLETED (verifier r11)
+_FONTE_DE_LEITURA = re.compile(rf"\b(?:{_LEITURA}){_COLADO}", re.I)
+# um caminho anterior (com `.`, `/` ou `\`) coordenado com o que se segue
+_ITEM_ANTERIOR = re.compile(r"[«\"“„‘'`]?[^\s«»\"“”„‘’'`,;]*[./\\][^\s«»\"“”„‘’'`,;]*[»\"”“’'`]?"
+                            r"(?:\s*,\s*(?:(?:e|and|ou|or)\s+)?|\s+(?:e|and|ou|or)\s+)$", re.I)
+_URL_ANTES = re.compile(r"[A-Za-z][\w+.-]*:$")
+_ABERTURAS = frozenset(a for a, _ in _PARES_DE_ASPAS)
+
+
+def _verbo_de_criacao(texto: str, pos: int) -> bool:
+    """Há um verbo de criação (ou garantia de existência) não negado antes de
+    `pos`, na janela de `declared_deliverables`."""
+    antes = texto[max(0, pos - _JANELA_DE_CRIACAO):pos]
+    verbos = list(_VERBO_DE_CRIACAO.finditer(antes)) + list(_GARANTE_EXISTENCIA.finditer(antes))
+    if not verbos:
+        return False
+    verbo = max(verbos, key=lambda v: v.start())
+    return not (_NEGACAO.search(antes[verbo.end():])
+                or _NEGACAO.search(antes[max(0, verbo.start() - _JANELA_DE_NEGACAO):verbo.start()]))
+
+
+def _pedido_de_criacao(texto: str, inicio: int, lista: bool = False) -> bool:
+    """O que começa em `inicio` é o que o verbo de criação manda criar: sem
+    fonte colada antes. Na dúvida é (ambíguo, INCOMPLETE é o lado seguro).
+    Com `lista`, só para caminhos de fuga (que o HEAD descartava todos), a
+    fonte vale para os caminhos coordenados a seguir («a partir de /var/a.log e
+    /var/b.log», verifier r8). Para uma citação não: a vírgula que fecha um
+    aposto («, a partir de a.csv, "meu y.md"») engolia o destino (r9)."""
+    antes = texto[max(0, inicio - 80):inicio]
+    while not (_FONTE_COLADA if lista else _FONTE_DE_LEITURA).search(antes):
+        item = lista and _ITEM_ANTERIOR.search(antes)
+        if not item:
+            return True
+        antes = antes[:item.start()]
+    return False
+
+
+def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
+    """(entregáveis, ambíguos). Ambíguo (Fase 3): um nome que o pedido manda
+    criar mas que não é um nome relativo limpo: fora do workspace (prefixo
+    truncado, `..`, absoluto) ou só parte de uma citação. Não é verificável,
+    e não pode desaparecer (vira requisito `ambiguous`)."""
     out: list[str] = []
+    ambiguos: list[tuple[str, str]] = []   # (o que o pedido escreveu, nome lido)
     # B3: o alvo de uma conversão é entregável sem verbo de criação
     convertidos = {c["pos"] for c in conversions(texto)}
     # «cria a.txt e apaga b.txt»: o `cria` a menos de 140 caracteres fazia de
     # b.txt um entregável e a obediência refutava-o. Um complemento de remoção
     # nunca é entregável, e uma remoção posterior retira o nome já criado.
     removidos = {pos for pos, _ in _remocoes(texto)}
+    citacoes = [(c.start() + 1, c.end()) for c in _CITACAO_COM_NOME.finditer(texto or "")]
+    inicios = [a for a, _ in citacoes]
+    lidas: set[int] = set()     # citações com um nome lido lá dentro
+    largados: list[tuple[str, str]] = []   # citações largadas por fonte colada
+    fugas: list[tuple[str, str]] = []      # caminhos de fuga mandados criar
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
         if m.start() in removidos:
             if m.group(1) in out:
@@ -559,17 +640,65 @@ def declared_deliverables(texto: str) -> list[str]:
         #
         # E não muda a decisão: um prefixo contíguo maior que a janela dá
         # sempre match não vazio e nunca é "./", exactamente como daria inteiro.
-        truncado = _PREFIXO_TRUNCADO.search(
-            texto[max(0, m.start() - _JANELA_DE_PREFIXO):m.start()])
+        janela_p = texto[max(0, m.start() - _JANELA_DE_PREFIXO):m.start()]
+        truncado = _PREFIXO_TRUNCADO.search(janela_p)
+        if truncado and truncado.group(0) == "\\":
+            truncado = None                        # `\"x.txt\"`: aspa escapada, não caminho
+        p_head = _PREFIXO_HEAD.search(janela_p)
+        mantido = not ((p_head and p_head.group(0) != "./") or ".." in Path(m.group(1)).parts
+                       or Path(m.group(1)).is_absolute())
         # "./out/RELATORIO.md" é um caminho relativo normal e o `./` é a ÚNICA
         # coisa que se pode ter perdido sem mudar para onde aponta.
-        if truncado and truncado.group(0) != "./":
-            continue
-        if ".." in Path(nome).parts or Path(nome).is_absolute():
+        i = bisect.bisect_right(inicios, m.start()) - 1
+        a, b = citacoes[i] if i >= 0 else (0, 0)
+        if a <= m.start() and m.end() <= b:
+            lidas.add(a)
+            if texto[a:m.start()] not in ("", "./") or m.end() != b:
+                cit = texto[a:b]
+                fuga_citada = cit[:1] in ("/", "~", "\\") or ".." in Path(cit).parts or re.match(r"[A-Za-z]:[\\/]", cit)
+                if not mantido:
+                    # o HEAD largava-o: caminho de fuga citado segue a regra sem
+                    # aspas (verifier r8); dotfile citado descartado como sem aspas (r10)
+                    if fuga_citada and not removidos & set(range(a - 1, m.start() + 1)) \
+                            and _pedido_de_criacao(texto, a - 1, True):
+                        fugas.append((cit, nome))
+                elif fuga_citada:
+                    ambiguos.append((cit, nome))   # o HEAD exigia `nome` (r10)
+                else:
+                    (ambiguos if _pedido_de_criacao(texto, a - 1) else largados).append((cit, nome))
+                continue
+        prefixo = truncado.group(0) if truncado else ""
+        inicio = m.start() - len(prefixo)
+        fuga = (".." in Path(prefixo + nome).parts or prefixo[:1] in ("/", "~") or "\\" in prefixo)
+        if prefixo and prefixo != "./" and not fuga and texto[m.start() - 1:m.start()] in _ABERTURAS:
+            nome, prefixo = prefixo + nome, ""     # `out/"c.txt"` é out/c.txt (`.github/` também)
+        if (prefixo and prefixo != "./") or ".." in Path(nome).parts or Path(nome).is_absolute():
+            # fuga do workspace; um dotfile sem aspas («.github/…», prefixo «.»)
+            # e um URL («https://…») ficam como antes, descartados sem requisito
+            url = prefixo.startswith("//") and _URL_ANTES.search(texto[max(0, inicio - 20):inicio])
+            if mantido:
+                ambiguos.append((prefixo + nome, nome))     # `~/"x.txt"`: o HEAD exigia x.txt (r10)
+            elif (fuga and not url and not removidos & set(range(inicio, m.start() + 1))
+                    and _pedido_de_criacao(texto, inicio, True)):
+                fugas.append((prefixo + nome, nome))
             continue
         if nome not in out:
             out.append(nome)
-    return out
+    # citação sem nome legível lá dentro («"relatório (v2).md"») mandada criar
+    for a, b in citacoes:
+        if a not in lidas and _verbo_de_criacao(texto, a - 1):
+            (ambiguos if _pedido_de_criacao(texto, a - 1) else largados).append((texto[a:b], ""))
+    # com um entregável limpo, um caminho de fuga é quase sempre uma fonte
+    # («cria resumo.md com os dados de /var/log/a.log»): descartado como no
+    # HEAD (verifier r9). Sem nenhum, é o que o pedido manda criar.
+    if not out:
+        ambiguos += fugas
+    # o verbo de criação manda criar alguma coisa: se tudo o que CITOU caiu por
+    # fonte colada, o pedido não pode ficar sem requisito nenhum (os caminhos
+    # de fuga largados são fontes ou remoções, como no HEAD)
+    if not out and not ambiguos:
+        ambiguos = largados
+    return out, list(dict.fromkeys(a for a, nome in ambiguos if nome not in out))
 
 
 # B1 (closeout §39): entregável DERIVADO de outro ficheiro nomeado no pedido
@@ -1228,7 +1357,7 @@ def declared_requirements(texto: str) -> list[dict]:
     do que se consegue defender linha a linha."""
     texto = texto or ""
     out: list[dict] = []
-    entregaveis = declared_deliverables(texto)
+    entregaveis, ambiguos = _entregaveis(texto)
     fontes_de: dict[str, list[str]] = {}
     restritas: set[str] = set()
     for c in conversions(texto):
@@ -1281,6 +1410,13 @@ def declared_requirements(texto: str) -> list[dict]:
         # nem a fonte a recebe, nem o alvo a recebe uma segunda vez
         if clausula and nome not in fontes_de_resumo and nome not in resumo_de:
             out.append({"kind": "content", "target": nome, "text": clausula})
+    # Fase 3: sem via de prova (UNPROVABLE): o pedido manda criar um ficheiro
+    # cujo nome não se lê com segurança
+    from .knowledge import redact_secrets
+    for a in dict.fromkeys(redact_secrets(" ".join("".join(c for c in x if c.isprintable() or c.isspace()).split()))
+                           [:_MAX_AMBIGUO] for x in ambiguos):
+        out.append({"kind": "ambiguous", "target": a,
+                    "text": f"nome de ficheiro ambíguo no pedido: «{a}» (não se verifica)"})
     out.extend(_proibicoes(texto, entregaveis))
     for nome in declared_removals(texto):
         out.append({"kind": "removal", "target": nome, "text": f"{nome} é removido"})
@@ -3444,8 +3580,9 @@ def requirement_covered(req: dict) -> bool:
 # UNPROVABLE com a razão escrita.
 _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
+_MAX_AMBIGUO = 300
 _TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email",
-                       "removal", "organization")
+                       "removal", "organization", "ambiguous")
 
 
 def requirement_schema_error(req) -> str:
@@ -3477,6 +3614,11 @@ def requirement_schema_error(req) -> str:
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "email":
         if alvo != "email":
+            return f"target inválido: {alvo!r}"[:160]
+    elif kind == "ambiguous":
+        # nunca lido de disco: só o nome mostrado, sem via de prova
+        if (not isinstance(alvo, str) or not alvo.strip() or len(alvo) > _MAX_AMBIGUO
+                or not alvo.isprintable()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "removal":
         if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL, alvo)
