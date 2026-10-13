@@ -1196,8 +1196,12 @@ _LIGACAO_DE_POSSE = re.compile(r"\b(?:com|contendo|contenha|tenha|tem|ter|with|c
 _POR_DECIDIR = " (alvo por decidir)"
 # «com exatamente 3 frutos»: contagem exacta de uma coisa qualquer. Só
 # `exact_items` a sabe medir; o resto fica UNPROVABLE (antes nem requisito)
-_CONTAGEM_EXACTA = re.compile(r"\b(?:exactamente|exatamente|exactly|precisamente|precisely)\s+"
-                              r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_]", re.I)
+# Fase 2B (2026-10-13): também com o advérbio DEPOIS («com 3 frutos exatamente»)
+_ADV_DE_CONTAGEM = r"(?:exactamente|exatamente|exactly|precisamente|precisely)"
+_CONTAGEM_EXACTA = re.compile(rf"\b{_ADV_DE_CONTAGEM}\s+"
+                              r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_]"
+                              r"|\b(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_][\w-]*\s+"
+                              rf"{_ADV_DE_CONTAGEM}\b", re.I)
 _ESTRUTURA_EXIGIDA = (
     # secção exigida
     re.compile(r"\bcom\s+(?:a|uma)\s+sec[çc][ãa]o\b", re.I),
@@ -1338,6 +1342,17 @@ _PONTUACAO_FORTE = re.compile(r"[.!?](?=\s|$)")
 _CONJUNCAO_PENDURADA = re.compile(r"[\s,;:]+(?:e|ou|and|or)$", re.I)
 
 
+_CONTAGEM_ANTES_DO_NOME = re.compile(
+    r"\b(?:escrev\w*|cria\w*|gera\w*|produz\w*|grav\w*|guard\w*|regist\w*|"
+    r"writ\w*|creat\w*|generat\w*|produc\w*|sav\w*|record\w*|put\w*|p[õo]e|coloc\w*)\s++"
+    r"(?:(?:uma?|an?)\s+(?:lista|list)\s+(?:de|com|of|with)\s+)?"
+    rf"(?P<cont>(?:{_ADV_DE_CONTAGEM}\s+|(?:pelo\s+menos|no\s+m[íi]nimo|no\s+m[áa]ximo|at\s+least|at\s+most)\s+)?"
+    r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_][\w-]*"
+    rf"(?:\s+{_ADV_DE_CONTAGEM})?)"
+    r"\s+(?:em|no|na|para|in|into|to)\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?"
+    r"[`\"'«“”「『‹›»„]?(?:\./)?$", re.I)
+
+
 def _clausula_de_conteudo(texto: str, nome: str) -> str:
     """As condições estruturadas que o pedido impõe ao conteúdo de `nome`, ou "".
 
@@ -1349,6 +1364,14 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
     decide depois se as sabe provar todas — ou nenhuma."""
     achadas: list[str] = []
     for m in re.finditer(re.escape(nome), texto):
+        # Fase 2B: a contagem ANTES do nome de destino («escreve exatamente 3
+        # frutos em frutos.txt») é a mesma obrigação que «frutos.txt com
+        # exatamente 3 frutos»: entra com essa forma e o mesmo contrato
+        antes = _CONTAGEM_ANTES_DO_NOME.search(texto[max(0, m.start() - _JANELA_DE_CONTEUDO):m.start()])
+        if antes:
+            clausula = "com " + antes.group("cont")
+            if any(p.search(clausula) for p in _REQUISITO_DE_CONTEUDO) and clausula not in achadas:
+                achadas.append(clausula)
         janela = texto[m.end():m.end() + _JANELA_DE_CONTEUDO]
         outro = _FICHEIRO_NOMEADO.search(janela)
         if outro:
@@ -1618,7 +1641,8 @@ _REGRA_MIN_LINHAS = re.compile(
 # nomes inequívocos de item («3 bullet points», «exactamente 5 itens»)
 _REGRA_ITENS_EXACTOS = re.compile(
     r"(?<![\w.-])(?:(?:exactamente|exatamente|exactly|precisamente|precisely)\s+)?"
-    r"([1-9][0-9]?)\s+(?:bullet[ -]?points?|bullets?|itens|items?|t[óo]picos?|marcadores)\b",
+    r"([1-9][0-9]?)\s+(?:bullet[ -]?points?|bullets?|itens|items?|t[óo]picos?|marcadores)\b"
+    r"(?:\s+(?:exactamente|exatamente|exactly|precisamente|precisely)\b)?",            # Fase 2B
     re.I)
 _QUANTIFICADOR_ANTES = re.compile(
     r"(?:\b[0-9]+\s*(?:a|ou|at[ée]|-|–|to|or)\s*$)|"
