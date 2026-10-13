@@ -877,9 +877,15 @@ def fire(w: Watch, ev: Evaluation, config, *, now: Optional[float] = None,
             w.state, w.last_error = "FAILED", f"budget inválido: {e}"[:300]
             ev.suppressed = w.last_error
             return ev
-    from .contracts import Autonomy
+    from .contracts import Autonomy, RequestTooLarge, check_request_size
     from .jobs import JobManager
     from .taskmanager import TaskManager
+
+    try:                                             # o pedido inclui texto observado
+        check_request_size(ev.request)
+    except RequestTooLarge as e:
+        w.last_error = ev.suppressed = f"pedido recusado: {e}"[:300]
+        return ev
 
     ctx = _proactive_context(w, ev, now=now)
     if w.authority == "PREPARE":

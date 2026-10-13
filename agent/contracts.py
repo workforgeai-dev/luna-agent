@@ -30,6 +30,30 @@ def is_valid_task_id(task_id: str) -> bool:
     return isinstance(task_id, str) and bool(_ID_RE.match(task_id))
 
 
+# Tecto do comprimento do pedido (2026-10-13), verificado ANTES de qualquer
+# parsing: à entrada (`TaskManager.create`, CLI, watch) e no `AgentRuntime.run`
+# (task construída à mão ou checkpoint antigo). O pedido é lido por centenas de
+# regexes, e várias são O(n²) em sequências longas sem espaços: sem tecto, 20 KB
+# de «X.X.…» trancavam a task. Com 8192 caracteres o pior caso medido é ~1,4 s
+# (experiments/recursos-2026-10-13/bench_pedido.py). Os pedidos guardados têm no
+# máximo 265 caracteres (p99 237), e 8192 é ~2,5k tokens, dentro do prompt do
+# modelo local (32k de contexto, prompts de 3–5k). Conteúdo maior vai num
+# ficheiro do workspace que o pedido refere. Excedido: erro explícito, a task
+# nunca é criada (ou fecha FAILED no runtime), nunca uma conclusão.
+MAX_REQUEST_CHARS = 8192
+
+
+class RequestTooLarge(ValueError):
+    pass
+
+
+def check_request_size(request: str) -> None:
+    if len(request or "") > MAX_REQUEST_CHARS:
+        raise RequestTooLarge(
+            f"pedido com {len(request)} caracteres excede o máximo de {MAX_REQUEST_CHARS}: "
+            f"guarda o conteúdo num ficheiro do workspace e refere-o no pedido")
+
+
 # ---------------------------------------------------------------------------
 # Enums
 # ---------------------------------------------------------------------------

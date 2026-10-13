@@ -17,7 +17,8 @@ from . import authorization
 from . import missions
 from .config import AgentConfig
 from .context import ContextProvider, default_project_id
-from .contracts import (Autonomy, Decision, RiskLevel, Step, StepStatus, Task, TaskState)
+from .contracts import (MAX_REQUEST_CHARS, Autonomy, Decision, RiskLevel, Step, StepStatus, Task,
+                        TaskState)
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import build_knowledge, redact_secrets
 from .memory import build_memory_store
@@ -164,6 +165,18 @@ class AgentRuntime:
     # -- API pública --------------------------------------------------------
     def run(self, task: Task, *, surface: str = "ai", revalidate: bool = False) -> Task:
         log = EventLog(self.config.logs_dir, task.id)
+        # tecto do pedido ANTES de qualquer parsing (contracts.MAX_REQUEST_CHARS):
+        # uma task que não passou por `TaskManager.create` (construída à mão,
+        # checkpoint antigo) fecha FAILED sem ler o pedido; nunca COMPLETED
+        if len(task.request or "") > MAX_REQUEST_CHARS:
+            msg = (f"pedido com {len(task.request)} caracteres excede o máximo de "
+                   f"{MAX_REQUEST_CHARS}; não foi analisado nem executado")
+            task.record_error("validation", msg)
+            task.status, task.result = TaskState.FAILED, msg
+            task.updated_at = task.finished_at = time.time()
+            log.emit("task.request_too_large", chars=len(task.request), max=MAX_REQUEST_CHARS)
+            self.store.save(task)
+            return task
         self.llm.reset_telemetry()   # §21.5: telemetria por task (instância partilhada)
         wd = Path(task.working_directory).resolve()
         # L3 pré-flight: carrega e VALIDA o AuthorizationScope da task (assinatura

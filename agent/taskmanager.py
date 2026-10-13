@@ -22,7 +22,8 @@ from . import checkpoint as ckpt
 from .artifacts import ArtifactStatus, ArtifactStore, validate_artifact
 from .config import AgentConfig
 from .context import default_project_id
-from .contracts import Autonomy, Task, TaskState, is_valid_task_id, valid_task_id
+from .contracts import (Autonomy, Task, TaskState, check_request_size, is_valid_task_id,
+                        valid_task_id)
 from .logging import EventLog
 from .persistence import TaskStore
 from .runtime import AgentRuntime, ConfirmFn, ProgressFn
@@ -101,6 +102,7 @@ class TaskManager:
     def create(self, request: str, *, working_directory: str, project: Optional[str] = None,
                autonomy: Autonomy = Autonomy.STANDARD, mode: str = "agent",
                title: Optional[str] = None, context: Optional[dict] = None) -> Task:
+        check_request_size(request)                  # antes de criar ou guardar seja o que for
         wd = Path(working_directory).expanduser().resolve()
         project_id = project or default_project_id(wd)
         self.workspaces.ensure(project_id)

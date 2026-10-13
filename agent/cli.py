@@ -11,7 +11,8 @@ from pathlib import Path
 
 from .config import AgentConfig
 from .checkpoint import CheckpointRejected
-from .contracts import Autonomy, Step, Task, TaskState, is_valid_task_id
+from .contracts import (Autonomy, RequestTooLarge, Step, Task, TaskState, check_request_size,
+                        is_valid_task_id)
 from .policy import PolicyResult
 from .runtime import ConfirmationDeferred
 from .routing import CAPABILITIES, route, wants_chat
@@ -779,6 +780,15 @@ def _lancada_por_um_run() -> bool:
     return False
 
 
+def _pedido_grande_demais(request: str) -> bool:
+    try:
+        check_request_size(request)
+    except RequestTooLarge as e:
+        print(RED(f"pedido recusado: {e}"), file=sys.stderr)
+        return True
+    return False
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if _lancada_por_um_run():
@@ -969,6 +979,8 @@ def main(argv=None) -> int:
     if not request:
         ap.print_help()
         return 2
+    if _pedido_grande_demais(request):              # antes de qualquer parsing do pedido
+        return 2
 
     # -- X3: continuidade semântica ANTES de X1/chat/routing, para que "continua
     # o trabalho de ontem" não seja classificado como objetivo novo (X1) nem
@@ -1003,6 +1015,8 @@ def main(argv=None) -> int:
     # criar Task ou executar). Retoma (--resume) já tem objetivo; não pergunta.
     if not args.resume:
         request = _maybe_clarify(request, forced=args.cap or "", mode=args.interaction_mode)
+    if _pedido_grande_demais(request):              # o follow-up e a clarificação acrescentam texto
+        return 2
 
     # -- caminho agêntico (task real): cria Task e corre o loop com policy --
     # route()/resolve_models()/decide() correm aqui ANTES de existir Task (só
