@@ -674,6 +674,8 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     largados: list[tuple[str, str]] = []   # citações largadas por fonte colada
     fugas: list[tuple[str, str]] = []      # caminhos de fuga mandados criar
     vizinhos: dict[str, tuple[str, str]] = {}  # fuga -> (item antes, item depois) na lista
+    fontes: list[str] = []                 # nomes colados a uma fonte («a partir de x.txt»)
+    destinos: set[str] = set()             # nomes com uma ocorrência que NÃO é fonte colada
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
         if m.start() in removidos:
             if m.group(1) in out:
@@ -736,10 +738,12 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
                 if not mantido:
                     # o HEAD largava-o: caminho de fuga citado segue a regra sem
                     # aspas (verifier r8); dotfile citado descartado como sem aspas (r10)
-                    if fuga_citada and not removidos & set(range(a - 1, m.start() + 1)) \
-                            and _pedido_de_criacao(texto, a - 1, True):
-                        fugas.append((cit, nome))
-                        vizinhos[cit] = _itens_vizinhos(texto, a - 1, b + 1)
+                    if fuga_citada and not removidos & set(range(a - 1, m.start() + 1)):
+                        if _pedido_de_criacao(texto, a - 1, True):
+                            fugas.append((cit, nome))
+                            vizinhos[cit] = _itens_vizinhos(texto, a - 1, b + 1)
+                        else:
+                            fontes.append(cit)
                 elif fuga_citada:
                     ambiguos.append((cit, nome))   # o HEAD exigia `nome` (r10)
                 else:
@@ -756,11 +760,17 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
             url = prefixo.startswith("//") and _URL_ANTES.search(texto[max(0, inicio - 20):inicio])
             if mantido:
                 ambiguos.append((prefixo + nome, nome))     # `~/"x.txt"`: o HEAD exigia x.txt (r10)
-            elif (fuga and not url and not removidos & set(range(inicio, m.start() + 1))
-                    and _pedido_de_criacao(texto, inicio, True)):
-                fugas.append((prefixo + nome, nome))
-                vizinhos[prefixo + nome] = _itens_vizinhos(texto, inicio, m.end())
+            elif fuga and not url and not removidos & set(range(inicio, m.start() + 1)):
+                if _pedido_de_criacao(texto, inicio, True):
+                    fugas.append((prefixo + nome, nome))
+                    vizinhos[prefixo + nome] = _itens_vizinhos(texto, inicio, m.end())
+                else:
+                    fontes.append(prefixo + nome)
             continue
+        if _pedido_de_criacao(texto, inicio):
+            destinos.add(nome)
+        else:
+            fontes.append(nome)
         if nome not in out:
             out.append(nome)
     # citação sem nome legível lá dentro («"relatório (v2).md"») mandada criar
@@ -774,6 +784,12 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     # entregável («cria a.txt e ../b.txt»): aí é outro destino, e largá-lo
     # deixava a.txt provar o pedido inteiro. Fica ambíguo (sem via de prova):
     # nunca se escreve fora do workspace para o satisfazer.
+    # Fase 2E (2026-10-13): se TODOS os entregáveis são nomes colados a uma
+    # fonte («cria a partir de x.txt», «cria um resumo de notas.txt»), nenhum é
+    # destino: a existência da fonte (ou o agente a escrevê-la) provava a
+    # criação. Com um destino a sério ficam como no HEAD (fonte = derivação).
+    if out and not destinos & set(out):
+        out = []
     coordenadas: set[str] = set()
     while novas := {f for f, _ in fugas if f not in coordenadas
                     and set(vizinhos.get(f, ())) & (set(out) | coordenadas)}:
@@ -787,6 +803,13 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     # de fuga largados são fontes ou remoções, como no HEAD)
     if not out and not ambiguos:
         ambiguos = largados
+    # Fase 2E: nem assim se larga a criação («cria a partir de /tmp/x.txt»,
+    # «gera um relatório a partir de notas.txt», «cria um backup e apaga
+    # /tmp/x.txt»): o destino não tem nome, não há via de prova (INCOMPLETE), e
+    # a fonte nunca passa por destino. Inverte verifier r7 (2026-10-12), que
+    # chamava a isto falso INCOMPLETE: sem destino, um `run("true")` concluía.
+    if not out and not ambiguos and fontes:
+        ambiguos = [(f"destino por nomear (o pedido só nomeia {fontes[0]})", "")]
     return out, list(dict.fromkeys(a for a, nome in ambiguos if nome not in out))
 
 

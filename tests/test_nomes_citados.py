@@ -70,16 +70,6 @@ def test_entregaveis(pedido, entregaveis):
     "cria .github/workflows/ci.yml que corre pytest",
     'cria notas.md e README.md com a frase "consulta notas.md"',
     'cria resumo.md com base em "dados brutos.csv"', 'cria a.txt com o resumo de "relatório (v2).md"',
-    # fonte ou remoção fora do workspace sem saída nomeada: como no HEAD (verifier r7)
-    "cria um backup e apaga /tmp/velho.txt", "gera um relatório depois de remover ../build/out.log",
-    "gera um relatório a partir de /var/log/syslog.log", "escreve um resumo de /var/log/auth.log",
-    # o mesmo entre aspas e em listas (verifier r8)
-    'gera um relatório a partir de "/var/log/syslog.log"', "gera um relatório a partir de «/var/log/syslog.log»",
-    'cria um backup e apaga "/tmp/velho.txt"', 'cria um backup e apaga "../velho.txt"',
-    'cria o relatório com base em "C:\\dados\\x.csv"',
-    "gera um relatório a partir de /var/log/a.log e /var/log/b.log", "cria um backup e apaga /tmp/a.txt e /tmp/b.txt",
-    'gera um relatório lendo "/var/log/a.log" e "/var/log/b.log"',
-    "gera um relatório a partir de /var/a.log, /var/b.log e /var/c.log",
     # com entregável limpo, o caminho de fuga é fonte: como no HEAD (verifier r9)
     "cria resumo.md com os dados de /var/log/a.log", "cria resumo.md (fonte: /var/log/a.log)",
     "cria c.md comparando /tmp/a.txt e /tmp/b.txt", "cria resumo.md, usando /var/a.log; /var/b.log",
@@ -88,6 +78,31 @@ def test_entregaveis(pedido, entregaveis):
 def test_fonte_url_ou_dotfile_nao_sao_ambiguos(pedido):
     from agent.executive import declared_requirements
     assert not [r for r in declared_requirements(pedido) if r["kind"] == "ambiguous"]
+
+
+@pytest.mark.parametrize("pedido, fonte", [
+    # fonte ou remoção fora do workspace sem saída nomeada: o verifier r7 largava
+    # tudo (req [] e `run("true")` concluía); a Fase 2E (2026-10-13) mantém a
+    # obrigação de criar, sem destino lido: ambígua, INCOMPLETE
+    ("cria um backup e apaga /tmp/velho.txt", "/tmp/velho.txt"),
+    ("gera um relatório depois de remover ../build/out.log", "../build/out.log"),
+    ("gera um relatório a partir de /var/log/syslog.log", "/var/log/syslog.log"),
+    ("escreve um resumo de /var/log/auth.log", "/var/log/auth.log"),
+    # o mesmo entre aspas e em listas (verifier r8)
+    ('gera um relatório a partir de "/var/log/syslog.log"', "/var/log/syslog.log"),
+    ("gera um relatório a partir de «/var/log/syslog.log»", "/var/log/syslog.log"),
+    ('cria um backup e apaga "/tmp/velho.txt"', "/tmp/velho.txt"),
+    ('cria um backup e apaga "../velho.txt"', "../velho.txt"),
+    ('cria o relatório com base em "C:\\dados\\x.csv"', "C:\\dados\\x.csv"),
+    ("gera um relatório a partir de /var/log/a.log e /var/log/b.log", "/var/log/a.log"),
+    ("cria um backup e apaga /tmp/a.txt e /tmp/b.txt", "/tmp/a.txt"),
+    ('gera um relatório lendo "/var/log/a.log" e "/var/log/b.log"', "/var/log/a.log"),
+    ("gera um relatório a partir de /var/a.log, /var/b.log e /var/c.log", "/var/a.log"),
+])
+def test_criacao_so_com_fonte_fica_sem_destino(pedido, fonte):
+    from agent.executive import declared_requirements
+    assert [(r["kind"], r["target"]) for r in declared_requirements(pedido)] == [
+        ("ambiguous", f"destino por nomear (o pedido só nomeia {fonte})")]
 
 
 @pytest.mark.parametrize("pedido, alvo", [
