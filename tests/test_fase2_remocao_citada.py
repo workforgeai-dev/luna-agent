@@ -67,6 +67,26 @@ def test_citacoes_que_nao_sao_remocao():
 def test_nome_invisivel_fica_ambiguo():
     assert _alvos('apaga "x\u00a0y.txt"') == [("ambiguous", "x\\xa0y.txt")]
     assert _alvos('apaga "a\u202etxt.exe"') == [("ambiguous", "a\\u202etxt.exe")]
+    # verifier r3: nas pontas, sem aspas, ou invisível que é \w (U+3164) / Mn (U+034F)
+    assert _alvos('apaga "x.txt\u00a0"') == [("ambiguous", "x.txt\\xa0")]
+    assert _alvos('apaga "\u00a0x.txt"') == [("ambiguous", "\\xa0x.txt")]
+    assert _alvos('apaga "x.txt\u200b"') == [("ambiguous", "x.txt\\u200b")]
+    assert _alvos("apaga x\u200b.txt") == [("ambiguous", "x\\u200b.txt")]
+    assert _alvos("apaga x.txt\u3164") == [("ambiguous", "x.txt\\u3164")]
+    assert _alvos("apaga x.txt\u034f") == [("ambiguous", "x.txt\\u034f")]
+
+
+def test_nome_invisivel_sem_segredos():
+    alvos = _alvos("apaga x\u200bghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8.txt")
+    assert len(alvos) == 1 and alvos[0][0] == "ambiguous" and "ghp_" not in alvos[0][1]
+
+
+def test_nbsp_fora_de_aspas_e_espaco():
+    # AltGr+Espaço no layout PT dá NBSP: fora de aspas separa palavras
+    assert _alvos("apaga\u00a0a.txt") == [("removal", "a.txt")]
+    assert _alvos("cria a.txt\u00a0: texto") == [("deliverable", "a.txt")]
+    nfd = unicodedata.normalize("NFD", "relatório.txt")      # marca combinante que NFC compõe: não é invisível
+    assert _alvos("apaga " + nfd) == [("removal", nfd)]
 
 
 def test_schema_recusa_alvos_de_fuga():
@@ -135,9 +155,20 @@ class Runtime(_RuntimeBase):
         self.caso("cria a.txt e apaga b.txt", [escreve("a.txt", "x\n"), run("rm b.txt"), fim("Feito.")],
                   TaskState.INCOMPLETE, {"b.txt": "x"})
 
+    def test_nome_citado_com_outro_criterio_la_dentro(self):
+        # sec-review 2026-10-13: o nome citado entrava no texto do critério e um
+        # classificador anterior (ou o lazy da remoção) ligava-o a outra prova
+        for pedido in ('apaga a.txt e "a.txt ausente no fim x.txt"',
+                       'apaga a.txt e "entregável a.txt existe b.txt"',
+                       'apaga a.txt e "recurso os disponível c.txt"'):
+            self.caso(pedido, [run("rm a.txt"), fim("Apaguei.")], TaskState.INCOMPLETE, {"a.txt": "x"})
+
     def test_nome_invisivel_nao_desaparece(self):
         # NBSP/bidi (verifier r2): sem via de prova, mas nunca COMPLETED
         self.caso('apaga "x\u00a0y.txt"', [run("true"), fim("Apaguei.")], TaskState.INCOMPLETE, {"x\u00a0y.txt": "z"})
+        for pedido, nome in (('apaga "x.txt\u00a0"', "x.txt\u00a0"), ("apaga x\u200b.txt", "x\u200b.txt"),
+                             ("apaga x.txt\u3164", "x.txt\u3164")):
+            self.caso(pedido, [run("true"), fim("Apaguei.")], TaskState.INCOMPLETE, {nome: "z", "x.txt": "z"})
 
     def test_nome_limpo_citado_como_sem_aspas(self):
         self.caso('apaga "notas.txt"', [run("true"), fim("Já não existia.")], TaskState.COMPLETED)

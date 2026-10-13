@@ -31,6 +31,11 @@ def _req(pedido):
 @pytest.mark.parametrize("pedido,esperado", [
     ("cria a.txt e ../b.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
     ("cria ../b.txt e a.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    # sem verbo colado: só o item SEGUINTE liga a fuga à lista (mutação viva em 729c2bd)
+    ("cria os ficheiros ../b.txt e a.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria estes ficheiros: ../b.txt e a.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria os ficheiros ../b.txt, a.txt e c.txt", [("deliverable", "a.txt"), ("deliverable", "c.txt"),
+                                                   ("ambiguous", "../b.txt")]),
     ("cria a.txt e /tmp/b.txt", [("deliverable", "a.txt"), ("ambiguous", "/tmp/b.txt")]),
     ("cria ./a.txt e ~/b.txt", [("deliverable", "a.txt"), ("ambiguous", "~/b.txt")]),
     ('cria "a.txt" e ../b.txt.', [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
@@ -54,6 +59,13 @@ def _req(pedido):
                                                       ("ambiguous", "../b.txt")]),
     ('cria a.txt com o texto "ok" e uma cópia em ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
                                                             ("ambiguous", "../b.txt")]),
+] + [
+    # verifier r3: até 5 palavras sem palavra de fonte
+    ('cria a.txt com o texto "ok" ' + meio + " ../b.txt", [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                         ("ambiguous", "../b.txt")])
+    for meio in ("e a seguir uma cópia em", "e outra cópia em", "and then a copy at", "e depois também",
+                 "e em seguida", "e por fim", "e mais uma cópia em", "e o mesmo em", "e duplica-o em",
+                 "and also put a copy in")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -68,6 +80,8 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     "cria c.md comparando /tmp/a.txt e /tmp/b.txt",            # o nome anterior é outra fonte
     "cria resumo.md (fonte: /var/log/a.log)",
     "cria a.txt e lê /var/log/x.log", "cria a.txt e uma cópia de /tmp/x.txt",
+    'cria a.txt com o texto "ok" e compara com /tmp/x.txt', 'cria a.txt com o texto "ok" e usa os dados de /tmp/x.csv',
+    'cria a.txt com o texto "ok" e o resumo de /tmp/x.txt',
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []

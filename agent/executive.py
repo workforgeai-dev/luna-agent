@@ -658,10 +658,47 @@ def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
             limpa(depois.group(1)) if depois else "")
 
 
-_DESTINO_COLADO = (r"(?:\s+(?:tamb[ée]m|depois|ainda|also|then))?\s+(?:(?:o|a|um|uma|the|an?)\s+)?"
-                   r"(?:(?:ficheiro|arquivo|file|c[óo]pia|copy)\s+)?(?:(?:em|no|na|para|in|into|to)\s+)?$")
+# até 5 palavras entre o «e»/verbo e o caminho («e a seguir uma cópia em», «and
+# also put a copy in», verifier r3); só uma palavra de FONTE (lista fechada:
+# «de», «lê», «usa», «comparando»…) faz dele uma fonte. Por omissão é destino:
+# um destino a mais dá INCOMPLETE, uma fonte a mais deixava-o por verificar
+_PALAVRA_DE_FONTE = (r"(?:de|do|da|dos|das|from|of|l[êe]|ler|lendo|read|reads|reading|usa|usar|usando|use|uses|using|"
+                 r"consulta\w*|abre|abrir|open|opens|compar\w*|com|with|baseado|baseada|based|segundo|conforme|"
+                 r"sobre|about|acerca|analis\w*|analy[sz]\w*|v[êe]|ver|see|verifica\w*|check\w*|fonte|source|"
+                 r"input|entrada|partir)")
+_DESTINO_COLADO = r"(?:\s+(?!" + _PALAVRA_DE_FONTE + r"\b)\w[\w’'-]*){0,5}\s+$"
 _VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _DESTINO_COLADO, re.I)
 _E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and)" + _DESTINO_COLADO, re.I)
+
+
+_PREENCHIMENTO_INVISIVEL = "\u115f\u1160\u3164\uffa0\u2800"
+
+
+def _invisivel(c: str) -> bool:
+    return (c not in " \t\r\n" and unicodedata.category(c) in ("Cf", "Cc", "Co", "Cn", "Zs", "Zl", "Zp")
+            or c in _PREENCHIMENTO_INVISIVEL)
+
+
+def _nomes_com_invisiveis(texto: str) -> list[tuple[str, str]]:
+    """Nomes com ar de nome de ficheiro e um carácter invisível lá dentro,
+    escapados para mostrar. Fora de aspas qualquer espaço Unicode separa (o
+    NBSP do AltGr+Espaço não é nome); dentro de aspas um espaço não ASCII é
+    parte do nome. Uma marca combinante que sobra depois de NFC (U+034F) conta.
+    Dá (escapado, limpo): o limpo é o nome sem os invisíveis, espaços colapsados."""
+    texto = unicodedata.normalize("NFC", texto or "")
+    citados = [m.group(1) for m in re.finditer(r"[" + _ASPAS + r"]([^" + _ASPAS + r"\n]{1,250})[" + _ASPAS + r"]", texto)]
+    out = []
+    for tok, espaco_conta in [(t, False) for t in texto.split()] + [(c, True) for c in citados]:
+        def oculto(c):
+            return ((_invisivel(c) and (espaco_conta or unicodedata.category(c) not in ("Zs", "Zl", "Zp")))
+                    or unicodedata.category(c) in ("Mn", "Me"))
+        if any(oculto(c) for c in tok):
+            nucleo = tok.strip(_ASPAS + ".,;:!?() ")
+            limpo = " ".join("".join(c for c in nucleo if not oculto(c)).split())
+            if re.search(r"\w\.[A-Za-z]", limpo):
+                from .knowledge import redact_secrets        # antes do escape: «\u200bghp_…» já não casava
+                out.append((redact_secrets(nucleo).encode("unicode_escape").decode("ascii")[:_MAX_AMBIGUO], limpo))
+    return out
 
 
 def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
@@ -673,7 +710,7 @@ def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
     antes = texto[max(0, inicio - _JANELA_DE_CRIACAO):inicio]
     if _VERBO_COLADO.search(antes[-60:]):
         return True
-    if not _E_COLADO.search(antes[-40:]):
+    if not _E_COLADO.search(antes[-60:]):
         return False
     anteriores = [m.group(1) for m in _FICHEIRO_NOMEADO.finditer(antes)]
     return bool(anteriores) and anteriores[-1] in entregaveis
@@ -1323,10 +1360,14 @@ _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s
 # «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
 # `[\w'-]` o símbolo anulava o requisito e conteúdo errado dava COMPLETED
 _PALAVRA_LITERAL = r"[^\W_](?:\S*[^\s.,;:!?)\"'»”])?"
-# o apóstrofo colado a uma letra («it’s», «d’água») é texto, não fecho (verifier r2)
-_CONTEUDO_EXOTICO = r"(?:[^" + _ASPAS + r"\n]|’(?=\w)){1,120}"
-_LITERAL_EXOTICO = (r"(?:[”「『‹›»„‚’＂〈《″]|(?P<ab>[“«])(?=" + _CONTEUDO_EXOTICO + r"(?P=ab)))"
-                    r"(?P<lit>" + _CONTEUDO_EXOTICO + r")(?:[“”」』›‹«‘＂〉》″]|’(?!\w))")
+# o fecho depende da abertura (verifier r3): entre aspas duplas ou angulares
+# ‘ e ’ são texto («„the boys’ toys“», «„ele disse ‘olá’ e saiu“»); entre
+# aspas simples (‚ ’) o apóstrofo colado a uma letra também («’it’s’»)
+_CONTEUDO_EXOTICO = r"[^" + _ASPAS.replace("‘", "").replace("’", "").replace("‚", "") + r"\n]{1,120}"
+_CONTEUDO_SIMPLES = r"(?:[^" + _ASPAS + r"\n]|’(?=\w)){1,120}"
+_LITERAL_EXOTICO = (r"(?:(?P<sp>[‚’])|[”「『‹›»„＂〈《″]|(?P<ab>[“«])(?=" + _CONTEUDO_EXOTICO + r"(?P=ab)))"
+                    r"(?P<lit>(?(sp)" + _CONTEUDO_SIMPLES + "|" + _CONTEUDO_EXOTICO + r"))"
+                    r"(?(sp)(?:‘|’(?!\w))|[“”」』›‹«＂〉》″])")
 _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
@@ -1656,6 +1697,15 @@ def declared_requirements(texto: str) -> list[dict]:
             alvo = nome.encode("unicode_escape").decode("ascii")[:_MAX_AMBIGUO]
             out.append({"kind": "ambiguous", "target": alvo,
                         "text": f"remoção de nome com caracteres invisíveis: «{alvo}» (não se verifica)"})
+    # um nome com caracteres invisíveis nas pontas ou fora de aspas («apaga
+    # "x.txt\u00a0"», «apaga x\u200b.txt», U+3164) nem chegava a ser lido e a
+    # obrigação desaparecia (verifier r3): ambíguo, sem via de prova
+    vistos = {r["target"] for r in out if r["kind"] == "ambiguous"}
+    for alvo, limpo in _nomes_com_invisiveis(texto):
+        if alvo not in vistos and limpo not in vistos:    # já coberto por outro ambíguo
+            vistos.add(alvo)
+            out.append({"kind": "ambiguous", "target": alvo,
+                        "text": f"nome de ficheiro com caracteres invisíveis: «{alvo}» (não se verifica)"})
     for o in declared_organizations(texto):
         out.append({"kind": "organization", "target": o["target"],
                     "text": f"ficheiros de {o['target']} em subpastas por extensão"

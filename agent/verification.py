@@ -652,8 +652,13 @@ _MENCAO_DE_FICHEIRO = re.compile(r"[~/\\]|[^\s.]\.[A-Za-z]")
 # `validation.resource_checks`, o probe de importlib), nunca a uma família.
 _RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
 # §20: molde `removal`; prova = `check:removido:<nome>` de `validation.removal_checks`
-# o nome pode ter espaços: um alvo citado («apaga "old file.txt"», Fase 2A)
-_REMOCAO_DECLARADA = re.compile(r"ficheiro (\S[^\n]*?) ausente no fim", re.I)
+# o nome pode ter espaços: um alvo citado («apaga "old file.txt"», Fase 2A). O
+# nome vem do pedido: «apaga a.txt e "a.txt ausente no fim x.txt"» ou um nome
+# com «entregável a.txt existe» lá dentro casavam outro critério (sec-review
+# 2026-10-13). Por isso o molde inteiro, ancorado, e classificado ANTES dos
+# outros; a forma sem espaços fica onde estava para critérios em texto livre.
+_REMOCAO_DO_MOLDE = re.compile(r"ficheiro (\S[^\n]*) ausente no fim", re.I)
+_REMOCAO_DECLARADA = re.compile(r"ficheiro (\S+) ausente no fim", re.I)
 # files_org: molde `organization`; prova = `check:organizado:<alvo>` de
 # `validation.organization_checks`
 _ORGANIZACAO_DECLARADA = re.compile(r"ficheiros de (\S+) organizados por extens[ãa]o", re.I)
@@ -698,6 +703,9 @@ def _classify_criterion(criterion: str) -> tuple:
     Em cache porque os critérios de sucesso de um domínio repetem-se em todas
     as tasks: sem isto, separar directo de pré-requisito custava três vezes
     mais do que a lista plana que substituiu."""
+    m = _REMOCAO_DO_MOLDE.fullmatch(criterion)       # antes dos outros: ver o molde
+    if m:
+        return ((f"check:removido:{m.group(1)}",), ())
     # M35: um entregável declarado no pedido exige evidência DAQUELE ficheiro,
     # não de um ficheiro qualquer. `_matches()` compara prefixos de origem, e
     # "artifact:" casaria com qualquer artefacto registado na task — um

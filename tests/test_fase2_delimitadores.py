@@ -55,6 +55,10 @@ def test_literal_com_aspas_alemas():
     assert _regras("cria a.txt com o texto „it’s ok“") == ["has_text:it_s_ok"]
     assert _regras("create a.txt containing 「it’s ok」") == ["has_text:it_s_ok"]
     assert _regras("cria a.txt com o texto ’olá’") == ["has_text:ola"]
+    # verifier r3: entre aspas duplas ‘ e ’ são texto, não fecho
+    assert _regras("cria a.txt com o texto „the boys’ toys“") == ["has_text:the_boys_toys"]
+    assert _regras("cria a.txt com o texto „ele disse ‘olá’ e saiu“") == ["has_text:ele_disse_ola_e_saiu"]
+    assert _regras("cria a.txt com o texto ”rock ’n’ roll”") == ["has_text:rock_n_roll"]
 
 
 def test_aspas_curvas_canonicas_sem_regra_duplicada():
