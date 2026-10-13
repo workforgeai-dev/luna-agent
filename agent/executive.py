@@ -681,24 +681,27 @@ _VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _PALAVRAS_COLADAS, re.I)
 _E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and|bem\s+como|assim\s+como|as\s+well\s+as|plus)" + _PALAVRAS_COLADAS, re.I)
 
 
-# preposição de lugar no fim: destino, salvo um verbo de PROCURA, em que o
-# lugar é onde se procura («e procura erros em», «e depois lê o que está em»,
-# «and look at»). Depois de artigo ou em particípio não é verbo: «e a lista
-# em», «e a versão filtrada em», «e mostra o resultado em», «and print it to»
-# são destinos (verifier r5: o substantivo «lista» fazia deles fonte)
+# preposição de lugar no fim: destino, salvo um verbo de PROCURA À CABEÇA
+# (depois só de advérbios fechados), em que o lugar é onde se procura («e
+# procura erros em», «e depois lê o que está em», «and look at»). Noutra
+# posição é substantivo ou oração relativa: «e a lista em», «e a versão
+# filtrada em», «e acrescenta os erros que encontrares em ../b.txt» são
+# destinos (verifier r5/r7: em qualquer posição, 17 846 de 49 831 frases
+# passavam de destino a fonte)
 _PREP_DE_LUGAR = r"(?:em|no|na|nos|nas|para|in|into|to|at|onto|inside|dentro)"
 _VERBO_DE_PROCURA = (r"(?:l[êe]|ler|read\w*|consulta\w*|abre|abrir|open\w*|procur\w*|search\w*|find\w*|encontr\w*|"
                      r"grep\w*|scan\w*|look\w*|examin\w*|percorr\w*|inspe[cç]\w*|inspect\w*|investig\w*|"
                      r"analis\w*|analy[sz]\w*|verifica\w*|check\w*|observ\w*|watch\w*|monitor\w*|lista|list|"
                      r"conta|count\w*|filtr\w*|filter\w*|pars\w*)")
 _FONTE_ANCORADA = r"(?:com\s+base|baseado|baseada|based|a\s+partir|according)\s+(?:em|no|na|de|do|da|on|in|from|to|of)$"
-_ARTIGO = r"(?:o|a|os|as|um|uma|uns|umas|the|an?|this|that|esse|essa|este|esta)"
+_ADVERBIOS_DE_SEQUENCIA = (r"^(?:(?:depois|ainda|tamb[ée]m|a\s+seguir|em\s+seguida|por\s+fim|then|also|next|"
+                           r"finally|just)\s+)*")
 
 
 def _palavras_de_destino(palavras: str) -> bool:
     """Prioridade: preposição de fonte no fim (de/of/from/sobre) ou fonte ancorada
     («com base em», «based on») → fonte; palavra de destino → destino;
-    preposição de lugar no fim → destino salvo verbo de procura (não depois de artigo);
+    preposição de lugar no fim → destino salvo verbo de procura à cabeça (só advérbios antes);
     palavra de fonte → fonte; nenhuma → destino."""
     ws = palavras.lower().split()
     if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]) or re.search(_FONTE_ANCORADA, " ".join(ws)):
@@ -706,8 +709,8 @@ def _palavras_de_destino(palavras: str) -> bool:
     if any(re.fullmatch(_PALAVRA_DE_DESTINO, w) for w in ws):
         return True
     if ws and re.fullmatch(_PREP_DE_LUGAR, ws[-1]):
-        return not any(re.fullmatch(_VERBO_DE_PROCURA, w) and not re.search(r"(?:[ai]d[ao]s?|ed)$", w)
-                       and not (i and re.fullmatch(_ARTIGO, ws[i - 1])) for i, w in enumerate(ws[:-1]))
+        cabeca = re.sub(_ADVERBIOS_DE_SEQUENCIA, "", " ".join(ws[:-1]) + " ").split()
+        return not (cabeca and re.fullmatch(_VERBO_DE_PROCURA, cabeca[0]))
     return not any(re.fullmatch(_PALAVRA_DE_FONTE, w) for w in ws)
 
 
