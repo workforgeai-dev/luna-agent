@@ -41,17 +41,22 @@ _PREP = (r"(?:em|no|na|para|to|into|in)\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arqu
 # (verifier, rondas 1–2). «instalada/installed» fica de fora (depois de uma
 # actualização sem reboot o kernel instalado não é o que corre), e
 # «atual/current» também (pode ser a mais recente publicada).
-_LOCAL = (r"(?:\s+(?:desta\s+m[áa]quina|nesta\s+m[áa]quina|deste\s+(?:sistema|computador|pc|host)|"
-          r"neste\s+(?:sistema|computador|pc|host)|aqui|on\s+this\s+(?:machine|host|system|computer)))?")
-_EM_USO = r"(?:\s+(?:em\s+uso|a\s+correr|que\s+(?:est[áa]\s+a\s+correr|corre)))?"
-# sem «linux»: «a versão do kernel linux» também pode ser a mais recente publicada
-_OBJ_PT = rf"(?:a\s+)?vers[ãa]o\s+do\s+kernel{_EM_USO}{_LOCAL}{_EM_USO}"
-_OBJ_EN = rf"(?:the\s+)?kernel\s+(?:version|release){_LOCAL}"
+_LOCAL_SIM = (r"\s+(?:desta\s+m[áa]quina|nesta\s+m[áa]quina|deste\s+(?:sistema|computador|pc|host)|"
+              r"neste\s+(?:sistema|computador|pc|host)|aqui|on\s+this\s+(?:machine|host|system|computer))")
+_EM_USO_SIM = r"\s+(?:em\s+uso|a\s+correr|que\s+(?:est[áa]\s+a\s+correr|corre))"
+_LOCAL, _EM_USO = rf"(?:{_LOCAL_SIM})?", rf"(?:{_EM_USO_SIM})?"
+# «a versão do kernel linux» sozinha também pode ser a mais recente publicada:
+# com «linux» só entra com um sinal de máquina («desta máquina», «em uso», «a
+# correr»); sem ele fica para o gate (Fase 2F, 2026-10-13: sem verificador)
+_LINUX_AQUI = (rf"(?:{_EM_USO_SIM}{_LOCAL}{_EM_USO}|{_LOCAL_SIM}{_EM_USO})")
+_OBJ_PT = rf"(?:a\s+)?vers[ãa]o\s+do\s+kernel(?:{_EM_USO}{_LOCAL}{_EM_USO}|\s+(?:do\s+)?linux{_LINUX_AQUI})"
+_OBJ_EN = (rf"(?:(?:the\s+)?kernel\s+(?:version|release){_LOCAL}"
+           rf"|(?:the\s+)?linux\s+kernel\s+(?:version|release){_LOCAL_SIM})")
 _VERBO_PT = (r"(?:(?:podes|pode|consegues)\s+)?(?:ver|v[êe]|verificar|verifica|dizer(?:-me)?|diz(?:-me)?|"
              r"mostrar(?:-me)?|mostra(?:-me)?|indicar(?:-me)?|indica(?:-me)?)")
 _PERGUNTA = (rf"(?:{_VERBO_PT}\s+(?:qual\s+(?:[ée]\s+)?)?{_OBJ_PT}"
              rf"|qual\s+(?:[ée]\s+)?{_OBJ_PT}"
-             rf"|que\s+vers[ãa]o\s+do\s+kernel\s+(?:est[áa]\s+a\s+correr|corre){_LOCAL}"
+             rf"|que\s+vers[ãa]o\s+do\s+kernel(?:\s+(?:do\s+)?linux)?\s+(?:est[áa]\s+a\s+correr|corre){_LOCAL}"
              rf"|what(?:'s|’s|\s+is)\s+{_OBJ_EN}"
              rf"|what\s+kernel\s+(?:version|release)\s+(?:is\s+this\s+(?:machine|host|system|computer)|am\s+i)"
              rf"\s+(?:currently\s+)?running"

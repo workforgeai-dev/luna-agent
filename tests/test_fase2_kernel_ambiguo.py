@@ -1,0 +1,64 @@
+"""Fase 2F (2026-10-13): «qual é a versão do kernel linux?».
+
+Sem «desta máquina/em uso/a correr» a frase pode ser a versão publicada mais
+recente: `kernel_qa` não a lê, e sem passos (conversa) um valor de memória
+fechava COMPLETED. Com um sinal de máquina inequívoco é a obrigação de sempre
+(o validador lê `os.uname`); sem ele, o gate fica UNCERTAIN (INCOMPLETE)."""
+import os
+
+import pytest
+
+os.environ.setdefault("AI_MEMORY", "0")
+os.environ.setdefault("AI_DOCUMENTS", "0")
+os.environ.setdefault("AI_RAG", "0")
+
+import agent.runtime as rt_mod                                    # noqa: E402
+from agent.contracts import TaskState                             # noqa: E402
+from agent.kernel_qa import kernel_obligations, kernel_release    # noqa: E402
+from test_kernel_qa import _RuntimeBase, fim, run                 # noqa: E402
+
+_ORIG = (rt_mod.make_plan, rt_mod.next_action)
+R = kernel_release()
+
+
+def tearDownModule():
+    rt_mod.make_plan, rt_mod.next_action = _ORIG
+
+
+@pytest.mark.parametrize("pedido", [
+    "qual é a versão do kernel linux desta máquina?", "qual é a versão do kernel do linux em uso?",
+    "que versão do kernel linux está a correr?", "qual é a versão do kernel linux a correr aqui?",
+    "what is the linux kernel version on this machine?", "check the linux kernel version on this host",
+    "guarda a versão do kernel linux em uso em k.txt",
+])
+def test_linux_com_sinal_de_maquina_e_obrigacao(pedido):
+    assert kernel_obligations(pedido)
+
+
+@pytest.mark.parametrize("pedido", [
+    "qual é a versão do kernel linux?", "qual é a versão mais recente do kernel linux?",
+    "what is the linux kernel version?", "the linux kernel version on this machine",
+])
+def test_linux_sem_sinal_nao_e_obrigacao(pedido):
+    assert not kernel_obligations(pedido)
+
+
+class Runtime(_RuntimeBase):
+    def test_ambigua_sem_passos_nao_conclui(self):
+        for pedido in ("qual é a versão do kernel linux?", "qual é a versão mais recente do kernel linux?",
+                       "what is the linux kernel version?", "diz-me a versão do kernel linux"):
+            self.caso(pedido, [fim("6.8.0")], TaskState.INCOMPLETE)
+            self.caso(pedido, [fim(R)], TaskState.INCOMPLETE)     # nem o valor certo, sem observação
+
+    def test_ambigua_com_passos_nao_conclui(self):
+        self.caso("qual é a versão do kernel linux?", [run("uname -r"), fim(R)], TaskState.INCOMPLETE)
+
+    @pytest.mark.skipif(not R, reason="kernel sem versão comparável")
+    def test_com_sinal_de_maquina_prova_e_refuta(self):
+        p = "qual é a versão do kernel linux desta máquina?"
+        self.caso(p, [run("uname -r"), fim(f"A versão é {R}.")], TaskState.COMPLETED)
+        self.caso(p, [run("uname -r"), fim("A versão é 5.4.0.")], TaskState.FAILED)
+
+    def test_outras_perguntas_sem_passos_como_antes(self):
+        self.caso("qual é a capital de França?", [fim("Paris.")], TaskState.COMPLETED)
+        self.caso("o que é um kernel?", [fim("O núcleo do sistema operativo.")], TaskState.COMPLETED)

@@ -2253,6 +2253,8 @@ def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
 # observação), predicados («verifica/confirma/check se os testes passam»: o
 # rc responde) e pesquisas («encontra e apaga velho.tmp» é uma acção).
 _RELATO_PEDIDO = re.compile(r"^(?:mostra|diz|indica|show|tell)\b", re.I)
+_VERSAO_DE_KERNEL = re.compile(r"\bvers[ãa]o\b[^?.!\n]{0,40}\bkernel\b|"
+                               r"\bkernel\b[^?.!\n]{0,20}\b(?:version|release|vers[ãa]o)\b", re.I)
 
 
 def gate_completion(task) -> Optional[dict]:
@@ -2456,6 +2458,14 @@ def gate_completion(task) -> Optional[dict]:
                         for r in ((st or {}).get("results") or {}).values())):
         bloqueios.append(("UNCERTAIN", "pergunta respondida só com execução: nenhum verificador "
                                        "prova a resposta"))
+    # Fase 2F (2026-10-13): «qual é a versão do kernel linux?» sem passos. A
+    # versão é estado de uma máquina ou um facto publicado que muda, e sem
+    # observação nenhum verificador prova a resposta: um valor de memória
+    # concluía. Com obrigação de `kernel_qa` o veredicto dela fica (só se
+    # rebaixa um COMPLETE: um FAILED continua FAILED).
+    if not task.steps and (pergunta or _RELATO_PEDIDO.match(pedido)) and _VERSAO_DE_KERNEL.search(pedido):
+        bloqueios.append(("UNCERTAIN", "versão do kernel sem verificador (desta máquina ou a publicada?): "
+                                       "um valor sem observação não prova a resposta"))
     if ag is None:
         if not bloqueios:
             return None
