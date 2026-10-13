@@ -640,6 +640,21 @@ def _pedido_de_criacao(texto: str, inicio: int, lista: bool = False) -> bool:
     return False
 
 
+_SEPARADOR_DE_ITENS = r"(?:\s*,\s*(?:(?:e|and|ou|or)\s+)?|\s+(?:e|and|ou|or)\s+)"
+_ITEM_SEGUINTE = re.compile(_SEPARADOR_DE_ITENS + r"(?:\./)?([^\s,;]+)", re.I)
+
+
+def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
+    """Os itens de lista colados a `texto[inicio:fim]` por vírgula/«e»/«ou»,
+    sem aspas nem `./` nem pontuação final: («a.txt», «c.txt») em «cria a.txt,
+    ../b.txt e c.txt»; "" onde não há."""
+    limpa = lambda i: i.rstrip(".,;:!?").strip(_ASPAS).removeprefix("./")
+    antes = _ITEM_ANTERIOR.search(texto[max(0, inicio - 80):inicio])
+    depois = _ITEM_SEGUINTE.match(texto, fim)
+    return (limpa(re.sub(_SEPARADOR_DE_ITENS + "$", "", antes.group(0), flags=re.I)) if antes else "",
+            limpa(depois.group(1)) if depois else "")
+
+
 def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     """(entregáveis, ambíguos). Ambíguo (Fase 3): um nome que o pedido manda
     criar mas que não é um nome relativo limpo: fora do workspace (prefixo
@@ -658,6 +673,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     lidas: set[int] = set()     # citações com um nome lido lá dentro
     largados: list[tuple[str, str]] = []   # citações largadas por fonte colada
     fugas: list[tuple[str, str]] = []      # caminhos de fuga mandados criar
+    vizinhos: dict[str, tuple[str, str]] = {}  # fuga -> (item antes, item depois) na lista
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
         if m.start() in removidos:
             if m.group(1) in out:
@@ -723,6 +739,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
                     if fuga_citada and not removidos & set(range(a - 1, m.start() + 1)) \
                             and _pedido_de_criacao(texto, a - 1, True):
                         fugas.append((cit, nome))
+                        vizinhos[cit] = _itens_vizinhos(texto, a - 1, b + 1)
                 elif fuga_citada:
                     ambiguos.append((cit, nome))   # o HEAD exigia `nome` (r10)
                 else:
@@ -742,6 +759,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
             elif (fuga and not url and not removidos & set(range(inicio, m.start() + 1))
                     and _pedido_de_criacao(texto, inicio, True)):
                 fugas.append((prefixo + nome, nome))
+                vizinhos[prefixo + nome] = _itens_vizinhos(texto, inicio, m.end())
             continue
         if nome not in out:
             out.append(nome)
@@ -752,8 +770,18 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     # com um entregável limpo, um caminho de fuga é quase sempre uma fonte
     # («cria resumo.md com os dados de /var/log/a.log»): descartado como no
     # HEAD (verifier r9). Sem nenhum, é o que o pedido manda criar.
+    # Fase 2D (2026-10-13): mas não quando está na MESMA lista que um
+    # entregável («cria a.txt e ../b.txt»): aí é outro destino, e largá-lo
+    # deixava a.txt provar o pedido inteiro. Fica ambíguo (sem via de prova):
+    # nunca se escreve fora do workspace para o satisfazer.
+    coordenadas: set[str] = set()
+    while novas := {f for f, _ in fugas if f not in coordenadas
+                    and set(vizinhos.get(f, ())) & (set(out) | coordenadas)}:
+        coordenadas |= novas
     if not out:
         ambiguos += fugas
+    else:
+        ambiguos += [(f, nome) for f, nome in fugas if f in coordenadas]
     # o verbo de criação manda criar alguma coisa: se tudo o que CITOU caiu por
     # fonte colada, o pedido não pode ficar sem requisito nenhum (os caminhos
     # de fuga largados são fontes ou remoções, como no HEAD)

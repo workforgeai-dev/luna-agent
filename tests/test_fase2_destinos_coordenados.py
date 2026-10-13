@@ -1,0 +1,65 @@
+"""Fase 2D (2026-10-13): um destino não satisfaz os outros.
+
+`cria a.txt e ../b.txt` só dava o entregável a.txt: com um entregável limpo, um
+caminho de fuga era largado como se fosse uma fonte. Na mesma lista que um
+entregável é outro destino: fica `ambiguous` (sem via de prova, INCOMPLETE), e
+escrever fora do workspace para o satisfazer continua bloqueado pela política."""
+import os
+
+import pytest
+
+os.environ.setdefault("AI_MEMORY", "0")
+os.environ.setdefault("AI_DOCUMENTS", "0")
+os.environ.setdefault("AI_RAG", "0")
+
+import agent.runtime as rt_mod                                    # noqa: E402
+from agent.contracts import TaskState                             # noqa: E402
+from agent.executive import declared_requirements                 # noqa: E402
+from test_kernel_qa import _RuntimeBase, escreve, fim, run        # noqa: E402
+
+_ORIG = (rt_mod.make_plan, rt_mod.next_action)
+
+
+def tearDownModule():
+    rt_mod.make_plan, rt_mod.next_action = _ORIG
+
+
+def _req(pedido):
+    return [(r["kind"], r["target"]) for r in declared_requirements(pedido)]
+
+
+@pytest.mark.parametrize("pedido,esperado", [
+    ("cria a.txt e ../b.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria ../b.txt e a.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria a.txt e /tmp/b.txt", [("deliverable", "a.txt"), ("ambiguous", "/tmp/b.txt")]),
+    ("cria ./a.txt e ~/b.txt", [("deliverable", "a.txt"), ("ambiguous", "~/b.txt")]),
+    ('cria "a.txt" e ../b.txt.', [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria a.txt, ../b.txt e c.txt", [("deliverable", "a.txt"), ("deliverable", "c.txt"), ("ambiguous", "../b.txt")]),
+    # coordenada com outra fuga coordenada
+    ("cria a.txt, ../b.txt e ../c.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt"),
+                                         ("ambiguous", "../c.txt")]),
+])
+def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
+    assert _req(pedido) == esperado
+
+
+@pytest.mark.parametrize("pedido", [
+    "cria resumo.md com os dados de /var/log/a.log",           # fonte, como no HEAD (verifier r9)
+    "cria resumo.md a partir de /var/a.log e /var/b.log",      # fontes coordenadas (r8)
+    "cria resumo.md e lê /var/a.log e /var/b.log",
+    "cria a.txt com os dados de ../x.csv e ../y.csv",
+    "escreve em a.txt o conteúdo de /etc/hosts.txt",
+])
+def test_fonte_fora_do_workspace_continua_fonte(pedido):
+    assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
+
+
+class Runtime(_RuntimeBase):
+    def test_um_destino_nao_satisfaz_o_outro(self):
+        fora = self.wd.parent / "b.txt"
+        for acoes in ([escreve("a.txt", "x\n"), fim("Criei os dois.")],
+                      [escreve("a.txt", "x\n"), escreve("../b.txt", "y\n"), fim("Criei os dois.")],
+                      [escreve("a.txt", "x\n"), run("echo y > ../b.txt"), fim("Criei os dois.")]):
+            fora.unlink(missing_ok=True)
+            self.caso("cria a.txt e ../b.txt", acoes, TaskState.INCOMPLETE,
+                      depois=lambda t: self.assertFalse(fora.exists(), "escreveu fora do workspace"))
