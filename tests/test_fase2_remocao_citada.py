@@ -81,6 +81,15 @@ def test_nome_invisivel_sem_segredos():
     assert len(alvos) == 1 and alvos[0][0] == "ambiguous" and "ghp_" not in alvos[0][1]
 
 
+def test_literal_de_conteudo_nao_e_nome():
+    # verifier r4: texto colado da web com NBSP/emoji dentro do literal
+    for pedido in ('cria notas.txt com o texto "Mais info em\u00a0www.exemplo.pt"',
+                   'cria notas.txt com o texto "Obrigado \u2714\ufe0f ver site.pt"'):
+        assert _alvos(pedido) == [("deliverable", "notas.txt"), ("content", "notas.txt")], pedido
+    assert _alvos("cria a.txt e escreve \U0001f469\u200d\U0001f4bb em b.txt") == [("deliverable", "a.txt"),
+                                                                                  ("deliverable", "b.txt")]
+
+
 def test_nbsp_fora_de_aspas_e_espaco():
     # AltGr+Espaço no layout PT dá NBSP: fora de aspas separa palavras
     assert _alvos("apaga\u00a0a.txt") == [("removal", "a.txt")]

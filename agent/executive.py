@@ -658,17 +658,36 @@ def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
             limpa(depois.group(1)) if depois else "")
 
 
-# até 5 palavras entre o «e»/verbo e o caminho («e a seguir uma cópia em», «and
-# also put a copy in», verifier r3); só uma palavra de FONTE (lista fechada:
-# «de», «lê», «usa», «comparando»…) faz dele uma fonte. Por omissão é destino:
-# um destino a mais dá INCOMPLETE, uma fonte a mais deixava-o por verificar
-_PALAVRA_DE_FONTE = (r"(?:de|do|da|dos|das|from|of|l[êe]|ler|lendo|read|reads|reading|usa|usar|usando|use|uses|using|"
-                 r"consulta\w*|abre|abrir|open|opens|compar\w*|com|with|baseado|baseada|based|segundo|conforme|"
-                 r"sobre|about|acerca|analis\w*|analy[sz]\w*|v[êe]|ver|see|verifica\w*|check\w*|fonte|source|"
-                 r"input|entrada|partir)")
-_DESTINO_COLADO = r"(?:\s+(?!" + _PALAVRA_DE_FONTE + r"\b)\w[\w’'-]*){0,5}\s+$"
-_VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _DESTINO_COLADO, re.I)
-_E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and)" + _DESTINO_COLADO, re.I)
+# As palavras entre o «e»/verbo e o caminho decidem (verifier r3/r4): última
+# palavra «de/of/from/sobre» = fonte; uma palavra de DESTINO («cópia», «põe»,
+# «guarda», «put», «copy») = destino; uma palavra de FONTE («lê», «resume»,
+# «lista», «grep», «compara») = fonte; nenhuma das duas = destino. Por omissão
+# destino: um destino a mais dá INCOMPLETE, uma fonte a mais deixava-o por
+# verificar. Listas fechadas: o que não está nelas cai na omissão.
+_PREP_DE_FONTE = r"(?:de|do|da|dos|das|of|from|sobre|about|acerca|desde)"
+_PALAVRA_DE_DESTINO = (r"(?:c[óo]pias?|copy|copies|copia|copiar|backup|duplica\S*|duplicate\w*|p[õo]e|p[ôo]r|coloca\w*|"
+                       r"put|place|guarda\w*|grava\w*|save\w*|write\w*|escreve\w*|move|mover|cria|criar|create|"
+                       r"gera|gerar|generate|output|sa[íi]da|destino|exporta\w*|export\w*)")
+_PALAVRA_DE_FONTE = (r"(?:l[êe]|ler|lendo|read\w*|usa|usar|usando|use|uses|using|consulta\w*|abre|abrir|open\w*|"
+                     r"compar\w*|com|with|base|baseado|baseada|based|segundo|conforme|analis\w*|analy[sz]\w*|"
+                     r"v[êe]|ver|see|verifica\w*|check\w*|fonte|source|input|entrada|partir|resum\w*|summari[sz]\w*|"
+                     r"lista\w*|list\w*|procur\w*|search\w*|find\w*|encontr\w*|grep\w*|pars\w*|scan\w*|look\w*|"
+                     r"examin\w*|percorr\w*|filtr\w*|filter\w*|extra[ií]\w*|extract\w*|conta|contar|count\w*|"
+                     r"inspe[cç]\w*|inspect\w*|mostr\w*|show\w*|imprim\w*|print\w*|cat|tail|head|monitor\w*|"
+                     r"carreg\w*|load\w*|import\w*|process\w*|query|queries|investig\w*|estud\w*|study|"
+                     r"observ\w*|watch\w*|segue|follow\w*|considerando|considering)")
+_PALAVRAS_COLADAS = r"(?P<pal>(?:\s+\w[\w’'-]*){0,8})\s+$"
+_VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _PALAVRAS_COLADAS, re.I)
+_E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and|bem\s+como|assim\s+como|as\s+well\s+as|plus)" + _PALAVRAS_COLADAS, re.I)
+
+
+def _palavras_de_destino(palavras: str) -> bool:
+    ws = palavras.lower().split()
+    if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]):
+        return False
+    if any(re.fullmatch(_PALAVRA_DE_DESTINO, w) for w in ws):
+        return True
+    return not any(re.fullmatch(_PALAVRA_DE_FONTE, w) for w in ws)
 
 
 _PREENCHIMENTO_INVISIVEL = "\u115f\u1160\u3164\uffa0\u2800"
@@ -686,7 +705,13 @@ def _nomes_com_invisiveis(texto: str) -> list[tuple[str, str]]:
     parte do nome. Uma marca combinante que sobra depois de NFC (U+034F) conta.
     Dá (escapado, limpo): o limpo é o nome sem os invisíveis, espaços colapsados."""
     texto = unicodedata.normalize("NFC", texto or "")
-    citados = [m.group(1) for m in re.finditer(r"[" + _ASPAS + r"]([^" + _ASPAS + r"\n]{1,250})[" + _ASPAS + r"]", texto)]
+    # o selector de variação e o ZWJ de um emoji («✔️», «👩‍💻») não escondem nada
+    texto = re.sub(r"(?<=[\u2190-\u2bff\U0001f000-\U0001faff])[\ufe0e\ufe0f\u200d]+", "", texto)
+    # o texto citado de um requisito de conteúdo é literal, não nome (verifier r4:
+    # «com o texto "Mais info em\u00a0www.exemplo.pt"» nunca concluía)
+    literais = [m.span("lit") for rx in _TEXTO_LITERAL[:2] for m in rx.finditer(texto)]
+    citados = [m.group(1) for m in re.finditer(r"[" + _ASPAS + r"]([^" + _ASPAS + r"\n]{1,250})[" + _ASPAS + r"]", texto)
+               if not any(a <= m.start(1) < f for a, f in literais)]
     out = []
     for tok, espaco_conta in [(t, False) for t in texto.split()] + [(c, True) for c in citados]:
         def oculto(c):
@@ -708,9 +733,11 @@ def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
     texto "ok" e ../b.txt»). «comparando /tmp/a.txt e /tmp/b.txt» não: o nome
     anterior é outra fonte."""
     antes = texto[max(0, inicio - _JANELA_DE_CRIACAO):inicio]
-    if _VERBO_COLADO.search(antes[-60:]):
+    m = _VERBO_COLADO.search(antes[-90:])
+    if m and _palavras_de_destino(m.group("pal")):
         return True
-    if not _E_COLADO.search(antes[-60:]):
+    m = _E_COLADO.search(antes[-90:])
+    if not m or not _palavras_de_destino(m.group("pal")):
         return False
     anteriores = [m.group(1) for m in _FICHEIRO_NOMEADO.finditer(antes)]
     return bool(anteriores) and anteriores[-1] in entregaveis

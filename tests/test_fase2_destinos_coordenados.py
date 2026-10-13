@@ -65,7 +65,10 @@ def _req(pedido):
                                                          ("ambiguous", "../b.txt")])
     for meio in ("e a seguir uma cópia em", "e outra cópia em", "and then a copy at", "e depois também",
                  "e em seguida", "e por fim", "e mais uma cópia em", "e o mesmo em", "e duplica-o em",
-                 "and also put a copy in")
+                 "and also put a copy in",
+                 # verifier r4: 6+ palavras, «of» antes da preposição de destino, «bem como»
+                 "e a seguir põe uma cópia igual em", "and put a copy of it in", ", bem como",
+                 "e uma cópia de segurança em", "e um backup do ficheiro em")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -82,6 +85,12 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     "cria a.txt e lê /var/log/x.log", "cria a.txt e uma cópia de /tmp/x.txt",
     'cria a.txt com o texto "ok" e compara com /tmp/x.txt', 'cria a.txt com o texto "ok" e usa os dados de /tmp/x.csv',
     'cria a.txt com o texto "ok" e o resumo de /tmp/x.txt',
+] + [
+    # verifier r4: verbos de leitura/análise fora da 1.ª lista
+    'cria a.txt com o texto "ok" ' + meio + " /var/log/x.log"
+    for meio in ("e resume", "e lista os erros em", "e procura erros em", "and summarize", "and grep",
+                 "and parse", "and scan", "and look at", "e examina", "e percorre", "e filtra",
+                 "e extrai os erros de")
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
