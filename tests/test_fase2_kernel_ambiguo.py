@@ -51,6 +51,13 @@ def test_linux_sem_sinal_nao_e_obrigacao(pedido):
     "qual a versão do kernel e a diferença para a 6.6?", "which kernel am I running?", "que kernel estou a usar?",
     "qual é a release do kernel?", "qual é a versão do núcleo linux?", "versão do kernel linux",
     "Preciso de saber a versão do kernel linux", "qual é a versão mais recente do kernel linux?",
+    # verifier r3: a gramática fechada (r2) deixava escapar estas
+    "Olá, qual é a versão do kernel?", "e qual é a versão do kernel?",
+    "Responde só com o número: qual é a versão do kernel?", "qual é a versão do kernel do sistema?",
+    "qual é a versão do kernel deste servidor?", "qual é a versão do kernel em execução?",
+    "quero a versão do kernel", "Diz-me só a versão do kernel.", "kernel version?", "What's my kernel version?",
+    "What version of the kernel am I running?", "dá-me a versão do kernel", "what is the latest kernel version?",
+    "como estás? e já agora, qual é a versão do kernel?", "como estás, qual é a versão do kernel?",
 ])
 def test_pergunta_pelo_valor(pedido):
     assert kernel_version_question(pedido)
@@ -62,7 +69,7 @@ def test_pergunta_pelo_valor(pedido):
     "qual kernel recomendas para gaming?", "which kernel is better for servers, lts or mainline?",
     "que kernel usa o Android?", "what kernel does macOS use?", "qual o núcleo do Windows?",
     "que kernel devo escolher para um portátil?", "resume as release notes do kernel 6.8",
-    "explain kernel version numbering", "o que significa cada número na versão do kernel?",
+    "explain kernel version numbering", "o que significa cada número na versão do kernel?", "o que é o kernel?",
     "Como vejo a versão do kernel?", "how do I check the kernel version?",
     "Em que versão do kernel foi introduzido o io_uring?", "qual a versão mínima do kernel para o podman rootless?",
     "mostra-me como atualizar a versão do kernel no Arch", "o que é um kernel?",
@@ -84,6 +91,7 @@ class Runtime(_RuntimeBase):
                        "qual é a versão do núcleo linux?", "podes dizer-me a versão do kernel linux",
                        "Preciso de saber a versão do kernel linux", "versão do kernel linux",
                        "qual é a versão do kernel instalado?", "o que é o uname e qual é a versão do kernel?",
+                       "Olá, qual é a versão do kernel?", "What's my kernel version?", "kernel version?",
                        unicodedata.normalize("NFD", "qual é a versão do kernel linux?")):
             self.caso(pedido, [fim("6.8.0")], TaskState.INCOMPLETE)
         self.caso(unicodedata.normalize("NFD", "Qual a versão do kernel?"), [fim("5.4.0")], TaskState.FAILED)
