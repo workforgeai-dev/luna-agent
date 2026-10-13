@@ -131,8 +131,7 @@ MUTACOES = [
     # A (verifier r3): invisíveis nas pontas, fora de aspas, \w invisível, marcas combinantes
     ("A: invisíveis fora de aspas não contam", E, "[(t, False) for t in texto.split()] + ", ""),
     ("A: invisíveis dentro de aspas não contam", E, " + [(c, True) for c in citados]:", ":"),
-    ("A: NBSP fora de aspas é nome", E,
-     '(espaco_conta or unicodedata.category(c) not in ("Zs", "Zl", "Zp"))', "True"),
+    # «NBSP fora de aspas é nome» saiu (gate final): equivalente, str.split() separa nos 19 Zs/Zl/Zp
     ("A: marca combinante não conta", E, ' or unicodedata.category(c) in ("Mn", "Me"))\n', ")\n"),
     ("A: sem NFC nos invisíveis", E, '    texto = unicodedata.normalize("NFC", texto or "")\n    # o selector',
      '    texto = texto or ""\n    # o selector'),

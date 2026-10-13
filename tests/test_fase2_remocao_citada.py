@@ -79,6 +79,9 @@ def test_nome_invisivel_fica_ambiguo():
     assert _alvos('apaga "old\rfile.txt"') == [("ambiguous", "old\\rfile.txt")]
     assert _alvos("apaga\ta.txt") == [("removal", "a.txt")]
     assert _alvos('cria "rel\t2026.md"') == [("ambiguous", "rel 2026.md")]     # já coberto: sem duplicado
+    # o selector de variação de um emoji colado ao nome não é invisível
+    assert _alvos("cria a.txt✔️") == [("deliverable", "a.txt")]
+    assert _alvos("cria notas.txt✅️") == [("deliverable", "notas.txt")]
 
 
 def test_nome_invisivel_sem_segredos():

@@ -77,6 +77,8 @@ def test_linux_sem_sinal_nao_e_obrigacao(pedido):
     "Diz-me o kernel deste servidor.", "Que kernel tem este portátil?", "Mostra o kernel em uso",
     "Qual o kernel do host?", "Should I upgrade my kernel version?",
     "Qual a melhor versão do kernel para o meu portátil?",
+    # gate final: a vírgula separa o como-fazer da pergunta
+    "como vejo isso, qual é a versão do kernel que estou a usar?",
 ])
 def test_pergunta_pelo_valor(pedido):
     assert kernel_version_question(pedido)
@@ -99,6 +101,9 @@ def test_pergunta_pelo_valor(pedido):
     "Como vejo a versão do kernel?", "how do I check the kernel version?",
     "Em que versão do kernel foi introduzido o io_uring?", "qual a versão mínima do kernel para o podman rootless?",
     "mostra-me como atualizar a versão do kernel no Arch", "o que é um kernel?",
+    # gate final: «fixed/fix» e «o que é/what is a» excluem sem outro sinal de conhecimento
+    "Which kernel version fixed the ext4 corruption bug?", "Que versão do kernel tem o fix do bug do ext4?",
+    "What is a kernel version?", "O que é a versão do kernel?",
 ])
 def test_conhecimento_nao_e_pergunta_pelo_valor(pedido):
     assert not kernel_version_question(pedido)

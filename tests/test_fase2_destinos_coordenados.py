@@ -50,6 +50,9 @@ def _req(pedido):
                                                         ("ambiguous", "/tmp/b.txt")]),
     ("cria a.txt e o ficheiro ../b.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
     ("cria a.txt e cria ~/b.txt", [("deliverable", "a.txt"), ("ambiguous", "~/b.txt")]),
+    # gate final: com verbo colado conta mesmo que o nome anterior seja fonte
+    ("cria resumo.md com os dados de /var/a.log e cria ~/b.txt", [("deliverable", "resumo.md"),
+                                                                 ("ambiguous", "~/b.txt")]),
     # verifier r2: advérbios e «um ficheiro»/«uma cópia em»
     ('cria a.txt com o texto "ok" e cria também ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
                                                            ("ambiguous", "../b.txt")]),
@@ -79,8 +82,11 @@ def _req(pedido):
                  # verifier r8: substantivos/particípios depois de advérbio não são verbos
                  "e depois observações em", "e também checklist em", "and then findings to", "e depois filtrado em",
                  "e também checklist",
+                 # gate final: substantivo à cabeça; palavra de destino depois de um verbo de fonte
+                 "e observações em", "e checklist em", "and findings to", "e usa uma cópia",
                  # custo aceite (conservador): só a palavra à cabeça decide fonte
                  "e depois lê o que está em", "e a seguir procura erros em", "and then grep for errors in",
+                 "e também usa",
                  # verifier r9: com preposição de lugar no fim só um verbo de PROCURA faz fonte
                  "e com o resultado em", "e importa para", "e resume em", "and extract to")
 ])
@@ -112,6 +118,10 @@ def test_papel_de_destino_depois_do_caminho(pedido):
     for meio in ("e resume", "e lista os erros em", "e procura erros em", "and summarize", "and grep",
                  "and parse", "and scan", "and look at", "e examina", "e percorre", "e filtra",
                  "e extrai os erros de")
+] + [
+    # gate final: fonte ancorada sem preposição de fonte no fim
+    'cria a.txt com o texto "ok" ' + meio + " ../b.txt"
+    for meio in ("e baseado em", "e baseada no", "e according to")
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
