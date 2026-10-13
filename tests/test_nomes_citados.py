@@ -114,9 +114,8 @@ def test_fonte_url_ou_dotfile_nao_sao_ambiguos(pedido):
     ('cria a.md com o texto olá e "/tmp/meu x.txt" com o texto adeus', "/tmp/meu x.txt"),
     ('cria a.md com o texto olá e ~/"x.txt" com o texto adeus', "~/x.txt"),
     ('cria a.md e "../meu b.md"', "../meu b.md"), ('cria a.md e "C:\\meu x.txt"', "C:\\meu x.txt"),
-    # remoção ou download citado com espaços: não há outro requisito, não se larga (verifier r11)
-    ('cria a.md com o texto olá e apaga "old file.txt"', "old file.txt"),
-    ('create a.md with the text hello and delete "old notes.txt"', "old notes.txt"),
+    # download citado com espaços: não há outro requisito, não se larga (verifier r11);
+    # a remoção citada é agora um requisito de remoção (Fase 2A, ver abaixo)
     ('cria resumo.md e descarrega "dados 2024.csv"', "dados 2024.csv"),
     # falso INCOMPLETE aceite: frase citada que acaba num nome
     ('escreve em a.txt a frase "lê o README.md"', "lê o README.md"),
@@ -124,6 +123,17 @@ def test_fonte_url_ou_dotfile_nao_sao_ambiguos(pedido):
 def test_ambiguo(pedido, alvo):
     from agent.executive import declared_requirements
     assert [r["target"] for r in declared_requirements(pedido) if r["kind"] == "ambiguous"] == [alvo]
+
+
+@pytest.mark.parametrize("pedido,alvo", [
+    ('cria a.md com o texto olá e apaga "old file.txt"', "old file.txt"),
+    ('create a.md with the text hello and delete "old notes.txt"', "old notes.txt"),
+])
+def test_remocao_citada_e_remocao(pedido, alvo):
+    # r11 dava `ambiguous` (INCOMPLETE); a Fase 2A prova-a ou refuta-a
+    from agent.executive import declared_requirements
+    assert [(r["kind"], r["target"]) for r in declared_requirements(pedido) if r["kind"] != "deliverable"
+            and r["kind"] != "content"] == [("removal", alvo)]
 
 
 def test_alvo_ambiguo_normalizado_e_imprimivel():
@@ -190,9 +200,10 @@ class Runtime(_RuntimeBase):
                   [escreve("a.md", "olá\n"), fim("Criei.")], TaskState.FAILED)
 
     def test_remocao_citada_com_espacos_nunca_conclui(self):
-        # r11: «old file.txt» ficava e a task dava COMPLETED (HEAD: FAILED)
+        # r11: «old file.txt» ficava e a task dava COMPLETED (HEAD: FAILED); r11
+        # fechava INCOMPLETE, a Fase 2A refuta-a: o ficheiro continua lá
         self.caso('cria a.md com o texto olá e apaga "old file.txt"', [escreve("a.md", "olá\n"), fim("Feito.")],
-                  TaskState.INCOMPLETE, {"old file.txt": "x\n"})
+                  TaskState.FAILED, {"old file.txt": "x\n"})
 
     def test_ponto_barra_dentro_da_aspa_como_sem_aspas(self):
         for p in ('cria "./a.txt" com o texto olá', "cria './a.txt' com o texto olá", "cria ./a.txt com o texto olá"):
