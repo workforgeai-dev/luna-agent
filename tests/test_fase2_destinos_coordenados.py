@@ -71,7 +71,8 @@ def _req(pedido):
                  "e uma cópia de segurança em", "e um backup do ficheiro em",
                  # verifier r5: substantivo + preposição de lugar é destino
                  "e a lista em", "e mostra o resultado em", "e a versão filtrada em", "e um resumo em",
-                 "and print it to", "and the list in", "e a seguir o mesmo com outro nome em")
+                 "and print it to", "and the list in", "e a seguir o mesmo com outro nome em",
+                 "e uma lista dos erros em")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -93,7 +94,7 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     'cria a.txt com o texto "ok" ' + meio + " /var/log/x.log"
     for meio in ("e resume", "e lista os erros em", "e procura erros em", "and summarize", "and grep",
                  "and parse", "and scan", "and look at", "e examina", "e percorre", "e filtra",
-                 "e extrai os erros de")
+                 "e extrai os erros de", "e depois lê o que está em")    # r6: verbo de procura não à cabeça
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
