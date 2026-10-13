@@ -95,31 +95,41 @@ _CORTESIA_FIM = re.compile(r"(?<!\s)\s*+(?:,\s*+)?(?:por\s+favor|please)\s*+[?.!
 # na mesma oração. Não é obrigação (sem sinal de máquina não se sabe QUAL
 # versão); serve ao gate para não aceitar um valor sem observação.
 _KERNEL = r"(?:kernel|n[úu]cleo)(?:['’]s)?"
+# Prioridades explícitas (verifier r4/r5: listas soltas oscilavam entre falsas
+# conclusões e falsos positivos):
+# 1. «versão/release» perto de kernel → pede o valor, salvo conhecimento FORTE
+#    (recomendação, definição, histórico/CVE, notas) sem
+#    sinal FORTE desta máquina («aqui», «desta máquina», «am I running»).
+#    «meu/my» é fraco. Como-fazer («how do I check…») exclui sempre.
+# 2. «qual/que/which/what kernel» sem «versão» → só com sinal de uso ou desta
+#    máquina, fraco incluído («Qual é o kernel atual?», «which kernel is
+#    running?»); sem ele é outro kernel («núcleo da matriz», «kernel gaussiano»).
 _PEDE_VERSAO = re.compile(
     rf"\b(?:vers[ãa]o|release|version)(?:\s+\S+){{0,4}}?\s+(?:linux\s+)?{_KERNEL}\b"
-    rf"|\b{_KERNEL}[:,]?(?:\s+\S+){{0,4}}?\s+(?:vers[ãa]o|release|version)\b"
-    # «qual kernel» só com uso na 1.ª pessoa/desta máquina: «qual é o núcleo da
-    # matriz A?» ou «que kernel usa o Ubuntu?» não pedem a versão daqui (verifier r4)
-    rf"|\b(?:qual|que|which|what)\s+(?:(?:[ée]|o|a|the|is|my|minha|meu)\s+)*(?:linux\s+)?{_KERNEL}\b"
-    r"(?=(?:\s+\S+){0,3}?\s+(?:estou\s+a\s+(?:usar|correr)|uso|tenho|corre\s+aqui|est[áa]\s+(?:a\s+correr|instalad[oa])"
-    r"|am\s+i\s+(?:running|using|on)|i(?:'m|’m|\s+am)\s+(?:running|using|on)|is\s+(?:this|the)\s+"
-    r"(?:machine|host|system|computer|box|server)|(?:is\s+)?installed|(?:is\s+)?running\s+(?:here|now)|"
-    r"do\s+i\s+have)\b)", re.I)
+    rf"|\b{_KERNEL}[:,]?(?:\s+\S+){{0,4}}?\s+(?:vers[ãa]o|release|version)\b", re.I)
+_QUAL_KERNEL = re.compile(
+    rf"\b(?:qual|que|which|what|what['’]s)\s+(?:(?:[ée]|o|a|the|is|my|minha|meu|running|current)\s+)*"
+    rf"(?:linux\s+)?{_KERNEL}\b", re.I)
+# como-fazer pede um método, não um valor: vence até o sinal desta máquina
+_COMO_FAZER = re.compile(
+    r"\b(?:como\s+(?:(?:é\s+que\s+|se\s+)?(?:vejo|v[êe]|verifico|verifica|sei|sabe|descubro|consulto|confirmo|"
+    r"posso|consigo|fa[çc]o)|\w+(?:ar|er|ir)\b)|how\s+(?:do|does|can|could|to|would|should))\b", re.I)
 _CONHECIMENTO = re.compile(
-    r"\b(?:como|how|explain|explica\w*|significa\w*|mean|means|meaning|numbering|numera[çc][ãa]o|"
-    r"recomend\w*|recommend\w*|aconselh\w*|melhor|better|best|devo|should|escolh\w*|choose|"
-    r"introduzid\w*|introduced|adicionad\w*|added|fixed|fix|corrig\w*|cve|m[íi]nim[ao]|minimum|requer\w*|"
-    r"requires?|required|necess[áa]ri[ao]|release\s+notes|changelog|notas|android|macos|mac\s+os|windows|ios|"
-    r"freebsd|openbsd|xnu|compil\w*|resume|resumo|summari[sz]e|diferen[çc]as?|difference|compar\w*)\b"
+    r"\b(?:explain|explica\w*|"
+    r"significa\w*|mean|means|meaning|numbering|numera[çc][ãa]o|recomend\w*|recommend\w*|aconselh\w*|melhor|"
+    r"better|best|devo|deveria|should|escolh\w*|choose|introduzid\w*|introduced|adicionad\w*|added|fixed|fix|"
+    r"corrig\w*|cve|m[íi]nim[ao]|minimum|requer\w*|requires?|required|necess[áa]ri[ao]|release\s+notes|"
+    r"changelog|notas|compil\w*|resume|resumo|"
+    r"summari[sz]e|diferen[çc]as?|difference|compar\w*)\b"
     r"|\bo\s+que\s+(?:[ée]|significa)\b|\bwhat\s+(?:is|are)\s+an?\b", re.I)
-# um sinal explícito desta máquina vence a exclusão: «como se chama a versão do
-# kernel que corre aqui?», «… que devo ver no uname?» pedem o valor (verifier r4)
-_DESTA_MAQUINA = re.compile(
-    r"\b(?:aqui|agora|nesta\s+m[áa]quina|desta\s+m[áa]quina|n?deste\s+(?:sistema|pc|computador|servidor|host)|"
-    r"neste\s+(?:sistema|pc|computador|servidor|host)|do\s+(?:meu\s+)?sistema|em\s+execu[çc][ãa]o|a\s+correr|"
-    r"que\s+corre|estou\s+a\s+(?:usar|correr)|uso|tenho|instalad[oa]|uname|meu|minha|"
-    r"this\s+(?:machine|host|system|computer|box|server)|am\s+i\s+(?:running|using)|"
-    r"i(?:'m|’m|\s+am)\s+(?:running|using)|installed|running|my)\b", re.I)
+_MAQUINA_FORTE = re.compile(
+    r"\b(?:aqui|nesta\s+m[áa]quina|desta\s+m[áa]quina|n?deste\s+(?:sistema|pc|computador|servidor|host)|"
+    r"neste\s+(?:sistema|pc|computador|servidor|host)|em\s+execu[çc][ãa]o|que\s+corre|a\s+correr|"
+    r"estou\s+a\s+(?:usar|correr)|this\s+(?:machine|host|system|computer|box|server)|"
+    r"am\s+i\s+(?:running|using|on)|i(?:'m|’m|\s+am)\s+(?:running|using|on))\b", re.I)
+_USO = re.compile(
+    r"\b(?:atual|actual|corrente|current|running|corre|estou|uso|usa\s+(?:esta|este)|tenho|instalad[oa]|"
+    r"installed|agora|now|my|meu|minha|do\s+sistema|uname|have)\b", re.I)
 # só pontuação seguida de espaço/fim separa orações («6.6» não; «Kernel: que
 # versão?» fica inteiro: o «:» não separa)
 _ORACOES = re.compile(r"\s*[?.!;,]+(?=\s|$)\s*|(?:^|\s+)(?:e|and)\s+", re.I)
@@ -128,8 +138,15 @@ _ORACOES = re.compile(r"\s*[?.!;,]+(?=\s|$)\s*|(?:^|\s+)(?:e|and)\s+", re.I)
 def kernel_version_question(texto: str) -> bool:
     """Alguma oração do pedido pede o valor da versão do kernel?"""
     frase = re.sub(r"\s+", " ", unicodedata.normalize("NFC", texto or ""))
-    return any(_PEDE_VERSAO.search(o) and (_DESTA_MAQUINA.search(o) or not _CONHECIMENTO.search(o))
-               for o in _ORACOES.split(frase) if o)
+    for o in _ORACOES.split(frase):
+        if _COMO_FAZER.search(o):
+            continue
+        if _PEDE_VERSAO.search(o) and (_MAQUINA_FORTE.search(o) or not _CONHECIMENTO.search(o)):
+            return True
+        if _QUAL_KERNEL.search(o) and (_MAQUINA_FORTE.search(o) or _USO.search(o)) and (
+                _MAQUINA_FORTE.search(o) or not _CONHECIMENTO.search(o)):
+            return True
+    return False
 
 
 def kernel_obligations(texto: str) -> list[dict]:
