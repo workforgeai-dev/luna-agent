@@ -100,7 +100,7 @@ def test_trabalho_linear_nas_sequencias(unidade):
         assert all(b <= 8 * a + 8 for a, b in zip(*tentativas)), tentativas
 
 
-@pytest.mark.parametrize("unidade", ["password", "token_", "TOKEN_", " ", "\n", "\t ", "="])  # espaços: verifier r4
+@pytest.mark.parametrize("unidade", ["password", "token_", "TOKEN_", " ", "\n", "\t ", "=", "A=", "a=b;"])  # verifier r4/r5
 def test_redaccao_linear_em_palavras_chave_repetidas(unidade):
     """sec-review 2026-10-13: «password»×N tentava cada palavra-chave até ao fim
     da sequência (100 KB ≈ 30 s). Linear: 8× o texto custa ~8× (era ~64×)."""
