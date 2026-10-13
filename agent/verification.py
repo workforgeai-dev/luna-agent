@@ -652,7 +652,8 @@ _MENCAO_DE_FICHEIRO = re.compile(r"[~/\\]|[^\s.]\.[A-Za-z]")
 # `validation.resource_checks`, o probe de importlib), nunca a uma família.
 _RECURSO_DECLARADO = re.compile(r"recurso (\S+) dispon[íi]vel", re.I)
 # §20: molde `removal`; prova = `check:removido:<nome>` de `validation.removal_checks`
-_REMOCAO_DECLARADA = re.compile(r"ficheiro (\S+) ausente no fim", re.I)
+# o nome pode ter espaços: um alvo citado («apaga "old file.txt"», Fase 2A)
+_REMOCAO_DECLARADA = re.compile(r"ficheiro (\S[^\n]*?) ausente no fim", re.I)
 # files_org: molde `organization`; prova = `check:organizado:<alvo>` de
 # `validation.organization_checks`
 _ORGANIZACAO_DECLARADA = re.compile(r"ficheiros de (\S+) organizados por extens[ãa]o", re.I)

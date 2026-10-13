@@ -642,7 +642,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     # «cria a.txt e apaga b.txt»: o `cria` a menos de 140 caracteres fazia de
     # b.txt um entregável e a obediência refutava-o. Um complemento de remoção
     # nunca é entregável, e uma remoção posterior retira o nome já criado.
-    removidos = {pos for pos, _ in _remocoes(texto)}
+    removidos = {pos for pos, _, _c in _remocoes(texto)}
     citacoes = [(c.start() + 1, c.end()) for c in _CITACAO_COM_NOME.finditer(texto or "")]
     inicios = [a for a, _ in citacoes]
     lidas: set[int] = set()     # citações com um nome lido lá dentro
@@ -702,6 +702,8 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
         a, b = citacoes[i] if i >= 0 else (0, 0)
         if a <= m.start() and m.end() <= b:
             lidas.add(a)
+            if a in removidos:                     # `_remocoes` dá o 1.º carácter citado
+                continue                           # alvo citado de uma remoção (Fase 2A)
             if texto[a:m.start()] not in ("", "./") or m.end() != b:
                 cit = texto[a:b]
                 fuga_citada = cit[:1] in ("/", "~", "\\") or ".." in Path(cit).parts or re.match(r"[A-Za-z]:[\\/]", cit)
@@ -833,20 +835,34 @@ _FIM_DE_NOME = r"(?=[\s.,;:!?)]|$)(?!\.\w)"
 # «apaga o ficheiro chamado x.log»): sem ele o requisito nem era declarado e um
 # delete de OUTRO ficheiro fechava a task COMPLETED (verifier 2026-10-08).
 _PAUSA = r"(?:\s*[:,]\s*|\s+)"
+# Fase 2A (2026-10-13): o complemento entre aspas («apaga "old file.txt"»,
+# «remove o ficheiro «notas.txt»»). `_NOME_REMOVIVEL` não tem espaços nem lê
+# aspas: não havia requisito, e um `run("true")` concluía com o ficheiro lá. O
+# nome é a citação INTEIRA, com a forma de um nome relativo (espaços só por
+# dentro, e qualquer carácter imprimível: «"rel (v2).md"», «"John's notes.txt"»;
+# limitado a 250 para cada tentativa ser O(1) no tamanho do pedido). Como o
+# conteúdo de uma citação pode não ser um nome («apaga "a linha 3 de y.txt"»),
+# a ausência de um nome citado só prova a remoção se ele existia antes do 1.º
+# passo (`validation.removal_checks`).
+_NOME_REMOVIVEL_CITADO = r"\w[^\x00-\x1f\\]{0,250}?\.[A-Za-z][A-Za-z0-9]{0,7}"
+_ALVO_CITADO = (r"(?P<abre>[" + "".join(sorted({re.escape(a) for a, _ in _PARES_DE_ASPAS})) + r"])"
+                rf"(?:\./)?(?P<cit>{_NOME_REMOVIVEL_CITADO})"
+                r"(?P<fecha>[" + "".join(sorted({re.escape(f) for _, f in _PARES_DE_ASPAS})) + r"])")
+_ALVO_DE_REMOCAO = rf"(?:(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}|{_ALVO_CITADO})"
 _REMOCAO_DIRECTA = re.compile(
     rf"\b(?:apag\w*|remov\w*|elimin\w*|delet\w*|eras\w*){_PAUSA}"
     rf"(?:(?:\w+mente|j[áa]|agora|now|please|por\s+favor){_PAUSA})*"
     r"(?:(?:o|a|os|as|the)\s+)?(?:(?:ficheiros?|arquivos?|files?)\s+"
-    r"(?:(?:chamados?|named|called)\s+)?)?"
-    rf"(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}", re.I)
+    r"(?:(?:chamados?|named|called)\s+)?)?" + _ALVO_DE_REMOCAO, re.I)
 _CONTINUACAO_DE_REMOCAO = re.compile(
-    rf"\s*{_SEPARADOR_DE_LISTA}(?:(?:o|a|os|as|the)\s+)?(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}", re.I)
+    rf"\s*{_SEPARADOR_DE_LISTA}(?:(?:o|a|os|as|the)\s+)?{_ALVO_DE_REMOCAO}", re.I)
 
 
-def _remocoes(texto: str) -> list[tuple[int, str]]:
-    """(posição, nome) de cada ficheiro que o pedido manda apagar. Negado («não
-    apagues x.json») é proibição, não remoção."""
-    out: list[tuple[int, str]] = []
+def _remocoes(texto: str) -> list[tuple[int, str, bool]]:
+    """(posição, nome, citado) de cada ficheiro que o pedido manda apagar. A
+    posição de um nome citado é a do 1.º carácter dentro das aspas. Negado
+    («não apagues x.json») é proibição, não remoção."""
+    out: list[tuple[int, str, bool]] = []
     for m in _REMOCAO_DIRECTA.finditer(texto or ""):
         if _NEGACAO.search(texto[max(0, m.start() - _JANELA_DE_NEGACAO):m.start()]):
             continue
@@ -855,10 +871,20 @@ def _remocoes(texto: str) -> list[tuple[int, str]]:
             grupos.append(c)
             fim = c.end()
         for g in grupos:
-            nome = g.group(1)
+            if g.group(1):
+                nome, pos, citado = g.group(1), g.start(1), False
+            elif (g.group("abre"), g.group("fecha")) in _PARES_DE_ASPAS:   # a abertura vem depois de uma pausa
+                nome, pos, citado = g.group("cit"), g.start("abre") + 1, True
+            else:
+                continue
             if ".." not in Path(nome).parts and not Path(nome).is_absolute():
-                out.append((g.start(1), nome))
+                out.append((pos, nome, citado))
     return out
+
+
+def quoted_removals(texto: str) -> set[str]:
+    """Os alvos de `declared_removals` que o pedido escreveu entre aspas."""
+    return {n for _, n, citado in _remocoes(texto) if citado} & set(declared_removals(texto))
 
 
 def declared_removals(texto: str) -> list[str]:
@@ -870,7 +896,7 @@ def declared_removals(texto: str) -> list[str]:
     if not _accao_sem_execucao(SimpleNamespace(request=texto or "", steps=[])):
         return []
     entregaveis = set(declared_deliverables(texto))
-    return list(dict.fromkeys(n for _, n in _remocoes(texto) if n not in entregaveis))
+    return list(dict.fromkeys(n for _, n, _c in _remocoes(texto) if n not in entregaveis))
 
 
 # files_org: «organiza os ficheiros desta pasta em subpastas por extensão
@@ -3699,7 +3725,7 @@ def requirement_schema_error(req) -> str:
                 or not alvo.isprintable()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "removal":
-        if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL, alvo)
+        if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL_CITADO, alvo)
                 or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "organization":

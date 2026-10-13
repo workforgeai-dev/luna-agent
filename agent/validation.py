@@ -2020,26 +2020,54 @@ def _spec_locations(spec, raiz: Path) -> tuple[bool, bool]:
     return dentro, fora
 
 
+def _presente_no_workspace(raiz: Path, nome: str) -> bool | None:
+    """lstat de `nome` sem seguir o próprio nome; None se o pai resolve para fora
+    do workspace (symlink): não é sondado, seria um bit de existência de um
+    caminho alheio. NFC e NFD são bytes diferentes no Linux mas o mesmo nome
+    para quem o pede: existe se qualquer das formas existir (auditoria Fase 3)."""
+    pai = (raiz / nome).parent.resolve()
+    if not pai.is_relative_to(raiz):
+        return None
+    base = Path(nome).name
+    return any(os.path.lexists(pai / unicodedata.normalize(f, base)) for f in ("NFC", "NFD"))
+
+
+def removal_targets_snapshot(task, working_directory: Path) -> list[str]:
+    """Fase 2A: antes do 1.º passo, os alvos de remoção CITADOS que existem."""
+    from .executive import quoted_removals
+    raiz = working_directory.resolve()
+    return sorted(n for n in quoted_removals(getattr(task, "request", "") or "")
+                  if _presente_no_workspace(raiz, n))
+
+
 def removal_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """§20: cada ficheiro que o pedido manda apagar está AUSENTE do workspace.
-    lstat sem seguir o próprio nome; um pai que resolve para fora do workspace
-    (symlink) não é sondado: seria um bit de existência de um caminho alheio."""
-    from .executive import declared_requirements
+
+    Fase 2A: um alvo citado («apaga "old file.txt"») pode não ser um nome («apaga
+    "a linha 3 de y.txt"»); a ausência só prova a remoção se ele existia antes
+    do 1.º passo (`_removal_targets`). Sem essa prova fica sem check (limitação):
+    o critério não tem evidência e a task não fecha COMPLETED."""
+    from .executive import declared_requirements, quoted_removals
     checks: list[dict] = []
     limitacoes: list[str] = []
     raiz = working_directory.resolve()
-    for r in declared_requirements(getattr(task, "request", "") or ""):
+    pedido = getattr(task, "request", "") or ""
+    citados = quoted_removals(pedido)
+    ctx = getattr(task, "context", None)
+    antes = ctx.get("_removal_targets") if isinstance(ctx, dict) else None
+    for r in declared_requirements(pedido):
         if r["kind"] != "removal":
             continue
         nome = r["target"]
-        pai = (raiz / nome).parent.resolve()
-        if not pai.is_relative_to(raiz):
+        presente = _presente_no_workspace(raiz, nome)
+        if presente is None:
             limitacoes.append(f"remoção de {nome} não verificada: caminho fora do workspace")
             continue
-        # NFC e NFD são bytes diferentes no Linux mas o mesmo nome para quem o
-        # pede: só está removido se nenhuma das formas existir (auditoria Fase 3)
-        base = Path(nome).name
-        presente = any(os.path.lexists(pai / unicodedata.normalize(f, base)) for f in ("NFC", "NFD"))
+        if not presente and nome in citados and nome not in (antes or ()):
+            limitacoes.append(f"remoção de {nome} não provada: não existia no workspace antes do 1.º passo"
+                              if antes is not None else
+                              f"remoção de {nome} não provada: sem registo do workspace antes do 1.º passo")
+            continue
         checks.append({"check": f"removido:{nome}", "level": "content", "ok": not presente,
                        "detail": f"{nome} ainda existe no workspace" if presente
                        else f"{nome} ausente do workspace"})

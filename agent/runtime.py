@@ -399,6 +399,11 @@ class AgentRuntime:
                 # files_org: sem snapshot (retomada) a organização fica por verificar
                 task.context["_organized_sources"] = (
                     organization_snapshot(task, wd) if not task.steps else {})
+            if "_removal_targets" not in task.context:
+                from .validation import removal_targets_snapshot
+                # Fase 2A: sem snapshot (retomada) a remoção citada fica por provar
+                task.context["_removal_targets"] = (
+                    removal_targets_snapshot(task, wd) if not task.steps else None)
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)
