@@ -100,6 +100,21 @@ def test_trabalho_linear_nas_sequencias(unidade):
         assert all(b <= 8 * a + 8 for a, b in zip(*tentativas)), tentativas
 
 
+@pytest.mark.parametrize("unidade", ["password", "token_", "TOKEN_"])
+def test_redaccao_linear_em_palavras_chave_repetidas(unidade):
+    """sec-review 2026-10-13: «password»×N tentava cada palavra-chave até ao fim
+    da sequência (100 KB ≈ 30 s). Linear: 8× o texto custa ~8× (era ~64×)."""
+    import time
+
+    def mede(n):
+        texto = (unidade * (n // len(unidade) + 1))[:n] + "=a"
+        t = time.perf_counter()
+        redact_secrets(texto)
+        return time.perf_counter() - t
+    mede(1_000)
+    assert mede(64_000) < 20 * mede(8_000) + 0.05
+
+
 SEGREDOS = ["a", "X", "_", ".", "-", " ", "\n", "=", ":", "token", "password", "api_key", "secret", "PASS",
             "DB_PASSWORD", "AKIAIOSFODNN7EXAMPLE", "ghp_" + "a" * 20, "hunter22", "Abc123xyz", "é", "'", '"',
             "sk-" + "b" * 20, "bearer ", "postgres://u:p@h", "a1b2c3d4e5", "get_token()", "is ", "é ", "1", "/",

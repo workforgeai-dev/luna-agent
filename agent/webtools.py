@@ -47,7 +47,9 @@ def _clean(text: str, cap: int) -> str:
     """Conteúdo web -> texto citável: marcas de instrução neutralizadas,
     segredos redigidos, capado. A mesma higiene que research.build_source aplica
     às fontes, agora também no que volta directo ao modelo por web_search/fetch."""
-    return redact_secrets(R.sanitise_text(text or ""))[:cap]
+    # corta antes de redigir (com folga para um segredo no limite): uma página
+    # de 2 MB hostil não passa por `redact_secrets` inteira (sec-review 2026-10-13)
+    return redact_secrets(R.sanitise_text(text or "")[:cap * 2])[:cap]
 
 
 # ---------------------------------------------------------------------------

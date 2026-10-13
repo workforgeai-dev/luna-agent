@@ -88,6 +88,12 @@ class Chunk:
 # Filtro de conteúdo tipo-segredo (nunca guardar/reemitir credenciais)
 # ---------------------------------------------------------------------------
 _EXPR = r'(?![A-Za-z_][\w.]*[(\[]|[A-Za-z_]+(?:[._][A-Za-z_]+)+\s*(?:[,)}\]]|$))'
+# O nome do ramo de atribuição acaba sempre no fim da sequência `[\w.-]` (o que
+# vem a seguir, espaço/aspa/`:`/`=`, não é `[\w.-]`) e a cauda não depende de
+# onde está a palavra-chave: este lookahead possessivo é condição necessária,
+# não muda nenhum match, e sem ele «password»×N tentava cada palavra-chave até
+# ao fim da sequência, O(n²) (100 KB ≈ 30 s; sec-review 2026-10-13)
+_CAUDA_DE_ATRIBUICAO = r'(?=[\w.-]*+\s*[\'"]?\s*[:=]\s*' + _EXPR + r'[\'"]?\S{6,})'
 _SECRET = re.compile(
     # bloco PEM inteiro (o cabeçalho sozinho deixava o corpo da chave); sem END
     # (saída truncada) redige até ao fim
@@ -113,7 +119,8 @@ _SECRET = re.compile(
     # identificador pontuado/snake sem dígitos) não é credencial: `token =
     # get_token()`, `api_key = os.environ["API_KEY"]` e `max_tokens=max_tokens`
     # faziam o write_file recusar código e redigiam-no na leitura.
-    r'|[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*' + _EXPR + r'[\'"]?\S{6,}'
+    r'|' + _CAUDA_DE_ATRIBUICAO + r'[\w.-]*(?:password|passwd|secret|api[_-]?key|token)[\w-]*\s*[\'"]?\s*[:=]\s*'
+    + _EXPR + r'[\'"]?\S{6,}'
     # HARDENING (missão production): PROSA com palavra-chave + valor — cobre o gap
     # conhecido de segredos em linguagem natural (PT/EN) sem '=' ou ':':
     #   "o token de acesso é abc123def456", "a password é SuperSecret99"
@@ -136,7 +143,9 @@ _SECRET = re.compile(
     r'([A-Za-z0-9][A-Za-z0-9/_+#!@$%^&*~-]{7,})'
     # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
     #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
-    r'|\b[A-Z][A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*' + _EXPR + r'[\'"]?\S{8,}'
+    # (mesmo lookahead: o nome acaba no fim da sequência `[A-Z0-9_]`, com re.I)
+    r'|\b[A-Z](?=[A-Z0-9_]*+\s*=\s*' + _EXPR + r'[\'"]?\S{8,})'
+    r'[A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*' + _EXPR + r'[\'"]?\S{8,}'
     # par (user, password) em texto estruturado: "user: admin / password: hunter2"
     r'|\b(?:login|user|utilizador)\s*[:=]\s*\S+\s*[/,;]\s*(?:password|pass|senha)\s*[:=]\s*\S{6,}',
     re.I | re.M)
@@ -150,7 +159,7 @@ _SECRET = re.compile(
 # `[\w.-]*` absorve-a), e o motor teria parado lá. Por isso `_procura` tenta a
 # regex inteira na posição de recomeço e, a partir da seguinte, a versão com
 # `(?<![\w.-])` nesse ramo: o mesmo `Match` que `_SECRET.search`.
-_RAMO_ATRIBUICAO = "|[\\w.-]*(?:password|passwd|secret|api[_-]?key|token)"
+_RAMO_ATRIBUICAO = "|" + _CAUDA_DE_ATRIBUICAO + "[\\w.-]*(?:password|passwd|secret|api[_-]?key|token)"
 assert _SECRET.pattern.count(_RAMO_ATRIBUICAO) == 1
 _SECRET_DEPOIS = re.compile(_SECRET.pattern.replace(_RAMO_ATRIBUICAO, "|(?<![\\w.-])" + _RAMO_ATRIBUICAO[1:]),
                             _SECRET.flags)
