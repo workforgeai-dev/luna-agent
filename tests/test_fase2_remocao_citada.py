@@ -40,26 +40,32 @@ def test_nomes_citados_sao_alvos_de_remocao():
             ('delete "John\'s notes.txt"', ["John's notes.txt"]),
             ('apaga "notas.txt"', ["notas.txt"]),
             ('apaga "old file.txt", "b c.md" e d.txt', ["old file.txt", "b c.md", "d.txt"]),
-            ('apaga "docs/café velho.txt"', ["docs/café velho.txt"])]:
+            ('apaga "docs/café velho.txt"', ["docs/café velho.txt"]),
+            # verifier 2026-10-13: pares mistos e enchimento
+            ('apaga "old file.txt”', ["old file.txt"]), ("apaga “old file.txt\"", ["old file.txt"]),
+            ("apaga ‚old file.txt‘", ["old file.txt"]), ("apaga ’old file.txt’", ["old file.txt"]),
+            ('apaga também "old file.txt"', ["old file.txt"]), ('apaga o ficheiro: "old file.txt"', ["old file.txt"])]:
         assert _alvos(pedido) == [("removal", a) for a in alvos], pedido
         assert all(requirement_schema_error(r) == "" for r in declared_requirements(pedido)), pedido
     assert quoted_removals('apaga "a b.txt" e c.txt') == {"a b.txt"}
+    assert quoted_removals('apaga "notas.txt"') == set()     # nome limpo: como sem aspas
     assert quoted_removals("apaga c.txt") == set()
 
 
 def test_citacoes_que_nao_sao_remocao():
     for pedido in ['não apagues "old file.txt"', "don't delete 'a b.txt'",
                    'apaga "../x.txt"', 'apaga "a/../../x.txt"',
-                   'apaga "x.txt”',                                   # aspas desemparelhadas
+                   'apaga "x.txt»',                                   # aspas desemparelhadas
                    "apaga x'a b.txt'",                                # apóstrofo colado a uma palavra
-                   'apaga "' + "a" * 300 + '.txt"']:                  # acima do tecto de um nome
+                   'apaga "' + "a" * 300 + '.txt"',                   # acima do tecto de um nome
+                   'apaga "a\u202etxt.exe"', 'apaga "a\u2028b.txt"']:   # não imprimível (bidi, separador)
         assert not [k for k, _ in _alvos(pedido) if k == "removal"], pedido
     # o alvo citado de uma remoção não é entregável, mesmo com «cria» antes
     assert _alvos('cria a.txt e apaga "old b.txt"') == [("deliverable", "a.txt"), ("removal", "old b.txt")]
 
 
 def test_schema_recusa_alvos_de_fuga():
-    for alvo in ("../x.txt", "/etc/x.txt", "a\nb.txt", "a/../../b.txt", "x"):
+    for alvo in ("../x.txt", "/etc/x.txt", "a\nb.txt", "a/../../b.txt", "x", "a\u202etxt.exe", "a\u0085b.txt"):
         assert requirement_schema_error({"kind": "removal", "target": alvo, "text": "x"}), alvo
 
 
@@ -123,6 +129,10 @@ class Runtime(_RuntimeBase):
                   TaskState.INCOMPLETE, {"old b.txt": "x"})
         self.caso("cria a.txt e apaga b.txt", [escreve("a.txt", "x\n"), run("rm b.txt"), fim("Feito.")],
                   TaskState.INCOMPLETE, {"b.txt": "x"})
+
+    def test_nome_limpo_citado_como_sem_aspas(self):
+        self.caso('apaga "notas.txt"', [run("true"), fim("Já não existia.")], TaskState.COMPLETED)
+        self.caso('apaga "notas.txt"', [run("true"), fim("Apaguei.")], TaskState.FAILED, {"notas.txt": "x"})
 
     def test_sem_aspas_inalterado(self):
         self.caso("apaga velho.txt", [run("true"), fim("Já não existia.")], TaskState.COMPLETED)

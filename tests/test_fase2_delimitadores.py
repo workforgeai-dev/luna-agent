@@ -17,7 +17,8 @@ from agent.executive import content_rule, declared_requirements   # noqa: E402
 from test_kernel_qa import _RuntimeBase, escreve, fim             # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
-PARES = [("”", "“"), ("“", "“"), ("”", "”"), ("»", "«"), ("‹", "›"), ("›", "‹"), ("「", "」"), ("『", "』")]
+PARES = [("”", "“"), ("“", "“"), ("”", "”"), ("»", "«"), ("‹", "›"), ("›", "‹"), ("「", "」"), ("『", "』"),
+         ("’", "’"), ("‚", "‘"), ("«", "«"), ("＂", "＂"), ("〈", "〉"), ("《", "》"), ("″", "″")]
 
 
 def tearDownModule():
@@ -45,6 +46,11 @@ def test_literal_citado_e_requisito(a, f):
     proibidos = [r["text"] for r in declared_requirements(f"cria a.txt sem o texto {a}adeus{f}")
                  if r["kind"] == "content"]
     assert proibidos == ["sem o texto «adeus»"]
+
+
+def test_literal_com_aspas_alemas():
+    assert _regras("cria b.txt com o texto „Hallo Welt“") == ["has_text:hallo_welt"]
+    assert _regras("cria b.txt com o texto ‚Hallo‘") == ["has_text:hallo"]
 
 
 def test_aspas_curvas_canonicas_sem_regra_duplicada():

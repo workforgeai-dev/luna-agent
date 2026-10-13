@@ -159,7 +159,7 @@ _FICHEIRO_NOMEADO = _NomesDeFicheiro(re.compile(
 # decidir sobre ele: `./` é inofensivo, `../`, `~/` e `/` não são.
 # Fase 3: também um caminho (acaba em `/`, `\` ou `~`) colado a uma aspa de
 # abertura (`../"x.txt"`, `out/"c.txt"`); o grupo não inclui a aspa.
-_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$|[\w.\-/\\~]*[/\\~](?=[«\"“„‘'`”「『‹›»]$)")
+_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$|[\w.\-/\\~]*[/\\~](?=[«\"“„‘'`”「『‹›»’‚＂〈《″]$)")
 # o prefixo que o HEAD (5ea9001) via: o que ele mantinha como entregável nunca
 # pode passar a descartável (verifier r10)
 _PREFIXO_HEAD = re.compile(r"[\w.\-/\\~]+$")
@@ -175,9 +175,12 @@ _PREFIXO_HEAD = re.compile(r"[\w.\-/\\~]+$")
 # `cria ”meu ficheiro.txt“` lia «ficheiro.txt» como entregável limpo. Nos pares
 # novos o conteúdo não tem aspas nenhumas: »…« e ”…“ também são o texto ENTRE
 # duas citações («"a" e b.txt"…»), que assim nunca passa por uma.
-_ASPAS = "\"'`«»“”„‘’‚「」『』‹›"
+_ASPAS = "\"'`«»“”„‘’‚「」『』‹›＂〈〉《》″"
 _PARES_NOVOS = (("”", "“"), ("“", "“"), ("”", "”"), ("»", "«"), ("‹", "›"), ("›", "‹"), ("「", "」"),
-                ("『", "』"))
+                ("『", "』"),
+                # verifier 2026-10-13: mistos de teclado/autocorrecção e outros sistemas
+                ('"', "”"), ("“", '"'), ("‘", "'"), ("’", "’"), ("‚", "‘"), ("‚", "’"), ("«", "«"),
+                ("»", "»"), ("＂", "＂"), ("〈", "〉"), ("《", "》"), ("″", "″"))
 _PARES_DE_ASPAS = (('"', '"'), ("«", "»"), ("“", "”"), ("„", "“"), ("„", "”"), ("‘", "’"), ("`", "`"),
                    ("'", "'")) + _PARES_NOVOS
 _CITACAO_COM_NOME = re.compile("|".join(
@@ -655,6 +658,27 @@ def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
             limpa(depois.group(1)) if depois else "")
 
 
+_VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + r"\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?$",
+                           re.I)
+_E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and)(?:\s+(?:tamb[ée]m|also))?\s+(?:(?:o|a|the)\s+)?"
+                       r"(?:(?:ficheiro|arquivo|file)\s+)?$", re.I)
+
+
+def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
+    """O caminho em `inicio` é um destino sem precisar de lista (verifier
+    2026-10-13): tem o seu próprio verbo de criação («e cria ~/b.txt»), ou vem
+    depois de «e» e o nome anterior do pedido é um entregável («cria a.txt com o
+    texto "ok" e ../b.txt»). «comparando /tmp/a.txt e /tmp/b.txt» não: o nome
+    anterior é outra fonte."""
+    antes = texto[max(0, inicio - _JANELA_DE_CRIACAO):inicio]
+    if _VERBO_COLADO.search(antes[-60:]):
+        return True
+    if not _E_COLADO.search(antes[-40:]):
+        return False
+    anteriores = [m.group(1) for m in _FICHEIRO_NOMEADO.finditer(antes)]
+    return bool(anteriores) and anteriores[-1] in entregaveis
+
+
 def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     """(entregáveis, ambíguos). Ambíguo (Fase 3): um nome que o pedido manda
     criar mas que não é um nome relativo limpo: fora do workspace (prefixo
@@ -674,6 +698,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     largados: list[tuple[str, str]] = []   # citações largadas por fonte colada
     fugas: list[tuple[str, str]] = []      # caminhos de fuga mandados criar
     vizinhos: dict[str, tuple[str, str]] = {}  # fuga -> (item antes, item depois) na lista
+    directos: set[str] = set()             # fugas com o seu verbo de criação ou «e» depois de um entregável
     fontes: list[str] = []                 # nomes colados a uma fonte («a partir de x.txt»)
     destinos: set[str] = set()             # nomes com uma ocorrência que NÃO é fonte colada
     for m in _FICHEIRO_NOMEADO.finditer(texto or ""):
@@ -742,6 +767,8 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
                         if _pedido_de_criacao(texto, a - 1, True):
                             fugas.append((cit, nome))
                             vizinhos[cit] = _itens_vizinhos(texto, a - 1, b + 1)
+                            if _destino_directo(texto, a - 1, out):
+                                directos.add(cit)
                         else:
                             fontes.append(cit)
                 elif fuga_citada:
@@ -764,6 +791,8 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
                 if _pedido_de_criacao(texto, inicio, True):
                     fugas.append((prefixo + nome, nome))
                     vizinhos[prefixo + nome] = _itens_vizinhos(texto, inicio, m.end())
+                    if _destino_directo(texto, inicio, out):
+                        directos.add(prefixo + nome)
                 else:
                     fontes.append(prefixo + nome)
             continue
@@ -790,7 +819,7 @@ def _entregaveis(texto: str) -> tuple[list[str], list[str]]:
     # criação. Com um destino a sério ficam como no HEAD (fonte = derivação).
     if out and not destinos & set(out):
         out = []
-    coordenadas: set[str] = set()
+    coordenadas: set[str] = set(directos)
     while novas := {f for f, _ in fugas if f not in coordenadas
                     and set(vizinhos.get(f, ())) & (set(out) | coordenadas)}:
         coordenadas |= novas
@@ -912,8 +941,8 @@ _ALVO_CITADO = (r"(?P<abre>[" + "".join(sorted({re.escape(a) for a, _ in _PARES_
 _ALVO_DE_REMOCAO = rf"(?:(?:\./)?({_NOME_REMOVIVEL}){_FIM_DE_NOME}|{_ALVO_CITADO})"
 _REMOCAO_DIRECTA = re.compile(
     rf"\b(?:apag\w*|remov\w*|elimin\w*|delet\w*|eras\w*){_PAUSA}"
-    rf"(?:(?:\w+mente|j[áa]|agora|now|please|por\s+favor){_PAUSA})*"
-    r"(?:(?:o|a|os|as|the)\s+)?(?:(?:ficheiros?|arquivos?|files?)\s+"
+    rf"(?:(?:\w+mente|j[áa]|agora|now|please|por\s+favor|tamb[ée]m|also){_PAUSA})*"
+    r"(?:(?:o|a|os|as|the)\s+)?(?:(?:ficheiros?|arquivos?|files?)(?:\s*:)?\s+"
     r"(?:(?:chamados?|named|called)\s+)?)?" + _ALVO_DE_REMOCAO, re.I)
 _CONTINUACAO_DE_REMOCAO = re.compile(
     rf"\s*{_SEPARADOR_DE_LISTA}(?:(?:o|a|os|as|the)\s+)?{_ALVO_DE_REMOCAO}", re.I)
@@ -935,7 +964,12 @@ def _remocoes(texto: str) -> list[tuple[int, str, bool]]:
             if g.group(1):
                 nome, pos, citado = g.group(1), g.start(1), False
             elif (g.group("abre"), g.group("fecha")) in _PARES_DE_ASPAS:   # a abertura vem depois de uma pausa
-                nome, pos, citado = g.group("cit"), g.start("abre") + 1, True
+                nome, pos = g.group("cit"), g.start("abre") + 1
+                if not nome.isprintable():         # bidi/separadores: nunca um alvo (verifier)
+                    continue
+                # «apaga "notas.txt"» é «apaga notas.txt»: só o nome que sem aspas
+                # não se lia precisa da pré-existência (verifier 2026-10-13)
+                citado = not re.fullmatch(_NOME_REMOVIVEL, nome)
             else:
                 continue
             if ".." not in Path(nome).parts and not Path(nome).is_absolute():
@@ -1291,14 +1325,14 @@ _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s
 # «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
 # `[\w'-]` o símbolo anulava o requisito e conteúdo errado dava COMPLETED
 _PALAVRA_LITERAL = r"[^\W_](?:\S*[^\s.,;:!?)\"'»”])?"
-_LITERAL_EXOTICO = (r"(?:[”「『‹›»]|“(?=[^" + _ASPAS + r"\n]{1,120}“))"
-                    r"(?P<lit>[^" + _ASPAS + r"\n]{1,120})[“”」』›‹«]")
+_LITERAL_EXOTICO = (r"(?:[”「『‹›»„‚’＂〈《″]|(?P<ab>[“«])(?=[^" + _ASPAS + r"\n]{1,120}(?P=ab)))"
+                    r"(?P<lit>[^" + _ASPAS + r"\n]{1,120})[“”」』›‹«‘’＂〉》″]")
 _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
                r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]", re.I),
-    # Fase 2C: os delimitadores de `_PARES_NOVOS`; “…“ só quando NÃO fecha com ”
-    # (esse é da regex de cima: o mesmo literal não entra duas vezes)
+    # Fase 2C: os delimitadores de `_PARES_NOVOS`; “…“ e «…« só quando fecham com a
+    # MESMA aspa (“…” e «…» são da regex de cima: o mesmo literal não entra duas vezes)
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
                r"\s*:?\s*" + _LITERAL_EXOTICO, re.I),
@@ -1397,10 +1431,12 @@ _CONTAGEM_ANTES_DO_NOME = re.compile(
     r"\b(?:escrev\w*|cria\w*|gera\w*|produz\w*|grav\w*|guard\w*|regist\w*|"
     r"writ\w*|creat\w*|generat\w*|produc\w*|sav\w*|record\w*|put\w*|p[õo]e|coloc\w*)\s++"
     r"(?:(?:uma?|an?)\s+(?:lista|list)\s+(?:de|com|of|with)\s+)?"
-    rf"(?P<cont>(?:{_ADV_DE_CONTAGEM}\s+|(?:pelo\s+menos|no\s+m[íi]nimo|no\s+m[áa]ximo|at\s+least|at\s+most)\s+)?"
-    r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_][\w-]*"
+    rf"(?P<cont>(?:{_ADV_DE_CONTAGEM}\s+|(?:pelo\s+menos|no\s+m[íi]nimo|no\s+m[áa]ximo|at\s+least|at\s+most|"
+    r"apenas|s[óo]|only|just)\s+)?"
+    r"(?:\d+|" + "|".join(_NUMERAL_POR_EXTENSO) + r")\s+[^\W\d_][\w-]*(?:\s+[^\W\d_][\w-]*){0,2}"
     rf"(?:\s+{_ADV_DE_CONTAGEM})?)"
-    r"\s+(?:em|no|na|para|in|into|to)\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?"
+    r",?\s+(?:em|no|na|num|numa|para|in|into|to|inside|dentro\s+d[eoa])\s+(?:(?:o|a|um|uma|the)\s+)?"
+    r"(?:(?:ficheiro|arquivo|file)\s+)?"
     r"[`\"'«“”「『‹›»„]?(?:\./)?$", re.I)
 
 
@@ -1421,7 +1457,10 @@ def _clausula_de_conteudo(texto: str, nome: str) -> str:
         antes = _CONTAGEM_ANTES_DO_NOME.search(texto[max(0, m.start() - _JANELA_DE_CONTEUDO):m.start()])
         if antes:
             clausula = "com " + antes.group("cont")
-            if any(p.search(clausula) for p in _REQUISITO_DE_CONTEUDO) and clausula not in achadas:
+            # só a obrigação EXPLÍCITA (advérbio de exactidão) ou a que se prova:
+            # «escreve 3 linhas em a.txt» sem advérbio fica como antes (verifier)
+            if (_contagem_exacta(clausula) or content_rule({"kind": "content", "target": nome, "text": clausula})) \
+                    and clausula not in achadas:
                 achadas.append(clausula)
         janela = texto[m.end():m.end() + _JANELA_DE_CONTEUDO]
         outro = _FICHEIRO_NOMEADO.search(janela)
@@ -1688,6 +1727,11 @@ def declared_requirements(texto: str) -> list[dict]:
 _REGRA_MIN_LINHAS = re.compile(
     r"\b(?:pelo\s+menos|no\s+m[íi]nimo|at\s+least)\s+(\d{1,3})\s+"
     r"(?:linhas?|lines?)\b", re.I)
+# Fase 2B (2026-10-13): «exatamente N linhas» (advérbio antes ou depois, só
+# algarismos). Sem advérbio («com 3 linhas») continua sem regra, como antes.
+_REGRA_LINHAS_EXACTAS = re.compile(
+    rf"(?<![\w.-])(?:{_ADV_DE_CONTAGEM}\s+([1-9][0-9]{{0,2}})\s+(?:linhas?|lines?)\b"
+    rf"|([1-9][0-9]{{0,2}})\s+(?:linhas?|lines?)\s+{_ADV_DE_CONTAGEM}\b)", re.I)
 # doc_summary: contagem EXACTA de itens de lista, só com algarismos e só os
 # nomes inequívocos de item («3 bullet points», «exactamente 5 itens»)
 _REGRA_ITENS_EXACTOS = re.compile(
@@ -1936,6 +1980,9 @@ def _regras_atomicas(texto: str, markdown: bool,
         n = int(m.group(1))
         if n > 0:
             achados.append((m.start(), m.end(), f"min_lines:{n}"))
+    for m in _REGRA_LINHAS_EXACTAS.finditer(texto):
+        if _FECHO_DE_ITENS.match(texto, m.end()):
+            achados.append((m.start(), m.end(), f"exact_lines:{int(m.group(1) or m.group(2))}"))
     for m in _REGRA_ITENS_EXACTOS.finditer(texto):
         # «pelo menos/no máximo/até 3 itens» não é contagem exacta: o sítio
         # fica por cobrir e a cláusula inteira sem regra
@@ -2786,6 +2833,18 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         return _tabela_no_docx(arg, fonte, texto)
     if nome == "docx_title":
         return _titulo_no_docx(arg, texto)
+    if nome == "exact_lines":
+        # a régua de `min_lines` (linhas não vazias) e a das linhas físicas têm de
+        # concordar: com linhas em branco «N linhas» é ambíguo, e só se refuta
+        # quando NENHUMA das contagens dá N
+        n = _cardinal(arg)
+        vivas = sum(1 for linha in texto.splitlines() if linha.strip())
+        fisicas = len(texto.splitlines())
+        if vivas == fisicas == n:
+            return True, f"{n} linha(s), exigidas exactamente {n}"
+        if not vivas <= n <= fisicas:
+            return False, f"{vivas} linha(s) não vazia(s) em {fisicas}, exigidas exactamente {n}"
+        return None, f"{vivas} linha(s) não vazia(s) em {fisicas}, exigidas {n}: contagem indecisa, sem veredicto"
     if nome == "min_lines":
         n = _cardinal(arg)
         # a régua conta linhas NÃO VAZIAS, e uma régua que prova não serve para
@@ -3818,7 +3877,7 @@ def requirement_schema_error(req) -> str:
                 or not alvo.isprintable()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "removal":
-        if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL_CITADO, alvo)
+        if (not isinstance(alvo, str) or not re.fullmatch(_NOME_REMOVIVEL_CITADO, alvo) or not alvo.isprintable()
                 or ".." in Path(alvo).parts or Path(alvo).is_absolute()):
             return f"target inválido: {alvo!r}"[:160]
     elif kind == "organization":

@@ -199,12 +199,12 @@ class ItensExactos(unittest.TestCase):
                 self.assertTrue(all(t.endswith("(alvo por decidir)") for t in textos), textos)
 
     def test_exactamente_n_linhas_deixa_de_ser_so_existencia(self):
-        # «exactamente» passou a ser ligação: a obrigação existe e, sem régua
-        # de linhas exactas, fica UNPROVABLE em vez de invisível
+        # «exactamente» passou a ser ligação: a obrigação existe; desde a Fase 2B
+        # (2026-10-13) tem régua própria, `exact_lines` (antes ficava UNPROVABLE)
         from agent.executive import declared_requirements
         self.assertIn({"kind": "content", "target": "a.txt", "text": "com exactamente 3 linhas"},
                       declared_requirements("cria a.txt com exactamente 3 linhas"))
-        self.assertEqual([], _regras("cria a.txt com exactamente 3 linhas"))
+        self.assertEqual(["exact_lines:3"], _regras("cria a.txt com exactamente 3 linhas"))
 
     def test_semantica(self):
         r = lambda t: content_rule_result("exact_items:3", t, "a.md")[0]  # noqa: E731

@@ -49,8 +49,15 @@ def _conteudo(pedido):
     ("write exactly 3 items to list.md", [("list.md", "com exactly 3 items", "exact_items:3")]),
     ("escreve 3 itens em lista.md", [("lista.md", "com 3 itens", "exact_items:3")]),
     ("escreve pelo menos 3 linhas em a.txt", [("a.txt", "com pelo menos 3 linhas", "min_lines:3")]),
-    ("escreve pelo menos 3 itens em lista.md", [("lista.md", "com pelo menos 3 itens", "")]),
-    ("escreve exatamente 3 linhas em a.txt", [("a.txt", "com exatamente 3 linhas", "")]),
+    ("escreve pelo menos 3 itens em lista.md", []),          # sem advérbio nem régua: como antes
+    ("escreve exatamente 3 linhas em a.txt", [("a.txt", "com exatamente 3 linhas", "exact_lines:3")]),
+    ("cria a.txt com 3 linhas exatamente", [("a.txt", "com 3 linhas exatamente", "exact_lines:3")]),
+    # verifier 2026-10-13: substantivo de 2 palavras, «num ficheiro», «só», vírgula
+    ("escreve 3 bullet points em notas.md", [("notas.md", "com 3 bullet points", "exact_items:3")]),
+    ("escreve exatamente 3 nomes de frutos num ficheiro frutos.txt",
+     [("frutos.txt", "com exatamente 3 nomes de frutos", "")]),
+    ("escreve só 3 itens em notas.md", [("notas.md", "com só 3 itens", "exact_items:3")]),
+    ("escreve 3 itens, em notas.md", [("notas.md", "com 3 itens", "exact_items:3")]),
     ("escreve exatamente 3 frutos em frutos.txt e 2 legumes em legumes.txt",
      [("frutos.txt", "com exatamente 3 frutos", "")]),
 ])
@@ -60,6 +67,8 @@ def test_contagem_em_qualquer_posicao(pedido, esperado):
 
 @pytest.mark.parametrize("pedido", [
     "escreve 3 frutos em frutos.txt",                         # sem advérbio: descrição
+    "escreve 3 linhas em a.txt", "guarda 2 linhas em a.txt",   # sem advérbio nem régua: como antes (verifier)
+    "escreve 3 linhas sobre gatos em a.txt",
     "cria frutos.txt com 3 frutos",
     "não escrevas exatamente 3 frutos em f.txt e cria g.txt",  # negado
     "lê exatamente 3 linhas de a.txt e escreve-as em b.txt",   # a contagem é da fonte
@@ -74,6 +83,15 @@ def test_fonte_e_destino_como_no_head():
         ("resumo.md", "resumo de notas.md em 3 itens em resumo.md", "exact_items:3+summary_of:notas.md")]
 
 
+def test_linhas_exactas():
+    from agent.executive import content_rule_result as r
+    assert r("exact_lines:3", "a\nb\nc\n")[0] is True and r("exact_lines:3", "a\nb\nc")[0] is True
+    assert r("exact_lines:3", "a\nb\n")[0] is False and r("exact_lines:3", "a\nb\nc\nd\n")[0] is False
+    assert r("exact_lines:3", "")[0] is False
+    assert r("exact_lines:3", "a\n\nb\nc\n")[0] is None       # linha em branco: 3 ou 4?
+    assert r("exact_lines:3", "a\n\n\n")[0] is None
+
+
 class Runtime(_RuntimeBase):
     def test_frutos_nunca_concluem(self):
         for pedido in ("escreve exatamente 3 frutos em frutos.txt", "cria frutos.txt com 3 frutos exatamente"):
@@ -86,3 +104,9 @@ class Runtime(_RuntimeBase):
             self.caso(pedido, [escreve("lista.md", "- maçã\n"), fim("Feito.")], TaskState.FAILED)
             self.caso(pedido, [escreve("lista.md", TRES + "- uva\n"), fim("Feito.")], TaskState.FAILED)
             self.caso(pedido, [escreve("lista.md", TRES), fim("Feito.")], TaskState.COMPLETED)
+
+    def test_linhas(self):
+        self.caso("escreve 3 linhas em a.txt", [escreve("a.txt", "x\ny\nz\n"), fim("Feito.")], TaskState.COMPLETED)
+        for p in ("escreve exatamente 3 linhas em a.txt", "cria a.txt com exatamente 3 linhas"):
+            self.caso(p, [escreve("a.txt", "x\ny\nz\n"), fim("Feito.")], TaskState.COMPLETED)
+            self.caso(p, [escreve("a.txt", "x\n"), fim("Feito.")], TaskState.FAILED)

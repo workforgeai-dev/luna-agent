@@ -38,6 +38,13 @@ def _req(pedido):
     # coordenada com outra fuga coordenada
     ("cria a.txt, ../b.txt e ../c.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt"),
                                          ("ambiguous", "../c.txt")]),
+    # verifier 2026-10-13: «e» depois de uma cláusula de conteúdo, ou o seu próprio verbo
+    ('cria a.txt com o texto "ok" e ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                ("ambiguous", "../b.txt")]),
+    ('cria a.txt com o texto "ok" e também /tmp/b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                        ("ambiguous", "/tmp/b.txt")]),
+    ("cria a.txt e o ficheiro ../b.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
+    ("cria a.txt e cria ~/b.txt", [("deliverable", "a.txt"), ("ambiguous", "~/b.txt")]),
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -49,6 +56,8 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     "cria resumo.md e lê /var/a.log e /var/b.log",
     "cria a.txt com os dados de ../x.csv e ../y.csv",
     "escreve em a.txt o conteúdo de /etc/hosts.txt",
+    "cria c.md comparando /tmp/a.txt e /tmp/b.txt",            # o nome anterior é outra fonte
+    "cria resumo.md (fonte: /var/log/a.log)",
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
