@@ -681,12 +681,30 @@ _VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _PALAVRAS_COLADAS, re.I)
 _E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and|bem\s+como|assim\s+como|as\s+well\s+as|plus)" + _PALAVRAS_COLADAS, re.I)
 
 
+# preposição de lugar no fim: destino, salvo se a 1.ª palavra é um verbo de
+# PROCURA, em que o lugar é onde se procura («e procura erros em», «and look
+# at»). «e a lista em», «e mostra o resultado em», «and print it to» são
+# destinos (verifier r5: o substantivo «lista» fazia deles fonte)
+_PREP_DE_LUGAR = r"(?:em|no|na|nos|nas|para|in|into|to|at|onto|inside|dentro)"
+_VERBO_DE_PROCURA = (r"(?:l[êe]|ler|read\w*|consulta\w*|abre|abrir|open\w*|procur\w*|search\w*|find\w*|encontr\w*|"
+                     r"grep\w*|scan\w*|look\w*|examin\w*|percorr\w*|inspe[cç]\w*|inspect\w*|investig\w*|"
+                     r"analis\w*|analy[sz]\w*|verifica\w*|check\w*|observ\w*|watch\w*|monitor\w*|lista|list|"
+                     r"conta|count\w*|filtr\w*|filter\w*|pars\w*)")
+_FONTE_ANCORADA = r"(?:com\s+base|baseado|baseada|based|a\s+partir|according)\s+\w+$"
+
+
 def _palavras_de_destino(palavras: str) -> bool:
+    """Prioridade: preposição de fonte no fim (de/of/from/sobre) ou fonte ancorada
+    («com base em», «based on») → fonte; palavra de destino → destino;
+    preposição de lugar no fim → destino salvo verbo de procura à cabeça;
+    palavra de fonte → fonte; nenhuma → destino."""
     ws = palavras.lower().split()
-    if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]):
+    if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]) or re.search(_FONTE_ANCORADA, " ".join(ws)):
         return False
     if any(re.fullmatch(_PALAVRA_DE_DESTINO, w) for w in ws):
         return True
+    if ws and re.fullmatch(_PREP_DE_LUGAR, ws[-1]):
+        return not re.fullmatch(_VERBO_DE_PROCURA, ws[0])
     return not any(re.fullmatch(_PALAVRA_DE_FONTE, w) for w in ws)
 
 

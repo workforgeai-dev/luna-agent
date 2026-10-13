@@ -68,7 +68,10 @@ def _req(pedido):
                  "and also put a copy in",
                  # verifier r4: 6+ palavras, «of» antes da preposição de destino, «bem como»
                  "e a seguir põe uma cópia igual em", "and put a copy of it in", ", bem como",
-                 "e uma cópia de segurança em", "e um backup do ficheiro em")
+                 "e uma cópia de segurança em", "e um backup do ficheiro em",
+                 # verifier r5: substantivo + preposição de lugar é destino
+                 "e a lista em", "e mostra o resultado em", "e a versão filtrada em", "e um resumo em",
+                 "and print it to", "and the list in", "e a seguir o mesmo com outro nome em")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
