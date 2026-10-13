@@ -5,6 +5,7 @@ recente: `kernel_qa` não a lê, e sem passos (conversa) um valor de memória
 fechava COMPLETED. Com um sinal de máquina inequívoco é a obrigação de sempre
 (o validador lê `os.uname`); sem ele, o gate fica UNCERTAIN (INCOMPLETE)."""
 import os
+import unicodedata
 
 import pytest
 
@@ -49,6 +50,22 @@ class Runtime(_RuntimeBase):
                        "what is the linux kernel version?", "diz-me a versão do kernel linux"):
             self.caso(pedido, [fim("6.8.0")], TaskState.INCOMPLETE)
             self.caso(pedido, [fim(R)], TaskState.INCOMPLETE)     # nem o valor certo, sem observação
+
+    def test_variantes_sem_passos_nao_concluem(self):
+        # verifier 2026-10-13: sem «versão», sem «?», NFD
+        for pedido in ("which kernel am I running?", "que kernel estou a usar?", "qual é a release do kernel?",
+                       "qual é a versão do núcleo linux?", "podes dizer-me a versão do kernel linux",
+                       "Preciso de saber a versão do kernel linux", "versão do kernel linux",
+                       unicodedata.normalize("NFD", "qual é a versão do kernel linux?")):
+            self.caso(pedido, [fim("6.8.0")], TaskState.INCOMPLETE)
+        self.caso(unicodedata.normalize("NFD", "Qual a versão do kernel?"), [fim("5.4.0")], TaskState.FAILED)
+
+    def test_conhecimento_sobre_o_kernel_conclui_como_antes(self):
+        for pedido in ("Como vejo a versão do kernel?", "how do I check the kernel version?",
+                       "Em que versão do kernel foi introduzido o io_uring?",
+                       "qual a versão mínima do kernel para o podman rootless?",
+                       "mostra-me como atualizar a versão do kernel no Arch"):
+            self.caso(pedido, [fim("Resposta de conhecimento.")], TaskState.COMPLETED)
 
     def test_ambigua_com_passos_nao_conclui(self):
         self.caso("qual é a versão do kernel linux?", [run("uname -r"), fim(R)], TaskState.INCOMPLETE)

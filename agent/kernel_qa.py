@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import unicodedata
 
 from .file_qa import _afirmado
 
@@ -92,7 +93,9 @@ def kernel_obligations(texto: str) -> list[dict]:
     guardá-la em k.txt?», «guarda a versão do kernel em k.txt». Qualquer outra
     frase (outra máquina, instalado, mais recente, comparações, segunda
     pergunta, outra acção, caminho fora do workspace, mais de um destino) → []."""
-    frase = re.sub(r"\s+", " ", _CORTESIA_FIM.sub("", _CORTESIA_INICIO.sub("", texto or ""))).strip()
+    # NFD («versão» colado do macOS) é a mesma frase: sem isto não casava (verifier 2026-10-13)
+    texto_nfc = unicodedata.normalize("NFC", texto or "")
+    frase = re.sub(r"\s+", " ", _CORTESIA_FIM.sub("", _CORTESIA_INICIO.sub("", texto_nfc))).strip()
     # pontuação final: só no 1.º carácter de cada sequência (cada «.» de
     # «……» era um início que a percorria até ao fim, O(n²))
     frase = re.sub(r"(?<!\s)(?!(?<=[?.!])[?.!])\s*+[?.!]++$", "", frase)
