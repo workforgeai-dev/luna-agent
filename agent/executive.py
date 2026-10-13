@@ -658,60 +658,48 @@ def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
             limpa(depois.group(1)) if depois else "")
 
 
-# As palavras entre o «e»/verbo e o caminho decidem (verifier r3/r4): última
-# palavra «de/of/from/sobre» = fonte; uma palavra de DESTINO («cópia», «põe»,
-# «guarda», «put», «copy») = destino; uma palavra de FONTE («lê», «resume»,
-# «lista», «grep», «compara») = fonte; nenhuma das duas = destino. Por omissão
-# destino: um destino a mais dá INCOMPLETE, uma fonte a mais deixava-o por
-# verificar. Listas fechadas: o que não está nelas cai na omissão.
+# As palavras entre o «e»/verbo e o caminho decidem (verifier r3-r8): última
+# palavra «de/of/from/sobre» ou «com base em» = fonte; uma palavra de DESTINO
+# («cópia», «põe», «put», «backup») = destino; senão só a palavra À CABEÇA
+# decide: forma verbal EXACTA de leitura/procura/análise («lê», «procura»,
+# «resume», «grep», «compara») ou «com/with/usando» = fonte; tudo o resto =
+# destino. Sem sufixos `\w*` («observações», «checklist», «findings» eram
+# lidos como verbos) e sem olhar além da cabeça (orações relativas: «e
+# acrescenta os erros que encontrares em ../b.txt»). Por omissão destino: um
+# destino a mais dá INCOMPLETE, uma fonte a mais deixava-o por verificar.
+# Custo aceite: «e depois lê o que está em X» dá INCOMPLETE.
 _PREP_DE_FONTE = r"(?:de|do|da|dos|das|of|from|sobre|about|acerca|desde)"
 _PALAVRA_DE_DESTINO = (r"(?:c[óo]pias?|copy|copies|copia|copiar|backup|duplica\S*|duplicate\w*|p[õo]e|p[ôo]r|coloca\w*|"
                        r"put|place|guarda\w*|grava\w*|save\w*|write\w*|escreve\w*|move|mover|cria|criar|create|"
                        r"gera|gerar|generate|output|sa[íi]da|destino|exporta\w*|export\w*)")
-_PALAVRA_DE_FONTE = (r"(?:l[êe]|ler|lendo|read\w*|usa|usar|usando|use|uses|using|consulta\w*|abre|abrir|open\w*|"
-                     r"compar\w*|com|with|base|baseado|baseada|based|segundo|conforme|analis\w*|analy[sz]\w*|"
-                     r"v[êe]|ver|see|verifica\w*|check\w*|fonte|source|input|entrada|partir|resum\w*|summari[sz]\w*|"
-                     r"lista\w*|list\w*|procur\w*|search\w*|find\w*|encontr\w*|grep\w*|pars\w*|scan\w*|look\w*|"
-                     r"examin\w*|percorr\w*|filtr\w*|filter\w*|extra[ií]\w*|extract\w*|conta|contar|count\w*|"
-                     r"inspe[cç]\w*|inspect\w*|mostr\w*|show\w*|imprim\w*|print\w*|cat|tail|head|monitor\w*|"
-                     r"carreg\w*|load\w*|import\w*|process\w*|query|queries|investig\w*|estud\w*|study|"
-                     r"observ\w*|watch\w*|segue|follow\w*|considerando|considering)")
+_CABECA_DE_FONTE = (
+    r"(?:l[êe]|ler|lendo|consulta|consultar|abre|abrir|procura|procurar|encontra|encontrar|examina|examinar|"
+    r"percorre|percorrer|inspeciona|inspecionar|investiga|investigar|analisa|analisar|verifica|verificar|observa|"
+    r"observar|monitoriza|monitorizar|lista|listar|conta|contar|filtra|filtrar|v[êe]|ver|resume|resumir|extrai|"
+    r"extrair|compara|comparar|comparando|usa|usar|usando|processa|processar|carrega|carregar|importa|importar|"
+    r"read|reads|open|opens|search|searches|find|finds|grep|greps|scan|scans|look|looks|examine|examines|inspect|"
+    r"inspects|investigate|investigates|analy[sz]e|analy[sz]es|check|checks|watch|watches|monitor|monitors|list|"
+    r"lists|count|counts|filter|filters|parse|parses|summari[sz]e|summari[sz]es|extract|extracts|compare|compares|"
+    r"comparing|use|uses|using|process|processes|load|loads|import|imports|follow|follows|tail|cat|"
+    r"com|with|segundo|conforme|considerando|considering)")
 _PALAVRAS_COLADAS = r"(?P<pal>(?:\s+\w[\w’'-]*){0,8})\s+$"
 _VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _PALAVRAS_COLADAS, re.I)
 _E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and|bem\s+como|assim\s+como|as\s+well\s+as|plus)" + _PALAVRAS_COLADAS, re.I)
 
 
-# preposição de lugar no fim: destino, salvo um verbo de PROCURA À CABEÇA
-# (depois só de advérbios fechados), em que o lugar é onde se procura («e
-# procura erros em», «e depois lê o que está em», «and look at»). Noutra
-# posição é substantivo ou oração relativa: «e a lista em», «e a versão
-# filtrada em», «e acrescenta os erros que encontrares em ../b.txt» são
-# destinos (verifier r5/r7: em qualquer posição, 17 846 de 49 831 frases
-# passavam de destino a fonte)
-_PREP_DE_LUGAR = r"(?:em|no|na|nos|nas|para|in|into|to|at|onto|inside|dentro)"
-_VERBO_DE_PROCURA = (r"(?:l[êe]|ler|read\w*|consulta\w*|abre|abrir|open\w*|procur\w*|search\w*|find\w*|encontr\w*|"
-                     r"grep\w*|scan\w*|look\w*|examin\w*|percorr\w*|inspe[cç]\w*|inspect\w*|investig\w*|"
-                     r"analis\w*|analy[sz]\w*|verifica\w*|check\w*|observ\w*|watch\w*|monitor\w*|lista|list|"
-                     r"conta|count\w*|filtr\w*|filter\w*|pars\w*)")
 _FONTE_ANCORADA = r"(?:com\s+base|baseado|baseada|based|a\s+partir|according)\s+(?:em|no|na|de|do|da|on|in|from|to|of)$"
-_ADVERBIOS_DE_SEQUENCIA = (r"^(?:(?:depois|ainda|tamb[ée]m|a\s+seguir|em\s+seguida|por\s+fim|then|also|next|"
-                           r"finally|just)\s+)*")
 
 
 def _palavras_de_destino(palavras: str) -> bool:
-    """Prioridade: preposição de fonte no fim (de/of/from/sobre) ou fonte ancorada
-    («com base em», «based on») → fonte; palavra de destino → destino;
-    preposição de lugar no fim → destino salvo verbo de procura à cabeça (só advérbios antes);
-    palavra de fonte → fonte; nenhuma → destino."""
+    """Fonte: preposição de fonte no fim ou «com base em»/«based on»; senão
+    destino se há palavra de destino; senão fonte só com `_CABECA_DE_FONTE` à
+    cabeça; senão destino."""
     ws = palavras.lower().split()
     if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]) or re.search(_FONTE_ANCORADA, " ".join(ws)):
         return False
     if any(re.fullmatch(_PALAVRA_DE_DESTINO, w) for w in ws):
         return True
-    if ws and re.fullmatch(_PREP_DE_LUGAR, ws[-1]):
-        cabeca = re.sub(_ADVERBIOS_DE_SEQUENCIA, "", " ".join(ws[:-1]) + " ").split()
-        return not (cabeca and re.fullmatch(_VERBO_DE_PROCURA, cabeca[0]))
-    return not any(re.fullmatch(_PALAVRA_DE_FONTE, w) for w in ws)
+    return not (ws and re.fullmatch(_CABECA_DE_FONTE, ws[0]))
 
 
 _PREENCHIMENTO_INVISIVEL = "\u115f\u1160\u3164\uffa0\u2800"

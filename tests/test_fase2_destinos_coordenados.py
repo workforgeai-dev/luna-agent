@@ -75,7 +75,12 @@ def _req(pedido):
                  "e uma lista dos erros em",
                  # verifier r7: verbo de procura fora da cabeça (oração relativa, possessivo)
                  "e acrescenta os erros que encontrares em", "and append what you find to",
-                 "e envia a minha lista para", "e envia o que encontraste para", "e a seguir a lista em")
+                 "e envia a minha lista para", "e envia o que encontraste para", "e a seguir a lista em",
+                 # verifier r8: substantivos/particípios depois de advérbio não são verbos
+                 "e depois observações em", "e também checklist em", "and then findings to", "e depois filtrado em",
+                 "e também checklist",
+                 # custo aceite (conservador): só a palavra à cabeça decide fonte
+                 "e depois lê o que está em", "e a seguir procura erros em", "and then grep for errors in")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -97,8 +102,7 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     'cria a.txt com o texto "ok" ' + meio + " /var/log/x.log"
     for meio in ("e resume", "e lista os erros em", "e procura erros em", "and summarize", "and grep",
                  "and parse", "and scan", "and look at", "e examina", "e percorre", "e filtra",
-                 "e extrai os erros de", "e depois lê o que está em",     # r6/r7: só advérbios antes do verbo
-                 "e a seguir procura erros em", "and then grep for errors in", "e em seguida examina o que está em")
+                 "e extrai os erros de")
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []
