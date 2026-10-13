@@ -672,16 +672,27 @@ _PREP_DE_FONTE = r"(?:de|do|da|dos|das|of|from|sobre|about|acerca|desde)"
 _PALAVRA_DE_DESTINO = (r"(?:c[óo]pias?|copy|copies|copia|copiar|backup|duplica\S*|duplicate\w*|p[õo]e|p[ôo]r|coloca\w*|"
                        r"put|place|guarda\w*|grava\w*|save\w*|write\w*|escreve\w*|move|mover|cria|criar|create|"
                        r"gera|gerar|generate|output|sa[íi]da|destino|exporta\w*|export\w*)")
-_CABECA_DE_FONTE = (
+# verbos de PROCURA: com preposição de lugar no fim, o lugar é onde se procura
+# («e procura erros em /var/log/x.log»); qualquer outra cabeça com «em/to» é
+# destino («e importa para ../b.txt», «e com o resultado em ../b.txt»: r9)
+_CABECA_DE_PROCURA = (
     r"(?:l[êe]|ler|lendo|consulta|consultar|abre|abrir|procura|procurar|encontra|encontrar|examina|examinar|"
     r"percorre|percorrer|inspeciona|inspecionar|investiga|investigar|analisa|analisar|verifica|verificar|observa|"
-    r"observar|monitoriza|monitorizar|lista|listar|conta|contar|filtra|filtrar|v[êe]|ver|resume|resumir|extrai|"
-    r"extrair|compara|comparar|comparando|usa|usar|usando|processa|processar|carrega|carregar|importa|importar|"
+    r"observar|monitoriza|monitorizar|lista|listar|conta|contar|filtra|filtrar|"
     r"read|reads|open|opens|search|searches|find|finds|grep|greps|scan|scans|look|looks|examine|examines|inspect|"
     r"inspects|investigate|investigates|analy[sz]e|analy[sz]es|check|checks|watch|watches|monitor|monitors|list|"
-    r"lists|count|counts|filter|filters|parse|parses|summari[sz]e|summari[sz]es|extract|extracts|compare|compares|"
-    r"comparing|use|uses|using|process|processes|load|loads|import|imports|follow|follows|tail|cat|"
-    r"com|with|segundo|conforme|considerando|considering)")
+    r"lists|count|counts|filter|filters|parse|parses)")
+# sem preposição de lugar no fim, também as de leitura/uso («e resume
+# /var/log/x.log», «e compara com /tmp/x.txt»)
+_CABECA_DE_FONTE = (
+    r"(?:" + _CABECA_DE_PROCURA[3:-1] + r"|v[êe]|ver|resume|resumir|extrai|extrair|compara|comparar|comparando|usa|"
+    r"usar|usando|processa|processar|carrega|carregar|importa|importar|summari[sz]e|summari[sz]es|extract|extracts|"
+    r"compare|compares|comparing|use|uses|using|process|processes|load|loads|import|imports|follow|follows|tail|"
+    r"cat|com|with|segundo|conforme|considerando|considering)")
+_PREP_DE_LUGAR = r"(?:em|no|na|nos|nas|para|in|into|to|at|onto|inside|dentro)"
+# depois do caminho: «e usa ../b.txt como saída», «and use ../b.txt as the output»
+_PAPEL_DE_DESTINO = re.compile(r"\S+\s+(?:como|as|for|para)\s+(?:(?:a|o|the|an?)\s+)?"
+                               r"(?:sa[íi]da|output|destino|destination|resultado|result)\b", re.I)
 _PALAVRAS_COLADAS = r"(?P<pal>(?:\s+\w[\w’'-]*){0,8})\s+$"
 _VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _PALAVRAS_COLADAS, re.I)
 _E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and|bem\s+como|assim\s+como|as\s+well\s+as|plus)" + _PALAVRAS_COLADAS, re.I)
@@ -692,13 +703,16 @@ _FONTE_ANCORADA = r"(?:com\s+base|baseado|baseada|based|a\s+partir|according)\s+
 
 def _palavras_de_destino(palavras: str) -> bool:
     """Fonte: preposição de fonte no fim ou «com base em»/«based on»; senão
-    destino se há palavra de destino; senão fonte só com `_CABECA_DE_FONTE` à
+    destino se há palavra de destino; com preposição de lugar no fim, fonte só
+    com `_CABECA_DE_PROCURA` à cabeça; senão fonte só com `_CABECA_DE_FONTE` à
     cabeça; senão destino."""
     ws = palavras.lower().split()
     if ws and re.fullmatch(_PREP_DE_FONTE, ws[-1]) or re.search(_FONTE_ANCORADA, " ".join(ws)):
         return False
     if any(re.fullmatch(_PALAVRA_DE_DESTINO, w) for w in ws):
         return True
+    if ws and re.fullmatch(_PREP_DE_LUGAR, ws[-1]):
+        return not re.fullmatch(_CABECA_DE_PROCURA, ws[0])
     return not (ws and re.fullmatch(_CABECA_DE_FONTE, ws[0]))
 
 
@@ -745,11 +759,12 @@ def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
     texto "ok" e ../b.txt»). «comparando /tmp/a.txt e /tmp/b.txt» não: o nome
     anterior é outra fonte."""
     antes = texto[max(0, inicio - _JANELA_DE_CRIACAO):inicio]
+    papel = bool(_PAPEL_DE_DESTINO.match(texto, inicio))
     m = _VERBO_COLADO.search(antes[-90:])
-    if m and _palavras_de_destino(m.group("pal")):
+    if m and (papel or _palavras_de_destino(m.group("pal"))):
         return True
     m = _E_COLADO.search(antes[-90:])
-    if not m or not _palavras_de_destino(m.group("pal")):
+    if not m or not (papel or _palavras_de_destino(m.group("pal"))):
         return False
     anteriores = [m.group(1) for m in _FICHEIRO_NOMEADO.finditer(antes)]
     return bool(anteriores) and anteriores[-1] in entregaveis

@@ -80,10 +80,19 @@ def _req(pedido):
                  "e depois observações em", "e também checklist em", "and then findings to", "e depois filtrado em",
                  "e também checklist",
                  # custo aceite (conservador): só a palavra à cabeça decide fonte
-                 "e depois lê o que está em", "e a seguir procura erros em", "and then grep for errors in")
+                 "e depois lê o que está em", "e a seguir procura erros em", "and then grep for errors in",
+                 # verifier r9: com preposição de lugar no fim só um verbo de PROCURA faz fonte
+                 "e com o resultado em", "e importa para", "e resume em", "and extract to")
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
+
+
+@pytest.mark.parametrize("pedido", ['cria a.txt com o texto "ok" e usa ../b.txt como saída',
+                                    'create a.txt with the text "ok" and use ../b.txt as the output'])
+def test_papel_de_destino_depois_do_caminho(pedido):
+    # verifier r9 (pré-existente): «usa X como saída» é destino
+    assert ("ambiguous", "../b.txt") in _req(pedido)
 
 
 @pytest.mark.parametrize("pedido", [
