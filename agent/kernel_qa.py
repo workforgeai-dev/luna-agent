@@ -95,12 +95,14 @@ _CORTESIA_FIM = re.compile(r"(?<!\s)\s*+(?:,\s*+)?(?:por\s+favor|please)\s*+[?.!
 # na mesma oração. Não é obrigação (sem sinal de máquina não se sabe QUAL
 # versão); serve ao gate para não aceitar um valor sem observação.
 _KERNEL = r"(?:kernel|n[úu]cleo)(?:['’]s)?"
-# Prioridades explícitas (verifier r4/r5: listas soltas oscilavam entre falsas
-# conclusões e falsos positivos):
-# 1. «versão/release» perto de kernel → pede o valor, salvo conhecimento FORTE
-#    (recomendação, definição, histórico/CVE, notas) sem
-#    sinal FORTE desta máquina («aqui», «desta máquina», «am I running»).
-#    «meu/my» é fraco. Como-fazer («how do I check…») exclui sempre.
+# Prioridades explícitas (verifier r4-r6: listas soltas oscilavam entre falsas
+# conclusões e falsos positivos), por oração:
+# 0. como-fazer ANTES do que se pergunta («how do I check…») → método, não valor.
+# 1. «versão/release» perto de kernel → pede o valor, salvo conhecimento
+#    (recomendação, definição, CVE/histórico, notas) SEM sinal nenhum desta
+#    máquina; um sinal fraco basta («Is my kernel version affected by CVE-…?»
+#    só se responde a observar). «Qual a melhor versão do kernel para o meu
+#    portátil?» fica UNCERTAIN: conservador, aceite.
 # 2. «qual/que/which/what kernel» sem «versão» → só com sinal de uso ou desta
 #    máquina, fraco incluído («Qual é o kernel atual?», «which kernel is
 #    running?»); sem ele é outro kernel («núcleo da matriz», «kernel gaussiano»).
@@ -108,9 +110,11 @@ _PEDE_VERSAO = re.compile(
     rf"\b(?:vers[ãa]o|release|version)(?:\s+\S+){{0,4}}?\s+(?:linux\s+)?{_KERNEL}\b"
     rf"|\b{_KERNEL}[:,]?(?:\s+\S+){{0,4}}?\s+(?:vers[ãa]o|release|version)\b", re.I)
 _QUAL_KERNEL = re.compile(
-    rf"\b(?:qual|que|which|what|what['’]s)\s+(?:(?:[ée]|o|a|the|is|my|minha|meu|running|current)\s+)*"
-    rf"(?:linux\s+)?{_KERNEL}\b", re.I)
-# como-fazer pede um método, não um valor: vence até o sinal desta máquina
+    rf"\b(?:qual|que|which|what|what['’]s|(?:diz|d[áa]|mostra|indica|tell|show|give)(?:-me|\s+me)?)\s+"
+    rf"(?:(?:[ée]|o|a|the|is|my|minha|meu|running|current)\s+)*(?:linux\s+)?{_KERNEL}\b", re.I)
+# como-fazer pede um método, não um valor, quando vem ANTES do que se pergunta
+# («como vejo a versão do kernel?»); depois («diz-me a versão do meu kernel para
+# saber como instalar os headers») é o propósito, e o valor continua pedido (r6)
 _COMO_FAZER = re.compile(
     r"\b(?:como\s+(?:(?:é\s+que\s+|se\s+)?(?:vejo|v[êe]|verifico|verifica|sei|sabe|descubro|consulto|confirmo|"
     r"posso|consigo|fa[çc]o)|\w+(?:ar|er|ir)\b)|how\s+(?:do|does|can|could|to|would|should))\b", re.I)
@@ -125,10 +129,11 @@ _CONHECIMENTO = re.compile(
 _MAQUINA_FORTE = re.compile(
     r"\b(?:aqui|nesta\s+m[áa]quina|desta\s+m[áa]quina|n?deste\s+(?:sistema|pc|computador|servidor|host)|"
     r"neste\s+(?:sistema|pc|computador|servidor|host)|em\s+execu[çc][ãa]o|que\s+corre|a\s+correr|"
+    r"est[ea]\s+(?:m[áa]quina|sistema|pc|computador|servidor|host|port[áa]til)|do\s+host|"
     r"estou\s+a\s+(?:usar|correr)|this\s+(?:machine|host|system|computer|box|server)|"
     r"am\s+i\s+(?:running|using|on)|i(?:'m|’m|\s+am)\s+(?:running|using|on))\b", re.I)
 _USO = re.compile(
-    r"\b(?:atual|actual|corrente|current|running|corre|estou|uso|usa\s+(?:esta|este)|tenho|instalad[oa]|"
+    r"\b(?:atual|actual|corrente|current|running|corre|estou|uso|em\s+uso|in\s+use|usa\s+(?:esta|este)|tenho|instalad[oa]|"
     r"installed|agora|now|my|meu|minha|do\s+sistema|uname|have)\b", re.I)
 # só pontuação seguida de espaço/fim separa orações («6.6» não; «Kernel: que
 # versão?» fica inteiro: o «:» não separa)
@@ -139,12 +144,14 @@ def kernel_version_question(texto: str) -> bool:
     """Alguma oração do pedido pede o valor da versão do kernel?"""
     frase = re.sub(r"\s+", " ", unicodedata.normalize("NFC", texto or ""))
     for o in _ORACOES.split(frase):
-        if _COMO_FAZER.search(o):
+        pede = _PEDE_VERSAO.search(o) or _QUAL_KERNEL.search(o)
+        como = _COMO_FAZER.search(o)
+        if not pede or como and como.start() < pede.start():
             continue
-        if _PEDE_VERSAO.search(o) and (_MAQUINA_FORTE.search(o) or not _CONHECIMENTO.search(o)):
+        maquina = _MAQUINA_FORTE.search(o) or _USO.search(o)
+        if _PEDE_VERSAO.search(o) and (maquina or not _CONHECIMENTO.search(o)):
             return True
-        if _QUAL_KERNEL.search(o) and (_MAQUINA_FORTE.search(o) or _USO.search(o)) and (
-                _MAQUINA_FORTE.search(o) or not _CONHECIMENTO.search(o)):
+        if _QUAL_KERNEL.search(o) and maquina:
             return True
     return False
 
