@@ -159,7 +159,7 @@ _FICHEIRO_NOMEADO = _NomesDeFicheiro(re.compile(
 # decidir sobre ele: `./` é inofensivo, `../`, `~/` e `/` não são.
 # Fase 3: também um caminho (acaba em `/`, `\` ou `~`) colado a uma aspa de
 # abertura (`../"x.txt"`, `out/"c.txt"`); o grupo não inclui a aspa.
-_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$|[\w.\-/\\~]*[/\\~](?=[«\"“„‘'`]$)")
+_PREFIXO_TRUNCADO = re.compile(r"[\w.\-/\\~]+$|[\w.\-/\\~]*[/\\~](?=[«\"“„‘'`”「『‹›»]$)")
 # o prefixo que o HEAD (5ea9001) via: o que ele mantinha como entregável nunca
 # pode passar a descartável (verifier r10)
 _PREFIXO_HEAD = re.compile(r"[\w.\-/\\~]+$")
@@ -170,11 +170,20 @@ _PREFIXO_HEAD = re.compile(r"[\w.\-/\\~]+$")
 # verdadeiro é ambíguo (nome com espaços, comando, frase): vira requisito
 # `ambiguous`, sem via de prova (INCOMPLETE). Só largá-lo não chegava: sem
 # entregável nenhum, um `run("true")` concluía.
+# Fase 2C (2026-10-13): delimitadores trocados ou de outras línguas (”…“, “…“,
+# ”…”, »…«, ›…‹, ‹…›, 「…」, 『…』) não podem fazer desaparecer a obrigação:
+# `cria ”meu ficheiro.txt“` lia «ficheiro.txt» como entregável limpo. Nos pares
+# novos o conteúdo não tem aspas nenhumas: »…« e ”…“ também são o texto ENTRE
+# duas citações («"a" e b.txt"…»), que assim nunca passa por uma.
+_ASPAS = "\"'`«»“”„‘’‚「」『』‹›"
+_PARES_NOVOS = (("”", "“"), ("“", "“"), ("”", "”"), ("»", "«"), ("‹", "›"), ("›", "‹"), ("「", "」"),
+                ("『", "』"))
 _PARES_DE_ASPAS = (('"', '"'), ("«", "»"), ("“", "”"), ("„", "“"), ("„", "”"), ("‘", "’"), ("`", "`"),
-                   ("'", "'"))
+                   ("'", "'")) + _PARES_NOVOS
 _CITACAO_COM_NOME = re.compile("|".join(
     ("(?<!\\w)'" if a == "'" else re.escape(a))
-    + f"[^{re.escape(f)}\\n]{{1,255}}?\\.(?:{_EXTENSOES_DE_ENTREGAVEL})(?={re.escape(f)})"
+    + f"[^{re.escape(_ASPAS if (a, f) in _PARES_NOVOS else f)}\\n]{{1,255}}?"
+    + f"\\.(?:{_EXTENSOES_DE_ENTREGAVEL})(?={re.escape(f)})"
     for a, f in _PARES_DE_ASPAS), re.I)
 _VERBO_DE_CRIACAO = re.compile(
     r"\b(escrev\w*|cria\w*|gera\w*|produz\w*|grav\w*|guard\w*|export\w*|"
@@ -596,7 +605,8 @@ _FONTE_COLADA = re.compile(
 # largá-lo dava falso COMPLETED (verifier r11)
 _FONTE_DE_LEITURA = re.compile(rf"\b(?:{_LEITURA}){_COLADO}", re.I)
 # um caminho anterior (com `.`, `/` ou `\`) coordenado com o que se segue
-_ITEM_ANTERIOR = re.compile(r"[«\"“„‘'`]?[^\s«»\"“”„‘’'`,;]*[./\\][^\s«»\"“”„‘’'`,;]*[»\"”“’'`]?"
+_ITEM_ANTERIOR = re.compile(r"[«\"“„‘'`”「『‹›»]?[^\s«»\"“”„‘’'`,;「」『』‹›]*[./\\]"
+                            r"[^\s«»\"“”„‘’'`,;「」『』‹›]*[»\"”“’'`」』›‹«]?"
                             r"(?:\s*,\s*(?:(?:e|and|ou|or)\s+)?|\s+(?:e|and|ou|or)\s+)$", re.I)
 _URL_ANTES = re.compile(r"[A-Za-z][\w+.-]*:$")
 _ABERTURAS = frozenset(a for a, _ in _PARES_DE_ASPAS)
@@ -1226,10 +1236,17 @@ _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s
 # «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
 # `[\w'-]` o símbolo anulava o requisito e conteúdo errado dava COMPLETED
 _PALAVRA_LITERAL = r"[^\W_](?:\S*[^\s.,;:!?)\"'»”])?"
+_LITERAL_EXOTICO = (r"(?:[”「『‹›»]|“(?=[^" + _ASPAS + r"\n]{1,120}“))"
+                    r"(?P<lit>[^" + _ASPAS + r"\n]{1,120})[“”」』›‹«]")
 _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
                r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]", re.I),
+    # Fase 2C: os delimitadores de `_PARES_NOVOS`; “…“ só quando NÃO fecha com ”
+    # (esse é da regex de cima: o mesmo literal não entra duas vezes)
+    re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
+               r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
+               r"\s*:?\s*" + _LITERAL_EXOTICO, re.I),
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content))\s*:?\s+"
                rf"(?!{_NAO_E_LITERAL}\b)"
@@ -1248,7 +1265,7 @@ def _contagem_exacta(texto: str) -> list[re.Match]:
     esse literal pára cedo (prova MENOS) e a contagem depois dele pode ser parte
     dele; conta-se como antes de `_CONTAGEM_EXACTA` existir. O literal entre
     aspas tem fim certo, e a cláusula seguinte («; ») é outra (verifier r1/r2)."""
-    literais = [m.start() for m in _TEXTO_LITERAL[1].finditer(texto)]
+    literais = [m.start() for m in _TEXTO_LITERAL[2].finditer(texto)]
     return [m for m in _CONTAGEM_EXACTA.finditer(texto)
             if not any(texto.rfind("; ", 0, m.start()) < i < m.start() for i in literais)]
 # Obrigação NEGATIVA de texto literal, espelho fechado de `_TEXTO_LITERAL`: «Não
@@ -1264,6 +1281,7 @@ _TEXTO_PROIBIDO = re.compile(
     r"|\bwithout\s+(?:the\s+)?(?:word|text|phrase)", re.I)
 _LITERAL_PROIBIDO = (
     re.compile(r"\s*:?\s*[\"'«“](?P<lit>[^\"'»”\n]{1,120})[\"'»”]"),
+    re.compile(r"\s*:?\s*" + _LITERAL_EXOTICO),                # Fase 2C
     # sem aspas, só depois de «a palavra/the word» (ver `_proibicoes`)
     re.compile(r"\s+(?P<lit>[^\W_][\w'-]*)(?=[ \t]*(?:$|[.,;:!?\n)]))"),
 )
@@ -1272,7 +1290,7 @@ _TEXTO_DE_PROIBICAO = re.compile(r"sem o texto «([^«»\n]{1,120})»")
 # qualquer forma de nome de ficheiro, mesmo de extensão que `named_files` não
 # conhece («app.js», «Makefile.am»): decide se a frase fala de outro ficheiro
 _CAMINHO_NA_FRASE = re.compile(r"[\w./-]*\w\.[A-Za-z][A-Za-z0-9]{0,7}\b")
-_OUTRO_LITERAL = re.compile(r"\s*(?:,|;|\b(?:nem|ou|e|or|nor|and)\b)\s*[\"'«“]", re.I)
+_OUTRO_LITERAL = re.compile(r"\s*(?:,|;|\b(?:nem|ou|e|or|nor|and)\b)\s*[\"'«“”「『‹›»]", re.I)
 # A cláusula que descreve o conteúdo vive entre o nome do ficheiro e o próximo
 # ficheiro nomeado ("RELATORIO.md com X, e INVENTARIO.md com Y" — sem isto, o
 # requisito do primeiro absorvia o do segundo).
@@ -1383,9 +1401,9 @@ def _proibicoes(texto: str, entregaveis: list[str]) -> list[dict]:
     out: list[dict] = []
     for frase in _FIM_DE_FRASE.split(texto):
         for ancora in _TEXTO_PROIBIDO.finditer(frase):
-            m = _LITERAL_PROIBIDO[0].match(frase, ancora.end())
+            m = _LITERAL_PROIBIDO[0].match(frase, ancora.end()) or _LITERAL_PROIBIDO[1].match(frase, ancora.end())
             if not m and _ANCORA_DE_PALAVRA.search(ancora.group(0)):
-                m = _LITERAL_PROIBIDO[1].match(frase, ancora.end())
+                m = _LITERAL_PROIBIDO[2].match(frase, ancora.end())
             if not m:
                 continue
             resto = frase[:ancora.start()] + " " + frase[m.end():]
