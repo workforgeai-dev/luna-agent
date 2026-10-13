@@ -51,6 +51,10 @@ def test_literal_citado_e_requisito(a, f):
 def test_literal_com_aspas_alemas():
     assert _regras("cria b.txt com o texto „Hallo Welt“") == ["has_text:hallo_welt"]
     assert _regras("cria b.txt com o texto ‚Hallo‘") == ["has_text:hallo"]
+    # o apóstrofo colado a uma letra não fecha o literal (verifier r2)
+    assert _regras("cria a.txt com o texto „it’s ok“") == ["has_text:it_s_ok"]
+    assert _regras("create a.txt containing 「it’s ok」") == ["has_text:it_s_ok"]
+    assert _regras("cria a.txt com o texto ’olá’") == ["has_text:ola"]
 
 
 def test_aspas_curvas_canonicas_sem_regra_duplicada():

@@ -45,6 +45,15 @@ def _req(pedido):
                                                         ("ambiguous", "/tmp/b.txt")]),
     ("cria a.txt e o ficheiro ../b.txt", [("deliverable", "a.txt"), ("ambiguous", "../b.txt")]),
     ("cria a.txt e cria ~/b.txt", [("deliverable", "a.txt"), ("ambiguous", "~/b.txt")]),
+    # verifier r2: advérbios e «um ficheiro»/«uma cópia em»
+    ('cria a.txt com o texto "ok" e cria também ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                           ("ambiguous", "../b.txt")]),
+    ('cria a.txt com o texto "ok" e cria um ficheiro ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                                ("ambiguous", "../b.txt")]),
+    ('cria a.txt com o texto "ok" e depois ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                      ("ambiguous", "../b.txt")]),
+    ('cria a.txt com o texto "ok" e uma cópia em ../b.txt', [("deliverable", "a.txt"), ("content", "a.txt"),
+                                                            ("ambiguous", "../b.txt")]),
 ])
 def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     assert _req(pedido) == esperado
@@ -58,6 +67,7 @@ def test_fuga_na_lista_de_um_entregavel_e_destino(pedido, esperado):
     "escreve em a.txt o conteúdo de /etc/hosts.txt",
     "cria c.md comparando /tmp/a.txt e /tmp/b.txt",            # o nome anterior é outra fonte
     "cria resumo.md (fonte: /var/log/a.log)",
+    "cria a.txt e lê /var/log/x.log", "cria a.txt e uma cópia de /tmp/x.txt",
 ])
 def test_fonte_fora_do_workspace_continua_fonte(pedido):
     assert [k for k, _ in _req(pedido) if k == "ambiguous"] == []

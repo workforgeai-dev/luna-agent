@@ -90,6 +90,9 @@ def test_linhas_exactas():
     assert r("exact_lines:3", "")[0] is False
     assert r("exact_lines:3", "a\n\nb\nc\n")[0] is None       # linha em branco: 3 ou 4?
     assert r("exact_lines:3", "a\n\n\n")[0] is None
+    assert r("exact_lines:3", "a\r\nb\r\nc\r\n")[0] is True
+    for sep in ("\v", "\f", "\x85", "\u2028", "\r"):                  # verifier r2: só «\n» separa
+        assert r("exact_lines:3", f"um{sep}dois\ntres\n")[0] is None, repr(sep)
 
 
 class Runtime(_RuntimeBase):

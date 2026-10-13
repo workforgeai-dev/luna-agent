@@ -658,10 +658,10 @@ def _itens_vizinhos(texto: str, inicio: int, fim: int) -> tuple[str, str]:
             limpa(depois.group(1)) if depois else "")
 
 
-_VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + r"\s+(?:(?:o|a|the)\s+)?(?:(?:ficheiro|arquivo|file)\s+)?$",
-                           re.I)
-_E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and)(?:\s+(?:tamb[ée]m|also))?\s+(?:(?:o|a|the)\s+)?"
-                       r"(?:(?:ficheiro|arquivo|file)\s+)?$", re.I)
+_DESTINO_COLADO = (r"(?:\s+(?:tamb[ée]m|depois|ainda|also|then))?\s+(?:(?:o|a|um|uma|the|an?)\s+)?"
+                   r"(?:(?:ficheiro|arquivo|file|c[óo]pia|copy)\s+)?(?:(?:em|no|na|para|in|into|to)\s+)?$")
+_VERBO_COLADO = re.compile(_VERBO_DE_CRIACAO.pattern + _DESTINO_COLADO, re.I)
+_E_COLADO = re.compile(r"(?:,\s*)?\b(?:e|and)" + _DESTINO_COLADO, re.I)
 
 
 def _destino_directo(texto: str, inicio: int, entregaveis: list[str]) -> bool:
@@ -965,8 +965,6 @@ def _remocoes(texto: str) -> list[tuple[int, str, bool]]:
                 nome, pos, citado = g.group(1), g.start(1), False
             elif (g.group("abre"), g.group("fecha")) in _PARES_DE_ASPAS:   # a abertura vem depois de uma pausa
                 nome, pos = g.group("cit"), g.start("abre") + 1
-                if not nome.isprintable():         # bidi/separadores: nunca um alvo (verifier)
-                    continue
                 # «apaga "notas.txt"» é «apaga notas.txt»: só o nome que sem aspas
                 # não se lia precisa da pré-existência (verifier 2026-10-13)
                 citado = not re.fullmatch(_NOME_REMOVIVEL, nome)
@@ -1325,8 +1323,10 @@ _ADV_EXATO = r"(?:\w+mente\s+|apenas\s+|s[óo]\s+|exactly\s+|precisely\s+|only\s
 # «Online*», «Europe/Lisbon»), sem a pontuação que fecha a frase. Só com
 # `[\w'-]` o símbolo anulava o requisito e conteúdo errado dava COMPLETED
 _PALAVRA_LITERAL = r"[^\W_](?:\S*[^\s.,;:!?)\"'»”])?"
-_LITERAL_EXOTICO = (r"(?:[”「『‹›»„‚’＂〈《″]|(?P<ab>[“«])(?=[^" + _ASPAS + r"\n]{1,120}(?P=ab)))"
-                    r"(?P<lit>[^" + _ASPAS + r"\n]{1,120})[“”」』›‹«‘’＂〉》″]")
+# o apóstrofo colado a uma letra («it’s», «d’água») é texto, não fecho (verifier r2)
+_CONTEUDO_EXOTICO = r"(?:[^" + _ASPAS + r"\n]|’(?=\w)){1,120}"
+_LITERAL_EXOTICO = (r"(?:[”「『‹›»„‚’＂〈《″]|(?P<ab>[“«])(?=" + _CONTEUDO_EXOTICO + r"(?P=ab)))"
+                    r"(?P<lit>" + _CONTEUDO_EXOTICO + r")(?:[“”」』›‹«‘＂〉》″]|’(?!\w))")
 _TEXTO_LITERAL = (
     re.compile(r"\b(?:com\s+" + _ADV_EXATO + r"o\s+(?:texto|conte[úu]do)|contendo(?:\s+o\s+texto)?|"
                r"with\s+" + _ADV_EXATO + r"(?:the\s+)?(?:text|content)|containing(?:\s+the\s+text)?)"
@@ -1648,7 +1648,14 @@ def declared_requirements(texto: str) -> list[dict]:
                     "text": f"nome de ficheiro ambíguo no pedido: «{a}» (não se verifica)"})
     out.extend(_proibicoes(texto, entregaveis))
     for nome in declared_removals(texto):
-        out.append({"kind": "removal", "target": nome, "text": f"{nome} é removido"})
+        if nome.isprintable():
+            out.append({"kind": "removal", "target": nome, "text": f"{nome} é removido"})
+        else:
+            # NBSP, bidi, U+2028 (verifier 2026-10-13): não é alvo que se mostre ou
+            # sonde, mas a obrigação não desaparece; sem via de prova (INCOMPLETE)
+            alvo = nome.encode("unicode_escape").decode("ascii")[:_MAX_AMBIGUO]
+            out.append({"kind": "ambiguous", "target": alvo,
+                        "text": f"remoção de nome com caracteres invisíveis: «{alvo}» (não se verifica)"})
     for o in declared_organizations(texto):
         out.append({"kind": "organization", "target": o["target"],
                     "text": f"ficheiros de {o['target']} em subpastas por extensão"
@@ -2838,8 +2845,13 @@ def content_rule_result(regra: str, texto: str, alvo: str = "",
         # concordar: com linhas em branco «N linhas» é ambíguo, e só se refuta
         # quando NENHUMA das contagens dá N
         n = _cardinal(arg)
-        vivas = sum(1 for linha in texto.splitlines() if linha.strip())
-        fisicas = len(texto.splitlines())
+        # só «\n» (e «\r\n») separa: \v, \f, U+2028… partiam linhas para
+        # `splitlines` e não para quem lê o ficheiro (verifier r2)
+        if re.search(r"[\v\f\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)", texto):
+            return None, "separadores de linha ambíguos: contagem sem veredicto"
+        linhas = texto.split("\n")[:-1] if texto.endswith("\n") else texto.split("\n") if texto else []
+        vivas = sum(1 for linha in linhas if linha.strip())
+        fisicas = len(linhas)
         if vivas == fisicas == n:
             return True, f"{n} linha(s), exigidas exactamente {n}"
         if not vivas <= n <= fisicas:

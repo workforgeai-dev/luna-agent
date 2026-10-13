@@ -64,6 +64,11 @@ def test_citacoes_que_nao_sao_remocao():
     assert _alvos('cria a.txt e apaga "old b.txt"') == [("deliverable", "a.txt"), ("removal", "old b.txt")]
 
 
+def test_nome_invisivel_fica_ambiguo():
+    assert _alvos('apaga "x\u00a0y.txt"') == [("ambiguous", "x\\xa0y.txt")]
+    assert _alvos('apaga "a\u202etxt.exe"') == [("ambiguous", "a\\u202etxt.exe")]
+
+
 def test_schema_recusa_alvos_de_fuga():
     for alvo in ("../x.txt", "/etc/x.txt", "a\nb.txt", "a/../../b.txt", "x", "a\u202etxt.exe", "a\u0085b.txt"):
         assert requirement_schema_error({"kind": "removal", "target": alvo, "text": "x"}), alvo
@@ -129,6 +134,10 @@ class Runtime(_RuntimeBase):
                   TaskState.INCOMPLETE, {"old b.txt": "x"})
         self.caso("cria a.txt e apaga b.txt", [escreve("a.txt", "x\n"), run("rm b.txt"), fim("Feito.")],
                   TaskState.INCOMPLETE, {"b.txt": "x"})
+
+    def test_nome_invisivel_nao_desaparece(self):
+        # NBSP/bidi (verifier r2): sem via de prova, mas nunca COMPLETED
+        self.caso('apaga "x\u00a0y.txt"', [run("true"), fim("Apaguei.")], TaskState.INCOMPLETE, {"x\u00a0y.txt": "z"})
 
     def test_nome_limpo_citado_como_sem_aspas(self):
         self.caso('apaga "notas.txt"', [run("true"), fim("Já não existia.")], TaskState.COMPLETED)
