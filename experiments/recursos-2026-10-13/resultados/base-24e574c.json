@@ -1,0 +1,688 @@
+{
+ "X.": {
+  "2000": {
+   "s": 9.96,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 10.15
+  },
+  "8000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "É.": {
+  "2000": {
+   "s": 7.038,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 7.15
+  },
+  "8000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "é.": {
+  "2000": {
+   "s": 4.804,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 4.91
+  },
+  "8000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "a..": {
+  "2000": {
+   "s": 6.083,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 6.19
+  },
+  "8000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "a/": {
+  "2000": {
+   "s": 1.741,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.85
+  },
+  "8000": {
+   "s": 22.436,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 22.54
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "a-": {
+  "2000": {
+   "s": 1.855,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.96
+  },
+  "8000": {
+   "s": 23.152,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 23.26
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "../": {
+  "2000": {
+   "s": 0.217,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.721,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.83
+  },
+  "16000": {
+   "s": 1.872,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.97
+  }
+ },
+ "a": {
+  "2000": {
+   "s": 0.984,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.09
+  },
+  "8000": {
+   "s": 12.971,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 13.08
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "a_": {
+  "2000": {
+   "s": 1.052,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.16
+  },
+  "8000": {
+   "s": 13.274,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 13.38
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "palavras": {
+  "2000": {
+   "s": 0.215,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.32
+  },
+  "8000": {
+   "s": 0.551,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.66
+  },
+  "16000": {
+   "s": 0.998,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.1
+  }
+ },
+ "nomes": {
+  "2000": {
+   "s": 0.242,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.35
+  },
+  "8000": {
+   "s": 0.535,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.65
+  },
+  "16000": {
+   "s": 0.955,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.06
+  }
+ },
+ "nomes_e": {
+  "2000": {
+   "s": 0.253,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.36
+  },
+  "8000": {
+   "s": 0.452,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.56
+  },
+  "16000": {
+   "s": 0.816,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.94
+  }
+ },
+ "citacoes": {
+  "2000": {
+   "s": 0.437,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.54
+  },
+  "8000": {
+   "s": 1.394,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.51
+  },
+  "16000": {
+   "s": 2.629,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 2.74
+  }
+ },
+ "aspas": {
+  "2000": {
+   "s": 0.2,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.402,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.51
+  },
+  "16000": {
+   "s": 0.674,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.78
+  }
+ },
+ "guillemets": {
+  "2000": {
+   "s": 0.261,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.36
+  },
+  "8000": {
+   "s": 0.691,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.8
+  },
+  "16000": {
+   "s": 1.348,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.46
+  }
+ },
+ "pontos": {
+  "2000": {
+   "s": 0.383,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.5
+  },
+  "8000": {
+   "s": 3.159,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 3.26
+  },
+  "16000": {
+   "s": 11.946,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 12.06
+  }
+ },
+ "barras": {
+  "2000": {
+   "s": 0.213,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.32
+  },
+  "8000": {
+   "s": 0.466,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.57
+  },
+  "16000": {
+   "s": 0.826,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.96
+  }
+ },
+ "backslash": {
+  "2000": {
+   "s": 0.208,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.417,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.53
+  },
+  "16000": {
+   "s": 0.684,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.82
+  }
+ },
+ "til": {
+  "2000": {
+   "s": 0.191,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.3
+  },
+  "8000": {
+   "s": 0.393,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.5
+  },
+  "16000": {
+   "s": 0.716,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.82
+  }
+ },
+ "digitos": {
+  "2000": {
+   "s": 1.003,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.11
+  },
+  "8000": {
+   "s": 13.148,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 13.25
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "hifens": {
+  "2000": {
+   "s": 0.346,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.45
+  },
+  "8000": {
+   "s": 2.801,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 2.92
+  },
+  "16000": {
+   "s": 10.075,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 10.18
+  }
+ },
+ "exatamente": {
+  "2000": {
+   "s": 0.218,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.32
+  },
+  "8000": {
+   "s": 0.47,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.57
+  },
+  "16000": {
+   "s": 0.813,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.91
+  }
+ },
+ "nao": {
+  "2000": {
+   "s": 0.219,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.32
+  },
+  "8000": {
+   "s": 0.568,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.67
+  },
+  "16000": {
+   "s": 0.89,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.99
+  }
+ },
+ "fontes": {
+  "2000": {
+   "s": 0.292,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.4
+  },
+  "8000": {
+   "s": 0.824,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.94
+  },
+  "16000": {
+   "s": 1.493,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.6
+  }
+ },
+ "virgulas": {
+  "2000": {
+   "s": 0.203,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.462,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.57
+  },
+  "16000": {
+   "s": 0.799,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.9
+  }
+ },
+ "frases": {
+  "2000": {
+   "s": 0.222,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.33
+  },
+  "8000": {
+   "s": 0.575,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.68
+  },
+  "16000": {
+   "s": 0.958,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.06
+  }
+ },
+ "X.md.": {
+  "2000": {
+   "s": 1.074,
+   "estado": "FAILED",
+   "erro": "[infrastructure] KeyError: 'unverified'",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.18
+  },
+  "8000": {
+   "s": 14.468,
+   "estado": "FAILED",
+   "erro": "[infrastructure] KeyError: 'unverified'",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 14.57
+  },
+  "16000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "remove": {
+  "2000": {
+   "s": 0.294,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.4
+  },
+  "8000": {
+   "s": 0.813,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.92
+  },
+  "16000": {
+   "s": 0.539,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.65
+  }
+ },
+ "kernel": {
+  "2000": {
+   "s": 0.205,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.474,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.58
+  },
+  "16000": {
+   "s": 0.833,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.94
+  }
+ },
+ "unicode_mix": {
+  "2000": {
+   "s": 4.263,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 4.37
+  },
+  "8000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.03
+  }
+ },
+ "espacos": {
+  "2000": {
+   "s": null,
+   "estado": "TIMEOUT>30.0s",
+   "parede": 30.04
+  }
+ },
+ "linhas": {
+  "2000": {
+   "s": 0.269,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.37
+  },
+  "8000": {
+   "s": 0.805,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.9
+  },
+  "16000": {
+   "s": 1.334,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 1.43
+  }
+ },
+ "aspas_curvas": {
+  "2000": {
+   "s": 0.208,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.535,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.63
+  },
+  "16000": {
+   "s": 0.88,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 46.6,
+   "parede": 0.98
+  }
+ }
+}

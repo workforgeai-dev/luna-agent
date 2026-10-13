@@ -1,0 +1,761 @@
+{
+ "X.": {
+  "2000": {
+   "s": 0.303,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.1,
+   "parede": 0.41
+  },
+  "8000": {
+   "s": 0.863,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.2,
+   "parede": 0.97
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.2,
+   "parede": 0.11
+  }
+ },
+ "É.": {
+  "2000": {
+   "s": 0.251,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.2,
+   "parede": 0.36
+  },
+  "8000": {
+   "s": 0.615,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.72
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.1
+  }
+ },
+ "é.": {
+  "2000": {
+   "s": 0.262,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.37
+  },
+  "8000": {
+   "s": 0.639,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.75
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.1
+  }
+ },
+ "a..": {
+  "2000": {
+   "s": 0.243,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.74,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.85
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.1
+  }
+ },
+ "a/": {
+  "2000": {
+   "s": 0.303,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.41
+  },
+  "8000": {
+   "s": 1.177,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 1.28
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.1
+  }
+ },
+ "a-": {
+  "2000": {
+   "s": 0.245,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.35
+  },
+  "8000": {
+   "s": 0.74,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.85
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.1
+  }
+ },
+ "../": {
+  "2000": {
+   "s": 0.183,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 39.8,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.398,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.5
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "a": {
+  "2000": {
+   "s": 0.183,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.372,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.48
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.09
+  }
+ },
+ "a_": {
+  "2000": {
+   "s": 0.183,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.377,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.49
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "palavras": {
+  "2000": {
+   "s": 0.231,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.551,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.66
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "nomes": {
+  "2000": {
+   "s": 0.257,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.37
+  },
+  "8000": {
+   "s": 0.644,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.76
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "nomes_e": {
+  "2000": {
+   "s": 0.224,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.33
+  },
+  "8000": {
+   "s": 0.532,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.64
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "citacoes": {
+  "2000": {
+   "s": 0.449,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.56
+  },
+  "8000": {
+   "s": 1.41,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 1.52
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "aspas": {
+  "2000": {
+   "s": 0.187,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.3
+  },
+  "8000": {
+   "s": 0.389,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.5
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "guillemets": {
+  "2000": {
+   "s": 0.272,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.38
+  },
+  "8000": {
+   "s": 0.72,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.84
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.11
+  }
+ },
+ "pontos": {
+  "2000": {
+   "s": 0.187,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.379,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.49
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "barras": {
+  "2000": {
+   "s": 0.188,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.413,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.52
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "backslash": {
+  "2000": {
+   "s": 0.201,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.31
+  },
+  "8000": {
+   "s": 0.4,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.51
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "til": {
+  "2000": {
+   "s": 0.19,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.3
+  },
+  "8000": {
+   "s": 0.399,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.5
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "digitos": {
+  "2000": {
+   "s": 0.182,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.373,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.48
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "hifens": {
+  "2000": {
+   "s": 0.182,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.29
+  },
+  "8000": {
+   "s": 0.374,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.48
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "exatamente": {
+  "2000": {
+   "s": 0.211,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.32
+  },
+  "8000": {
+   "s": 0.538,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.65
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "nao": {
+  "2000": {
+   "s": 0.229,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.549,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.65
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "fontes": {
+  "2000": {
+   "s": 0.312,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.42
+  },
+  "8000": {
+   "s": 0.867,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.98
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "virgulas": {
+  "2000": {
+   "s": 0.237,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.557,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.67
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "frases": {
+  "2000": {
+   "s": 0.252,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.36
+  },
+  "8000": {
+   "s": 0.645,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.75
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.1
+  }
+ },
+ "X.md.": {
+  "2000": {
+   "s": 0.218,
+   "estado": "FAILED",
+   "erro": "[infrastructure] KeyError: 'unverified'",
+   "rss_mb_max_filhos": 40.1,
+   "parede": 0.33
+  },
+  "8000": {
+   "s": 0.867,
+   "estado": "FAILED",
+   "erro": "[infrastructure] KeyError: 'unverified'",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.97
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "remove": {
+  "2000": {
+   "s": 0.301,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.41
+  },
+  "8000": {
+   "s": 0.862,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.97
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "kernel": {
+  "2000": {
+   "s": 0.215,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.33
+  },
+  "8000": {
+   "s": 0.503,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.61
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "unicode_mix": {
+  "2000": {
+   "s": 0.237,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.59,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.7
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "espacos": {
+  "2000": {
+   "s": 0.186,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.3
+  },
+  "8000": {
+   "s": 0.37,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.48
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "linhas": {
+  "2000": {
+   "s": 0.303,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.41
+  },
+  "8000": {
+   "s": 0.891,
+   "estado": "INCOMPLETE",
+   "erro": "",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 1.0
+  },
+  "16000": {
+   "s": 0.0,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ },
+ "aspas_curvas": {
+  "2000": {
+   "s": 0.235,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.34
+  },
+  "8000": {
+   "s": 0.598,
+   "estado": "FAILED",
+   "erro": "[validation] entregável quebrado: validação FAIL após execução e self-review",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.71
+  },
+  "16000": {
+   "s": 0.001,
+   "estado": "FAILED",
+   "erro": "[validation] pedido com 16027 caracteres excede o máximo de 8192; não foi analisado nem executado",
+   "rss_mb_max_filhos": 40.5,
+   "parede": 0.1
+  }
+ }
+}
