@@ -58,6 +58,11 @@ def test_linux_sem_sinal_nao_e_obrigacao(pedido):
     "quero a versão do kernel", "Diz-me só a versão do kernel.", "kernel version?", "What's my kernel version?",
     "What version of the kernel am I running?", "dá-me a versão do kernel", "what is the latest kernel version?",
     "como estás? e já agora, qual é a versão do kernel?", "como estás, qual é a versão do kernel?",
+    # verifier r4: ordem livre, «:», «'s», «6.6», e sinal desta máquina vence a exclusão
+    "O kernel está em que versão?", "Kernel: que versão?", "what's the kernel's version?",
+    "A versão 6.6 do kernel é a que estou a usar?", "qual é a versão do kernel depois do update?",
+    "qual é a versão do kernel? que devo ver no uname?", "qual é a versão do kernel no meu dual-boot com Windows?",
+    "Como se chama a versão do kernel que corre aqui?",
 ])
 def test_pergunta_pelo_valor(pedido):
     assert kernel_version_question(pedido)
@@ -70,6 +75,10 @@ def test_pergunta_pelo_valor(pedido):
     "que kernel usa o Android?", "what kernel does macOS use?", "qual o núcleo do Windows?",
     "que kernel devo escolher para um portátil?", "resume as release notes do kernel 6.8",
     "explain kernel version numbering", "o que significa cada número na versão do kernel?", "o que é o kernel?",
+    # verifier r4: «kernel/núcleo» fora do SO, ou de outro sistema
+    "Qual é o núcleo da matriz A?", "What is the kernel of this linear map?", "Qual é o kernel gaussiano 3x3?",
+    "Que kernel usa o Ubuntu 24.04?", "Which kernel version fixed CVE-2024-1086?", "qual o kernel de uma convolução?",
+    "what kernel should I use for SVM?", "que núcleo tem o átomo de hélio?",
     "Como vejo a versão do kernel?", "how do I check the kernel version?",
     "Em que versão do kernel foi introduzido o io_uring?", "qual a versão mínima do kernel para o podman rootless?",
     "mostra-me como atualizar a versão do kernel no Arch", "o que é um kernel?",
