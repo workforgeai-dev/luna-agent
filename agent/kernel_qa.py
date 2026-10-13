@@ -86,6 +86,44 @@ _CORTESIA_INICIO = re.compile(r"^\s*(?:por\s+favor|please)\s*,?\s*", re.I)
 _CORTESIA_FIM = re.compile(r"(?<!\s)\s*+(?:,\s*+)?(?:por\s+favor|please)\s*+[?.!]*+\s*+$", re.I)
 
 
+# Fase 2F (verifier r2, 2026-10-13): pedido do VALOR da versão do kernel, numa
+# gramática fechada mais larga do que a de cima (sem exigir sinal de máquina:
+# «a versão do kernel linux», «a mais recente», «instalado», «which kernel am I
+# running?»). Não é obrigação (sem sinal de máquina não se sabe QUAL versão);
+# serve ao gate para não aceitar um valor sem observação. Por frase e por
+# oração («… e qual é a versão do kernel?»); fora da gramática («qual kernel
+# recomendas?», «como vejo a versão do kernel?») fica como antes.
+_QUALIFICA_PT = (r"(?:\s+(?:do\s+)?linux|\s+(?:mais\s+recente|mais\s+nov[oa]|atual|actual|est[áa]vel|"
+                 r"instalad[oa]|em\s+uso|a\s+correr|que\s+(?:est[áa]\s+a\s+correr|corre|uso|tenho|estou\s+a\s+usar)|"
+                 r"desta\s+m[áa]quina|nesta\s+m[áa]quina|deste\s+(?:sistema|computador|pc|host)|"
+                 r"neste\s+(?:sistema|computador|pc|host)|aqui|agora|neste\s+momento))*")
+_KERNEL_PT = r"(?:kernel|n[úu]cleo)"
+_VALOR_PT = (r"(?:(?:(?:podes|pode|consegues)\s+)?(?:dizer(?:-me)?|diz(?:-me)?|mostrar(?:-me)?|mostra(?:-me)?|"
+             r"indicar(?:-me)?|indica(?:-me)?|ver|v[êe]|verificar|verifica)\s+|(?:preciso\s+de|quero)\s+saber\s+)?"
+             rf"(?:(?:qual\s+(?:[ée]\s+)?|que\s+)?(?:a\s+)?(?:[úu]ltima\s+)?(?:vers[ãa]o|release)"
+             rf"(?:\s+(?:mais\s+recente|atual|actual|est[áa]vel))?\s+d[oe]\s+{_KERNEL_PT}{_QUALIFICA_PT}"
+             rf"|que\s+(?:vers[ãa]o\s+d[oe]\s+)?{_KERNEL_PT}(?:\s+(?:do\s+)?linux)?\s+(?:estou\s+a\s+usar|uso|tenho|"
+             rf"est[áa]\s+a\s+correr|corre|est[áa]\s+instalad[oa]){_QUALIFICA_PT}"
+             rf"|qual\s+(?:[ée]\s+)?o\s+{_KERNEL_PT}(?:\s+(?:do\s+)?linux)?\s+que\s+(?:uso|tenho|estou\s+a\s+usar|"
+             rf"est[áa]\s+a\s+correr|corre){_QUALIFICA_PT})")
+_QUALIFICA_EN = (r"(?:\s+(?:on|of|in)\s+this\s+(?:machine|host|system|computer|box)|\s+(?:running|installed|in\s+use)|"
+                 r"\s+(?:right\s+)?now)*")
+_VALOR_EN = (r"(?:(?:(?:can|could)\s+you\s+)?(?:tell\s+me|show\s+me|check|get)\s+|i\s+need\s+to\s+know\s+|"
+             r"what(?:'s|’s|\s+is)\s+)(?:the\s+)?(?:(?:latest|current|newest|stable|installed|running)\s+)?"
+             rf"(?:linux\s+)?kernel\s+(?:version|release){_QUALIFICA_EN}"
+             r"|(?:which|what)\s+(?:linux\s+)?kernel(?:\s+(?:version|release))?\s+(?:am\s+i|is\s+this\s+"
+             r"(?:machine|host|system|computer|box)|is)\s+(?:currently\s+)?(?:running|using|installed)")
+_VALOR_DO_KERNEL = re.compile(rf"(?:{_VALOR_PT}|{_VALOR_EN})", re.I)
+_ORACOES = re.compile(r"\s*[?.!;]+\s*|,?\s+(?:e|and)\s+", re.I)
+
+
+def kernel_version_question(texto: str) -> bool:
+    """Alguma frase/oração do pedido pede o valor da versão do kernel?"""
+    frase = re.sub(r"\s+", " ", _CORTESIA_FIM.sub("", _CORTESIA_INICIO.sub("", unicodedata.normalize(
+        "NFC", texto or "")))).strip()
+    return any(_VALOR_DO_KERNEL.fullmatch(o) for o in _ORACOES.split(frase) if o)
+
+
 def kernel_obligations(texto: str) -> list[dict]:
     """`[{"source": "localhost", "op": "kernel", "column": "release",
     "destinos": [...]}]` para «qual é a versão do kernel (desta máquina)?»,

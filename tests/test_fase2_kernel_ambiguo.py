@@ -15,7 +15,7 @@ os.environ.setdefault("AI_RAG", "0")
 
 import agent.runtime as rt_mod                                    # noqa: E402
 from agent.contracts import TaskState                             # noqa: E402
-from agent.kernel_qa import kernel_obligations, kernel_release    # noqa: E402
+from agent.kernel_qa import kernel_obligations, kernel_release, kernel_version_question  # noqa: E402
 from test_kernel_qa import _RuntimeBase, fim, run                 # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
@@ -44,6 +44,33 @@ def test_linux_sem_sinal_nao_e_obrigacao(pedido):
     assert not kernel_obligations(pedido)
 
 
+@pytest.mark.parametrize("pedido", [
+    "qual é a versão do kernel instalado?", "o kernel está atualizado? qual a versão do kernel?",
+    "qual é a versão do kernel? Diz como a descobriste", "qual é a versão do kernel? quero saber se tem suporte",
+    "what is a kernel and which kernel am I running?", "o que é o uname e qual é a versão do kernel?",
+    "qual a versão do kernel e a diferença para a 6.6?", "which kernel am I running?", "que kernel estou a usar?",
+    "qual é a release do kernel?", "qual é a versão do núcleo linux?", "versão do kernel linux",
+    "Preciso de saber a versão do kernel linux", "qual é a versão mais recente do kernel linux?",
+])
+def test_pergunta_pelo_valor(pedido):
+    assert kernel_version_question(pedido)
+    assert kernel_version_question(unicodedata.normalize("NFD", pedido))
+
+
+@pytest.mark.parametrize("pedido", [
+    # verifier r2: perguntas de conhecimento que a 1.ª versão do gate apanhava
+    "qual kernel recomendas para gaming?", "which kernel is better for servers, lts or mainline?",
+    "que kernel usa o Android?", "what kernel does macOS use?", "qual o núcleo do Windows?",
+    "que kernel devo escolher para um portátil?", "resume as release notes do kernel 6.8",
+    "explain kernel version numbering", "o que significa cada número na versão do kernel?",
+    "Como vejo a versão do kernel?", "how do I check the kernel version?",
+    "Em que versão do kernel foi introduzido o io_uring?", "qual a versão mínima do kernel para o podman rootless?",
+    "mostra-me como atualizar a versão do kernel no Arch", "o que é um kernel?",
+])
+def test_conhecimento_nao_e_pergunta_pelo_valor(pedido):
+    assert not kernel_version_question(pedido)
+
+
 class Runtime(_RuntimeBase):
     def test_ambigua_sem_passos_nao_conclui(self):
         for pedido in ("qual é a versão do kernel linux?", "qual é a versão mais recente do kernel linux?",
@@ -56,12 +83,14 @@ class Runtime(_RuntimeBase):
         for pedido in ("which kernel am I running?", "que kernel estou a usar?", "qual é a release do kernel?",
                        "qual é a versão do núcleo linux?", "podes dizer-me a versão do kernel linux",
                        "Preciso de saber a versão do kernel linux", "versão do kernel linux",
+                       "qual é a versão do kernel instalado?", "o que é o uname e qual é a versão do kernel?",
                        unicodedata.normalize("NFD", "qual é a versão do kernel linux?")):
             self.caso(pedido, [fim("6.8.0")], TaskState.INCOMPLETE)
         self.caso(unicodedata.normalize("NFD", "Qual a versão do kernel?"), [fim("5.4.0")], TaskState.FAILED)
 
     def test_conhecimento_sobre_o_kernel_conclui_como_antes(self):
         for pedido in ("Como vejo a versão do kernel?", "how do I check the kernel version?",
+                       "qual kernel recomendas para gaming?", "explain kernel version numbering",
                        "Em que versão do kernel foi introduzido o io_uring?",
                        "qual a versão mínima do kernel para o podman rootless?",
                        "mostra-me como atualizar a versão do kernel no Arch"):

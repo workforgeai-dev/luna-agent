@@ -39,7 +39,6 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-import unicodedata
 from dataclasses import dataclass, field, asdict
 from functools import lru_cache
 from typing import Optional
@@ -2254,15 +2253,6 @@ def reasoning_sort_proof(task, criterio: str) -> Optional[dict]:
 # observação), predicados («verifica/confirma/check se os testes passam»: o
 # rc responde) e pesquisas («encontra e apaga velho.tmp» é uma acção).
 _RELATO_PEDIDO = re.compile(r"^(?:mostra|diz|indica|show|tell)\b", re.I)
-# Fase 2F: pedido do VALOR da versão do kernel (não «como vejo…», nem a versão
-# em que algo foi introduzido ou a mínima exigida: isso é conhecimento)
-_VERSAO_DE_KERNEL = re.compile(r"\b(?:vers[ãa]o|release|version)\b[^?.!\n]{0,40}\b(?:kernel|n[úu]cleo)\b|"
-                               r"\b(?:kernel|n[úu]cleo)\b[^?.!\n]{0,20}\b(?:version|release|vers[ãa]o)\b|"
-                               r"\b(?:which|what|que|qual)\s+(?:o\s+)?(?:kernel|n[úu]cleo)\b", re.I)
-_CONHECIMENTO_DE_KERNEL = re.compile(
-    r"\b(?:como|how|introduzid\w*|introduced|adicionad\w*|added|m[íi]nim\w*|minimum|required|requerid\w*|"
-    r"necess[áa]ri\w*|suport\w*|support\w*|atualiz\w*|actualiz\w*|update|upgrade|instal\w*|compil\w*|"
-    r"diferen[çc]a|difference|o\s+que\s+[ée]|what\s+is\s+a)\b", re.I)
 
 
 def gate_completion(task) -> Optional[dict]:
@@ -2471,9 +2461,8 @@ def gate_completion(task) -> Optional[dict]:
     # observação nenhum verificador prova a resposta: um valor de memória
     # concluía. Com obrigação de `kernel_qa` o veredicto dela fica (só se
     # rebaixa um COMPLETE: um FAILED continua FAILED).
-    pedido_nfc = unicodedata.normalize("NFC", pedido)
-    if (not task.steps and (pergunta or not requisitos) and _VERSAO_DE_KERNEL.search(pedido_nfc)
-            and not _CONHECIMENTO_DE_KERNEL.search(pedido_nfc)):
+    from .kernel_qa import kernel_version_question
+    if not task.steps and (pergunta or not requisitos) and kernel_version_question(pedido):
         bloqueios.append(("UNCERTAIN", "versão do kernel sem verificador (desta máquina ou a publicada?): "
                                        "um valor sem observação não prova a resposta"))
     if ag is None:
