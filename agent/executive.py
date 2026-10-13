@@ -741,11 +741,12 @@ def _nomes_com_invisiveis(texto: str) -> list[tuple[str, str]]:
     out = []
     for tok, espaco_conta in [(t, False) for t in texto.split()] + [(c, True) for c in citados]:
         def oculto(c):
+            # dentro de aspas um tab ou \r também esconde (gate final: «apaga "old\tfile.txt"» concluía)
             return ((_invisivel(c) and (espaco_conta or unicodedata.category(c) not in ("Zs", "Zl", "Zp")))
-                    or unicodedata.category(c) in ("Mn", "Me"))
+                    or espaco_conta and c in "\t\r" or unicodedata.category(c) in ("Mn", "Me"))
         if any(oculto(c) for c in tok):
             nucleo = tok.strip(_ASPAS + ".,;:!?() ")
-            limpo = " ".join("".join(c for c in nucleo if not oculto(c)).split())
+            limpo = " ".join("".join(c for c in nucleo if c in "\t\r" or not oculto(c)).split())
             if re.search(r"\w\.[A-Za-z]", limpo):
                 from .knowledge import redact_secrets        # antes do escape: «\u200bghp_…» já não casava
                 out.append((redact_secrets(nucleo).encode("unicode_escape").decode("ascii")[:_MAX_AMBIGUO], limpo))

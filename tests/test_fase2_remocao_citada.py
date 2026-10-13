@@ -74,6 +74,11 @@ def test_nome_invisivel_fica_ambiguo():
     assert _alvos("apaga x\u200b.txt") == [("ambiguous", "x\\u200b.txt")]
     assert _alvos("apaga x.txt\u3164") == [("ambiguous", "x.txt\\u3164")]
     assert _alvos("apaga x.txt\u034f") == [("ambiguous", "x.txt\\u034f")]
+    # gate final: um tab ou \r dentro de aspas não desaparece (fora de aspas separa)
+    assert _alvos('apaga "old\tfile.txt"') == [("ambiguous", "old\\tfile.txt")]
+    assert _alvos('apaga "old\rfile.txt"') == [("ambiguous", "old\\rfile.txt")]
+    assert _alvos("apaga\ta.txt") == [("removal", "a.txt")]
+    assert _alvos('cria "rel\t2026.md"') == [("ambiguous", "rel 2026.md")]     # já coberto: sem duplicado
 
 
 def test_nome_invisivel_sem_segredos():
@@ -176,7 +181,8 @@ class Runtime(_RuntimeBase):
         # NBSP/bidi (verifier r2): sem via de prova, mas nunca COMPLETED
         self.caso('apaga "x\u00a0y.txt"', [run("true"), fim("Apaguei.")], TaskState.INCOMPLETE, {"x\u00a0y.txt": "z"})
         for pedido, nome in (('apaga "x.txt\u00a0"', "x.txt\u00a0"), ("apaga x\u200b.txt", "x\u200b.txt"),
-                             ("apaga x.txt\u3164", "x.txt\u3164")):
+                             ("apaga x.txt\u3164", "x.txt\u3164"), ('apaga "old\tfile.txt"', "old\tfile.txt"),
+                             ('apaga "old\rfile.txt"', "old\rfile.txt")):
             self.caso(pedido, [run("true"), fim("Apaguei.")], TaskState.INCOMPLETE, {nome: "z", "x.txt": "z"})
 
     def test_nome_limpo_citado_como_sem_aspas(self):

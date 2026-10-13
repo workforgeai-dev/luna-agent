@@ -16,9 +16,11 @@ MUTACOES = [
     ("A: aspas desemparelhadas aceites", E,
      'elif (g.group("abre"), g.group("fecha")) in _PARES_DE_ASPAS:', "elif True:"),
     ("A: não imprimível aceite", E, "        if nome.isprintable():\n", "        if True:\n"),
-    ("A: não imprimível largado", E,
-     '            out.append({"kind": "ambiguous", "target": alvo,\n                        "text": f"remoção',
-     '            (lambda *a: None)({"kind": "ambiguous", "target": alvo,\n                        "text": f"remoção'),
+    # composta (gate final): a regra genérica dos invisíveis dá o mesmo ambíguo, só muda o texto
+    ("A: não imprimível largado (com a regra dos invisíveis)", E, [
+        (E, '            out.append({"kind": "ambiguous", "target": alvo,\n                        "text": f"remoção',
+         '            (lambda *a: None)({"kind": "ambiguous", "target": alvo,\n                        "text": f"remoção'),
+        (E, "        if alvo not in vistos and limpo not in vistos:", "        if False:")], None),
     ("A: schema aceita não imprimível", E, "alvo) or not alvo.isprintable()\n", "alvo)\n"),
     ("A: sem «também» antes do alvo", E, r"|por\s+favor|tamb[ée]m|also){_PAUSA}", r"|por\s+favor){_PAUSA}"),
     ("A: sem «ficheiro:» antes do alvo", E, r"(?:ficheiros?|arquivos?|files?)(?:\s*:)?\s+",
@@ -131,8 +133,7 @@ MUTACOES = [
     ("A: invisíveis dentro de aspas não contam", E, " + [(c, True) for c in citados]:", ":"),
     ("A: NBSP fora de aspas é nome", E,
      '(espaco_conta or unicodedata.category(c) not in ("Zs", "Zl", "Zp"))', "True"),
-    ("A: marca combinante não conta", E, '                    or unicodedata.category(c) in ("Mn", "Me"))\n',
-     "                    )\n"),
+    ("A: marca combinante não conta", E, ' or unicodedata.category(c) in ("Mn", "Me"))\n', ")\n"),
     ("A: sem NFC nos invisíveis", E, '    texto = unicodedata.normalize("NFC", texto or "")\n    # o selector',
      '    texto = texto or ""\n    # o selector'),
     ("A: literal de conteúdo lido como nome", E, "               if not any(a <= m.start(1) < f for a, f in literais)]",
@@ -142,6 +143,8 @@ MUTACOES = [
     ("A: nome invisível largado", E, "        if alvo not in vistos and limpo not in vistos:", "        if False:"),
     ("A: duplica o ambíguo existente", E, "        if alvo not in vistos and limpo not in vistos:",
      "        if alvo not in vistos:"),
+    ("A: tab dentro de aspas não esconde", E, ' or espaco_conta and c in "\\t\\r"', ""),
+    ("A: tab no nome limpo não é espaço", E, 'nucleo if c in "\\t\\r" or not oculto(c)', "nucleo if not oculto(c)"),
     ("A: segredo no nome invisível", E, "redact_secrets(nucleo).encode(", "nucleo.encode("),
     # E. fonte não é destino, e a criação não desaparece
     ("E: fonte colada volta a ser destino", E, "    if out and not destinos & set(out):\n        out = []\n", ""),

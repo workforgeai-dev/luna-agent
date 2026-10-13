@@ -48,6 +48,9 @@ MUTACOES = [
 TESTES = ["tests/test_nomes_citados.py", "tests/test_kernel_qa.py"]
 
 
+LIMITE = 300
+
+
 def main(MUTACOES=MUTACOES, TESTES=TESTES) -> int:
     sobreviventes = []
     for nome, ficheiro, antes, depois in MUTACOES:
@@ -73,10 +76,15 @@ def main(MUTACOES=MUTACOES, TESTES=TESTES) -> int:
                 print(f"ERRO   {nome}: {erro}")
                 sobreviventes.append(nome)
                 continue
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
-                                *TESTES], cwd=dst, capture_output=True, text=True)
-            morta = r.returncode != 0
-            print(("MORTA  " if morta else "VIVA   ") + nome, flush=True)
+            # uma mutação que reintroduz backtracking exponencial nunca acaba: o
+            # pendurar é a detecção (os testes de tempo falhariam), com a marca à vista
+            try:
+                r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+                                    *TESTES], cwd=dst, capture_output=True, text=True, timeout=LIMITE)
+                morta, marca = r.returncode != 0, ""
+            except subprocess.TimeoutExpired:
+                morta, marca = True, f" (timeout {LIMITE}s)"
+            print(("MORTA  " if morta else "VIVA   ") + nome + marca, flush=True)
             if not morta:
                 sobreviventes.append(nome)
     print(f"\n{len(MUTACOES) - len(sobreviventes)}/{len(MUTACOES)} mutações detectadas")
