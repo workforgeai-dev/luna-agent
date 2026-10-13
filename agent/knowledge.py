@@ -93,7 +93,9 @@ _EXPR = r'(?![A-Za-z_][\w.]*[(\[]|[A-Za-z_]+(?:[._][A-Za-z_]+)+\s*(?:[,)}\]]|$))
 # onde está a palavra-chave: este lookahead possessivo é condição necessária,
 # não muda nenhum match, e sem ele «password»×N tentava cada palavra-chave até
 # ao fim da sequência, O(n²) (100 KB ≈ 30 s; sec-review 2026-10-13)
-_CAUDA_DE_ATRIBUICAO = r'(?=[\w.-]*+\s*[\'"]?\s*[:=]\s*' + _EXPR + r'[\'"]?\S{6,})'
+# Nome NÃO vazio e espaços possessivos (verifier r4): com `[\w.-]*+\s*…\s*` o
+# lookahead corria em cada espaço e repartia as sequências de espaços, O(n³)
+_CAUDA_DE_ATRIBUICAO = r'(?=[\w.-]++\s*+[\'"]?\s*+[:=]\s*' + _EXPR + r'[\'"]?\S{6,})'
 _SECRET = re.compile(
     # bloco PEM inteiro (o cabeçalho sozinho deixava o corpo da chave); sem END
     # (saída truncada) redige até ao fim
@@ -144,7 +146,7 @@ _SECRET = re.compile(
     # env-var UPPERCASE genérica com valor credencial-like (contém dígito e tem 10+):
     #   DB_PASS=..., API_KEY_V2=..., STAGING_TOKEN=... (KEY= sozinho NÃO conta)
     # (mesmo lookahead: o nome acaba no fim da sequência `[A-Z0-9_]`, com re.I)
-    r'|\b[A-Z](?=[A-Z0-9_]*+\s*=\s*' + _EXPR + r'[\'"]?\S{8,})'
+    r'|\b[A-Z](?=[A-Z0-9_]*+\s*+=\s*' + _EXPR + r'[\'"]?\S{8,})'
     r'[A-Z0-9_]{2,}(?:PASS|PASSWORD|TOKEN|SECRET|KEY)[A-Z0-9_]*\s*=\s*' + _EXPR + r'[\'"]?\S{8,}'
     # par (user, password) em texto estruturado: "user: admin / password: hunter2"
     r'|\b(?:login|user|utilizador)\s*[:=]\s*\S+\s*[/,;]\s*(?:password|pass|senha)\s*[:=]\s*\S{6,}',
