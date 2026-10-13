@@ -115,6 +115,16 @@ def test_redaccao_linear_em_palavras_chave_repetidas(unidade):
     assert mede(64_000) < 20 * mede(8_000) + 0.05
 
 
+def test_redaccao_sem_backtracking_exponencial_no_identificador():
+    """verifier r6: `[A-Za-z_]+(?:[._][A-Za-z_]+)+` com `_` nas duas classes era
+    exponencial em «a_b_…» falhado (25 segmentos ≈ 100 s)."""
+    import time
+    for texto in ("A=" + "a_" * 24, "x=" + "seg_" * 24 + "=abcdefghi", "value = " + "a_" * 24 + ' == "abcdefgh"'):  # 24: falha sem pendurar
+        t = time.perf_counter()
+        redact_secrets(texto)
+        assert time.perf_counter() - t < 0.5, texto
+
+
 SEGREDOS = ["a", "X", "_", ".", "-", " ", "\n", "=", ":", "token", "password", "api_key", "secret", "PASS",
             "DB_PASSWORD", "AKIAIOSFODNN7EXAMPLE", "ghp_" + "a" * 20, "hunter22", "Abc123xyz", "é", "'", '"',
             "sk-" + "b" * 20, "bearer ", "postgres://u:p@h", "a1b2c3d4e5", "get_token()", "is ", "é ", "1", "/",

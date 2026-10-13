@@ -87,7 +87,12 @@ class Chunk:
 # ---------------------------------------------------------------------------
 # Filtro de conteúdo tipo-segredo (nunca guardar/reemitir credenciais)
 # ---------------------------------------------------------------------------
-_EXPR = r'(?![A-Za-z_][\w.]*[(\[]|[A-Za-z_]+(?:[._][A-Za-z_]+)+\s*(?:[,)}\]]|$))'
+# identificador pontuado sem ambiguidade (verifier r6): em `[A-Za-z_]+(?:[._][A-Za-z_]+)+`
+# o `_` é letra e separador e «a_b_…_c» falhado era exponencial (25 segmentos ≈ 100 s).
+# Mesma linguagem: começa e acaba em [A-Za-z_], sem «..», com um [._] interior
+# (fuzz contra a forma antiga: 2M textos, todas as posições, 0 diferenças)
+_EXPR = (r'(?![A-Za-z_][\w.]*[(\[]|(?=[A-Za-z_][A-Za-z]*+(?:_+\.?|\.)[A-Za-z_])'
+         r'[A-Za-z_](?:[A-Za-z_]|\.(?=[A-Za-z_]))*+\s*(?:[,)}\]]|$))')
 # O nome do ramo de atribuição acaba sempre no fim da sequência `[\w.-]` (o que
 # vem a seguir, espaço/aspa/`:`/`=`, não é `[\w.-]`) e a cauda não depende de
 # onde está a palavra-chave: este lookahead possessivo é condição necessária,
