@@ -142,8 +142,26 @@ _SECRET = re.compile(
     re.I | re.M)
 
 
+# O ramo «nome com palavra-chave = valor» começa por `[\w.-]*`: sem âncora, cada
+# carácter de uma sequência longa sem espaços era um início e o guloso
+# percorria o resto dela, O(n²) (8 KB = 0,7 s por chamada, ~50 chamadas por
+# task). Fora da posição onde a procura recomeça, esse ramo só pode começar no
+# início de uma sequência: se casa a meio, casa também uma posição antes (o
+# `[\w.-]*` absorve-a), e o motor teria parado lá. Por isso `_procura` tenta a
+# regex inteira na posição de recomeço e, a partir da seguinte, a versão com
+# `(?<![\w.-])` nesse ramo: o mesmo `Match` que `_SECRET.search`.
+_RAMO_ATRIBUICAO = "|[\\w.-]*(?:password|passwd|secret|api[_-]?key|token)"
+assert _SECRET.pattern.count(_RAMO_ATRIBUICAO) == 1
+_SECRET_DEPOIS = re.compile(_SECRET.pattern.replace(_RAMO_ATRIBUICAO, "|(?<![\\w.-])" + _RAMO_ATRIBUICAO[1:]),
+                            _SECRET.flags)
+
+
+def _procura(text: str, pos: int = 0):
+    return _SECRET.match(text, pos) or _SECRET_DEPOIS.search(text, pos + 1)
+
+
 def looks_secret(text: str) -> bool:
-    return bool(_SECRET.search(text or ""))
+    return bool(_procura(text or ""))
 
 
 # atribuição `NOME=valor` / `nome: valor`: redige só o valor e mantém o nome
@@ -158,7 +176,13 @@ def _redige(m: re.Match) -> str:
 
 
 def redact_secrets(text: str) -> str:
-    return _SECRET.sub(_redige, text or "")
+    """`_SECRET.sub(_redige, text)`, com a procura de `_procura` (nenhum ramo
+    de `_SECRET` casa vazio, por isso o recomeço é sempre o fim do anterior)."""
+    text, partes, pos = text or "", [], 0
+    while m := _procura(text, pos):
+        partes += [text[pos:m.start()], _redige(m)]
+        pos = m.end()
+    return "".join(partes) + text[pos:]
 
 
 # ---------------------------------------------------------------------------

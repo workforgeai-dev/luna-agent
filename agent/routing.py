@@ -130,8 +130,10 @@ _CONTENT = re.compile(
     r'|\bpodcast\b|\bvoice\s?clone|\bm[úu]sica\b|\bsonoplastia\b|\befeitos\s+sonoros\b'
     # verbo + artigo opcional + SUBSTANTIVO de media (preciso: não apanha
     # "cria uma aplicação" — só verbos de criação seguidos de media noun)
+    # (`\s++…\s*+`: com `\s+…?\s*` os dois quantificadores repartiam os espaços
+    # a seguir ao verbo, O(n²): «cria» + 8000 espaços = 0,9 s por chamada)
     r'|\b(?:gera|gerar|cria|criar|edita|editar|desenha|desenhar|modifica|modificar)'
-    r'\s+(?:uma?|os?|as?)?\s*(?:imag(?:em|ens)|fotos?|v[íi]deos?|desenhos?|thumbnails?|logos?|paisag(?:em|ens)|retratos?)\b'
+    r'\s++(?:(?:uma?|os?|as?)\s*+)?(?:imag(?:em|ens)|fotos?|v[íi]deos?|desenhos?|thumbnails?|logos?|paisag(?:em|ens)|retratos?)\b'
     + _NAO_TEXTO +
     r'|\b(?:faz|fazer)\s+(?:(?:um|uma)\s+)?(?:v[íi]deo|thumbnail|desenho)\b|\b(?:faz|fazer)\s+um\s+logo\b' + _NAO_TEXTO +
     # menção nua a vídeo -> CONTENT (§3 video understanding, §17: "analisa este

@@ -1087,6 +1087,21 @@ _MODALITY_HINTS = {
 }
 
 
+_CAMINHO_COM_EXTENSAO = re.compile(r"[\w./-]+\.[A-Za-z0-9]{2,5}\b")
+_SEQUENCIA_DE_CAMINHO = re.compile(r"[\w./-]++")
+
+
+def _caminhos_com_extensao(texto: str) -> list[str]:
+    """`_CAMINHO_COM_EXTENSAO.findall(texto)` em tempo linear. Com `findall`,
+    cada carácter de uma sequência longa sem espaços era um início e o `+`
+    guloso percorria o resto dela, O(n²) (8 KB ≈ 0,2 s por chamada). Os fins
+    válidos não dependem do início, por isso só o 1.º carácter de cada
+    sequência pode começar um match, e depois do fim mais longo (o que o
+    guloso escolhe) não sobra nenhum na sequência."""
+    return [m.group(0) for s in _SEQUENCIA_DE_CAMINHO.finditer(texto)
+            if (m := _CAMINHO_COM_EXTENSAO.match(texto, s.start(), s.end()))]
+
+
 def required_modalities(request: str, *, artifacts: Optional[list] = None) -> list[str]:
     """Modalidades que a task precisa. Determinístico: ficheiros mencionados
     (pela extensão) mais palavras do pedido. Um pedido que não indique nada é
@@ -1107,7 +1122,7 @@ def required_modalities(request: str, *, artifacts: Optional[list] = None) -> li
             continue
         m = detect_modality(name, mime=mime)
         req.add(m)
-    for path_like in re.findall(r"[\w./-]+\.[A-Za-z0-9]{2,5}\b", request or ""):
+    for path_like in _caminhos_com_extensao(request or ""):
         ext = Path(path_like).suffix.lower()
         if ext in _EXT_MODALITY:
             req.add(_EXT_MODALITY[ext])

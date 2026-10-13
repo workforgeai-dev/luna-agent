@@ -40,7 +40,11 @@ obrigação e o gate mantém-no INCOMPLETE (regra dos ficheiros nomeados sem pro
 """
 from __future__ import annotations
 
+import copy
 import difflib
+import functools
+import heapq
+import itertools
 import re
 import unicodedata
 from decimal import Decimal
@@ -154,10 +158,19 @@ def _sem_marcas(s: str) -> str:
 def file_qa_obligations(texto: str) -> list[dict]:
     """A obrigação de QA sobre ficheiro(s) nomeado(s) do pedido: [] ou [uma].
     A primeira forma que deixa só moldura ganha; sem nenhuma, []."""
-    texto = texto or ""
+    return copy.deepcopy(_file_qa_obligations(texto or ""))
+
+
+# Função pura do texto, pedida ~14 vezes por task (gate, validação, rotas). As
+# formas que começam pelo nome (`_f`) não têm âncora: numa sequência longa de
+# `[\w./\-]` cada carácter é um início, O(n²) por chamada (2026-10-13: 3 KB de
+# «X.X.…» = 2 s em 14 chamadas). A cache não muda o resultado (cópia funda
+# para o chamador); o tecto do comprimento do pedido limita o resto.
+@functools.lru_cache(maxsize=32)
+def _file_qa_obligations(texto: str) -> list[dict]:
     nomeados = set(named_files(texto))
     for op, rx in _FORMAS:
-        for m in rx.finditer(texto):
+        for m in _ocorrencias_da_forma(rx, texto):
             ob = _obrigacao(op, m, nomeados)
             if ob is None:
                 continue
@@ -173,6 +186,41 @@ def file_qa_obligations(texto: str) -> list[dict]:
             ob["text"] = m.group(0)
             return [ob]
     return []
+
+
+# As formas que começam pelo nome (`_f` à cabeça) não têm âncora: cada carácter
+# de uma sequência longa de `[\w./\-]` era um início e o nome guloso percorria
+# o resto dela, O(n²) por forma. Um match só pode começar (1) onde começa um
+# artigo/«ficheiro» seguido de espaço (`_ART`, mesmo colado ao fim de uma
+# palavra, como em «cri|a a.txt»), (2) numa crase, (3) no 1.º `[\w\-]` de cada
+# sequência (contada a partir do recomeço) ou (4) no próprio recomeço: num
+# `[\w\-]` mais à frente na mesma sequência, sem artigo nem crase, o nome que
+# começa no 1.º chega ao mesmo fim, e o motor tê-lo-ia encontrado antes. Só
+# nessas posições se tenta `rx.match`: o mesmo `Match` que `rx.finditer`.
+_INICIO_DE_ARTIGO = re.compile(r"(?=(?:o|a|os|as|the|ficheiros?|arquivos?|files?)\s|`)", re.I)
+_SEQUENCIA_DE_NOME = re.compile(r"[\w./\-]++")
+_PRIMEIRO_DO_NOME = re.compile(r"[\w\-]")
+
+
+def _inicios(texto: str, pos: int):
+    yield pos
+    for s in _SEQUENCIA_DE_NOME.finditer(texto, pos):
+        if i := _PRIMEIRO_DO_NOME.search(texto, s.start(), s.end()):
+            yield i.start()
+
+
+def _ocorrencias_da_forma(rx: re.Pattern, texto: str):
+    if not rx.pattern.startswith(_ART):
+        yield from rx.finditer(texto)
+        return
+    pos = 0
+    while True:
+        inicios = heapq.merge(_inicios(texto, pos), (a.start() for a in _INICIO_DE_ARTIGO.finditer(texto, pos)))
+        m = next((m for c, _ in itertools.groupby(inicios) if (m := rx.match(texto, c))), None)
+        if m is None:
+            return
+        yield m
+        pos = m.end()                      # nenhuma forma casa vazio
 
 
 _PEDE_LINHAS = re.compile(

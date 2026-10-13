@@ -71,7 +71,13 @@ _GUARDA_A_VERSAO = re.compile(
 # pede o ficheiro
 _SO_OBSERVAR = re.compile(r"(?:(?:podes|pode|consegues|can\s+you|could\s+you)\s+)?"
                           r"(?:ver|v[êe]|verificar|verifica|check|get)\b", re.I)
-_CORTESIA = re.compile(r"^\s*(?:por\s+favor|please)\s*,?\s*|\s*,?\s*(?:por\s+favor|please)\s*[?.!]*\s*$", re.I)
+# Dois passos, não uma alternância: com `\s*,?\s*` sem âncora, cada espaço
+# era um início e os dois `\s*` repartiam a sequência, O(n³) (800 espaços
+# ≈ 3 s). O fim só começa no 1.º espaço de uma sequência (`(?<!\s)`) e corre
+# sobre o que o início deixou, porque o lookbehind também via o que o início
+# já tinha consumido.
+_CORTESIA_INICIO = re.compile(r"^\s*(?:por\s+favor|please)\s*,?\s*", re.I)
+_CORTESIA_FIM = re.compile(r"(?<!\s)\s*+(?:,\s*+)?(?:por\s+favor|please)\s*+[?.!]*+\s*+$", re.I)
 
 
 def kernel_obligations(texto: str) -> list[dict]:
@@ -81,8 +87,10 @@ def kernel_obligations(texto: str) -> list[dict]:
     guardá-la em k.txt?», «guarda a versão do kernel em k.txt». Qualquer outra
     frase (outra máquina, instalado, mais recente, comparações, segunda
     pergunta, outra acção, caminho fora do workspace, mais de um destino) → []."""
-    frase = re.sub(r"\s+", " ", _CORTESIA.sub("", texto or "")).strip()
-    frase = re.sub(r"\s*[?.!]+$", "", frase)
+    frase = re.sub(r"\s+", " ", _CORTESIA_FIM.sub("", _CORTESIA_INICIO.sub("", texto or ""))).strip()
+    # pontuação final: só no 1.º carácter de cada sequência (cada «.» de
+    # «……» era um início que a percorria até ao fim, O(n²))
+    frase = re.sub(r"(?<!\s)(?!(?<=[?.!])[?.!])\s*+[?.!]++$", "", frase)
     destinos, resposta = [], True
     if not _SO_PERGUNTA.fullmatch(frase):
         m = _PERGUNTA_E_GUARDA.fullmatch(frase)

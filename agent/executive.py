@@ -104,8 +104,54 @@ _EXTENSOES_DE_ENTREGAVEL = (
 # Fase 3: a 1.ª letra é qualquer `\w` («Índice.md»); só ASCII, o nome sumia e
 # um run vazio concluía. Os diacríticos combinantes (NFD, U+0300–U+036F) não
 # são `\w`: sem eles «I\u0301ndice.md» virava o entregável «ndice.md»
-_FICHEIRO_NOMEADO = re.compile(
-    rf"\b(\w[\w\u0300-\u036f.\-/]*\.(?:{_EXTENSOES_DE_ENTREGAVEL}))\b(?!\.\w)", re.I)
+class _NomesDeFicheiro:
+    r"""Uma regex de nomes de ficheiro, sem o custo quadrático (2026-10-13).
+
+    Com `finditer`/`search`/`sub` do `re`, cada `\w` de uma sequência como
+    «X.X.X.…» é um início possível, e o `[…]*` guloso percorre o resto da
+    sequência a partir de cada um: O(n²). Com 20 KB eram 25 s, e a regex corre
+    ~150 vezes por task. Aqui só se tenta o 1.º início válido (`inicio`) de
+    cada sequência maximal de caracteres da `classe`, com `endpos` no fim da
+    sequência. É EQUIVALENTE: os fins válidos (`.ext`, `\b`, `(?!\.\w)`) não
+    dependem do início, por isso um início posterior que case também faz casar
+    o 1.º (com o fim mais longo, que o guloso escolhe), e depois desse fim não
+    sobra nenhum fim válido na sequência. No fim da sequência o carácter
+    seguinte não é da classe (nem `\w`, nem `.`), por isso `endpos` não muda
+    `\b` nem o lookahead. Os `Match` são os do `re` (`string`, `start`,
+    `group`). Equivalência verificada por fuzz diferencial
+    (`experiments/recursos-2026-10-13/equiv_nomes.py`)."""
+
+    def __init__(self, regex: re.Pattern, classe: str = r"\w\u0300-\u036f.\-/", inicio: str = r"\w"):
+        self._re = regex
+        self._sequencia = re.compile(rf"[{classe}]++")
+        self._inicio = re.compile(inicio)
+        self.pattern = regex.pattern            # embutida noutras regexes (`pattern[2:]`)
+
+    def finditer(self, texto: str, pos: int = 0):
+        for s in self._sequencia.finditer(texto, pos):
+            if (i := self._inicio.search(texto, s.start(), s.end())) and (
+                    m := self._re.match(texto, i.start(), s.end())):
+                yield m
+
+    def search(self, texto: str, pos: int = 0):
+        return next(self.finditer(texto, pos), None)
+
+    def sub(self, repl: str, texto: str) -> str:
+        partes, i = [], 0
+        for m in self.finditer(texto):
+            partes += [texto[i:m.start()], repl]
+            i = m.end()
+        return "".join(partes) + texto[i:]
+
+    def fullmatch(self, texto: str):
+        return self._re.fullmatch(texto)        # só a posição 0: linear
+
+    def match(self, texto: str):
+        return self._re.match(texto)
+
+
+_FICHEIRO_NOMEADO = _NomesDeFicheiro(re.compile(
+    rf"\b(\w[\w\u0300-\u036f.\-/]*\.(?:{_EXTENSOES_DE_ENTREGAVEL}))\b(?!\.\w)", re.I))
 # O que vem IMEDIATAMENTE antes do nome, quando é sintaxe de caminho. A regex
 # acima só começa a casar num alfanumérico, por isso "../../segredos/x.json"
 # era capturado como "segredos/x.json" — um caminho de fuga a passar por
@@ -766,9 +812,12 @@ _PRESERVACAO = re.compile(
     rf"(?:\s*(?P<depois>{_QUALIFICADOR_INTACTO})|(?P<fecha>(?=\s*(?:[.;:!?,)\n]|$)|\s+e\s)))?",
     re.I)
 _NEGADO_ANTES = re.compile(r"\b(?:n[ãa]o|nunca|sem|nem)\s+(?:\w+\s+){0,2}$", re.I)
-# «clientes.json: read-only», «x.py (só de leitura)».
-_SO_LEITURA = re.compile(
-    rf"({_FICHEIRO_NOMEADO.pattern[2:]})\s*(?::|\(|\b[ée]\b|\bis\b|\bfica\b)\s*"
+# «clientes.json: read-only», «x.py (só de leitura)». Casa logo a seguir a um
+# nome de `_FICHEIRO_NOMEADO`: com o nome dentro da regex (sem `\b` à frente),
+# cada `\w` de «X.X.X.…» era um início e o custo era quadrático. Um fim de
+# nome mais curto é seguido de `.`, `-` ou `/`, onde este sufixo nunca casa.
+_SO_LEITURA_DEPOIS = re.compile(
+    r"\s*(?::|\(|\b[ée]\b|\bis\b|\bfica\b)\s*"
     r"(?:read[- ]?only|s[óo]\s+(?:de\s+)?leitura|apenas\s+(?:de\s+)?leitura|"
     r"somente\s+(?:de\s+)?leitura)\b", re.I)
 
@@ -893,7 +942,11 @@ def protected_files(texto: str) -> list[str]:
         if m.group("antes") or m.group("depois") or (
                 m.group("preservar") and m.group("fecha") is not None):
             out.append(m.group(3))
-    out += [m.group(1) for m in _SO_LEITURA.finditer(texto)]
+    pos = 0                                    # sem sobreposição: o sufixo pode acabar dentro
+    while m := _FICHEIRO_NOMEADO.search(texto, pos):  # de outro nome («read-only.txt»)
+        d = _SO_LEITURA_DEPOIS.match(texto, m.end())
+        out += [m.group(1)] if d else []
+        pos = d.end() if d else m.end()
     inicio, anterior = 0, []
     for fim in [f.end() for f in _FIM_DE_FRASE.finditer(texto)] + [len(texto)]:
         frase = texto[inicio:fim]
@@ -1469,7 +1522,8 @@ def declared_requirements(texto: str) -> list[dict]:
     for frase in re.split(r"(?<=[.!?])\s+", texto):
         # data e valor na mesma oração (verifier: «aconteceu ontem e diz-me
         # os preços» são duas orações)
-        oracoes = re.split(r"[,;:]|\s+(?:e|and)\s+", frase)
+        # (`(?<!\s)\s++`: cada espaço de uma sequência era um início, O(n²))
+        oracoes = re.split(r"[,;:]|(?<!\s)\s++(?:e|and)\s+", frase)
         m = next((d for o in oracoes if _VALOR_NO_TEMPO.search(o)
                   for d in [_DATA_FIXADA.search(o)] if d), None)
         if m:
@@ -2868,7 +2922,9 @@ _OPERACAO_COL_SOLTA = re.compile(
     r"(?:(?:d[aeo]s?|a|o|as|os|the|of)\s+)*"
     r"(?:(?:coluna|campo|column|field)\s+)"
     r"(?P<col>[^\W\d_][\w\-]*)", re.I)
-_FONTE_TABULAR = re.compile(r"\b(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)", re.I)
+# (linear como `_FICHEIRO_NOMEADO`: o 1.º início válido é o 1.º `\b[\w\-]`)
+_FONTE_TABULAR = _NomesDeFicheiro(re.compile(r"\b(?P<src>[\w\-][\w./\-]*\.(?:csv|tsv))\b(?!\.\w)", re.I),
+                                  r"\w./\-", r"\b[\w\-]")
 _COLUNA_POSICIONAL = frozenset({
     "primeira", "segunda", "terceira", "quarta", "quinta", "sexta", "ultima", "última",
     "first", "second", "third", "fourth", "fifth", "last", "next", "próxima", "proxima"})
