@@ -47,6 +47,14 @@ PLAN_SYSTEM = (
     "bibliotecas nem correr scripts (pip/python/awk/openpyxl/python-docx) para "
     "gerar .docx/.xlsx, consultar CSV/Parquet/JSON ou ler documentos — isso é "
     "trabalho interno da ferramenta dedicada, não um passo do plano.\n"
+    "- Auditar/analisar um FICHEIRO ou CÓDIGO do projeto é ANÁLISE ESTÁTICA: "
+    "lê o ficheiro (read_file) e procura os padrões relevantes (grep), e aponta "
+    "ficheiro e linha com a evidência do próprio código. As ferramentas de rede "
+    "(teste de injecção, sondagem HTTP, scan de vulnerabilidades) actuam sobre um "
+    "SERVIÇO EM EXECUÇÃO num URL/host, exigem autorização e NÃO lêem o teu código: "
+    "nunca as uses para auditar um ficheiro. Só as planeies quando o pedido der um "
+    "alvo de rede explícito (URL/host); a autorização é tratada pela confirmação "
+    "da Policy, não é tua decisão de planeamento.\n"
     "- NÃO executes nada agora. Responde SÓ com o plano numerado, sem preâmbulo."
 )
 
