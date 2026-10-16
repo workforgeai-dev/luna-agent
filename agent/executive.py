@@ -1766,6 +1766,12 @@ def declared_requirements(texto: str) -> list[dict]:
     for e in edit_obligations(texto):
         out.append({"kind": "edit", "target": e["target"],
                     "text": f"edição de {e['target']}: {describe(e)}"})
+    # comportamento de código em forma fechada (`code_behavior_qa`)
+    from .code_behavior_qa import behavior_obligations
+    from .code_behavior_qa import describe as describe_behavior
+    for b in behavior_obligations(texto):
+        out.append({"kind": "behavior", "target": b["target"],
+                    "text": f"comportamento em {b['target']}: {describe_behavior(b)}"})
     for o in declared_organizations(texto):
         out.append({"kind": "organization", "target": o["target"],
                     "text": f"ficheiros de {o['target']} em subpastas por extensão"
@@ -3911,7 +3917,10 @@ _PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
                         "organization": "ficheiros de {alvo} organizados por extensão",
                         # `validation.edit_checks` (diff contra os bytes de antes
                         # do 1.º passo) -> `check:editado:<alvo>`
-                        "edit": "edição pedida em {alvo} verificada contra o original"}
+                        "edit": "edição pedida em {alvo} verificada contra o original",
+                        # `validation.behavior_checks` (execução isolada numa
+                        # cópia) -> `check:comportamento:<alvo>`
+                        "behavior": "comportamento pedido em {alvo} verificado por execução isolada"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -3963,7 +3972,7 @@ _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
 _MAX_AMBIGUO = 300
 _TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email",
-                       "removal", "organization", "ambiguous", "edit")
+                       "removal", "organization", "ambiguous", "edit", "behavior")
 
 
 def requirement_schema_error(req) -> str:

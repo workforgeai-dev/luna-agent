@@ -404,6 +404,9 @@ def validate(task, working_directory: Path) -> Validation:
     editados, edit_lim = edit_checks(task, working_directory)
     v.checks.extend(editados)
     v.limitations.extend(edit_lim)
+    comportamento, comp_lim = behavior_checks(task, working_directory)
+    v.checks.extend(comportamento)
+    v.limitations.extend(comp_lim)
 
     # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
@@ -1655,6 +1658,14 @@ def proven_edit(checks: list[dict], alvo: str, wd: Path) -> bool:
     return bool(proprios) and all(c.get("ok") is True for c in proprios)
 
 
+def proven_behavior(checks: list[dict], alvo: str, wd: Path) -> bool:
+    """O alvo é o ficheiro de uma obrigação comportamental e os
+    `comportamento:` dele estão todos ok (prova por execução isolada)."""
+    proprios = [c for c in checks if str(c.get("check", "")).startswith("comportamento:")
+                and _rel(str(c["check"])[len("comportamento:"):], wd) == _rel(alvo, wd)]
+    return bool(proprios) and all(c.get("ok") is True for c in proprios)
+
+
 def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     """§42, para o gate: cada artefacto derivado sem prova («alvo (de fontes)»)
     e a limitação de `derived_artifacts`. Provado = todos os
@@ -1697,7 +1708,8 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
                 and any(proves_derivation(str(c["check"]).split("#", 1)[1])
                         or c.get("dictated") is True for c in prova):
             continue
-        if proven_data_destination(task, checks, alvo) or proven_edit(checks, alvo, wd):
+        if proven_data_destination(task, checks, alvo) or proven_edit(checks, alvo, wd) \
+                or proven_behavior(checks, alvo, wd):
             continue
         if a.get("tested") and not a.get("own_tests") and testes \
                 and all(c.get("ok") is True for c in testes):
@@ -2218,6 +2230,139 @@ def edit_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
         checks.append({"check": f"editado:{alvo}", "level": "content", "ok": ok,
                        "ref": hashlib.sha256(depois).hexdigest()[:16], "detail": f"{alvo}: {det}"})
     return checks, limitacoes
+
+
+# ---------------------------------------------------------------------------
+# Verificação comportamental de código (`code_behavior_qa`)
+# ---------------------------------------------------------------------------
+# Antes do 1.º passo guarda-se, por AST e SEM executar, os nomes públicos do
+# módulo alvo original (para a preservação: o que existia tem de continuar a
+# importar-se). A prova corre DEPOIS, numa cópia descartável do workspace,
+# dentro do sandbox do pytest (bwrap, rede cortada). Falha do mecanismo nunca
+# é veredicto positivo.
+_MAX_BEHAVIOR_COPY_FILES = 200
+_MAX_BEHAVIOR_COPY_BYTES = 2_000_000
+
+
+def behavior_targets_snapshot(task, working_directory: Path) -> dict:
+    """Antes do 1.º passo: por alvo comportamental, `{existed, preserve, sha}`
+    (nomes públicos do módulo original, por AST) ou `{error}`. Não copia o
+    ficheiro; só precisa dos nomes para a preservação."""
+    import time
+    from .code_behavior_qa import behavior_obligations, public_defs
+    raiz = working_directory.resolve()
+    out: dict = {}
+    for ob in behavior_obligations(getattr(task, "request", "") or ""):
+        alvo = ob["target"]
+        p = raiz / alvo
+        if not os.path.normpath(p).startswith(str(raiz) + os.sep):
+            out[alvo] = {"error": "fora do workspace"}
+            continue
+        bruto, _st, motivo = _le_estavel(p)
+        if motivo == "ausente":
+            out[alvo] = {"existed": False, "preserve": [], "sha": None,
+                         "captured_at": time.time()}
+            continue
+        if motivo:
+            out[alvo] = {"error": motivo}
+            continue
+        out[alvo] = {"existed": True, "preserve": public_defs(bruto),
+                     "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+    return out
+
+
+def _copia_workspace_para_prova(raiz: Path) -> tuple[Path | None, str]:
+    """Cópia descartável do workspace (só ficheiros regulares, sem symlinks,
+    sem __pycache__/.pytest_cache), num tmpdir do sistema (fora do workspace e
+    do estado protegido). (None, motivo) se for grande demais."""
+    import shutil
+    import tempfile
+    ficheiros, total = [], 0
+    for p in raiz.rglob("*"):
+        partes = set(p.relative_to(raiz).parts)
+        if partes & {"__pycache__", ".pytest_cache", ".git"}:
+            continue
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            total += p.stat().st_size
+        except OSError:
+            return None, "ficheiro ilegível no workspace"
+        ficheiros.append(p)
+        if len(ficheiros) > _MAX_BEHAVIOR_COPY_FILES or total > _MAX_BEHAVIOR_COPY_BYTES:
+            return None, "workspace grande demais para a cópia de prova"
+    copia = Path(tempfile.mkdtemp(prefix="luna-behavior-"))
+    for p in ficheiros:
+        rel = p.relative_to(raiz)
+        dst = copia / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, dst)      # sem metadados, sem seguir symlink (já filtrado)
+    return copia, ""
+
+
+def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """Cada obrigação comportamental (`code_behavior_qa`) provada numa cópia
+    isolada do workspace. Sem snapshot (retomada), execução não fiável ou
+    veredicto indeciso: limitação, nunca conclusão positiva."""
+    import secrets
+    import shutil
+    from . import tools
+    from .code_behavior_qa import (_MARCA, behavior_obligations, build_probe,
+                                    interpret_probe)
+    ctx = getattr(task, "context", None)
+    registo = ctx.get("_behavior_targets") if isinstance(ctx, dict) else None
+    raiz = working_directory.resolve()
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    obs = behavior_obligations(getattr(task, "request", "") or "")
+    if not obs:
+        return checks, limitacoes
+    # fail-closed: sem sandbox real não se executa código do workspace
+    if not tools._sandbox_disponivel():
+        limitacoes.extend(f"comportamento de {o['target']} não verificado: sem sandbox para execução isolada"
+                          for o in obs)
+        return checks, limitacoes
+    for ob in obs:
+        alvo = ob["target"]
+        e = registo.get(alvo) if isinstance(registo, dict) else None
+        if not isinstance(e, dict) or e.get("error"):
+            motivo = ("sem registo do estado inicial antes do 1.º passo" if not isinstance(e, dict)
+                      else e.get("error"))
+            limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
+            continue
+        copia, motivo = _copia_workspace_para_prova(raiz)
+        if copia is None:
+            limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
+            continue
+        try:
+            probe = f"_luna_behavior_{os.getpid()}.py"
+            # nonce por corrida: o código sob teste não sabe a marca, logo não
+            # pode forjar uma linha de veredicto que conte (ver build_probe)
+            marca = _MARCA + secrets.token_hex(8)
+            (copia / probe).write_text(build_probe(ob, e.get("preserve") or [], marca),
+                                       encoding="utf-8")
+            # mesma fronteira do pytest: bwrap, rede cortada. `-I` (isolado) NÃO
+            # põe a dir da cópia no sys.path no arranque: impede que um `json.py`
+            # plantado sombreie a stdlib nos imports do próprio probe. A cópia só
+            # entra no path lá dentro, depois das defesas montadas (ver build_probe)
+            rc, out = _run(["python3", "-I", probe], copia, 30, no_net=True)
+        finally:
+            shutil.rmtree(copia, ignore_errors=True)
+        if rc == -1 and "sandbox" in out.lower():
+            limitacoes.append(f"comportamento de {alvo} não verificado: {out[:160]}")
+            continue
+        ok, det = interpret_probe(rc, out, marca)
+        if ok is None:
+            limitacoes.append(f"comportamento de {alvo} sem veredicto: {det}")
+            continue
+        checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": ok,
+                       "detail": f"{alvo}: {describe_behavior(ob)} — {det}"})
+    return checks, limitacoes
+
+
+def describe_behavior(ob: dict) -> str:
+    from .code_behavior_qa import describe
+    return describe(ob)
 
 
 def organization_snapshot(task, working_directory: Path) -> dict:

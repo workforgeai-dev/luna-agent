@@ -411,6 +411,12 @@ class AgentRuntime:
                 task.context["_edit_targets"] = (
                     edit_targets_snapshot(task, wd, self.config.state_root / "edit-snapshots")
                     if not task.steps else None)
+            if "_behavior_targets" not in task.context:
+                from .validation import behavior_targets_snapshot
+                # verificação comportamental: nomes públicos do módulo original
+                # antes do 1.º passo; numa retomada não há registo e fica por provar
+                task.context["_behavior_targets"] = (
+                    behavior_targets_snapshot(task, wd) if not task.steps else None)
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)

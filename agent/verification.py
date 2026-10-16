@@ -339,6 +339,25 @@ def _obrigacoes_de_dados_vistas(task, positivos: list) -> tuple[set, set]:
     return pedidas, vistas
 
 
+def _prova_comportamental(task, criterio: str, positivos: list) -> bool:
+    """Verificação comportamental (`code_behavior_qa`): a prova é um
+    `check:comportamento:<alvo>` determinístico e independente (execução
+    isolada numa cópia). Só o critério que o PEDIDO declara, com o check exacto."""
+    from .code_behavior_qa import behavior_obligations
+    m = _COMPORTAMENTO_DO_MOLDE.fullmatch(criterio or "")
+    if not m or m.group(1) not in {o["target"] for o in behavior_obligations(getattr(task, "request", "") or "")}:
+        return False
+    origem = f"check:comportamento:{m.group(1)}"
+    for e in positivos:
+        o = e.get("origin", "")
+        if o.startswith(_REWRAP_VALIDACAO):
+            o = "check:" + o[len(_REWRAP_VALIDACAO):]
+        if (o == origem and e.get("method") == "DETERMINISTIC"
+                and _IND_RANK.get(e.get("independence", "NONE"), 0) >= _INDEPENDENT_FROM):
+            return True
+    return False
+
+
 def _compara_com_original(task, criterio: str, positivos: list) -> bool:
     """Edição dirigida (`edit_qa`): o check recalcula o esperado a partir dos
     bytes do ficheiro antes do 1.º passo e compara-o com o ficheiro guardado,
@@ -685,6 +704,9 @@ _ORGANIZACAO_DECLARADA = re.compile(r"ficheiros de (\S+) organizados por extens[
 # molde `edit` (`edit_qa`); prova = `check:editado:<alvo>` de `validation.edit_checks`.
 # Ancorado e classificado antes dos outros, como a remoção: o alvo vem do pedido
 _EDICAO_DO_MOLDE = re.compile(r"edição pedida em (\S+) verificada contra o original")
+# molde `behavior` (`code_behavior_qa`); prova = `check:comportamento:<alvo>` de
+# `validation.behavior_checks`. Ancorado e classificado antes dos outros; o alvo vem do pedido
+_COMPORTAMENTO_DO_MOLDE = re.compile(r"comportamento pedido em (\S+) verificado por execução isolada")
 # D2: forma canónica de um critério de RESPOSTA verificável, produzida por
 # `executive.establish_goal` para uma PERGUNTA factual sem entregável nem estado
 # de mundo pedido. A prova é o claim da resposta final
@@ -732,6 +754,9 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _EDICAO_DO_MOLDE.fullmatch(criterion)
     if m:
         return ((f"check:editado:{m.group(1)}",), ())
+    m = _COMPORTAMENTO_DO_MOLDE.fullmatch(criterion)
+    if m:
+        return ((f"check:comportamento:{m.group(1)}",), ())
     # M35: um entregável declarado no pedido exige evidência DAQUELE ficheiro,
     # não de um ficheiro qualquer. `_matches()` compara prefixos de origem, e
     # "artifact:" casaria com qualquer artefacto registado na task — um
@@ -891,7 +916,7 @@ def attainable_level(criterion: str) -> str:
 # B3 acrescenta `check:recurso:` pela primeira razão: nomeia um recurso INTEIRO
 # e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
 _ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:", "check:removido:",
-                  "check:organizado:", "check:editado:")
+                  "check:organizado:", "check:editado:", "check:comportamento:")
 
 # M36.2: `claim:validation:X` é o re-wrap de `check:X` (`claim_from_validation`).
 # Só pode provar o que `check:X` prova: casa como o check original, nunca pela
@@ -1340,7 +1365,8 @@ def verify_criterion(task, criterion: str, evidence: list, *,
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
         comparada = precisa_ind and (_cobre_obrigacoes_de_dados(task, positivos)
                                      or _compara_com_fonte(task, criterio, positivos)
-                                     or _compara_com_original(task, criterio, positivos))
+                                     or _compara_com_original(task, criterio, positivos)
+                                     or _prova_comportamental(task, criterio, positivos))
         # a qualquer profundidade: uma obrigação DATA provada não prova a
         # outra que ficou por decidir (fonte alterada, resposta sem número)
         pedidas, vistas = _obrigacoes_de_dados_vistas(task, positivos)
