@@ -1,0 +1,167 @@
+"""Mutações das guardas da verificação de SQL injection (2026-10-16). Cada uma
+desliga UMA proteção; `tests/test_sqli_qa.py` tem de a matar. Corre sozinha:
+`python3 experiments/sqli-2026-10-16/mutacoes.py`."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fase3-2026-10-12"))
+from mutacoes import main  # noqa: E402
+
+Q = "agent/sqli_qa.py"
+V = "agent/validation.py"
+E = "agent/executive.py"
+MUTACOES = [
+    # interpretação do pedido
+    ("Q: gramática deixa de ser fullmatch", Q,
+     "    m = next((m for r in _PEDIDOS if (m := r.fullmatch(t))), None)",
+     "    m = next((m for r in _PEDIDOS if (m := r.search(t))), None)"),
+    # `if ".." in f.split("/") or f.startswith("/")` é defesa REDUNDANTE: o
+    # `_FICHEIRO` da gramática já não aceita segmentos «..» nem «/» à cabeça
+    # (mutação viva por isso; os testes de recusa cobrem as duas formas)
+    # análise
+    ("Q: parâmetro reatribuído conta como entrada", Q,
+     "            if lig:\n                return None                                  # parâmetro reatribuído/transformado",
+     "            if False:\n                return None"),
+    ("Q: origem desconhecida conta como entrada", Q,
+     '            if o is None:\n                return "ambigua", f"{construcao} com valor de origem desconhecida',
+     '            if o is None:\n                o = ("entrada", "?")\n                return "dinamica", f"{construcao} com valor de origem desconhecida'),
+    ("Q: conversão !r ignorada", Q,
+     "                if v.conversion != -1 or v.format_spec is not None:",
+     "                if False:"),
+    ("Q: sem SQL à cabeça aceite", Q,
+     '        if not (isinstance(primeiro, ast.Constant) and isinstance(primeiro.value, str)\n                and _SQL_INICIO.match(primeiro.value)):',
+     '        if False:'),
+    ("Q: parâmetros separados ignorados (tudo estática)", Q,
+     '"estatica": "parametrizada" if com_params else "estatica"}',
+     '"estatica": "estatica"}'),
+    ("Q: SQL fora dos fluxos ignorado", Q,
+     "                    if _SQL_PEDACO.search(n.value):\n                        fora.append(f\"linha {n.lineno}: SQL fora de um fluxo analisado\")",
+     "                    if _SQL_PEDACO.search(n.value):\n                        pass"),
+    ("Q: tecto/orçamento do literal removido (ReDoS)", Q,
+     "                if len(n.value) > _MAX_LITERAL or orcamento <= 0:",
+     "                if False:"),
+    ("Q: sinks fora da classe ignorados", Q,
+     "            fora.append(f\"linha {n.lineno}: chamada `{_imprimivel(nome, 40)}` fora da classe analisada\")\n            continue",
+     "            continue"),
+    ("Q: atribuição única não exigida", Q,
+     "        if len(lig) != 1:\n            return None",
+     "        if not lig:\n            return None"),
+    # análise (guardas da ronda 2: verifier + sec-review)
+    ("Q: uso fora da consulta não torna ambígua", Q,
+     "        if acum[\"nomes\"] & usos_fora.get(fid, set()):",
+     "        if False:"),
+    ("Q: função decorada/chamada não torna ambígua", Q,
+     "        elif acum[\"de_parametro\"] and isinstance(esc.no, _FUNCOES) and (",
+     "        elif False and ("),
+    ("Q: texto dinâmico fora dos fluxos ignorado", Q,
+     "                fora.append(f\"linha {n.lineno}: texto montado fora de um fluxo analisado\")",
+     "                pass"),
+    ("Q: alias de sink ignorado", Q,
+     "                fora.append(f\"linha {n.lineno}: `{n.attr}` usado sem ser chamado (alias de sink)\")",
+     "                pass"),
+    ("Q: closures resolvidas", Q,
+     "                if self._funcao_de(p) is not None:\n                    return None",
+     "                if False:\n                    return None"),
+    ("Q: global/nonlocal ignorados", Q,
+     "if rot or not isinstance(e, ast.Name) or prof > _MAX_PROFUNDIDADE or e.id in self.declarados:",
+     "if rot or not isinstance(e, ast.Name) or prof > _MAX_PROFUNDIDADE:"),
+    ("Q: introspecção ignorada", Q,
+     "        if self.introspecao and nome not in esc.params:\n            return None",
+     "        if False:\n            return None"),
+    ("Q: input sombreado aceite", Q,
+     'if rot and not self.introspecao and (rot != "input()" or self.input_builtin):',
+     'if rot and not self.introspecao:'),
+    ("Q: \\r solto aceite", Q,
+     '    if re.search(r"\\r(?!\\n)", fonte):\n        return None',
+     '    if False:\n        return None'),
+    ("Q: sem tecto de fluxos", Q,
+     "        if len(fluxos) >= _MAX_FLUXOS:\n            return None",
+     "        if False:\n            return None"),
+    ("Q: sem tecto de região", Q,
+     "        if len(regiao) > _MAX_REGIAO:\n            return None",
+     "        if False:\n            return None"),
+    ("Q: trecho com controlos", Q,
+     '    return "".join(c if c.isprintable() and unicodedata.category(c) != "Cf" else "?" for c in s[:n])',
+     '    return s[:n]'),
+    # veredicto
+    ("R: análise incompleta não impede True", Q,
+     "    if not an[\"completa\"]:\n        return None",
+     "    if False:\n        return None"),
+    ("R: omissão não refuta", Q,
+     "    if omitidos:\n        return False",
+     "    if omitidos and False:\n        return False"),
+    ("R: linha fora dos fluxos dá True", Q,
+     "    if not all(dentro(c, vuln) for c in cits):\n        return None",
+     "    if not any(dentro(c, vuln) for c in cits):\n        return None"),
+    ("R: gramática por search em vez de fullmatch", Q,
+     "        if any(r.fullmatch(f) for r in _FRASES_AFIRMATIVAS):",
+     "        if any(r.search(f) for r in _FRASES_AFIRMATIVAS):"),
+    ("R: frase fora da gramática aceite", Q,
+     "        elif not _FRASE_CORRECAO.fullmatch(f):\n            return f\"frase fora da gramática",
+     "        elif False:\n            return f\"frase fora da gramática"),
+    ("R: código inline qualquer aceite", Q,
+     '        motivo.append("código citado que não é a chamada do fluxo")\n        return " "',
+     '        return " §C "'),
+    ("R: código abreviado sem prefixo exacto", Q,
+     "any(c.startswith(abrev) for c in chamadas)",
+     "True"),
+    ("R: marca reservada § aceite", Q,
+     'unicodedata.category(c) == "Cf" or c == "§" for c in texto):',
+     'unicodedata.category(c) == "Cf" for c in texto):'),
+    ("R: números soltos aceites", Q,
+     '        problemas.append("números por explicar")',
+     '        pass'),
+    ("R: números por extenso aceites", Q,
+     '    if _POR_EXTENSO.search(marcado):\n        problemas.append',
+     '    if False:\n        problemas.append'),
+    ("R: outro ficheiro aceite", Q,
+     '        problemas.append(f"cita outro ficheiro ({_imprimivel(m.group(1), 60)})")',
+     '        pass'),
+    ("R: dígitos não ASCII aceites", Q,
+     '    if any((c.isdigit() and not c.isascii()) or unicodedata.category(c) == "Cf" or c == "§" for c in texto):',
+     '    if any(unicodedata.category(c) == "Cf" or c == "§" for c in texto):'),
+    ("R: negação fora do molde refuta", Q,
+     "                and all(any(m.fullmatch(x) for m in _NEGA_MOLDES) for x in frases))",
+     "                and any(any(m.search(x) for m in _NEGA_MOLDES) for x in frases))"),
+    ("R: secções INFERIDO cortadas", Q,
+     '    texto = _limpa(resposta or "")             # INTEIRA',
+     '    texto = __import__("agent.file_qa").file_qa._afirmado(resposta or "")             # INTEIRA'),
+    ("R: parametrizada citada não refuta", Q,
+     "    if all((alvo := dentro(c, seguros)) and not toca(c, vuln + ambiguos)",
+     "    if False and all((alvo := dentro(c, seguros)) and not toca(c, vuln + ambiguos)"),
+    # «estática por nome só refuta com análise completa» é REDUNDANTE por
+    # construção: sem introspecção/import * (que já tornam a origem None), uma
+    # constante de módulo com ligação única não muda; fica como defesa, fora da bateria
+    # análise (ronda 2)
+    ("Q: outras APIs com nome SQL ignoradas", Q,
+     "                _NOME_SQL.search(nome) and nome not in _RESULTADO_DBAPI",
+     "                False and _NOME_SQL.search(nome) and nome not in _RESULTADO_DBAPI"),
+    ("Q: %d tratado como texto", Q,
+     '                    or re.search(r"%[-+ #0-9.]*[diouxXeEfFgGc]", e.left.value)):',
+     '                    ):'),
+    ("Q: {:d} tratado como texto", Q,
+     ' or re.search(r"\\{[^{}]*:", e.func.value.value)):',
+     '):'),
+    ("Q: constante alterada por atributo aceite", Q,
+     "            if len(mod) == 1 and nome not in self.atributos_escritos:",
+     "            if len(mod) == 1:"),
+    ("R: sem tecto da resposta", Q,
+     '    if len(resposta or "") > _MAX_RESPOSTA:',
+     '    if False:'),
+    # integração
+    ("V: âncora não comparada", V,
+     '                      if ancora != sha else "")',
+     '                      if False else "")'),
+    ("V: sem âncora prova na mesma", V,
+     '            motivo = ("sem leitura anterior à execução" if chave not in inicial\n'
+     '                      else "ausente ou ilegível antes da execução"',
+     '            motivo = ("" if chave not in inicial\n'
+     '                      else "ausente ou ilegível antes da execução"'),
+    ("E: obrigação sqli fora das DATA", E,
+     "*kernel_obligations(texto), *sqli_obligations(texto)]",
+     "*kernel_obligations(texto)]"),
+]
+TESTES = ["tests/test_sqli_qa.py"]
+
+if __name__ == "__main__":
+    sys.exit(main(MUTACOES, TESTES))

@@ -3384,7 +3384,8 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
              and bool(_PEDE_VALOR_DE_DADOS.search(texto)))
             or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
             or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto))
-            or bool(ports_obligations(texto)) or bool(kernel_obligations(texto)))
+            or bool(ports_obligations(texto)) or bool(kernel_obligations(texto))
+            or bool(sqli_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
@@ -3392,10 +3393,11 @@ def data_obligations(texto: str) -> list[dict]:
     contagem de directório, as de erros de um log nomeado e (pontos 2/3) as
     perguntas verificáveis sobre ficheiros nomeados (`file_qa`), sobre o
     espaço em disco de um caminho nomeado (`disk_qa`), sobre os portos em
-    escuta da máquina (`ports_qa`) e sobre a versão do kernel (`kernel_qa`)."""
+    escuta da máquina (`ports_qa`), sobre a versão do kernel (`kernel_qa`) e
+    sobre a linha de SQL injection de um ficheiro .py nomeado (`sqli_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
             *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto),
-            *ports_obligations(texto), *kernel_obligations(texto)]
+            *ports_obligations(texto), *kernel_obligations(texto), *sqli_obligations(texto)]
 
 
 def file_qa_obligations(texto: str) -> list[dict]:
@@ -3416,6 +3418,11 @@ def ports_obligations(texto: str) -> list[dict]:
 def kernel_obligations(texto: str) -> list[dict]:
     from .kernel_qa import kernel_obligations as _kq
     return _kq(texto)
+
+
+def sqli_obligations(texto: str) -> list[dict]:
+    from .sqli_qa import sqli_obligations as _sq
+    return _sq(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor

@@ -792,6 +792,7 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     from .ports_qa import anchor as ports_anchor
     from .ports_qa import ports_state
     from .kernel_qa import OPERACOES as _KERNEL
+    from .sqli_qa import OPERACOES as _SQLI
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
@@ -802,6 +803,8 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
             out[_chave_de_qa(ob)] = ports_anchor(ports_state())
         elif ob["op"] in _KERNEL:
             out[_chave_de_qa(ob)] = _kernel_anchor(ob, working_directory, raiz)
+        elif ob["op"] in _SQLI:
+            out[_chave_de_qa(ob)] = _content_source(working_directory / ob["source"], raiz)[1]
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
         else:
@@ -961,6 +964,41 @@ def _ports_checks(task, obrigacoes: list) -> tuple[list, list]:
             continue
         checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
                        "ref": anchor(agora), "detail": f"{src} [{regra}]: {det}"})
+    return checks, limitacoes
+
+
+def _sqli_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
+    """A linha de SQL injection de um ficheiro .py nomeado (`sqli_qa`): análise
+    estática dos bytes do ficheiro, que têm de ser os lidos antes do 1.º passo
+    (a resposta foi escrita sobre esses); sem âncora, ou com o ficheiro mudado
+    entretanto, limitação."""
+    from .knowledge import redact_secrets
+    from .sqli_qa import sqli_result
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    raiz = working_directory.resolve()
+    resposta = getattr(task, "result", "") or ""
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        fonte, sha, motivo = _content_source(working_directory / src, raiz)
+        if not motivo:
+            ancora = inicial.get(chave)
+            motivo = ("sem leitura anterior à execução" if chave not in inicial
+                      else "ausente ou ilegível antes da execução" if not ancora
+                      else f"ficheiro alterado durante a task (âncora {ancora}, actual {sha})"
+                      if ancora != sha else "")
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        ok, det = sqli_result(ob, fonte, resposta)
+        det = redact_secrets(det)          # o detalhe cita linhas do ficheiro (ex.: ATTACH … KEY)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": sha, "detail": f"{src} [{regra}]: {det}"})
     return checks, limitacoes
 
 
@@ -1555,7 +1593,7 @@ def _auxiliary_candidates(task, working_directory: Path, artefactos=None) -> lis
     nunca código, config, nem os `.txt`/`.md` que outras ferramentas lêem,
     `_COM_EFEITO`; pastas ocultas não entram no snapshot), num pedido cujo
     produto é só a resposta. Só valem as famílias DATA de moldura fechada (log, file_qa,
-    disk, ports, kernel), que só têm obrigação quando o pedido INTEIRO é a
+    disk, ports, kernel, sqli), que só têm obrigação quando o pedido INTEIRO é a
     pergunta e cuja fonte preexiste (nunca `created`); a tabular e a contagem
     extraem a pergunta de um pedido maior («… e copia notas.md para
     backup.md» mantinha a contagem) e ficam fora. Ficam fora também os
@@ -1575,10 +1613,11 @@ def _auxiliary_candidates(task, working_directory: Path, artefactos=None) -> lis
         kernel_obligations,
         log_obligations,
         ports_obligations,
+        sqli_obligations,
     )
     pedido = getattr(task, "request", "") or ""
     fechadas = [*log_obligations(pedido), *file_qa_obligations(pedido), *disk_obligations(pedido),
-                *ports_obligations(pedido), *kernel_obligations(pedido)]
+                *ports_obligations(pedido), *kernel_obligations(pedido), *sqli_obligations(pedido)]
     if (any(o not in fechadas for o in data_obligations(pedido))
             or declared_requirements(pedido) or data_destinations(pedido) or content_obligations(pedido)
             or asks_transformation(pedido) or _VERBO_DE_CRIACAO.search(pedido)):
@@ -1944,9 +1983,12 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     from .kernel_qa import OPERACOES as _KERNEL
     kn_checks, kn_lim = _kernel_checks(task, working_directory,
                                        [o for o in obrigacoes if o["op"] in _KERNEL])
-    qa_checks, qa_lim = qa_checks + dk_checks + pt_checks + kn_checks, qa_lim + dk_lim + pt_lim + kn_lim
+    from .sqli_qa import OPERACOES as _SQLI
+    sq_checks, sq_lim = _sqli_checks(task, working_directory, [o for o in obrigacoes if o["op"] in _SQLI])
+    qa_checks = qa_checks + dk_checks + pt_checks + kn_checks + sq_checks
+    qa_lim = qa_lim + dk_lim + pt_lim + kn_lim + sq_lim
     obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO
-                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL]
+                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL and o["op"] not in _SQLI]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()
