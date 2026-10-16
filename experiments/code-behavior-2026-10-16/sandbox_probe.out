@@ -1,0 +1,8 @@
+sandbox disponível: True
+1 rede (no_net=True): rc 0 -> NET-BLOQUEADA OSError
+2 escrita fora: rc 1 escapou? False -> Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    op
+3 timeout(3s): rc -1 dt 3.0 -> Command '['/usr/bin/bwrap', '--unshare-net', '--ro-bind', '/
+4 ~/.ssh visível? rc 0 -> SSH []
+5 escrita dentro: rc 0 existe? True -> ESCREVEU-DENTRO
