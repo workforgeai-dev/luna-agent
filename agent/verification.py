@@ -339,6 +339,26 @@ def _obrigacoes_de_dados_vistas(task, positivos: list) -> tuple[set, set]:
     return pedidas, vistas
 
 
+def _compara_com_original(task, criterio: str, positivos: list) -> bool:
+    """Edição dirigida (`edit_qa`): o check recalcula o esperado a partir dos
+    bytes do ficheiro antes do 1.º passo e compara-o com o ficheiro guardado,
+    o mesmo caminho independente de `convert:`. Só o critério da edição que o
+    PEDIDO declara, e só com o check exacto."""
+    from .edit_qa import edit_obligations
+    m = _EDICAO_DO_MOLDE.fullmatch(criterio or "")
+    if not m or m.group(1) not in {o["target"] for o in edit_obligations(getattr(task, "request", "") or "")}:
+        return False
+    origem = f"check:editado:{m.group(1)}"
+    for e in positivos:
+        o = e.get("origin", "")
+        if o.startswith(_REWRAP_VALIDACAO):
+            o = "check:" + o[len(_REWRAP_VALIDACAO):]
+        if (o == origem and e.get("method") == "DETERMINISTIC"
+                and _IND_RANK.get(e.get("independence", "NONE"), 0) >= _INDEPENDENT_FROM):
+            return True
+    return False
+
+
 def _compara_com_fonte(task, criterio: str, positivos: list) -> bool:
     """B3: a prova de uma CONVERSÃO declarada recalcula o esperado a partir da
     fonte (lida contra o snapshot anterior ao primeiro passo) e compara-o com
@@ -662,6 +682,9 @@ _REMOCAO_DECLARADA = re.compile(r"ficheiro (\S+) ausente no fim", re.I)
 # files_org: molde `organization`; prova = `check:organizado:<alvo>` de
 # `validation.organization_checks`
 _ORGANIZACAO_DECLARADA = re.compile(r"ficheiros de (\S+) organizados por extens[ãa]o", re.I)
+# molde `edit` (`edit_qa`); prova = `check:editado:<alvo>` de `validation.edit_checks`.
+# Ancorado e classificado antes dos outros, como a remoção: o alvo vem do pedido
+_EDICAO_DO_MOLDE = re.compile(r"edição pedida em (\S+) verificada contra o original")
 # D2: forma canónica de um critério de RESPOSTA verificável, produzida por
 # `executive.establish_goal` para uma PERGUNTA factual sem entregável nem estado
 # de mundo pedido. A prova é o claim da resposta final
@@ -706,6 +729,9 @@ def _classify_criterion(criterion: str) -> tuple:
     m = _REMOCAO_DO_MOLDE.fullmatch(criterion)       # antes dos outros: ver o molde
     if m:
         return ((f"check:removido:{m.group(1)}",), ())
+    m = _EDICAO_DO_MOLDE.fullmatch(criterion)
+    if m:
+        return ((f"check:editado:{m.group(1)}",), ())
     # M35: um entregável declarado no pedido exige evidência DAQUELE ficheiro,
     # não de um ficheiro qualquer. `_matches()` compara prefixos de origem, e
     # "artifact:" casaria com qualquer artefacto registado na task — um
@@ -865,7 +891,7 @@ def attainable_level(criterion: str) -> str:
 # B3 acrescenta `check:recurso:` pela primeira razão: nomeia um recurso INTEIRO
 # e `superfastmatrix9000` não pode ser provado por `superfastmatrix90001`.
 _ORIGEM_EXACTA = ("check:entregavel:", "check:conteudo:", "check:recurso:", "check:removido:",
-                  "check:organizado:")
+                  "check:organizado:", "check:editado:")
 
 # M36.2: `claim:validation:X` é o re-wrap de `check:X` (`claim_from_validation`).
 # Só pode provar o que `check:X` prova: casa como o check original, nunca pela
@@ -1313,7 +1339,8 @@ def verify_criterion(task, criterion: str, evidence: list, *,
         precisa_ind = ((depth in _DEPTH_NEEDS_INDEPENDENCE or so_lexical)
                        and _LEVEL_RANK[tecto] >= _LEVEL_RANK["DETERMINISTIC"])
         comparada = precisa_ind and (_cobre_obrigacoes_de_dados(task, positivos)
-                                     or _compara_com_fonte(task, criterio, positivos))
+                                     or _compara_com_fonte(task, criterio, positivos)
+                                     or _compara_com_original(task, criterio, positivos))
         # a qualquer profundidade: uma obrigação DATA provada não prova a
         # outra que ficou por decidir (fonte alterada, resposta sem número)
         pedidas, vistas = _obrigacoes_de_dados_vistas(task, positivos)

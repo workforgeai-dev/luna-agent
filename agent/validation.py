@@ -401,6 +401,9 @@ def validate(task, working_directory: Path) -> Validation:
     organizados, org_lim = organization_checks(task, working_directory)
     v.checks.extend(organizados)
     v.limitations.extend(org_lim)
+    editados, edit_lim = edit_checks(task, working_directory)
+    v.checks.extend(editados)
+    v.limitations.extend(edit_lim)
 
     # B3:RECURSOS EXTERNOS declarados (bibliotecas/pacotes/módulos de que a
     # task DEPENDE). A existência é provada por um probe do próprio sistema
@@ -1644,6 +1647,14 @@ def proven_data_destination(task, checks: list[dict], alvo: str) -> bool:
         _rel(t, wd) for t in data_destinations(getattr(task, "request", "") or "")}
 
 
+def proven_edit(checks: list[dict], alvo: str, wd: Path) -> bool:
+    """O alvo é o ficheiro de uma edição dirigida e os `editado:` dele estão
+    todos ok (diff contra o original de antes do 1.º passo)."""
+    proprios = [c for c in checks if str(c.get("check", "")).startswith("editado:")
+                and _rel(str(c["check"])[len("editado:"):], wd) == _rel(alvo, wd)]
+    return bool(proprios) and all(c.get("ok") is True for c in proprios)
+
+
 def unproven_artifacts(task, checks: list[dict]) -> list[str]:
     """§42, para o gate: cada artefacto derivado sem prova («alvo (de fontes)»)
     e a limitação de `derived_artifacts`. Provado = todos os
@@ -1686,7 +1697,7 @@ def unproven_artifacts(task, checks: list[dict]) -> list[str]:
                 and any(proves_derivation(str(c["check"]).split("#", 1)[1])
                         or c.get("dictated") is True for c in prova):
             continue
-        if proven_data_destination(task, checks, alvo):
+        if proven_data_destination(task, checks, alvo) or proven_edit(checks, alvo, wd):
             continue
         if a.get("tested") and not a.get("own_tests") and testes \
                 and all(c.get("ok") is True for c in testes):
@@ -2071,6 +2082,141 @@ def removal_checks(task, working_directory: Path) -> tuple[list[dict], list[str]
         checks.append({"check": f"removido:{nome}", "level": "content", "ok": not presente,
                        "detail": f"{nome} ainda existe no workspace" if presente
                        else f"{nome} ausente do workspace"})
+    return checks, limitacoes
+
+
+# ---------------------------------------------------------------------------
+# Edição dirigida a um ficheiro que já existe (`edit_qa`)
+# ---------------------------------------------------------------------------
+# O original é lido ANTES do 1.º passo e guardado fora do workspace, num
+# ficheiro por conteúdo (`<sha256>.orig`, criado com O_EXCL e nunca
+# reescrito) em `state_root/edit-snapshots/<task>/`; o sha, o modo e a
+# identidade vão no contexto (selado). Sem esse registo não há veredicto.
+
+def _le_estavel(p: Path) -> tuple[bytes | None, os.stat_result | None, str]:
+    """Bytes de um ficheiro regular, sem seguir symlinks (nem no caminho), e só
+    se não mudou durante a leitura."""
+    try:
+        if os.path.realpath(p) != os.path.normpath(p.absolute()):
+            return None, None, "ligação simbólica no caminho"
+        st = os.lstat(p)
+        if not stat.S_ISREG(st.st_mode):
+            return None, None, "não é um ficheiro regular"
+        if st.st_nlink != 1:      # hard link: o mesmo inode noutro sítio (sec-review 2026-10-16)
+            return None, None, "ficheiro com várias ligações (hard link)"
+        if st.st_size > _MAX_CONTENT_BYTES:
+            return None, None, f"{st.st_size} bytes acima do limite de leitura"
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            a = os.fstat(fd)
+            with os.fdopen(os.dup(fd), "rb") as f:
+                bruto = f.read(_MAX_CONTENT_BYTES + 1)
+            b = os.fstat(fd)
+        finally:
+            os.close(fd)
+        c = os.lstat(p)
+    except FileNotFoundError:
+        return None, None, "ausente"
+    except OSError as e:
+        return None, None, f"ilegível ({type(e).__name__})"
+    if ((a.st_dev, a.st_ino) != (st.st_dev, st.st_ino) or (c.st_dev, c.st_ino) != (st.st_dev, st.st_ino)
+            or (a.st_size, a.st_mtime_ns) != (b.st_size, b.st_mtime_ns) or len(bruto) != b.st_size):
+        return None, None, "ficheiro a mudar durante a leitura"
+    return bruto, b, ""
+
+
+def _em_credential_store(p: Path) -> bool:
+    from .tools import _CRED_DIRS, _CRED_FILES
+    home = Path.home()
+    return (any(p == home / d or (home / d) in p.parents for d in _CRED_DIRS)
+            or any(p == home / f for f in _CRED_FILES))
+
+
+def edit_targets_snapshot(task, working_directory: Path, pasta: Path) -> dict:
+    """Antes do 1.º passo: para cada alvo de edição, o registo do original
+    (`sha`, `size`, `mode`, `dev`, `ino`, `captured_at`, `blob`) ou `error`."""
+    import time
+    from .edit_qa import edit_obligations
+    raiz = working_directory.resolve()
+    out: dict = {}
+    for ob in edit_obligations(getattr(task, "request", "") or ""):
+        alvo = ob["target"]
+        p = raiz / alvo
+        if not os.path.normpath(p).startswith(str(raiz) + os.sep):
+            out[alvo] = {"error": "fora do workspace"}
+            continue
+        if _em_credential_store(p):
+            # o bwrap tapa estas pastas; uma cópia em state/ ficava legível
+            out[alvo] = {"error": "ficheiro numa credential store: original não copiado"}
+            continue
+        bruto, st, motivo = _le_estavel(p)
+        if motivo:
+            out[alvo] = {"error": motivo}
+            continue
+        sha = hashlib.sha256(bruto).hexdigest()
+        destino = pasta / str(task.id) / f"{sha}.orig"
+        try:
+            destino.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(bruto)
+        except FileExistsError:
+            if _sha_ficheiro(destino) != sha:
+                out[alvo] = {"error": "registo anterior do original com outro conteúdo"}
+                continue
+        except OSError as e:
+            out[alvo] = {"error": f"original não guardado ({type(e).__name__})"}
+            continue
+        out[alvo] = {"sha": sha, "size": st.st_size, "mode": stat.S_IMODE(st.st_mode),
+                     "dev": st.st_dev, "ino": st.st_ino, "captured_at": time.time(),
+                     "blob": str(destino)}
+    return out
+
+
+def edit_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
+    """Cada edição dirigida contra o original de antes do 1.º passo
+    (`edit_qa.edit_result`). Sem registo, registo corrompido, ou ficheiro
+    ilegível no fim: limitação, nunca veredicto."""
+    from .edit_qa import edit_obligations, edit_result
+    ctx = getattr(task, "context", None)
+    registo = ctx.get("_edit_targets") if isinstance(ctx, dict) else None
+    raiz = working_directory.resolve()
+    checks: list[dict] = []
+    limitacoes: list[str] = []
+    for ob in edit_obligations(getattr(task, "request", "") or ""):
+        alvo = ob["target"]
+        e = registo.get(alvo) if isinstance(registo, dict) else None
+        if not isinstance(e, dict) or e.get("error") or not e.get("sha"):
+            motivo = ("sem registo do original antes do 1.º passo" if not isinstance(e, dict)
+                      else e.get("error") or "registo do original inválido")
+            limitacoes.append(f"edição de {alvo} não verificada: {motivo}")
+            continue
+        try:
+            # o último componente sem seguir symlinks, sem FIFO, com tecto;
+            # as pastas de `state_root` resolvem-se (podem ser ligações do dono)
+            blob = Path(e.get("blob"))
+            antes = _le_estavel(blob.parent.resolve() / blob.name)[0]
+        except (TypeError, OSError):
+            antes = None
+        if antes is None or hashlib.sha256(antes).hexdigest() != e["sha"]:
+            limitacoes.append(f"edição de {alvo} não verificada: registo do original ilegível ou corrompido")
+            continue
+        depois, st, motivo = _le_estavel(raiz / alvo)
+        if motivo == "ausente":
+            checks.append({"check": f"editado:{alvo}", "level": "content", "ok": False,
+                           "detail": f"{alvo}: ausente no fim (a edição pedida não está no ficheiro)"})
+            continue
+        if motivo:
+            limitacoes.append(f"edição de {alvo} não verificada no fim: {motivo}")
+            continue
+        ok, det = edit_result(ob, antes, depois)
+        if ok and ob.get("keep_rest") and stat.S_IMODE(st.st_mode) != e.get("mode"):
+            ok, det = None, det + f"; permissões mudaram ({e.get('mode'):o} -> {stat.S_IMODE(st.st_mode):o})"
+        if ok is None:
+            limitacoes.append(f"edição de {alvo} sem veredicto: {det}")
+            continue
+        checks.append({"check": f"editado:{alvo}", "level": "content", "ok": ok,
+                       "ref": hashlib.sha256(depois).hexdigest()[:16], "detail": f"{alvo}: {det}"})
     return checks, limitacoes
 
 

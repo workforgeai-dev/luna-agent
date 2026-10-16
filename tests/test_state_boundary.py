@@ -201,7 +201,7 @@ class StateBoundary(unittest.TestCase):
         try:
             c = ToolContext(self.ai, 10)
             extra = ("governor", "watches", "research", "policies", "experiments", "evolution",
-                     "control", "locks", "world", "missions", "logs", "documents")
+                     "control", "locks", "world", "missions", "logs", "documents", "edit-snapshots")
             from agent.config import AgentConfig
             overlay = Path(AgentConfig().mcp_registry_path)
             self.assertEqual(set(c.protected),

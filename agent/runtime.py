@@ -404,6 +404,13 @@ class AgentRuntime:
                 # Fase 2A: sem snapshot (retomada) a remoção citada fica por provar
                 task.context["_removal_targets"] = (
                     removal_targets_snapshot(task, wd) if not task.steps else None)
+            if "_edit_targets" not in task.context:
+                from .validation import edit_targets_snapshot
+                # edição dirigida: o original guardado antes do 1.º passo; numa
+                # retomada não há registo fiável e a edição fica por provar
+                task.context["_edit_targets"] = (
+                    edit_targets_snapshot(task, wd, self.config.state_root / "edit-snapshots")
+                    if not task.steps else None)
             if "_secret_locations" not in task.context:
                 from .validation import secret_locations_snapshot
                 task.context["_secret_locations"] = secret_locations_snapshot(task, wd)

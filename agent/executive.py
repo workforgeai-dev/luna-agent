@@ -1761,6 +1761,11 @@ def declared_requirements(texto: str) -> list[dict]:
             vistos.add(alvo)
             out.append({"kind": "ambiguous", "target": alvo,
                         "text": f"nome de ficheiro com caracteres invisíveis: «{alvo}» (não se verifica)"})
+    # edição dirigida a um ficheiro que já existe, em forma fechada (`edit_qa`)
+    from .edit_qa import describe, edit_obligations
+    for e in edit_obligations(texto):
+        out.append({"kind": "edit", "target": e["target"],
+                    "text": f"edição de {e['target']}: {describe(e)}"})
     for o in declared_organizations(texto):
         out.append({"kind": "organization", "target": o["target"],
                     "text": f"ficheiros de {o['target']} em subpastas por extensão"
@@ -3903,7 +3908,10 @@ _PROVA_POR_REQUISITO = {"deliverable": "entregável {alvo} existe",
                         # files_org: `validation.organization_checks` (cada
                         # ficheiro na subpasta da extensão com os bytes de
                         # antes do 1.º passo, nenhum na raiz) -> `check:organizado:<alvo>`
-                        "organization": "ficheiros de {alvo} organizados por extensão"}
+                        "organization": "ficheiros de {alvo} organizados por extensão",
+                        # `validation.edit_checks` (diff contra os bytes de antes
+                        # do 1.º passo) -> `check:editado:<alvo>`
+                        "edit": "edição pedida em {alvo} verificada contra o original"}
 
 
 def requirement_criterion(req: dict) -> str:
@@ -3955,7 +3963,7 @@ _CAMPOS_DE_REQUISITO = frozenset({"kind", "target", "text"})
 _CAMPOS_DERIVADOS_LEGADOS = frozenset({"criterion", "covered"})
 _MAX_AMBIGUO = 300
 _TIPOS_DE_REQUISITO = ("deliverable", "content", "resource", "documental", "temporal", "email",
-                       "removal", "organization", "ambiguous")
+                       "removal", "organization", "ambiguous", "edit")
 
 
 def requirement_schema_error(req) -> str:
@@ -4162,6 +4170,20 @@ def clarifying_question(goal_confidence: str, open_questions) -> str:
     return f"Antes de avançar preciso de perceber melhor o objetivo ({first}). O que pretendes exactamente?"
 
 
+def _sem_clausula_de_edicao(texto: str) -> str:
+    """O pedido sem o trecho da edição dirigida (`edit_qa`): «a porta mal
+    configurada; corrige-a para 8080» em config.ini fala de uma chave do
+    ficheiro, não do estado da máquina. Só esse trecho sai; uma pista de mundo
+    noutra parte do pedido continua a pedir observação."""
+    from .edit_qa import edit_obligations
+    obs = edit_obligations(texto)
+    if not obs:
+        return texto
+    for i, j in obs[0]["spans"]:
+        texto = texto[:i] + " " * (j - i) + texto[j:]
+    return texto
+
+
 def establish_goal(task, route) -> dict:
     """Missão M10 Fase 2/3: separa USER WORDING (task.request, imutável) de
     USER GOAL (interpretação, com confiança marcada). Determinístico — a
@@ -4230,7 +4252,7 @@ def establish_goal(task, route) -> dict:
         st["criteria_dropped"] = st.get("criteria_dropped", []) + [
             {"criterion": c, "reason": f"contradiz a polaridade declarada no pedido ({razao})"}
             for c in caidos]
-    elif "world:" in direct_evidence(task.request):
+    elif "world:" in direct_evidence(_sem_clausula_de_edicao(task.request)):
         # M34.1: um pedido sobre ESTADO DO MUNDO (serviço, porta, "a correr",
         # disponível) só se prova observando o estado real. A tabela por
         # domínio é genérica e nunca o nomeia, e o resultado era que a via de

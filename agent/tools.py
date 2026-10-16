@@ -77,8 +77,9 @@ def _protected_state_dirs() -> tuple[Path, ...]:
     # o mesmo vale para o código dos servidores locais (mcp/servers) e para o .tmp que
     # o `doctor --fix` renomeia por cima do overlay. documents/ é o manifesto que o
     # `documents reindex` ingere no host.
+    # edit-snapshots/ é o original de uma edição dirigida (`validation.edit_targets_snapshot`).
     extra = ("governor", "watches", "research", "policies", "experiments", "evolution",
-             "control", "locks", "world", "missions", "logs", "documents")
+             "control", "locks", "world", "missions", "logs", "documents", "edit-snapshots")
     overlay = Path(c.mcp_registry_path)
     return tuple(p.resolve() for p in (c.tasks_dir, c.checkpoints_dir, c.authorization_dir,
                                        *(c.state_root / d for d in extra),
