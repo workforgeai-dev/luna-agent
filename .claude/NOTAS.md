@@ -5346,3 +5346,64 @@ A Secção 0 do prompt da Fase 3 manda: em fallback não autorizado para impleme
 **Limite residual DOCUMENTADO:** análise estática não prova ausência de SQLi; só a classe DB-API descrita (outras APIs/ORM → análise incompleta → None); os chamadores não são analisados («vulnerável» é o padrão no código, não a exploração demonstrada). A Policy e a regra de planeamento da Fase 1 mantêm-se: a auditoria é local, a ferramenta de rede continua a exigir confirmação e alvo de rede explícito.
 
 **Higiene:** `mcp/registry.json.tmp` (0 bytes, órfão, não relacionado) deixado fora do commit. `luna-qdrant` da Fase 2 — confirmar com o dono se fica a correr.
+
+## 2026-10-17: sec_sqli ronda 2 — recuperação após OOM, custos e revisão (checkpoint, milestone NÃO fechada)
+
+**Modelo: Opus 5.5 (preferido).** Retoma da sessão 123fce69, morta às 07:48:06.
+
+**Causa da "morte do fish" (demonstrada no journal):** não houve crash do shell. O `systemd-oomd` marcou e matou o cgroup inteiro `app-org.kde.konsole-16808.scope/tab(16816).scope` (fish + Claude Code + subprocessos de agentes) com 60,99/62,8 GB de RAM e 28 GB de swap. Gatilho: o harness `nest.py` do sec-review (lançado às 07:47:28) gerava inputs de aninhamento até 10⁶ sem limite de memória. O gerador `indent` tem tamanho O(n²): ~5 GB com n=10⁵ e ~500 GB com n=10⁶. Que gerador concreto rebentou não ficou demonstrado. O journal só guarda o boot atual, por isso os crashes anteriores não são verificáveis. **Invariante:** experiências adversariais de custo correm sempre como `timeout N prlimit --as=4000000000 python -I`, com o tamanho da entrada calculado antes de a gerar. O mesmo vai escrito nos prompts dos revisores.
+
+**Estado preservado:** `~/backups/luna-sqli-20261017-123111/` (patch, ficheiros, NOTAS, `/tmp/sqli-*`, transcripts das tarefas, relatório final do verifier da ronda 1, SHA256SUMS).
+
+**Medido (2026-10-17, com limites):**
+- `_SQL_INICIO` `^\s*\(?\s*` era O(n²) quando NÃO há SQL à cabeça: 20 000 espaços → 10,3 s. O literal à cabeça não tem tecto.
+- `_CITACAO` (`\s*(é|is|…)?\s*`) era O(n²): resposta de 20 000 → 17 s.
+- Correção nos dois: quantificadores possessivos. Agora 0,001–0,006 s, e 4 MB de espaços dão 3 ms.
+- `analyze()` é linear, mas ~750× em memória: 4 MiB (o tecto de leitura) → 3,1 GB/24 s; 1 MiB → ~800 MB/6 s. Novo `_MAX_FONTE` = 1 MiB antes do `ast.parse`, acima disso devolve None.
+
+**Ronda 1 do verifier (07:39):** 2 BLOQ, 2 ALTO, 4 MÉDIO e 3 BAIXO (relatório no backup). A sessão anterior corrigiu 1–6 e acrescentou `Revisao20261017` e mutações. As 3 âncoras ERRO às 07:47 eram âncoras antigas partidas pelas edições, não sobreviventes; o `exit 0` vinha de `| tail`, porque o harness devolve 1 com ERRO. Âncoras corrigidas.
+
+**Validação até agora:**
+- `tests/test_sqli_qa.py`: 66 passed.
+- `experiments/sqli-2026-10-16/mutacoes.py`: 63/63 no total. Na corrida completa houve 62/63, com `_SQL_INICIO` possessivo VIVO porque o teste usava espaços+SELECT e o retrocesso só existe sem SQL à cabeça. Teste corrigido; os 2 mutantes de regex morrem.
+- `tests/test_code_behavior_qa.py`: 42 passed; mutações comportamentais 21/21. O probe passou a dois processos, com o nonce num ficheiro lido só pelo pai.
+
+**Probe comportamental — commit 9c6da43.** O sec-review B confirmou uma forja CRÍTICA no desenho de dois processos: o pid 1 do bwrap segura o stdout real, e `/proc/1/fd/1` abre também para LEITURA. Um neto do código sob teste roubava a linha FALSE do pai e reescrevia-a com `"v":"true"`, dando 8/10 TRUE em código errado. Correção: cada linha leva HMAC-SHA256(marca, corpo), e uma linha roubada só pode ser apagada (NONE). O tipo do resultado passou a ser exigido exato (2.0 ≠ 2, como a docstring prometia). Os testes de forja com nonce roubado passaram a assinar com HMAC; sem isso, as mutações «segredo lido antes do fork» e «segredo não apagado» sobreviviam. Resultado: 45 passed, mutações 23/23. Limite aceite pelo contrato: o código sob teste pode sempre transformar FALSE em NONE (matar o pai, inundar, roubar a linha).
+
+**SQLi ronda 2 (verifier r2 + sec-review A).** O sec-review A foi cortado DUAS vezes por um classificador de segurança, sempre a meio e sem resultado (reportado, não reformulado para esconder). Mediu apenas 1 Mi caracteres → 1 GB/7,6 s. Corrigido:
+- validação de `request.*`/`sys.argv` em QUALQUER escopo e decorador que não é de rota → ambígua;
+- `print`/`*Error` sombreados em qualquer escopo ou por atributo (`builtins.print = …`);
+- `+` com nome ligado a literal de texto conta como texto montado; literais `bytes` também passam pelo `_SQL_PEDACO`;
+- vista Django chamada no ficheiro; `sys` por alias/`os.sys`/passado a função; `builtins.input`;
+- vocabulário do `_SQL_PEDACO`: call/exec/grant/with/attach com aspas.
+
+Custos:
+- `_MAX_FONTE` = 256 KiB em BYTES; pior caso medido ~5 s e 262 MB por veredicto (antes 21 s e 700 MB a 1 MiB);
+- `inalcancavel` com posições precalculadas;
+- `_segmento` substitui `ast.get_source_segment`, que voltava a partir a fonte em cada sink. Equivalente em 75 706 chamadas;
+- `_MAX_NOMES` = 200.
+
+A docstring declara agora que «completa» é relativa às construções reconhecidas e que a garantia é contra código NATURAL, não contra ofuscação deliberada (`db.run(base64.b64decode(…).decode() + name)` → True).
+
+**Validação do checkpoint:**
+- `tests/test_sqli_qa.py`: 77 passed;
+- mutações SQLi 76/76, com SHA dos ficheiros igual antes e depois;
+- suite completa 7590 passed, 31 skipped, 0 falhas (485 s);
+- sonda `p1.py` igual: certa → COMPLETED, linha_errada → FAILED, nega → FAILED, seguro_nega/altera → INCOMPLETE.
+
+**Verifier ronda 3: o que fica ABERTO** (scripts em `/tmp/sqli-r3-verif/`, copiados para o backup):
+- **BLOQUEADOR (já existia no HEAD):** a validação de `request` passa ao lado com `valida(request)` (o `request` passado a uma função; não há equivalente a `_sys_so_por_atributo`) e com rótulos diferentes para os mesmos dados (`request.json` vs `get_json()`, `values` ⊇ `args`). Dá falso TRUE e falso FALSE com código natural.
+- **Recall:** num corpus natural de 27 ficheiros, o HEAD dava True em 25 e o checkpoint dá em 16 (−36%). Nenhum caso passou de None a True e não há falsos novos. Guardas que cortam recall, por ordem:
+  1. rótulo de fonte sem chave: qualquer `request.args.get("page")` noutra rota, ou `sys.argv[0]` num print, torna tudo ambíguo. Proposta: comparar por (fonte, chave literal);
+  2. `so_texto` exclui exceções próprias/importadas (`HTTPException`, `class NotFoundError(Exception)`). Proposta: só desconfiar de `as <X>Error` e de nomes de exceção que não sejam ClassDef com base de exceção;
+  3. `@login_required` → ambígua. Proposta: lista curta de decoradores de autenticação e cache;
+  4. `atributos_escritos` só pelo nome (`self.args = …` anula `request.args`). Proposta: exigir raiz `request`/`builtins`/`sys`;
+  5. `"--debug" in sys.argv` invalida o argv do ficheiro inteiro. Proposta: aceitar `in` como leitura;
+  6. `nomes_texto` é global ao ficheiro. Proposta: por escopo.
+- Também já existia no HEAD: `argparse` lê o `sys.argv` implicitamente e valida-o (`type=int`), e nenhuma guarda o vê.
+
+**Decisão em aberto (do dono):** modelo de ameaça do «completa». Contra ficheiros adversariais deliberados, a análise estática não fecha (cada ronda encontra outro caminho, e fechá-los em geral mata o recall). Proposta: aceitar «código natural» como contrato, como está na docstring, e na ronda 4 fazer as 6 propostas de recall + o bloqueador `valida(request)`/rótulos, com testes e mutações por guarda.
+
+**Invariantes de ambiente descobertos:**
+- o stop hook `~/.claude/hooks/stop-run-tests.sh` corre a suite COMPLETA no repositório sempre que um turno termina. Uma suite ou bateria deixada em background ao fechar o turno corre em paralelo com ele. Testes como `test_l4_3_replanning`/`test_budget_effects` criam `tests/luna-*` temporários que o outro processo apanha: a bateria de mutações rebentou no `copytree` e o hook reportou um `test_net.py` alheio como falha. Não deixar corridas longas em background ao fechar um turno;
+- experiências adversariais de custo correm SEMPRE com `prlimit --as` e `timeout` (ver o OOM acima).
