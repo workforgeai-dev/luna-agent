@@ -29,6 +29,7 @@ sobreposição em repetição aninhada."""
 from __future__ import annotations
 
 import ast
+import hmac
 import json
 import math
 import re
@@ -192,88 +193,176 @@ def public_defs(fonte: bytes | str) -> list[str]:
             if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")]
 
 
-def build_probe(ob: dict, preserve: list[str], marca: str = _MARCA) -> str:
-    """Script Python DETERMINÍSTICO que importa o módulo alvo e verifica a
-    especificação. Escreve UMA linha marcada com o veredicto em JSON. Não lê
-    nada do pedido em runtime: os valores vêm embutidos aqui, calculados por
-    `_compila_expr` no processo pai (independente do código sob teste).
+def build_probe(ob: dict, preserve: list[str], marca: str, segredo: str) -> tuple[str, str]:
+    """`(fonte, segredo_json)`: script Python DETERMINÍSTICO que importa o
+    módulo alvo e verifica a especificação, e o ficheiro `segredo` (nome
+    relativo na cópia) com a marca da corrida e os valores esperados,
+    calculados por `_compila_expr` no processo pai (independente do código sob
+    teste). Escreve UMA linha marcada com o veredicto em JSON.
 
-    O código sob teste corre no MESMO processo do probe, logo podia tentar
-    escrever no stdout uma linha marcada forjada e fabricar um veredicto, ou
-    sombrear a stdlib com um `json.py`/`os.py` plantado na cópia. Defesas (o
-    probe é lançado com `python3 -I`, ver `behavior_checks`):
-    - `-I` NÃO põe o dir do script no `sys.path` no arranque: os `import`
-      stdlib do próprio probe resolvem da stdlib real, sem sombra; a raiz da
-      cópia só entra no path (e código não-confiável só corre) DEPOIS das
-      defesas estarem montadas;
-    - o probe apaga a própria fonte do disco antes de importar o alvo: o nonce
-      embutido deixa de ser legível por um módulo que leia a cópia;
-    - stdout/stderr do módulo vão para /dev/null durante import+amostras; o
-      veredicto é escrito por `os.write` no fd real guardado;
-    - `marca` leva um nonce por corrida (ver `behavior_checks`): uma marca sem
-      o nonce não conta;
-    - `os._exit(0)` evita handlers `atexit` que imprimissem uma 2.ª marca;
-    - `interpret_probe` só aceita EXATAMENTE uma linha marcada (0 ou >1 -> NONE).
+    Dois processos (revisão 2026-10-17: no desenho de um só processo o módulo
+    forjava TRUE sem saber a spec, com um valor cujo `__ne__` devolve False ou
+    com `import __main__; __main__.emit('true', ...)`):
+    - o PAI nunca importa código da cópia (lançado com `python3 -I`: a dir da
+      cópia não entra no `sys.path`), fica não-dumpable (`PR_SET_DUMPABLE=0`:
+      `/proc/<pai>/fd` e `/mem` fechados ao filho, medido no bwrap) e faz fork
+      ANTES de ler o segredo; só depois de o ler e apagar do disco deixa o
+      filho avançar. A marca e os esperados nunca estão na memória do filho;
+    - o FILHO (stdin/stdout/stderr -> /dev/null; os fds herdados não levam
+      segredo nenhum) importa o alvo e só RELATA, por um pipe, o tipo e o valor de cada
+      resultado. O pai decide: TRUE só com todos os valores int/float de tipo
+      EXATO iguais aos esperados; tipo não verificável -> NONE.
+    O init do bwrap (pid 1) segura o stdout real e o filho alcança-o por
+    `/proc/1/fd/1` para ESCREVER E LER (sec-review 2026-10-17: um neto roubava
+    a linha do pai do pipe e reescrevia-a com `"v": "true"`, 8/10 TRUE em
+    código errado). Por isso a marca da corrida nunca sai do pai: cada linha
+    leva o HMAC-SHA256 do corpo com a marca por chave. Uma linha roubada só
+    pode ser apagada (-> NONE), não convertida noutro veredicto.
 
-    Limite documentado: um único processo não é fronteira de segurança contra
-    um módulo ADVERSARIAL que introspecione a stack para roubar o nonce em
-    memória; isso continua contido pelo bwrap (host/rede/fs). A garantia aqui é
-    contra forja ingénua e contra código errado, não contra um módulo desenhado
-    para subverter o próprio verificador."""
+    Limite inerente (não é forja): código que devolve os valores certos nas
+    amostras é indistinguível de código correto nessas amostras; um módulo
+    adversarial que conheça a spec pode sempre fazê-lo."""
     modulo = ob["target"].rsplit("/", 1)[-1][:-3]      # calc.py -> calc
-    dados = {"mod": modulo, "func": ob["func"], "samples": ob["samples"],
-             "preserve": [p for p in preserve if p != ob["func"]], "marca": marca}
+    publico = {"mod": modulo, "func": ob["func"], "args": [a for a, _ in ob["samples"]],
+               "preserve": [p for p in preserve if p != ob["func"]], "sec": segredo}
     return (
-        "import json, importlib, os, sys\n"
+        "import ctypes, hmac, importlib, json, os, re, signal, sys\n"
+        f"P = json.loads({json.dumps(json.dumps(publico))})\n"
         "_here = os.path.dirname(os.path.abspath(__file__))\n"
+        "_libc = ctypes.CDLL(None, use_errno=True)\n"
+        "if _libc.prctl(4, 0, 0, 0, 0) != 0 or _libc.prctl(3, 0, 0, 0, 0) != 0:\n"
+        "    os.write(2, b'probe: PR_SET_DUMPABLE falhou\\n')\n"
+        "    os._exit(3)\n"                             # sem marca -> NONE
+        "\n"
+        "def relato():\n"                               # FILHO: só relata, não decide
+        "    sys.path.insert(0, _here)\n"
+        "    try:\n"
+        "        m = importlib.import_module(P['mod'])\n"
+        "    except BaseException as e:\n"
+        "        return {'stage': 'import', 'why': type(e).__name__}\n"
+        "    f = getattr(m, P['func'], None)\n"
+        "    if f is None:\n"
+        "        return {'stage': 'nofunc'}\n"
+        "    if not callable(f):\n"
+        "        return {'stage': 'notcallable'}\n"
+        "    for name in P['preserve']:\n"
+        "        if not hasattr(m, name):\n"
+        "            return {'stage': 'missing', 'name': name}\n"
+        "    out = []\n"
+        "    for args in P['args']:\n"
+        "        try:\n"
+        "            got = f(*args)\n"
+        "        except BaseException as e:\n"
+        "            out.append(['exc', type(e).__name__])\n"
+        "            continue\n"
+        "        out.append(['v', got] if type(got) in (int, float) else ['type', type(got).__name__])\n"
+        "    return {'stage': 'results', 'results': out}\n"
+        "\n"
+        "r, w = os.pipe()\n"
+        "g_r, g_w = os.pipe()\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        "    try:\n"
+        "        dn = os.open(os.devnull, os.O_RDWR)\n"
+        "        for fd in (0, 1, 2):\n"
+        "            os.dup2(dn, fd)\n"
+        "        if os.read(g_r, 1) != b'g':\n"            # espera o pai ler e apagar o segredo
+        "            os._exit(0)\n"
+        "        os.close(g_r)\n"
+        "        rel = relato()\n"
+        "        os.write(w, json.dumps(rel).encode())\n"
+        "    finally:\n"
+        "        os._exit(0)\n"
+        "\n"
+        "os.close(w)\n"                                 # PAI
+        "os.close(g_r)\n"
         "try:\n"
-        "    os.remove(os.path.abspath(__file__))\n"     # tira o nonce do disco antes de código não-confiável
+        "    with open(os.path.join(_here, P['sec']), 'rb') as fh:\n"
+        "        S = json.loads(fh.read())\n"
+        "    os.remove(os.path.join(_here, P['sec']))\n"
+        "except Exception:\n"
+        "    os.write(2, b'probe: segredo ilegivel\\n')\n"
+        "    os._exit(4)\n"
+        "MARCA, ESPERADOS = S['marca'], S['esperados']\n"
+        "del S\n"
+        "\n"
+        "def emit(v, why):\n"
+        "    c = json.dumps({'v': v, 'why': why})\n"
+        "    t = hmac.new(MARCA.encode(), c.encode(), 'sha256').hexdigest()\n"
+        f"    os.write(1, ({_MARCA!r} + t + c + chr(10)).encode())\n"
+        "    os._exit(0)\n"
+        "\n"
+        "def nome(x):\n"
+        "    return x if isinstance(x, str) and re.fullmatch(r'[A-Za-z_][\\w.]{0,59}', x) else '?'\n"
+        "\n"
+        "os.write(g_w, b'g')\n"
+        "os.close(g_w)\n"
+        "buf = b''\n"
+        "while len(buf) <= 1 << 20:\n"
+        "    c = os.read(r, 65536)\n"
+        "    if not c:\n"
+        "        break\n"
+        "    buf += c\n"
+        "try:\n"
+        "    os.kill(pid, signal.SIGKILL)\n"
         "except OSError:\n"
         "    pass\n"
-        f"D = json.loads({json.dumps(json.dumps(dados))})\n"
-        "_real = os.dup(1)\n"                           # fd real do stdout, fora do alcance do módulo
-        "_dn = os.open(os.devnull, os.O_WRONLY)\n"
-        "os.dup2(_dn, 1); os.dup2(_dn, 2)\n"            # silencia o módulo (stdout+stderr -> /dev/null)
-        "def emit(v, why):\n"
-        "    os.write(_real, (D['marca'] + json.dumps({'v': v, 'why': why}) + chr(10)).encode())\n"
-        "    os._exit(0)\n"
-        "sys.path.insert(0, _here)\n"                   # só agora: a partir daqui pode correr código da cópia
         "try:\n"
-        "    m = importlib.import_module(D['mod'])\n"
-        "except Exception as e:\n"
-        "    emit('none', 'módulo não importa: %s: %s' % (type(e).__name__, e))\n"
-        "f = getattr(m, D['func'], None)\n"
-        "if f is None:\n"
-        "    emit('false', 'função %s não existe no módulo' % D['func'])\n"
-        "if not callable(f):\n"
-        "    emit('false', '%s não é chamável' % D['func'])\n"
-        "for name in D['preserve']:\n"
-        "    if not hasattr(m, name):\n"
-        "        emit('false', 'símbolo pré-existente %s desapareceu' % name)\n"
-        "for args, esperado in D['samples']:\n"
-        "    try:\n"
-        "        got = f(*args)\n"
-        "    except Exception as e:\n"
-        "        emit('false', '%s(%r) levantou %s' % (D['func'], args, type(e).__name__))\n"
-        "    if got != esperado:\n"
-        "        emit('false', '%s%r devolveu %r, esperado %r' % (D['func'], tuple(args), got, esperado))\n"
-        "emit('true', '%d amostras conferem' % len(D['samples']))\n"
-    )
+        "    rel = json.loads(buf)\n"
+        "except Exception:\n"
+        "    emit('none', 'relato do processo de teste ilegível ou ausente')\n"
+        "st = rel.get('stage') if isinstance(rel, dict) else None\n"
+        "F = P['func']\n"
+        "if st == 'import':\n"
+        "    emit('none', 'módulo não importa: %s' % nome(rel.get('why')))\n"
+        "if st == 'nofunc':\n"
+        "    emit('false', 'função %s não existe no módulo' % F)\n"
+        "if st == 'notcallable':\n"
+        "    emit('false', '%s não é chamável' % F)\n"
+        "if st == 'missing':\n"
+        "    n = rel.get('name')\n"
+        "    emit('false', 'símbolo pré-existente %s desapareceu' % (n if n in P['preserve'] else '?'))\n"
+        "res = rel.get('results') if st == 'results' else None\n"
+        "if not isinstance(res, list) or len(res) != len(ESPERADOS):\n"
+        "    emit('none', 'relato do processo de teste inválido')\n"
+        "for args, esperado, item in zip(P['args'], ESPERADOS, res):\n"
+        "    if not (isinstance(item, list) and len(item) == 2):\n"
+        "        emit('none', 'relato do processo de teste inválido')\n"
+        "    tag, val = item\n"
+        "    if tag == 'exc':\n"
+        "        emit('false', '%s%r levantou %s' % (F, tuple(args), nome(val)))\n"
+        "    if tag != 'v' or type(val) not in (int, float):\n"
+        "        emit('none', '%s%r devolveu um valor de tipo não verificável (%s)'\n"
+        "             % (F, tuple(args), nome(val) if tag == 'type' else '?'))\n"
+        "    if type(val) is not type(esperado) or val != esperado:\n"
+        "        emit('false', '%s%r devolveu %r, esperado %r' % (F, tuple(args), val, esperado))\n"
+        "emit('true', '%d amostras conferem' % len(ESPERADOS))\n"
+    ), json.dumps({"marca": marca, "esperados": [e for _, e in ob["samples"]]})
+
+
+def _assinada(linha: str, marca: str) -> str | None:
+    """O corpo JSON de uma linha `_MARCA + HMAC(marca, corpo) + corpo`, ou None."""
+    if not linha.startswith(_MARCA):
+        return None
+    t, c = linha[len(_MARCA):len(_MARCA) + 64], linha[len(_MARCA) + 64:]
+    ok = hmac.compare_digest(t, hmac.new(marca.encode(), c.encode(), "sha256").hexdigest())
+    return c if ok else None
 
 
 def interpret_probe(rc: int, out: str, marca: str = _MARCA) -> tuple:
     """(True|False|None, detalhe) a partir do rc e da saída do probe.
-    Veredicto só de EXATAMENTE uma linha marcada; sem ela (crash, timeout,
-    rc!=0) ou com mais do que uma (forja) -> NONE: uma falha do mecanismo e uma
-    saída ambígua nunca são prova de comportamento correto nem errado."""
-    linhas = [l for l in (out or "").splitlines() if l.startswith(marca)]
+    Veredicto só de EXATAMENTE uma linha com HMAC válido para a marca da
+    corrida; sem ela (crash, timeout, rc!=0, linha roubada) ou com mais do que
+    uma (forja) -> NONE: uma falha do mecanismo e uma saída ambígua nunca são
+    prova de comportamento correto nem errado."""
+    linhas = [c for l in (out or "").splitlines() if (c := _assinada(l, marca)) is not None]
     if len(linhas) != 1:
         if not linhas:
             motivo = "probe sem veredicto" + (f" (rc={rc})" if rc not in (0, None) else "")
             return None, motivo + ((": " + out.strip()[-160:]) if out and out.strip() else "")
         return None, f"veredicto ambíguo: {len(linhas)} marcas (possível forja)"
     try:
-        d = json.loads(linhas[0][len(marca):])
+        d = json.loads(linhas[0])
     except json.JSONDecodeError:
         return None, "veredicto do probe ilegível"
     return {"true": True, "false": False}.get(d.get("v")), d.get("why", "")[:200]

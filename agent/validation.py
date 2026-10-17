@@ -2378,11 +2378,14 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
             continue
         try:
             probe = f"_luna_behavior_{os.getpid()}.py"
-            # nonce por corrida: o código sob teste não sabe a marca, logo não
-            # pode forjar uma linha de veredicto que conte (ver build_probe)
+            # nonce por corrida: só o processo pai do probe o lê (de `segredo`,
+            # depois do fork), o código sob teste não, logo não pode forjar
+            # uma linha de veredicto que conte (ver build_probe)
             marca = _MARCA + secrets.token_hex(8)
-            (copia / probe).write_text(build_probe(ob, e.get("preserve") or [], marca),
-                                       encoding="utf-8")
+            segredo = f"_luna_behavior_{os.getpid()}.sec"
+            fonte_probe, dados_segredo = build_probe(ob, e.get("preserve") or [], marca, segredo)
+            (copia / probe).write_text(fonte_probe, encoding="utf-8")
+            (copia / segredo).write_text(dados_segredo, encoding="utf-8")
             # mesma fronteira do pytest: bwrap, rede cortada. `-I` (isolado) NÃO
             # põe a dir da cópia no sys.path no arranque: impede que um `json.py`
             # plantado sombreie a stdlib nos imports do próprio probe. A cópia só
