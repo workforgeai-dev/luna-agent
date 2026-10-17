@@ -20,8 +20,18 @@ não a exploração demonstrada. Uma consulta literal com parâmetros separados 
 
 Um valor de entrada só conta se for usado APENAS na construção da consulta
 (qualquer outro uso, como uma comparação com uma lista branca, pode ser
-validação) e, sendo parâmetro, se a função não for decorada nem chamada no
-próprio ficheiro (aí os valores reais são visíveis e não se analisam).
+validação): um parâmetro, na sua função; `request.*`/`sys.argv`, em QUALQUER
+sítio do ficheiro (helper, `before_request`, módulo). Sendo parâmetro, a função
+não pode ser decorada nem chamada no próprio ficheiro (aí os valores reais são
+visíveis e não se analisam); sendo `request.*`, só decoradores de rota.
+
+«Completa» é relativa às construções que a análise reconhece (f-string, `+`/`%`
+com literal de texto ou nome ligado a um, `.format`/`Template`/`join`, literais
+`str`/`bytes` com vocabulário SQL, chamadas com nome SQL, introspecção). A
+garantia é contra código escrito de forma natural, NÃO contra um ficheiro
+desenhado para esconder um fluxo: `db.run(base64.b64decode(…).decode() + name)`
+passa (verifier r2 2026-10-17; fechá-lo obrigaria a tratar todo o `a + b` como
+texto e mataria o recall).
 
 Veredicto sobre a resposta INTEIRA (incluindo secções INFERIDO), para o
 ficheiro pedido:
@@ -43,7 +53,7 @@ from __future__ import annotations
 
 import ast
 import re
-
+import string
 import unicodedata
 
 from .file_qa import _limpa
@@ -112,13 +122,22 @@ _FORA_DA_CLASSE = frozenset({
 _NOME_SQL = re.compile(r"sql|query|quer(?:y|ies)|exec|fetch|raw|statement|cursor", re.I)
 _RESULTADO_DBAPI = frozenset({"fetchone", "fetchall", "fetchmany", "cursor", "commit", "rollback", "close"})
 _PARAMS_KW = frozenset({"parameters", "params", "args", "seq_of_parameters", "vars"})
-_SQL_INICIO = re.compile(r"^\s*\(?\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|CREATE|DROP|ALTER|PRAGMA|"
+# possessivos: `^\s*\(?\s*` era O(n²) num literal de espaços (sec-review 2026-10-17:
+# 20000 espaços, 10 s; o literal à cabeça não tem tecto)
+_SQL_INICIO = re.compile(r"^\s*+\(?\s*+(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|CREATE|DROP|ALTER|PRAGMA|"
                          r"MERGE|UPSERT|TRUNCATE|GRANT|REVOKE|EXEC|CALL)\b", re.I)
 # um literal de SQL fora de um fluxo classificado (consulta noutra API)
+# (revisão 2026-10-17: ALTER/ATTACH/`insert or ignore`/`values(` em minúsculas
+# escapavam, e o mesmo vocabulário de `_SQL_INICIO` tem de estar aqui)
 _SQL_PEDACO = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|WHERE|VALUES|ORDER\s+BY|"
-                         r"GROUP\s+BY|JOIN|DROP\s+TABLE|CREATE\s+TABLE)\b"
-                         r"|(?i:\b(?:select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from|"
-                         r"create\s+table|drop\s+table|replace\s+into|pragma)\b)", re.S)
+                         r"GROUP\s+BY|JOIN|DROP\s+TABLE|CREATE\s+TABLE|ALTER|ATTACH|DETACH|MERGE|UPSERT|"
+                         r"TRUNCATE|GRANT|REVOKE|PRAGMA|EXEC|EXECUTE|CALL)\b"
+                         r"|(?i:\b(?:select\b.*\bfrom|insert\s+(?:or\s+[a-z]{1,10}\s+)?into|update\b.*\bset|"
+                         r"delete\s+from|(?:create|drop|alter)\s+(?:(?:temp|temporary|unique|virtual)\s+)?"
+                         r"(?:table|index|view|trigger|database|schema)|replace\s+into|pragma|"
+                         r"truncate\s+table|merge\s+into|upsert|call\s+\w+\s*\(|exec(?:ute)?\s+\w+|"
+                         r"grant\s+\w+(?:\s*,\s*\w+)*\s+on|with\s+\w+\s+as\s*\()\b"
+                         r"|(?i:\b(?:attach|detach)\s+(?:database\b|['\"\w]))|\bvalues\s*\()", re.S)
 _ENTRADA_RAIZ = {("request", a) for a in ("args", "form", "values", "json", "cookies", "headers", "data",
                                           "get_json", "files", "query_params", "GET", "POST", "body")}
 _INTROSPECCAO = frozenset({"getattr", "setattr", "delattr", "globals", "locals", "vars", "exec", "eval",
@@ -132,6 +151,12 @@ _MAX_REGIAO = 50          # linhas de uma região (chamada + instrução + atrib
 # nunca vira True falso). O orçamento limita o custo agregado de muitos literais.
 _MAX_LITERAL = 4000
 _MAX_SQL_SCAN = 262144
+# o `ast` de um ficheiro não confiável custa ~1000x o tamanho em memória (4 MiB,
+# o tecto da leitura, deu 3 GB e 24 s; 1 Mi caracteres 1 GB e 7.6 s; medido
+# 2026-10-17). Em BYTES, acima disto: None. Com este tecto o orçamento
+# `_MAX_SQL_SCAN` fica redundante (defesa em profundidade).
+_MAX_FONTE = 256 * 1024
+_MAX_NOMES = 200          # nomes dos fluxos marcados na resposta (um re.sub cada)
 _FUNCOES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -209,12 +234,105 @@ class _Analise:
         self.introspecao = any(
             (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _INTROSPECCAO)
             or (isinstance(n, ast.alias) and n.name == "*") for n in ast.walk(arvore))
-        self.input_builtin = not self.introspecao and "input" not in self.modulo.ligacoes()
-        # `sys.modules[__name__].T = …`, `mod.T = …`: o nome muda por atributo
+        # `sys.modules[__name__].T = …`, `mod.T = …`, `builtins.input = …`: o nome muda por atributo
         self.atributos_escritos = {n.attr for n in ast.walk(arvore)
                                    if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del))}
+        # nomes ligados em QUALQUER escopo (revisão r2 2026-10-17: `print = db.run`
+        # numa função, `def f(name, print)`, `import run as ValueError` local)
+        self.ligados_algures = _ligados(arvore)
+        self.chamadas = {n.func.id for n in ast.walk(arvore) if isinstance(n, ast.Call)
+                         and isinstance(n.func, ast.Name)}
+        self.input_builtin = (not self.introspecao and "input" not in self.modulo.ligacoes()
+                              and "input" not in self.atributos_escritos)
+        # posição de cada instrução no seu bloco e o 1.º terminador de cada bloco:
+        # `inalcancavel` em O(profundidade) por sink, não O(tamanho do bloco)
+        self.posicao: dict[int, tuple[int, int]] = {}
+        self.terminador: dict[int, int] = {}
+        for n in ast.walk(arvore):
+            for campo in ("body", "orelse", "finalbody"):
+                bloco = getattr(n, campo, None)
+                if isinstance(bloco, list):
+                    for i, x in enumerate(bloco):
+                        self.posicao[id(x)] = (id(bloco), i)
+                        if id(bloco) not in self.terminador and isinstance(
+                                x, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                            self.terminador[id(bloco)] = i
         self.introspecao = self.introspecao or any(
-            isinstance(n, ast.Attribute) and n.attr == "modules" for n in ast.walk(arvore))
+            isinstance(n, ast.Attribute) and n.attr in ("modules", "__dict__") for n in ast.walk(arvore))
+        # `request`/`sys` só são a fonte conhecida quando o nome vem do import
+        # esperado e nada os reescreve (revisão 2026-10-17: `request = _R()`,
+        # `from cfg import request`, `sys.argv = [...]` davam «entrada»)
+        self.request_flask = self._import_unico("request", lambda a, imp: isinstance(imp, ast.ImportFrom)
+                                                and imp.module in ("flask", "quart") and a.name == "request")
+        self.argv_fiavel = (self._import_unico("sys", lambda a, imp: isinstance(imp, ast.Import)
+                                               and a.name == "sys" and not a.asname)
+                            and "argv" not in self.atributos_escritos and all(
+                                self._leitura_de_argv(n) for n in ast.walk(arvore)
+                                if isinstance(n, ast.Attribute) and n.attr == "argv"
+                                and isinstance(n.value, ast.Name) and n.value.id == "sys")
+                            and self._sys_so_por_atributo())
+
+    def _import_unico(self, nome, aceita) -> bool:
+        lig = self.modulo.ligacoes().get(nome, [])
+        return (len(lig) == 1 and isinstance(lig[0], ast.alias) and nome not in self.declarados
+                and aceita(lig[0], self.pai.get(id(lig[0]))))
+
+    def _sys_so_por_atributo(self) -> bool:
+        """`sys` sem outro nome nem outro caminho (revisão r2 2026-10-17:
+        `import sys as s; s.argv[1:] = …`, `os.sys.argv`, `fix(sys)` mudavam o argv)."""
+        for n in ast.walk(self.arvore):
+            if isinstance(n, ast.alias) and n.name == "sys" and n.asname:
+                return False
+            if isinstance(n, ast.Attribute) and n.attr == "sys":
+                return False
+            if isinstance(n, ast.Name) and n.id == "sys" and isinstance(n.ctx, ast.Load):
+                p = self.pai.get(id(n))
+                if not (isinstance(p, ast.Attribute) and p.value is n):
+                    return False
+        return True
+
+    def _leitura_de_argv(self, n) -> bool:
+        """`sys.argv[i]` lido, ou `len(sys.argv)`: qualquer outro uso (fatia
+        atribuída, `.append`, passado a uma função) pode mudá-lo."""
+        p = self.pai.get(id(n))
+        return (isinstance(p, ast.Subscript) and p.value is n and isinstance(p.ctx, ast.Load)) or self.len_de(n)
+
+    def inalcancavel(self, st) -> bool:
+        """Uma instrução antes de `st` (ou de um bloco que o contém) no mesmo
+        bloco termina-o sempre."""
+        while st is not None and not isinstance(st, ast.Module):
+            p = self.pai.get(id(st))
+            pos = self.posicao.get(id(st))
+            if pos and self.terminador.get(pos[0], pos[1]) < pos[1]:
+                return True
+            if isinstance(p, (*_FUNCOES, ast.Lambda, ast.ClassDef)):
+                return False
+            st = p
+        return False
+
+    def len_de(self, n) -> bool:
+        p = self.pai.get(id(n))
+        return isinstance(p, ast.Call) and isinstance(p.func, ast.Name) and p.func.id == "len" and p.args == [n]
+
+    def so_texto(self, n) -> bool:
+        """`print(...)` ou o construtor de uma excepção (`ValueError(...)`), não sombreados."""
+        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and (n.func.id == "print" or bool(re.fullmatch(r"\w{0,40}(?:Error|Exception|Warning)", n.func.id)))
+                and n.func.id not in self.ligados_algures and n.func.id not in self.atributos_escritos)
+
+    def fonte_fiavel(self, rot: str, esc) -> bool:
+        if self.introspecao:
+            return False
+        if rot == "input()":
+            return self.input_builtin and "input" not in esc.ligacoes()
+        if rot == "sys.argv":
+            return self.argv_fiavel and (esc is self.modulo or "sys" not in esc.ligacoes())
+        if rot.split(".", 1)[1] in self.atributos_escritos:
+            return False
+        if esc is not self.modulo and "request" in esc.params:      # vista Django: `def v(request)`
+            # chamada no próprio ficheiro, o `request` pode ser qualquer objecto (revisão r2)
+            return not esc.ligacoes().get("request") and esc.nome not in self.chamadas
+        return self.request_flask and (esc is self.modulo or "request" not in esc.ligacoes())
 
     def escopo_de(self, no):
         """A função que contém o nó (no CORPO; decoradores/defaults correm no
@@ -254,7 +372,9 @@ class _Analise:
         if isinstance(e, ast.Constant) and isinstance(e.value, (str, int, float, bool, type(None))):
             return "constante", repr(e.value)
         rot = _entrada_conhecida(e)
-        if rot and not self.introspecao and (rot != "input()" or self.input_builtin):
+        if rot and self.fonte_fiavel(rot, esc):
+            if rot != "input()":                 # cada `input()` é um valor novo; o resto pode ser validado
+                acum["fontes"].add(rot)
             return "entrada", rot
         if rot or not isinstance(e, ast.Name) or prof > _MAX_PROFUNDIDADE or e.id in self.declarados:
             return None
@@ -319,10 +439,17 @@ class _Analise:
         elif (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "format"
               and isinstance(e.func.value, ast.Constant) and isinstance(e.func.value.value, str)):
             construcao = ".format"
+            campos = _campos_format(e.func.value.value)
             if (any(isinstance(a, ast.Starred) for a in e.args) or any(k.arg is None for k in e.keywords)
-                    or "{" not in e.func.value.value or re.search(r"\{[^{}]*:", e.func.value.value)):
+                    or not campos):
                 return "ambigua", construcao
-            partes = [e.func.value, *e.args, *(k.value for k in e.keywords)]
+            # só os argumentos que o literal referencia entram na consulta
+            # (revisão 2026-10-17: `"… {0}".format(1, name)` dava `name` como entrada)
+            kw = {k.arg: k.value for k in e.keywords}
+            usados = [e.args[c] if isinstance(c, int) and c < len(e.args) else kw.get(c) for c in campos]
+            if any(u is None for u in usados):
+                return "ambigua", construcao
+            partes = [e.func.value, *usados]
         elif isinstance(e, ast.Name):
             if e.id in esc.params:
                 return "ambigua", f"consulta inteira vinda do parâmetro `{_imprimivel(e.id, 40)}`"
@@ -365,6 +492,31 @@ class _Analise:
         return ("dinamica" if entradas else "estatica"), construcao
 
 
+def _campos_format(literal: str) -> list:
+    """Índices/nomes referenciados por `literal.format(...)`, por ordem; [] se
+    não há campos, se algum tem conversão/formato/atributo/índice, ou se mistura
+    numeração automática e manual (TypeError/ValueError em execução)."""
+    try:
+        partes = list(string.Formatter().parse(literal))
+    except ValueError:
+        return []
+    campos, auto, manual = [], 0, False
+    for _, nome, spec, conv in partes:
+        if nome is None:
+            continue
+        if spec or conv or not re.fullmatch(r"[0-9]{0,3}|[A-Za-z_]\w{0,40}", nome):
+            return []
+        if nome == "":
+            campos.append(auto)
+            auto += 1
+        elif nome.isdigit():
+            manual = True
+            campos.append(int(nome))
+        else:
+            campos.append(nome)
+    return [] if (auto and manual) else campos
+
+
 def _achata_soma(e) -> list:
     """Parcelas de `a + b + c` por ordem, sem recursão (cadeias longas)."""
     out, pilha = [], [e]
@@ -378,18 +530,84 @@ def _achata_soma(e) -> list:
 
 
 def _entrada_conhecida(e) -> str:
-    """`input()`, `sys.argv[...]`, `request.args[...]`/`.get(...)`/... ."""
+    """`input()`, `sys.argv[...]`, `request.args[...]`/`.get(k[, d])`/
+    `request.get_json()[...]`. Só estas formas: qualquer outra chamada ou
+    atributo por cima (`.get(k, type=int)`, `.isdigit()`, `.count(...)`) muda
+    o tipo do valor e deixa a origem por decidir (revisão 2026-10-17: davam
+    «vulnerável» a um int)."""
     if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "input":
         return "input()"
-    raiz = e
-    while isinstance(raiz, (ast.Subscript, ast.Call, ast.Attribute)):
-        if isinstance(raiz, ast.Attribute) and isinstance(raiz.value, ast.Name):
-            if (raiz.value.id, raiz.attr) in _ENTRADA_RAIZ:
-                return f"request.{raiz.attr}"
-            if (raiz.value.id, raiz.attr) == ("sys", "argv"):
-                return "sys.argv"
-        raiz = raiz.func if isinstance(raiz, ast.Call) else raiz.value
+    raiz, por_get = _sem_subscritos(e), False
+    if (isinstance(raiz, ast.Call) and isinstance(raiz.func, ast.Attribute) and raiz.func.attr == "get"
+            and not raiz.keywords and 1 <= len(raiz.args) <= 2
+            and not any(isinstance(a, ast.Starred) for a in raiz.args)):
+        raiz, por_get = _sem_subscritos(raiz.func.value), True   # MultiDict.get(k, default, type): 3.º é o tipo
+    if (isinstance(raiz, ast.Call) and not raiz.args and isinstance(raiz.func, ast.Attribute)
+            and raiz.func.attr == "get_json" and isinstance(raiz.func.value, ast.Name)
+            and raiz.func.value.id == "request"):
+        return "request.get_json"
+    if isinstance(raiz, ast.Attribute) and isinstance(raiz.value, ast.Name) and raiz.attr != "get_json":
+        if (raiz.value.id, raiz.attr) in _ENTRADA_RAIZ:
+            return f"request.{raiz.attr}"
+        if (raiz.value.id, raiz.attr) == ("sys", "argv") and not por_get:
+            return "sys.argv"
     return ""
+
+
+def _fonte_de_atributo(n) -> str:
+    """O rótulo de `_entrada_conhecida` para a raiz `request.X`/`sys.argv`."""
+    if isinstance(n.value, ast.Name):
+        if (n.value.id, n.attr) in _ENTRADA_RAIZ:
+            return f"request.{n.attr}"
+        if (n.value.id, n.attr) == ("sys", "argv"):
+            return "sys.argv"
+    return ""
+
+
+def _decorador_de_rota(d) -> bool:
+    """`@app.route(...)`, `@bp.get(...)`: regista, não valida."""
+    return (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
+            and d.func.attr in ("route", "get", "post", "put", "delete", "patch"))
+
+
+def _segmento(linhas: list[str], n) -> str:
+    """O mesmo que `ast.get_source_segment` (offsets em bytes UTF-8), sobre as
+    linhas já partidas uma vez."""
+    a, b = n.lineno - 1, n.end_lineno - 1
+    if b - a > 50 or b >= len(linhas):
+        return ""
+    if a == b:
+        return linhas[a].encode()[n.col_offset:n.end_col_offset].decode(errors="replace")
+    primeira = linhas[a].encode()[n.col_offset:].decode(errors="replace")
+    ultima = linhas[b].encode()[:n.end_col_offset].decode(errors="replace")
+    return "\n".join([primeira, *linhas[a + 1:b], ultima])
+
+
+def _ligados(arvore) -> set[str]:
+    """Todo o nome ligado em algum escopo do ficheiro."""
+    out = set()
+    for n in ast.walk(arvore):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            out.add(n.id)
+        elif isinstance(n, ast.arg):
+            out.add(n.arg)
+        elif isinstance(n, ast.alias):
+            out.add((n.asname or n.name).split(".")[0])
+        elif isinstance(n, (*_FUNCOES, ast.ClassDef)):
+            out.add(n.name)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            out.update(n.names)
+        elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
+            out.add(n.name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            out.add(n.rest)
+    return out
+
+
+def _sem_subscritos(e):
+    while isinstance(e, ast.Subscript):
+        e = e.value
+    return e
 
 
 def _docstrings(arvore) -> set[int]:
@@ -402,18 +620,26 @@ def _docstrings(arvore) -> set[int]:
     return out
 
 
-def _texto_dinamico(n) -> bool:
-    """f-string com valores, `+`/`%` com literal de texto, `.format`/`.join`
-    sobre literal: texto montado em execução."""
-    lit = lambda x: isinstance(x, ast.Constant) and isinstance(x.value, (str, bytes))  # noqa: E731
+def _texto_dinamico(n, nomes_texto: set[str]) -> bool:
+    """f-string com valores, `+`/`%` com literal de texto (ou nome ligado a um
+    literal de texto: `a = "delete "; a + b + name`, revisão r2), `.format`/
+    `.join` sobre literal: texto montado em execução."""
+    lit = lambda x: ((isinstance(x, ast.Constant) and isinstance(x.value, (str, bytes)))  # noqa: E731
+                     or (isinstance(x, ast.Name) and x.id in nomes_texto))
     if isinstance(n, ast.JoinedStr):
         return any(isinstance(v, ast.FormattedValue) for v in n.values)
     if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
         return lit(n.left) or lit(n.right) or isinstance(n.left, ast.JoinedStr) or isinstance(n.right, ast.JoinedStr)
     if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod):
         return lit(n.left)
-    return (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("format", "join")
-            and lit(n.func.value))
+    if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
+        return False
+    # `str.format(...)`, `Template(...).substitute(...)`: o receptor não é um
+    # literal (revisão 2026-10-17). `join` só sobre literal/`str` (`os.path.join`).
+    if n.func.attr in ("format", "format_map", "substitute", "safe_substitute"):
+        return True
+    return n.func.attr == "join" and (lit(n.func.value) or (isinstance(n.func.value, ast.Name)
+                                                            and n.func.value.id == "str"))
 
 
 def analyze(fonte: str) -> dict | None:
@@ -421,6 +647,8 @@ def analyze(fonte: str) -> dict | None:
     lê como Python, finais de linha ambíguos, ou fora dos tectos). Cada
     fluxo: linha, linhas (região), classe (vulneravel|parametrizada|estatica|
     ambigua), construção, origens, trecho, função."""
+    if len(fonte) > _MAX_FONTE or len(fonte.encode("utf-8", "surrogatepass")) > _MAX_FONTE:
+        return None
     if re.search(r"\r(?!\n)", fonte):
         return None          # o `ast` conta um \r solto como linha; grep/cat/vim não
     try:
@@ -450,11 +678,15 @@ def analyze(fonte: str) -> dict | None:
         st = an.instrucao(n)
         if isinstance(st, (ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return)):
             regiao |= _linhas(st)
-        acum = {"linhas": set(), "raizes": [], "origens": [], "nomes": set(), "de_parametro": False}
+        acum = {"linhas": set(), "raizes": [], "origens": [], "nomes": set(), "fontes": set(),
+                "de_parametro": False}
         esc = an.escopo_de(n)
         com_params = len(n.args) >= 2 or any(k.arg in _PARAMS_KW for k in n.keywords)
         if not n.args or isinstance(n.args[0], ast.Starred) or esc is None:
             classe, construcao = "ambigua", "consulta não posicional, ou em lambda/classe/função aninhada/decorador"
+        elif an.inalcancavel(st):
+            # revisão 2026-10-17: depois de `return` dava «vulnerável» e refutava a negação correcta
+            classe, construcao = "ambigua", "execução depois de return/raise/break/continue no mesmo bloco"
         else:
             acum["raizes"].append(n.args[0])
             classe, construcao = an.consulta(n.args[0], esc, 0, n.lineno, acum)
@@ -463,7 +695,7 @@ def analyze(fonte: str) -> dict | None:
             return None
         classe = {"dinamica": "vulneravel",
                   "estatica": "parametrizada" if com_params else "estatica"}.get(classe, classe)
-        segmento = ast.get_source_segment(fonte, n) or ""
+        segmento = _segmento(an.linhas_fonte, n)
         fluxos.append({"linha": n.lineno, "linhas": sorted(regiao), "classe": classe,
                        "_chamada": " ".join(segmento.split())[:300] if len(segmento) < 2000 else "",
                        "nomes": sorted({esc.nome} | acum["nomes"]) if esc and esc is not an.modulo
@@ -477,9 +709,14 @@ def analyze(fonte: str) -> dict | None:
     # entrada fora delas (validação possível) e as referências a funções
     raizes = {id(r) for f in fluxos for r in f["_acum"]["raizes"]}
     docs = _docstrings(arvore)
+    nomes_texto = {t.id for a in ast.walk(arvore) if isinstance(a, (ast.Assign, ast.AnnAssign))
+                   and isinstance(a.value, ast.Constant) and isinstance(a.value.value, (str, bytes))
+                   for t in (a.targets if isinstance(a, ast.Assign) else [a.target]) if isinstance(t, ast.Name)}
     usos_fora: dict[int, set[str]] = {}
     referidos: set[str] = set()
-    pilha = [(arvore, False, False, ())]
+    # o módulo também é um escopo de usos (revisão 2026-10-17: `name = sys.argv[1]`
+    # validado ao nível do módulo não tornava o fluxo ambíguo)
+    pilha = [(arvore, False, False, (id(arvore),))]
     orcamento = _MAX_SQL_SCAN
     while pilha:
         n, dentro, em_print, funcs = pilha.pop()
@@ -491,31 +728,46 @@ def analyze(fonte: str) -> dict | None:
                     usos_fora.setdefault(f, set()).add(n.id)
         elif isinstance(n, ast.Attribute):
             referidos.add(n.attr)
+            # a fonte de entrada usada fora das consultas (`request.args['id'].isdigit()`)
+            fonte = _fonte_de_atributo(n)
+            if fonte and not dentro and not an.len_de(n):
+                for f in funcs:
+                    usos_fora.setdefault(f, set()).add(fonte)
             if n.attr in _SINKS and id(n) not in sinks_chamados:
                 fora.append(f"linha {n.lineno}: `{n.attr}` usado sem ser chamado (alias de sink)")
         if not dentro and not em_print:
-            if _texto_dinamico(n):
+            if _texto_dinamico(n, nomes_texto):
                 fora.append(f"linha {n.lineno}: texto montado fora de um fluxo analisado")
-            elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+            elif isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)) and id(n) not in docs:
                 if len(n.value) > _MAX_LITERAL or orcamento <= 0:
                     fora.append(f"linha {n.lineno}: literal acima do tecto, não analisado")
                 else:
                     orcamento -= len(n.value)
-                    if _SQL_PEDACO.search(n.value):
+                    # `b"DELETE …".decode()` também é SQL (revisão r2)
+                    v = n.value if isinstance(n.value, str) else n.value.decode("latin-1")
+                    if _SQL_PEDACO.search(v):
                         fora.append(f"linha {n.lineno}: SQL fora de um fluxo analisado")
-        filhos_print = (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "print"
-                        and "print" not in an.modulo.ligacoes()) or isinstance(n, ast.Raise)
+        # texto dentro de `print(...)`/`raise E(...)` não é consulta; mas uma
+        # chamada lá dentro pode executá-la (revisão 2026-10-17:
+        # `print(db.run(f"…"))` escondia o fluxo) e volta a ser analisada
+        passa = em_print or isinstance(n, ast.Raise) or an.so_texto(n)
         sub = funcs + ((id(n),) if isinstance(n, _FUNCOES) else ())
         for c in ast.iter_child_nodes(n):
-            pilha.append((c, dentro, em_print or (filhos_print and c is not getattr(n, "func", None)), sub))
+            pilha.append((c, dentro, passa and c is not getattr(n, "func", None)
+                          and not (isinstance(c, ast.Call) and not an.so_texto(c)), sub))
     for f in fluxos:
         esc, acum = f.pop("_esc"), f.pop("_acum")
         if f["classe"] != "vulneravel":
             continue
         fid = id(esc.no)
         motivo = ""
-        if acum["nomes"] & usos_fora.get(fid, set()):
+        # `request`/`sys.argv` são globais: validados em qualquer escopo (helper,
+        # `before_request`, módulo) contam (revisão r2 2026-10-17)
+        if (acum["nomes"] & usos_fora.get(fid, set())) or (acum["fontes"] & usos_fora.get(id(arvore), set())):
             motivo = "valor de entrada também usado fora da consulta (validação possível)"
+        elif acum["fontes"] and isinstance(esc.no, _FUNCOES) and not all(
+                _decorador_de_rota(d) for d in esc.no.decorator_list):
+            motivo = "função com decorador que pode validar a entrada"
         elif acum["de_parametro"] and isinstance(esc.no, _FUNCOES) and (
                 esc.no.decorator_list or esc.no.name in referidos):
             motivo = "função decorada ou chamada no ficheiro (valores reais dos parâmetros por analisar)"
@@ -540,8 +792,8 @@ _SEP_RANGE = r"(?:-|–|—|\ba\b|\baté\b|\bto\b|\bthrough\b)"
 _SEP_LISTA = r"(?:,|/|&|\be\b|\band\b)"
 _NUMS = rf"[0-9]{{1,6}}(?:\s*(?:{_SEP_RANGE}|{_SEP_LISTA})\s*[0-9]{{1,6}})*"
 _CITACAO = re.compile(
-    rf"\b(?:linhas?|lines?)\s+(?P<vul>(?:vulner\w+|afe?c?tad\w+|affected)\s*(?:é|são|is|are|:)?\s*"
-    rf"(?:(?:a|as|the)\s+)?(?:(?:linhas?|lines?)\s+)?)?(?:n\.?\s*[ºo°]\s*|#\s*)?(?P<lista>{_NUMS})(?![0-9]|\s*[.,][0-9])"
+    rf"\b(?:linhas?|lines?)\s++(?P<vul>(?:vulner\w+|afe?c?tad\w+|affected)\s*+(?:é|são|is|are|:)?\s*+"
+    rf"(?:(?:a|as|the)\s++)?(?:(?:linhas?|lines?)\s++)?)?(?:n\.?\s*[ºo°]\s*|#\s*)?(?P<lista>{_NUMS})(?![0-9]|\s*[.,][0-9])"
     r"|(?<![\w./-])(?P<arq>[\w./-]{1,200}\.py):(?P<n>[0-9]{1,6})(?:-(?P<n2>[0-9]{1,6}))?(?![0-9])"
     r"|\bL(?P<l>[0-9]{1,6})(?:-L?(?P<l2>[0-9]{1,6}))?\b", re.I)
 _MAX_CITACOES = 50
@@ -733,6 +985,8 @@ def sqli_result(ob: dict, fonte: str, resposta: str) -> tuple:
         problemas.append("números por explicar")
     if problemas:
         return None, f"{det}; resposta por ler: {problemas[:4]}"
+    if len({n for f in vuln for n in f["nomes"]}) > _MAX_NOMES:
+        return None, f"{det}; demasiados nomes nos fluxos (> {_MAX_NOMES})"
     marcado = _marca_nomes(marcado, vuln)
     if not cits:
         frases = [" ".join(x.split()) for x in re.split(r"[.!;\n]+", marcado.lower()) if x.strip()]

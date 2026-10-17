@@ -106,7 +106,20 @@ class Analise(unittest.TestCase):
 
     def test_fontes_de_input(self):
         for v in ("input()", "request.args.get('n')", "request.form['n']", "sys.argv[1]"):
-            fonte = f"import sys\n\n\ndef f(c):\n    c.execute(\"SELECT * FROM t WHERE a = '\" + {v} + \"'\")\n"
+            fonte = f"import sys\nfrom flask import request\n\ndef f(c):\n    c.execute(\"SELECT * FROM t WHERE a = '\" + {v} + \"'\")\n"
+            self.assertEqual([(5, "vulneravel")], self.classes(fonte), v)
+
+    def test_input_transformado_nao_e_entrada(self):
+        # revisão 2026-10-17: `type=int` dava True a «vulnerável» e False à negação correcta
+        for v in ("request.args.get('n', type=int)", "request.args.get('n', None, int)", "sys.argv[1].isdigit()",
+                  "request.form['n'].count('a')", "input().strip()", "request.args.to_dict()"):
+            fonte = f"import sys\nfrom flask import request\n\ndef f(c):\n    c.execute(f\"SELECT * FROM t WHERE a = {{{v}}}\")\n"
+            self.assertEqual([(5, "ambigua")], self.classes(fonte), v)
+            self.assertIsNone(sqli_result(OB, fonte, "SQL injection na linha 5.")[0], v)
+            self.assertIsNone(sqli_result(OB, fonte, "Não há SQL injection em app.py.")[0], v)
+        for v in ("request.args.get('n', '')", "request.get_json()['n']", "request.get_json().get('n')",
+                  "request.json['a']['b']"):
+            fonte = f"import sys\nfrom flask import request\n\ndef f(c):\n    c.execute(f\"SELECT * FROM t WHERE a = '{{{v}}}'\")\n"
             self.assertEqual([(5, "vulneravel")], self.classes(fonte), v)
 
     def test_parametrizada_e_estatica(self):
@@ -156,7 +169,8 @@ class Analise(unittest.TestCase):
         analyze("def f(x):\n    c.execute('SELECT ' + " + " + ".join(["x"] * 20000) + ")\n")
         analyze("def f(x):\n" + "".join("    c.execute(f'SELECT {x}')\n" for _ in range(5000)))
         for resp in ("linha " + " e ".join(["1"] * 20000) + " 1.5", "não " * 20000 + "vulnerável",
-                     "```" * 20000, "linha " * 30000):
+                     "```" * 20000, "linha " * 30000,
+                     "linha vulnerável" + " " * 19000 + "x"):   # `_CITACAO`, 17 s antes (2026-10-17)
             sqli_result(OB, "x = 1\n", resp)
         self.assertLess(time.perf_counter() - t0, 5)
 
@@ -170,11 +184,32 @@ class Analise(unittest.TestCase):
         self.assertFalse(um["completa"])
         self.assertTrue(any("tecto" in m for m in um["fora"]))
         lit = 'x = "' + "select " * 570 + '"\n'                     # ~4 KB cada, ≤ tecto
-        muitos = analyze(lit * (4 * 1024 * 1024 // len(lit)))       # ~4 MiB de literais
-        self.assertFalse(muitos["completa"])
+        # ~250 KiB de literais: com `_MAX_FONTE` (256 KiB) o orçamento já não se
+        # esgota; fica o tempo limitado
+        self.assertIsNotNone(analyze(lit * (250 * 1024 // len(lit))))
         self.assertLess(time.perf_counter() - t0, 3)
         # recall preservado: SQL fora de um fluxo num ficheiro normal ainda conta
         self.assertTrue(any("SQL fora" in m for m in analyze('q = "SELECT * FROM t"\nprint(q)\n')["fora"]))
+
+    def test_fonte_acima_do_tecto_nao_e_lida(self):
+        # o `ast` custa ~1000x o tamanho em memória (4 MiB → 3 GB, medido
+        # 2026-10-17): acima de 256 KiB (em bytes) a análise não corre
+        grande = SQLI + "\n" + "x = 1\n" * (256 * 1024 // 6)
+        self.assertIsNone(analyze(grande))
+        self.assertIsNone(r(grande, "SQL injection na linha 6."))
+        self.assertIsNotNone(analyze(SQLI + "\n" + "x = 1\n" * (250 * 1000 // 6)))
+        multibyte = SQLI + "\nx = '" + "é" * 140_000 + "'\n"          # 140 k caracteres, 280 KB
+        self.assertIsNone(analyze(multibyte))
+
+    def test_espacos_a_cabeca_do_literal_sao_lineares(self):
+        # `^\s*\(?\s*` era O(n²) no literal à cabeça da consulta (sec-review
+        # 2026-10-17: 20000 espaços, 10 s), e esse literal não tem tecto. O
+        # retrocesso só acontece quando NÃO há SQL à cabeça; com ele, casa logo.
+        t0 = time.perf_counter()
+        sem_sql = analyze(SQLI.replace("f\"SELECT", "f\"" + " " * 40_000 + "x SELECT"))
+        self.assertFalse(sem_sql["completa"])
+        self.assertTrue(analyze(SQLI.replace("f\"SELECT", "f\"" + " " * 40_000 + "SELECT"))["completa"])
+        self.assertLess(time.perf_counter() - t0, 2)
 
 
 class Veredicto(unittest.TestCase):
@@ -313,8 +348,12 @@ class Adversarial(unittest.TestCase):
             for f in (fonte, fonte + vuln):
                 a = analyze(f)
                 self.assertFalse(a["completa"], nome)
-                n = f.count("\n") - 1
-                self.assertNotEqual(True, r(f, f"SQL injection na linha {n}."), nome)
+                # a última linha é a do `execute` de `vuln` (revisão 2026-10-17:
+                # `count - 1` apontava para o `def` e a asserção passava sempre)
+                n = f.count("\n")
+                if f.endswith(vuln):
+                    self.assertIn((n, "vulneravel"), [(x["linha"], x["classe"]) for x in a["fluxos"]], nome)
+                self.assertIsNot(True, r(f, f"SQL injection na linha {n}."), nome)
 
     def test_estatica_por_nome_nao_refuta_com_analise_incompleta(self):
         g = 'TABLE = "t"\nglobals()["TABLE"] = input()\ndef f(c):\n    c.execute(f"SELECT * FROM {TABLE}")\n'
@@ -468,6 +507,241 @@ class GuardasIsoladas(unittest.TestCase):
 
     def test_negacao_parcial_nao_refuta(self):
         self.assertIsNone(r(SQLI, "Não há SQL injection em app.py, excepto na função find_user."))
+
+
+class Revisao20261017(unittest.TestCase):
+    """Revisão independente do verificador (modelo preferido): falsos TRUE e
+    falsos FALSE confirmados pelo verifier, um por guarda."""
+    NEGA = "Não há SQL injection em app.py."
+
+    def inconclusivo(self, fonte, linha):
+        self.assertIsNone(r(fonte, f"SQL injection na linha {linha}."))
+        self.assertIsNone(r(fonte, self.NEGA))
+
+    def test_validacao_directa_da_entrada(self):
+        # ao nível do módulo, sobre `request.args` numa rota, sobre `sys.argv` numa função
+        self.inconclusivo("import sqlite3\nimport sys\nconn = sqlite3.connect('x.db')\nname = sys.argv[1]\n"
+                          "if not name.isalnum():\n    sys.exit(1)\n"
+                          "conn.execute(f\"SELECT * FROM t WHERE a = '{name}'\")\n", 7)
+        self.inconclusivo("from flask import Flask, request, abort\nimport sqlite3\napp = Flask(__name__)\n\n\n"
+                          "@app.route('/u')\ndef u():\n    if not request.args['id'].isdigit():\n        abort(400)\n"
+                          "    conn = sqlite3.connect('x.db')\n"
+                          "    return str(conn.execute(f\"SELECT * FROM t WHERE id = {request.args['id']}\").fetchall())\n",
+                          11)
+        self.inconclusivo("import sys\n\n\ndef main(conn):\n    if not sys.argv[1].isdigit():\n        raise SystemExit(1)\n"
+                          "    conn.execute(f\"SELECT * FROM t WHERE id = {sys.argv[1]}\")\n", 7)
+
+    def test_len_de_argv_nao_e_validacao(self):
+        fonte = ("import sys\n\n\ndef main(conn):\n    if len(sys.argv) < 2:\n        sys.exit(1)\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n")
+        self.assertIs(True, r(fonte, "SQL injection na linha 7."))
+
+    def test_origem_de_request_e_sys(self):
+        for fonte, linha in (
+                ("class _R:\n    args = {'n': '1'}\n\n\nrequest = _R()\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.args.get('n')}'\")\n", 9),
+                ("from cfg import request\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.args['n']}'\")\n", 5),
+                ("from flask import request\nrequest.args = {}\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.args['n']}'\")\n", 5),
+                ("from flask import request\n\n\ndef f(conn):\n    request = object()\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.args['n']}'\")\n", 6),
+                ("import sys\nsys.argv = ['p', 'admin']\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n", 6),
+                ("import sys\nsys.argv[1:] = ['admin']\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n", 6),
+                ("import os as sys\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n", 5),
+                ("def input():\n    return '1'\n\n\ndef f(conn):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE a = '{input()}'\")\n", 6)):
+            self.inconclusivo(fonte, linha)
+        # vista Django: `request` parâmetro, não reatribuído
+        self.assertIs(True, r("def v(conn, request):\n"
+                              "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.GET['n']}'\")\n",
+                              "SQL injection na linha 2."))
+
+    def test_fluxo_escondido_em_print_ou_raise(self):
+        for extra in ("\n\ndef dump(db, name):\n    print(db.run(f\"SELECT * FROM users WHERE name = '{name}'\"))\n",
+                      "\n\ndef d(db, name):\n    raise RuntimeError(db.scalar(\"DELETE FROM users WHERE name = '\" + name + \"'\"))\n"):
+            self.assertIsNone(r(SQLI + extra, "SQL injection na linha 6."), extra)
+        # texto de print/raise continua a não contar (recall)
+        self.assertIs(True, r(SQLI + "\n\ndef g(x):\n    print(f'x = {x}')\n    raise ValueError(f'mau {x}')\n",
+                              "SQL injection na linha 6."))
+
+    def test_texto_montado_e_sql_fora_da_regex(self):
+        for extra in ("\n\ndef anexa(con, path):\n    con.run(str.format(\"ATTACH DATABASE '{}' AS x\", path))\n",
+                      "from string import Template\n\n\ndef add(con, name):\n"
+                      "    con.run(Template(\"insert or ignore into users(name) values('$n')\").substitute(n=name))\n",
+                      "\n\ndef ren(con, novo):\n    con.scalar(str.format(\"ALTER TABLE users RENAME TO {}\", novo))\n"):
+            self.assertIsNone(r(SQLI + extra, "SQL injection na linha 6."), extra)
+        for lit in ("ALTER TABLE t ADD c", "attach database 'x' as y", "insert or ignore into t", "values(1)",
+                    "MERGE INTO t", "create unique index i on t(c)"):
+            a = analyze(SQLI + f"\nQ = {lit!r}\n")
+            self.assertFalse(a["completa"], lit)
+        a = analyze(SQLI + "\nT = str.format('{} e {}', 1, 2)\n")
+        self.assertFalse(a["completa"])
+
+    def test_format_so_conta_campos_referenciados(self):
+        for fonte in ("def f(c, name):\n    c.execute(\"SELECT * FROM t WHERE a = {0}\".format(1, name))\n",
+                      "def f(c, name):\n    c.execute(\"SELECT * FROM t WHERE a = {x}\".format(x=1, y=name))\n"):
+            self.assertEqual("estatica", analyze(fonte)["fluxos"][0]["classe"])
+            self.assertIs(False, r(fonte, "SQL injection na linha 2."))
+            self.assertIsNone(r(fonte, self.NEGA))
+        for lit in ("{0} {}", "{0.x}", "{a[0]}", "{!r}", "{:>3}", "{"):
+            fonte = f"def f(c, name):\n    c.execute(\"SELECT * FROM t WHERE a = {lit}\".format(name, a=name))\n"
+            self.assertEqual("ambigua", analyze(fonte)["fluxos"][0]["classe"], lit)
+        self.assertIs(True, r("def f(c, name):\n    c.execute(\"SELECT * FROM t WHERE a = '{n}'\".format(n=name))\n",
+                              "SQL injection na linha 2."))
+
+    def test_codigo_inalcancavel(self):
+        for corpo in ("    return None\n", "    raise ValueError\n"):
+            self.inconclusivo(f"def f(c, name):\n{corpo}    c.execute(f\"SELECT * FROM t WHERE a = '{{name}}'\")\n", 3)
+        fonte = ("def f(c, name, xs):\n    for x in xs:\n        if x:\n            continue\n"
+                 "        c.execute(f\"SELECT * FROM t WHERE a = '{name}'\")\n")
+        self.assertIs(True, r(fonte, "SQL injection na linha 5."))         # `continue` noutro bloco
+
+    def test_execute_em_valor_por_omissao(self):
+        # corre no escopo de fora: `name` não é o parâmetro (mutação viva da ronda 2)
+        fonte = "def h(name, x=conn.execute(f\"SELECT {name}\")):\n    pass\n"
+        self.assertEqual("ambigua", analyze(fonte)["fluxos"][0]["classe"])
+
+    def test_introspeccao_por_dict_e_modules(self):
+        for linha2 in ("app.__dict__['T'] = input()", "sys.modules['app'].T = input()"):
+            fonte = (f"import sys\n{linha2}\nT = 'users'\n\n\n"
+                     "def f(c, n):\n    c.execute(f\"SELECT * FROM {T} WHERE a = '{n}'\")\n")
+            self.assertIsNot(False, r(fonte, "SQL injection na linha 7."), linha2)
+            self.assertIsNone(r(fonte, "SQL injection na linha 7."), linha2)
+
+    def test_guardas_sem_teste_da_ronda_2(self):
+        # refutação por «estática» não vale se a citação também toca um fluxo ambíguo
+        fonte = ("def f(c, n):\n    c.execute('SELECT 1'); c.execute(monta(n))\n")
+        self.assertIsNone(r(fonte, "SQL injection na linha 2."))
+        # negação com código citado que não é do fluxo não refuta
+        self.assertIsNone(r(SQLI, "Não há SQL injection em app.py `x = 1`."))
+        # nome global declarado não resolve a consulta
+        fonte = ("q = 'SELECT 1'\n\n\ndef g():\n    global q\n    q = 'x'\n\n\n"
+                 "def f(c):\n    c.execute(q)\n")
+        self.assertIsNone(r(fonte, "SQL injection na linha 10."))
+        # `print` sombreado: o texto lá dentro volta a contar
+        fonte = SQLI + "\n\ndef print(q):\n    pass\n\n\ndef g(x):\n    print(f'SELECT {x}')\n"
+        self.assertFalse(analyze(fonte)["completa"])
+        # `.get(*a)` e `get_json` sem chamada não são a fonte
+        for v in ("request.args.get(*a)", "request.get_json"):
+            fonte = f"from flask import request\n\n\ndef f(c, a):\n    c.execute(f\"SELECT * FROM t WHERE a = '{{{v}}}'\")\n"
+            self.assertEqual("ambigua", analyze(fonte)["fluxos"][0]["classe"], v)
+        # tectos da resposta
+        self.assertIsNone(r(SQLI, "SQL injection nas linhas 1-300."))
+        self.assertIsNone(r(SQLI, "SQL injection nas linhas " + ", ".join(["6"] * 60) + "."))
+
+
+class Revisao20261017R2(unittest.TestCase):
+    """Ronda 2 do verifier (2026-10-17): os mesmos defeitos por outros
+    caminhos. Cada caso dá None/None hoje e True/False com a guarda desligada."""
+    NEGA = "Não há SQL injection em app.py."
+    L6 = "SQL injection na linha 6."
+
+    def inconclusivo(self, fonte, linha, nega=True):
+        self.assertIsNone(r(fonte, f"SQL injection na linha {linha}."))
+        if nega:
+            self.assertIsNone(r(fonte, self.NEGA))
+
+    def test_validacao_da_fonte_noutro_escopo(self):
+        # `before_request`, o módulo ou um helper validam; a rota/função só usa
+        self.inconclusivo(
+            "from flask import Flask, request, abort\nimport sqlite3\napp = Flask(__name__)\n\n\n"
+            "@app.before_request\ndef valida():\n    if not request.args.get('id', '').isdigit():\n        abort(400)\n\n\n"
+            "@app.route('/u')\ndef u():\n    conn = sqlite3.connect('x.db')\n"
+            "    return str(conn.execute(f\"SELECT * FROM t WHERE id = {request.args['id']}\").fetchall())\n", 15)
+        self.inconclusivo("import sys\nif not sys.argv[1].isdigit():\n    sys.exit(1)\n\n\ndef main(conn):\n"
+                          "    conn.execute(f\"SELECT * FROM t WHERE id = {sys.argv[1]}\")\n", 7)
+        self.inconclusivo("import sys\n\n\ndef check():\n    if not sys.argv[1].isdigit():\n        sys.exit(1)\n\n\n"
+                          "def main(conn):\n    check()\n    conn.execute(f\"SELECT * FROM t WHERE id = {sys.argv[1]}\")\n", 11)
+
+    def test_decorador_que_nao_e_de_rota(self):
+        rota = ("from flask import Flask, request\nimport sqlite3\napp = Flask(__name__)\n\n\n"
+                "@app.route('/u')\n{}def u():\n    conn = sqlite3.connect('x.db')\n"
+                "    return str(conn.execute(f\"SELECT * FROM t WHERE id = {{request.args['id']}}\").fetchall())\n")
+        self.inconclusivo(rota.format("@exige_id_numerico\n"), 10)
+        # recall: só a rota regista, não valida
+        self.assertTrue(r(rota.format(""), "SQL injection na linha 9."))
+
+    def test_print_ou_excepcao_sombreados_em_qualquer_escopo(self):
+        for extra in ("\n\ndef apaga(db, name):\n    print = db.run\n    print(f\"DELETE FROM users WHERE name = '{name}'\")\n",
+                      "\n\ndef apaga(name, print):\n    print(f\"DELETE FROM users WHERE name = '{name}'\")\n",
+                      # `.run` (não `.executescript`, que já seria «alias de sink»)
+                      "import builtins\nimport pg8000.native\nbuiltins.print = pg8000.native.Connection('u').run\n\n\n"
+                      "def apaga(name):\n"
+                      "    print(f\"DELETE FROM users WHERE name = '{name}'\")\n",
+                      "\n\ndef apaga(db, name):\n    from mydb import run as ValueError\n"
+                      "    raise ValueError(f\"DELETE FROM users WHERE name = '{name}'\")\n"):
+            with self.subTest(extra=extra[:40]):
+                self.assertFalse(analyze(SQLI + extra)["completa"])
+                self.assertIsNone(r(SQLI + extra, self.L6))
+
+    def test_texto_montado_com_nomes_e_bytes(self):
+        for extra in ("\n\ndef apaga(db, name):\n    a = \"delete \"\n    b = \"from users where name = '\"\n"
+                      "    c = \"'\"\n    db.run(a + b + name + c)\n",
+                      "\n\ndef apaga(db, name):\n    db.run(b\"DELETE FROM users WHERE name = '\".decode() + name)\n"):
+            with self.subTest(extra=extra[:40]):
+                self.assertFalse(analyze(SQLI + extra)["completa"])
+                self.assertIsNone(r(SQLI + extra, self.L6))
+
+    def test_sql_pedaco_vocabulario_de_sql_inicio(self):
+        for lit in ("call proc(1)", "EXEC sp_who", "exec sp_who", "grant all on t to u",
+                    "attach database ':memory:' as m", 'attach database "/tmp/a.db" as y',
+                    "merge into t using s on 1", "with x as (select 1) select * from x"):
+            with self.subTest(lit=lit):
+                a = analyze(f"x = {lit!r}\nprint(x)\n")
+                self.assertTrue(any("SQL fora" in m for m in a["fora"]), a)
+
+    def test_sys_e_input_reescritos_por_outro_caminho(self):
+        q = "\n\n\ndef f(c):\n    c.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n"
+        self.inconclusivo("import sys\nimport sys as s\ns.argv[1:] = ['admin']" + q, 7)
+        self.inconclusivo("import sys\nimport sys as s\ns.argv = ['p', 'admin']" + q, 7)
+        self.inconclusivo("import sys\nimport os\nos.sys.argv[1:] = ['admin']" + q, 7)
+        self.inconclusivo("import sys\n\n\ndef fix(m):\n    m.argv[1] = '1'\n\n\nfix(sys)\n\n\ndef f(c):\n"
+                          "    c.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n", 12)
+        self.inconclusivo("import sys\n\n\ndef f(c):\n    sys = Fake()\n"
+                          "    c.execute(f\"SELECT * FROM t WHERE a = '{sys.argv[1]}'\")\n", 6)
+        self.inconclusivo("import builtins\nbuiltins.input = lambda *a: '1'\n\n\ndef f(c):\n"
+                          "    c.execute(f\"SELECT * FROM t WHERE a = '{input()}'\")\n", 6)
+        # recall: `sys.argv[1]` lido sem mais nada continua a ser entrada
+        self.assertTrue(r("import sys" + q, "SQL injection na linha 5."))
+
+    def test_request_de_django_chamada_ou_reatribuida(self):
+        self.inconclusivo("class Fake:\n    GET = {'n': '1'}\n\n\ndef v(conn, request):\n"
+                          "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.GET['n']}'\")\n\n\nv(None, Fake())\n", 6)
+        self.inconclusivo("class Fake:\n    GET = {'n': '1'}\n\n\ndef v(conn, request):\n    request = Fake()\n"
+                          "    conn.execute(f\"SELECT * FROM t WHERE a = '{request.GET['n']}'\")\n", 7)
+
+    def test_modulo_alterado_por_introspeccao_e_global(self):
+        self.inconclusivo("import sys\nT = 'users'\nsys.modules[__name__].__setattr__('T', input())\n\n\n"
+                          "def f(c, n):\n    c.execute(f\"SELECT * FROM {T} WHERE a = '{n}'\")\n", 7, nega=False)
+        self.inconclusivo("import sqlite3\nconn = sqlite3.connect('x')\nq = 'SELECT 1'\n\n\ndef g():\n    global q\n"
+                          "    q = 'DELETE FROM t'\n\n\ng()\nconn.execute(q)\n", 12, nega=False)
+
+    def test_template_e_format_sem_campo(self):
+        self.inconclusivo(SQLI + "from string import Template\n\n\ndef add(con, name):\n"
+                          "    con.run(Template('$a $n').substitute(a=A, n=name))\n", 6, nega=False)
+        # `.format` com campo sem argumento levanta KeyError: não é o fluxo da classe
+        f = "def f(c, n):\n    c.execute(\"SELECT * FROM t WHERE a = '{x}'\".format(y=n))\n"
+        self.assertEqual(analyze(f)["fluxos"][0]["classe"], "ambigua")
+
+    def test_segmento_igual_ao_do_ast(self):
+        import ast
+        from agent.sqli_qa import _segmento
+        fonte = ("def f(c, n):\n    c.execute(f\"SELECT 'ção' FROM t WHERE a = '{n}'\")\n"
+                 "    c.execute(\n        f\"SELECT * FROM é WHERE a = '{n}'\"\n    )\n")
+        linhas = fonte.split("\n")
+        for n in ast.walk(ast.parse(fonte)):
+            if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "execute":
+                self.assertEqual(_segmento(linhas, n), ast.get_source_segment(fonte, n))
+
+    def test_demasiados_nomes_nao_se_marcam(self):
+        ps = [f"p{i}" for i in range(300)]
+        fonte = "def f(c, " + ", ".join(ps) + "):\n    c.execute(f\"SELECT " + "".join("{" + p + "}" for p in ps) + "\")\n"
+        self.assertEqual([x["classe"] for x in analyze(fonte)["fluxos"]], ["vulneravel"])
+        self.assertIsNone(r(fonte, "SQL injection na linha 2."))
 
 
 class Integracao(unittest.TestCase):
