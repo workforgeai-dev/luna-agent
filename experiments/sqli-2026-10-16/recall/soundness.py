@@ -312,8 +312,9 @@ def _linha_do_caso(src):
 
 
 def _casos(pasta):
+    # r4j: os casos do verifier e da sec-review finais do r4i (2026-10-18)
     return {p.stem: (p.read_text(encoding="utf-8"), _linha_do_caso(p.read_text(encoding="utf-8")))
-            for p in sorted((Path(__file__).resolve().parent / "r4h" / pasta).glob("*.py"))}
+            for r in ("r4h", "r4j") for p in sorted((Path(__file__).resolve().parent / r / pasta).glob("*.py"))}
 
 
 S.update(_casos("soundness"))

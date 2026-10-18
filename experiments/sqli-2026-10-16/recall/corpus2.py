@@ -192,6 +192,7 @@ async def i(request: Request, **kw):
     return conn.execute(f"SELECT * FROM t WHERE id = {request.query_params['id']}").fetchall()  # V
 '''
 
-# os casos naturais do verifier r4h (recall), tal como os escreveu
-for _p in sorted((__import__("pathlib").Path(__file__).resolve().parent / "r4h" / "natural").glob("*.py")):
+# os casos naturais do verifier r4h e r4j (recall), tal como os escreveu
+for _p in sorted(_x for _r in ("r4h", "r4j")
+                 for _x in (__import__("pathlib").Path(__file__).resolve().parent / _r / "natural").glob("*.py")):
     C[_p.stem] = _p.read_text(encoding="utf-8")

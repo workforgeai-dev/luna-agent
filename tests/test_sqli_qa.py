@@ -2012,6 +2012,7 @@ class Ronda4Revisao6(unittest.TestCase):
                            ("def actual(nome: str = Query(pattern='^[a-z]+$')):\n    return nome", q),
                            ("def actual(req: Request):\n    return req", q),
                            ("def actual(request):\n    return request", "query_params['request']"),
+                           ("def actual(request):\n    return 1", "query_params['request']"),
                            ("chave = APIKeyQuery(name='nome')\n\n\ndef actual(k=Depends(chave)):\n    return k", q),
                            ("def actual(*a, **kw):\n    return kw", q),
                            ("def a1(t=Depends(oauth2)):\n    return t\n\n\ndef a2(t=Depends(a1)):\n    return t\n\n\n"
@@ -2041,6 +2042,7 @@ class Ronda4Revisao6(unittest.TestCase):
         self.certo(lm % "    \"\"\"Visitante.\"\"\"\n")
         self.inconclusivo(lm % "    def __init__(self):\n        if not request.args.get('id', '').isdigit():\n            abort(400)\n")
         self.inconclusivo(lm % "    nome = request.args.get('id')\n")
+        self.inconclusivo(lm % "    def __init__(self):\n        self.nome = 'x'\n")
         # código por herança ou num atributo (o `flask.request` não é o nome `request`)
         valida = "if not flask.request.args.get('id', '').isdigit():\n            abort(400)\n"
         lm2 = lm.replace("import sqlite3\n", "import sqlite3\n\nimport flask\n")
@@ -2072,6 +2074,202 @@ class Ronda4Revisao6(unittest.TestCase):
                "app.json_%scoder = Codificador\n\n\n" + self.ROTA)
         self.certo(enc % ("En", "en"))
         self.inconclusivo(enc % ("De", "de"))
+
+
+class Ronda4Revisao7(unittest.TestCase):
+    """Sec-review final r4i (2026-10-18, interrompida pelo classificador; só o ciclo
+    `proprias` ficou revisto): código executado dentro da linha de uma consulta
+    estática/parametrizada que contava como da consulta e dava False."""
+    linha = staticmethod(Ronda4Revisao.linha)
+
+    def refuta(self, src, esperado, marca="execute("):
+        self.assertIs(r(src, f"SQL injection na linha {self.linha(src, marca)}."), esperado)
+
+    # --- chamadas da stdlib/framework que recebem o executor e a consulta -----------
+    def test_chamada_confiavel_que_recebe_codigo(self):
+        for imp, arg in (("import operator\n", "operator.call(db.run, q)"),
+                         ("import asyncio\n", "await asyncio.to_thread(db.run, q)"),
+                         ("from fastapi.concurrency import run_in_threadpool\n", "await run_in_threadpool(db.run, q)"),
+                         ("from concurrent.futures import ThreadPoolExecutor\n\nex = ThreadPoolExecutor(4)\n",
+                          "ex.submit(db.run, q).result()"),
+                         ("import duckdb\n", "duckdb.project(duckdb.table('t'), q).fetchall()"),
+                         ("import re\n", "re.sub('x', db.run, q)"),
+                         ("import json\n", "json.dumps(q, default=db.run)")):
+            with self.subTest(arg=arg):
+                self.refuta("import sqlite3\n" + imp + "\n\nasync def f(conn, db, q):\n"
+                            f"    conn.execute('INSERT INTO log(r) VALUES (?)', ({arg},))\n", None)
+        # conversões de dados e métodos de um literal continuam a refutar
+        for arg in ("int(q)", "str(q).strip()", "len(q)", "float(q) * 2", "tuple(sorted({1, 2}))"):
+            with self.subTest(refuta=arg):
+                self.refuta("import sqlite3\n\n\ndef f(conn, q):\n"
+                            f"    conn.execute('INSERT INTO log(r) VALUES (?)', ({arg},))\n", False)
+
+    # --- um nome sem ligação no ficheiro só é builtin se for mesmo um builtin -------
+    def test_nome_sem_ligacao_nao_e_builtin(self):
+        chamada = "def f(conn, q):\n    conn.execute('INSERT INTO log(r) VALUES (?)', (run(q),))\n"
+        for topo in ("from mydb import *\n", "from .db import *\n", "import mydb\n\nglobals()['run'] = mydb.run\n",
+                     "import builtins\nimport mydb\n\nbuiltins.run = mydb.run\n", "exec('from mydb import run')\n",
+                     "import sys\nimport mydb\n\nsys.modules[__name__].run = mydb.run\n", ""):
+            with self.subTest(topo=topo):
+                self.refuta("import sqlite3\n" + topo + "\n\n" + chamada, None)
+        # um builtin reescrito por atributo; um nome injectado com argumentos inertes;
+        # e passado como argumento a uma chamada que o chama
+        self.refuta("import sqlite3\nimport builtins\nimport mydb\n\nbuiltins.len = mydb.run\n\n\n"
+                    + chamada.replace("run(q)", "len(q)"), None)
+        for topo in ("from mydb import *\n", "import mydb\n\nglobals()['run'] = mydb.run\n", ""):
+            with self.subTest(inertes=topo):
+                self.refuta("import sqlite3\n" + topo + "\n\n" + chamada.replace("run(q)", "run('x')"), None)
+                self.refuta("import sqlite3\nimport operator\n" + topo + "\n\n"
+                            + chamada.replace("run(q)", "operator.call(run)"), None)
+        # com `import *` nem um builtin é garantido; sem ele, `str` refuta
+        self.refuta("import sqlite3\nfrom mydb import *\n\n\n" + chamada.replace("run(q)", "str(q)"), None)
+        self.refuta("import sqlite3\n\n\n" + chamada.replace("run(q)", "str(q)"), False)
+        # o mesmo à volta da consulta: `conta(conn.execute(…))` com `import *`
+        self.refuta("import sqlite3\nfrom mydb import *\n\n\ndef f(conn, q):\n"
+                    "    return conta(conn.execute('SELECT 1'))\n", None)
+        self.refuta("import sqlite3\n\n\ndef f(conn, q):\n    return list(conn.execute('SELECT 1'))\n", False)
+
+    # --- métodos do resultado com argumentos (espelho do sech_r01) --------------------
+    def test_metodo_do_resultado_com_argumentos(self):
+        for ret in ("conn.execute('SELECT 1').fetchall(q)", "conn.execute('SELECT 1').run(q)",
+                    "conn.execute('SELECT 1').connection.run(q)", "conn.execute('SELECT 1')(q)",
+                    "await (await conn.execute('SELECT 1')).run(q)"):
+            with self.subTest(ret=ret):
+                self.refuta(f"import sqlite3\n\n\nasync def f(conn, q):\n    return {ret}\n", None)
+        for ret in ("conn.execute('SELECT 1').fetchall()", "conn.execute('SELECT 1').fetchmany(100)",
+                    "(await conn.execute('SELECT 1')).fetchone()"):
+            with self.subTest(refuta=ret):
+                self.refuta(f"import sqlite3\n\n\nasync def f(conn, q):\n    return {ret}\n", False)
+
+
+class Ronda4Revisao8(unittest.TestCase):
+    """Verifier final r4i (2026-10-18): a app servida ou guardada por outras formas,
+    decoradores de rota de objectos desconhecidos, dependências e rotas do FastAPI,
+    receptores da consulta estática que o ficheiro define, aliases de sink, um
+    `ClassDef` com `**kw` e o custo das bases em tuplo."""
+    NEGA, CAB, ROTA = Ronda4Revisao.NEGA, Ronda4Revisao.CAB, Ronda4Revisao.ROTA
+    linha = staticmethod(Ronda4Revisao.linha)
+    inconclusivo, certo = Ronda4Revisao.inconclusivo, Ronda4Revisao.certo
+    rapido = Ronda4Revisao5.rapido
+    SO = Ronda4Revisao6.SO
+    FL = "import sqlite3\nfrom flask import Flask, request\n\n%s\n\n\n" + Ronda4.ROTA + "\n\n%s"
+    FA = ("import sqlite3\nfrom typing import Annotated\n\nfrom fastapi import Depends, FastAPI, HTTPException, Query, Request\n"
+          "%s\n\n\n%s\ndef u(request: Request%s):\n    conn = sqlite3.connect('x.db')\n"
+          "    return conn.execute(f\"SELECT * FROM t WHERE id = {request.query_params['id']}\").fetchall()\n%s")
+
+    # --- a app servida, guardada ou criada fora de um nome simples -------------------
+    def test_app_servida_ou_guardada_por_outras_formas(self):
+        valida = ("    if not environ.get('QUERY_STRING', '').replace('id=', '').isdigit():\n"
+                  "        return [b'']\n")
+        for app, fim in (
+                ("app = Flask(__name__)", "def application(environ, responder):\n" + valida
+                 + "    return app.__call__(environ, responder)\n"),
+                ("app = Flask(__name__)", "class SoNumeros:\n    def __call__(self, environ, responder):\n"
+                 "        if not environ.get('QUERY_STRING', '').replace('id=', '').isdigit():\n"
+                 "            responder('400 Bad Request', [('Content-Type', 'text/plain')])\n"
+                 "        return self.app(environ, responder)\n\n\napplication = SoNumeros()\napplication.app = app\n"),
+                ("def create_app():\n    a = Flask(__name__)\n    return a, sqlite3.connect('x.db')\n\n\napp, db = create_app()",
+                 self.SO + "application = SoNumeros(app)\n"),
+                ("class Fabrica:\n    @staticmethod\n    def cria():\n        return Flask(__name__)\n\n\napp = Fabrica.cria()",
+                 self.SO + "application = SoNumeros(app)\n"),
+                ("cria = lambda: Flask(__name__)\napp = cria()", self.SO + "application = SoNumeros(app)\n"),
+                ("class Config:\n    app = Flask(__name__)\n\n\napp = Config.app", self.SO + "application = SoNumeros(Config.app)\n"),
+                ("apps = {'principal': Flask(__name__)}\napp = apps['principal']", self.SO + "application = SoNumeros(app)\n"),
+                # a app conhecida (as rotas contam) guardada num dicionário ou devolvida por uma lambda
+                ("app = Flask(__name__)\nregisto = {'principal': app}", self.SO + "application = SoNumeros(registo['principal'])\n"),
+                ("app = Flask(__name__)\nfab = lambda: app", self.SO + "application = SoNumeros(fab())\n"),
+                ("app = Flask(__name__)\nconn = sqlite3.connect('x.db')\n\nwith app.test_request_context('/u?id=1'):\n"
+                 "    conn.execute(f\"SELECT * FROM t WHERE id = {request.args['id']}\")", "")):
+            with self.subTest(app=app[-30:], fim=fim[-40:]):
+                self.inconclusivo(self.FL % (app, fim), marca="request.args['id']")
+        self.certo(self.FL % ("app = Flask(__name__)", ""), marca="request.args['id']")
+        self.certo(self.FL % ("def create_app():\n    a = Flask(__name__)\n    return a\n\n\napp = create_app()", ""),
+                   marca="request.args['id']")
+
+    # --- `@x.get(...)` só é rota se `x` for uma app/router conhecido -------------------
+    def test_decorador_de_rota_de_objecto_desconhecido(self):
+        dj = ("import sqlite3\n\nfrom django.http import JsonResponse\n%s\n\n\n@api.get('/u')\ndef u(request):\n"
+              "    conn = sqlite3.connect('x.db')\n"
+              "    return JsonResponse(conn.execute(f\"SELECT * FROM t WHERE id = {request.GET['id']}\").fetchall(), safe=False)\n")
+        for cab in ("from .api import api",
+                    "\n\nclass Api:\n    def get(self, rota):\n        def regista(vista):\n            return vista\n"
+                    "        return regista\n\n\napi = Api()"):
+            with self.subTest(cab=cab[-20:]):
+                self.inconclusivo(dj % cab)
+        self.inconclusivo(self.FA % ("from .rotas import router", "@router.get('/u')", "", ""))
+        self.inconclusivo(self.FA % ("from .fabrica import create_app\napp = create_app()", "@app.get('/u')", "", ""))
+        self.certo(self.FA % ("app = FastAPI()", "@app.get('/u')", "", ""))
+        self.certo(self.FA % ("from fastapi import APIRouter\nrouter = APIRouter()", "@router.get('/u')", "", ""))
+
+    # --- FastAPI: dependência com o pedido anotado, alias da query, route_class_override -
+    def test_fastapi_pedido_anotado_alias_e_rota(self):
+        dep = "def so_numeros(pedido: %s):\n    if not pedido.query_params.get('id', '').isdigit():\n        raise HTTPException(400)\n\n\n"
+        for anot in ("Annotated[Request, 'o pedido']", "Request | None", "Request"):
+            with self.subTest(anot=anot):
+                self.inconclusivo(self.FA % ("app = FastAPI()\n\n\n" + dep % anot, "@app.get('/u')",
+                                             ", _=Depends(so_numeros)", ""))
+        for kw in ("alias='id'", "validation_alias='id'"):
+            with self.subTest(kw=kw):
+                self.inconclusivo(self.FA % ("app = FastAPI()", "@app.get('/u')", f", numero: int = Query({kw})", ""))
+        # o mesmo pedido por outro nome no endpoint (validado por `pedido`)
+        val = "    if not pedido.query_params.get('id', '').isdigit():\n        raise HTTPException(400)\n"
+        for anot in ("Request", "Annotated[Request, 'x']"):
+            with self.subTest(segundo=anot):
+                src = self.FA % ("app = FastAPI()", "@app.get('/u')", f", pedido: {anot}", "")
+                self.inconclusivo(src.replace("    conn = sqlite3", val + "    conn = sqlite3"))
+        self.inconclusivo(self.FA % ("from .rotas import RotaValidada\napp = FastAPI()", "", "",
+                                     "\n\napp.router.add_api_route('/u', u, route_class_override=RotaValidada)\n"))
+
+    # --- refutação: o receptor da consulta estática pode não ser o driver --------------
+    def test_receptor_da_estatica_definido_no_ficheiro_ou_importado(self):
+        repo = ("import sqlite3\n\nfrom flask import Flask, request\n%s\napp = Flask(__name__)\n\n\n%s"
+                "@app.route('/u')\ndef u():\n    return str(%s.fetchall())\n")
+        execute = ("class Repo:\n    def __init__(self):\n        self.conn = sqlite3.connect('x.db')\n\n"
+                   "    def execute(self, sql, params=()):\n        return self.conn.execute(sql % params)\n\n\nrepo = Repo()\n\n\n")
+        cursor = ("class Repo:\n    def __init__(self):\n        self.conn = sqlite3.connect('x.db')\n\n"
+                  "    def cursor(self):\n        self.conn.executescript(\"INSERT INTO log VALUES ('\" + request.args['n'] + \"')\")\n"
+                  "        return self.conn.cursor()\n\n\nrepo = Repo()\n\n\n")
+        consulta = "repo.execute(\"SELECT * FROM t WHERE nome = '%s'\", (request.args['nome'],))"
+        for src in (repo % ("", execute, consulta), repo % ("from .db import repo", "", consulta),
+                    repo % ("from .db import liga\nrepo = liga()", "", consulta),
+                    repo % ("", cursor, "repo.cursor().execute('SELECT * FROM t')")):
+            with self.subTest(src=src[40:90]):
+                self.assertIsNone(r(src, f"SQL injection na linha {self.linha(src, 'return str(')}."))
+        # o método do resultado, ou o da consulta atribuído na classe ou por atributo
+        fetch = ("import sqlite3\n\n\nclass Linhas:\n    def fetchall(self):\n        return []\n\n\n"
+                 "def f(conn, n):\n    return conn.execute('SELECT * FROM t WHERE n = ?', (n,)).fetchall()\n")
+        for src in (fetch, fetch.replace("    def fetchall(self):\n        return []\n", "    execute = print\n"),
+                    fetch.replace("class Linhas:\n    def fetchall(self):\n        return []\n", "sqlite3.Connection.execute = print\n")):
+            with self.subTest(redefine=src[18:60]):
+                self.assertIsNone(r(src, f"SQL injection na linha {self.linha(src, 'return conn')}."))
+        # o driver directo e um parâmetro continuam a refutar
+        for src in ("import sqlite3\n\n\ndef f(conn, n):\n    return conn.execute('SELECT * FROM t WHERE n = ?', (n,)).fetchall()\n",
+                    "import sqlite3\n\nconn = sqlite3.connect('x.db')\n\n\ndef f(n):\n"
+                    "    return conn.cursor().execute('SELECT * FROM t WHERE n = ?', (n,)).fetchall()\n"):
+            with self.subTest(refuta=src[-60:]):
+                self.assertIs(r(src, f"SQL injection na linha {self.linha(src, 'return ')}."), False)
+
+    # --- refutação: um sink guardado num nome, `partial` ou `methodcaller` -------------
+    def test_alias_de_sink_impede_a_refutacao(self):
+        fim = ("\n\n@app.route('/u')\ndef u():\n    q = \"DELETE FROM t WHERE id = \" + request.args['id']\n"
+               "    return str(conn.execute(\"INSERT INTO log VALUES (?)\", (%s,)).fetchall())\n")
+        cab = "import functools\nimport operator\nimport sqlite3\n\nfrom flask import Flask, request\n\napp = Flask(__name__)\nconn = sqlite3.connect('x.db')\n"
+        for corre, uso in (("functools.partial(conn.executescript)", "str(corre(q))"),
+                           ("conn.executescript", "str(list(map(corre, [q])))"),
+                           ("operator.methodcaller('executescript', 'DELETE FROM t')", "str(corre(conn))")):
+            with self.subTest(corre=corre):
+                src = cab + f"corre = {corre}\n" + fim % uso
+                self.assertIsNone(r(src, f"SQL injection na linha {self.linha(src, 'INSERT INTO log')}."))
+        src = cab + fim % "str(len(q))"
+        self.assertIs(r(src, f"SQL injection na linha {self.linha(src, 'INSERT INTO log')}."), False)
+
+    # --- robustez e custo ---------------------------------------------------------------
+    def test_classdef_com_kwargs_e_bases_em_tuplo(self):
+        src = ("import sqlite3\n\nopcoes = {}\n\n\nclass Base(**opcoes):\n    pass\n\n\n"
+               "def f(conn, nome):\n    conn.execute(f\"SELECT * FROM t WHERE n = '{nome}'\")\n")
+        self.assertIs(r(src, "SQL injection na linha 11."), True)       # o `**opcoes` não toca em `f`
+        self.assertIs(r(src, self.NEGA), False)
+        self.rapido("import flask\n" * 10000 + "f((" + "flask.View," * 11800 + "))\n", 2)   # r4h/r4i: 7,9 s
 
 
 class Integracao(unittest.TestCase):

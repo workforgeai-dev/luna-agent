@@ -32,7 +32,7 @@ do parâmetro (um nível). `'--flag' in sys.argv` lê sem validar; com
 Cabeçalhos e cookies são OUTRA família (`request.cab`: um `headers` não valida
 `request.args['id']`); os cabeçalhos sem chave comparável (maiúsculas, aliases
 como `referrer`), os cookies pelo nome literal; o pedido cru (`environ`, `META`,
-`url`, `scope`, `get_full_path()`) conta para as duas. Os atributos de
+`url`, `scope`) conta para as duas (`get_full_path()` só para `request`). Os atributos de
 `request` são dados por lista BRANCA de neutros (`method`, `path`, `user`, …):
 um desconhecido (`get_full_path_info()`, `_get_current_object()`) vale pelo
 pedido inteiro. O `request` global do Flask, o
@@ -42,7 +42,7 @@ lê-los e validá-los sem os receber (`require_numeric('id')`, Flask-WTF,
 `configargparse`, sinais); o mesmo com `wsgi_app` reescrito, `sys.orig_argv`
 ou `/proc/self/cmdline` lidos, `sys.stdin`/`input` reescritos, ou `sys`/
 `builtins` passados a código. Um módulo do projecto com nome da stdlib
-(`code.py`) passa por stdlib: limite declarado. O pedido filtrado antes da
+(`json.py`) passa por stdlib: limite declarado. O pedido filtrado antes da
 vista por código do ficheiro que não o nomeia torna toda a fonte `request.*`
 não fiável; reconhece-se pela ESTRUTURA, não pelos nomes: atributos e keywords
 de mediação (`request_class`, `parameter_storage_class`, `route_class`,
@@ -51,8 +51,9 @@ de mediação (`request_class`, `parameter_storage_class`, `route_class`,
 funções com parâmetros de middleware, subclasses de classes da framework (salvo
 vistas, formulários, modelos, excepções; a classe dinâmica `type(n, bases, d)` e
 a escrita ou leitura de dunders contam como introspecção), escrita num objecto de
-QUALQUER import (atributo, subscrito ou mutador: `app.json.loads = f`,
-`app.view_functions['u'] = f`, `json.loads = f`) com valor que não é inerte
+QUALQUER import (atributo ou subscrito: `app.json.loads = f`,
+`app.view_functions['u'] = f`, `json.loads = f`; o mutador, `app.config.update(…)`,
+só num objecto da framework) com valor que não é inerte
 (salvo `g`/`session` do Flask, os atributos que só actuam na resposta, como
 `json_encoder`/`response_class`, e classes só com dados: sem métodos nem
 decoradores, bases e valores inertes), e a app entregue a código que não é da stdlib,
@@ -60,10 +61,15 @@ framework, driver ou servidor, ou a estes com outro argumento não inerte
 (`application = Filtro(app)`, `functools.partial(Filtro, app)`); entregue a uma
 função do ficheiro, o corpo dela vê-se como o resto, e a um método da própria app
 (`app.register_blueprint(bp)`) é a framework. A app SERVIDA por código do ficheiro
-(`app(environ, responder)`, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)`)
-também. É app o que `Flask`/`FastAPI`/`get_wsgi_application()`/… criam, pelo nome
-original do import (`Flask as _Flask`), e o que uma fábrica do ficheiro devolve
-(`app = create_app()`, até 3 níveis de fábricas; além disso, mediado). «Da framework»
+(`app(environ, responder)`, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)`,
+`app.__call__(…)`), o pedido construído por ele (`app.test_request_context(…)`) e a
+app GUARDADA fora de um nome (atributo ou subscrito, tuplo/lista/dicionário que não é
+argumento, lambda: `application.app = app`, `return a, db`, `{'p': Flask(…)}`) também.
+É app o que `Flask`/`FastAPI`/`get_wsgi_application()`/… criam, pelo nome
+original do import (`Flask as _Flask`), o que uma fábrica do ficheiro devolve
+(`app = create_app()`, até 3 níveis de fábricas; além disso, mediado) e o atributo
+de uma classe do ficheiro (`Config.app`). Uma app que não se reconhece (fábrica
+importada, método ou lambda) não tem rotas: os seus decoradores podem validar. «Da framework»
 sobre-aproxima: basta UMA ligação do nome vir dela, directamente ou por
 atribuição. Num endpoint com `request` por parâmetro, a framework lê os outros
 parâmetros e valida-os antes da vista, como (família, chave): o FastAPI lê pelo
@@ -81,7 +87,8 @@ pedido. Middleware configurado FORA do ficheiro (outro módulo WSGI,
 limite declarado. Sendo parâmetro, a
 função não pode ser decorada (salvo autenticação/cache importados de uma
 framework conhecida: `login_required`, …) nem chamada no próprio ficheiro;
-sendo `request.*`, só rota e autenticação/cache. Um nome definido no ficheiro ou
+sendo `request.*`, só rota (de uma app/router reconhecido ou da framework: não
+`@api.get` de um import do projecto ou de uma classe do ficheiro) e autenticação/cache. Um nome definido no ficheiro ou
 importado de um módulo do projecto nunca é neutro; `from urllib import request`
 não é o pedido, e `url_root`/`script_root`/`accepts` são cabeçalhos.
 Limites declarados (r4h, medidos em `recall/r4h/limites`): o caminho
@@ -116,17 +123,27 @@ ficheiro pedido:
   injection em app.py») com fluxo provado, ou uma afirmação limpa cita só
   consultas parametrizadas/estáticas, em linhas sem nada fora da análise nem
   chamadas alheias à consulta (`"rows": carrega(conn, q)` na instrução de uma
-  estática). Dentro da consulta só são próprias as chamadas do driver ou da
-  stdlib, os builtins e os métodos de um literal; os métodos do resultado
-  (`fetchall`, …) e os de uma própria, e os chamáveis que chamam o que recebem
-  (`map`, `sorted(key=…)`, …), só com argumentos inertes; na cadeia do resultado
-  e num invólucro, só uma chamada confiável com o resto dos argumentos inerte.
+  estática). Dentro da consulta só são próprias os métodos de um literal, as
+  conversões de dados builtin (`int(uid)`, `len(…)`) e, só com argumentos
+  inertes, as chamadas do driver, da stdlib, de outros builtins (um nome sem
+  ligação só é builtin se existir em `builtins` e nada o puder injectar: `import *`,
+  `globals()`, `builtins.x = …`), os métodos do resultado (`fetchall`, …) e os
+  de uma própria (`operator.call(db.run, q)`, `asyncio.to_thread(db.run, q)`,
+  `map(db.run, qs)` chamam o que recebem); na cadeia do resultado e num
+  invólucro, idem, com o resto dos argumentos inerte. Os métodos especiais
+  (`__str__`, `__int__`, …) dos argumentos de uma conversão não se seguem. Nada
+  refuta com um sink guardado num nome ou em texto (`corre = conn.executescript`,
+  `partial(…)`, `methodcaller('executescript', …)`), nem quando o método da consulta
+  ou do resultado é definido ou atribuído no ficheiro (`class Repo: def execute(…)`)
+  ou o receptor vem de um import do projecto (`from .db import repo`, `db = liga()`).
+  Um receptor parâmetro supõe-se o driver: limite declarado.
 - None: o resto. Nunca se prova AUSÊNCIA de SQL injection: «não há» nunca é
   True."""
 from __future__ import annotations
 
 import ast
 import bisect
+import builtins
 import re
 import string
 import sys
@@ -273,10 +290,14 @@ _MIDDLEWARE_NEUTRO = frozenset({"CORSMiddleware", "GZipMiddleware", "HTTPSRedire
 _APPS = frozenset({"Flask", "Quart", "FastAPI", "Starlette", "APIRouter", "Blueprint"})
 # o que devolve uma app WSGI/ASGI (sec-review r4h: `SoNumeros(get_wsgi_application())`)
 _CRIA_APP = _APPS | {"get_wsgi_application", "get_asgi_application", "WSGIHandler", "ASGIHandler"}
-# chamam o que recebem: dentro de uma consulta estática, só próprias com argumentos
-# inertes (sec-review r4h: `map(db.run, consultas)`, `sorted(…, key=db.run)`)
-_ORDEM_SUPERIOR = frozenset({"map", "filter", "sorted", "min", "max", "iter", "reduce", "starmap", "filterfalse",
-                             "takewhile", "dropwhile", "groupby", "accumulate", "partial", "methodcaller"})
+_BUILTINS = frozenset(dir(builtins)) | {"__file__", "__cached__"}   # e os globais que cada módulo recebe
+# builtins que só convertem ou medem dados (não chamam o que recebem): dentro de uma
+# consulta estática são próprias com qualquer argumento; o resto, só com argumentos
+# inertes (sec-review r4h: `map(db.run, consultas)`; final r4i: `operator.call(db.run, q)`)
+_CONVERSOES = frozenset({"int", "float", "str", "bool", "bytes", "len", "abs", "round", "repr", "ord", "chr",
+                         "tuple", "list", "set", "frozenset", "dict"})
+# servem a app ou constroem o pedido com dados do código (o `test_client()` só cria um cliente)
+_SERVE_APP = frozenset({"wsgi_app", "asgi_app", "__call__", "test_request_context", "request_context"})
 _SERVIDORES = frozenset({"uvicorn", "hypercorn", "gunicorn", "waitress", "daphne"})
 # subclasses da framework que não estão no caminho do pedido (vistas, formulários, modelos)
 _BASES_NEUTRAS = frozenset({"View", "MethodView", "TemplateView", "ListView", "DetailView", "FormView", "CreateView",
@@ -466,6 +487,15 @@ class _Analise:
                                             and n.value.id in ("self", "cls"))}
         self.chamadas = {n.func.id for n in self.nos if isinstance(n, ast.Call)
                          and isinstance(n.func, ast.Name)}
+        # métodos que o ficheiro define ou atribui (verifier final r4i: `class Repo: def
+        # execute(self, sql, p): … sql % p`, `def cursor(self): …`): `x.execute(…)`,
+        # `x.cursor()` podem não ser os do driver
+        self.redefinidos = ({n.name for n in self.nos if isinstance(n, _FUNCOES)
+                             and isinstance(self._dono.get(id(n)), ast.ClassDef)}
+                            | {n.id for n in self.nos if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                               and isinstance(self._dono.get(id(n)), ast.ClassDef)}
+                            | {n.attr for n in self.nos if isinstance(n, ast.Attribute)
+                               and isinstance(n.ctx, (ast.Store, ast.Del))})
         # (sec-review r4f: `sys.stdin = io.StringIO(…)` fixa o que `input()` lê;
         # r4g: `Fixa.troca(sys)` com `self.stdin = …`, idem com `builtins`)
         self.input_builtin = (not self.introspecao and "input" not in self.modulo.ligacoes()
@@ -678,14 +708,17 @@ class _Analise:
         return [(x, v) for x, v in pares if x is not None] if all(x is not None for x, _ in pares) else []
 
     def _mediado(self, n) -> bool:
+        if self._app_guardada(n):
+            return True
         if isinstance(n, ast.keyword):
-            if n.arg is None:                     # `FastAPI(**conf)`
-                return self._cria_app(self.pai[id(n)].func)
+            if n.arg is None:                     # `FastAPI(**conf)`; `class B(**kw)` (verifier final r4i)
+                p = self.pai[id(n)]
+                return isinstance(p, ast.Call) and self._cria_app(p.func)
             arg = n.arg.lower()                   # sec-review r4h: `settings.configure(MIDDLEWARE=[…])`
             if "middleware" in arg:               # `middleware=[Middleware(X), …]`: cada um é visto
                 return not (isinstance(n.value, (ast.List, ast.Tuple)) and all(
                     isinstance(e, ast.Call) and _nome(e.func) == "Middleware" for e in n.value.elts))
-            return arg in _MEDIACAO_KW
+            return any(m in arg for m in _MEDIACAO_KW)
         if isinstance(n, (ast.Name, ast.Attribute)) and _nome(n) in _MEDIACAO:
             return True
         if isinstance(n, ast.Attribute) and n.attr == "add_middleware":   # `r = app.add_middleware; r(F)`
@@ -709,13 +742,31 @@ class _Analise:
             if any(isinstance(a, ast.Tuple) and any(self._classe_da_framework(e) for e in a.elts) for a in n.args):
                 return True
             # a app servida por código do ficheiro: `app(environ, responder)` numa função
-            # WSGI/ASGI, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)` (sec-review r4h)
+            # WSGI/ASGI, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)` (sec-review r4h),
+            # `app.__call__(…)` e o pedido construído (`app.test_request_context(…)`; verifier final r4i)
             if (isinstance(n.func, ast.Name) and n.func.id in self.apps) or (
-                    isinstance(n.func, ast.Attribute) and n.func.attr in ("wsgi_app", "asgi_app")
+                    isinstance(n.func, ast.Attribute) and n.func.attr in _SERVE_APP
                     and _raiz_de(n.func) in self.apps):
                 return True
             return self._app_entregue(n)
         return False
+
+    def _app_guardada(self, n) -> bool:
+        """A app (ou a chamada que a cria) guardada fora de um nome: num atributo ou
+        subscrito, num tuplo/lista/dicionário que não é argumento, numa lambda
+        (verifier final r4i: `application.app = app`, `return a, db`, `{'p': Flask(…)}`,
+        `lambda: Flask(…)`). Quem a lê depois não se segue: pode embrulhá-la."""
+        if not ((isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in self.apps)
+                or (isinstance(n, ast.Call) and (self._cria_app(n.func) or _nome(n.func) in self.fabricas))):
+            return False
+        p = self.pai.get(id(n))
+        while isinstance(p, (ast.IfExp, ast.BoolOp)):
+            n, p = p, self.pai.get(id(p))
+        if isinstance(p, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+            return not all(isinstance(a, ast.Name) for a in (p.targets if isinstance(p, ast.Assign) else [p.target]))
+        if isinstance(p, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
+            return not isinstance(self.pai.get(id(p)), (ast.Call, ast.keyword))
+        return isinstance(p, (ast.Lambda, ast.Yield, ast.YieldFrom))
 
     def _original(self, x) -> str:
         """O nome ORIGINAL de um import (`from flask import Flask as View` → `Flask`;
@@ -734,8 +785,11 @@ class _Analise:
         if not isinstance(r, ast.Name) or r.id not in self.da_framework:
             return False
         if r is not e:
-            lig = self.ligados_algures.get(r.id, [])
-            if not (lig and all(isinstance(self.pai.get(id(x)), ast.Import) for x in lig)):
+            k = ("so_import", r.id)
+            if k not in self._cache:                  # verifier final r4i: L ligações × E bases
+                lig = self.ligados_algures.get(r.id, [])
+                self._cache[k] = bool(lig) and all(isinstance(self.pai.get(id(x)), ast.Import) for x in lig)
+            if not self._cache[k]:
                 return False
         return self._subclasse_da_framework(e)
 
@@ -789,13 +843,40 @@ class _Analise:
             self._cache[k] = False                # ciclos (`x = x + 1`) e o tecto: conservador
             lig = self.ligados_algures.get(nome, [])
             a = self.pai.get(id(lig[0])) if len(lig) == 1 else None
-            self._cache[k] = (not lig or all(isinstance(b, ast.alias) and _modulo_raiz(b, self.pai.get(id(b))) in _CONFIAVEIS
-                                             for b in lig)
+            self._cache[k] = ((all(isinstance(b, ast.alias) and _modulo_raiz(b, self.pai.get(id(b))) in _CONFIAVEIS
+                                   for b in lig) if lig else self._builtin(nome))
                               or (isinstance(a, ast.Assign) and a.targets == [lig[0]] and prof < 3
                                   and self._inerte(a.value, prof + 1))
                               or (len(lig) == 1 and isinstance(lig[0], ast.ClassDef) and prof < 3
                                   and self._classe_so_dados(lig[0], prof + 1)))
         return self._cache[k]
+
+    def receptor_de_fora(self, func) -> bool:
+        """A raiz do receptor (`repo` em `repo.execute(…)`, `liga()` em `liga().execute(…)`)
+        vem de um import que não é da stdlib/framework/driver, directamente ou pelo valor de
+        uma ligação única, até 3 níveis (verifier final r4i: `from .db import repo`): pode
+        ser um invólucro que monta o SQL. Um parâmetro não se decide (limite declarado)."""
+        x = func
+        for _ in range(_MAX_PROFUNDIDADE + 1):
+            while isinstance(x, (ast.Attribute, ast.Subscript, ast.Call)):
+                x = x.func if isinstance(x, ast.Call) else x.value
+            if not isinstance(x, ast.Name):
+                return False
+            lig = self.ligados_algures.get(x.id, [])
+            if any(isinstance(b, ast.alias) and _modulo_raiz(b, self.pai.get(id(b))) not in _CONFIAVEIS for b in lig):
+                return True
+            a = self.pai.get(id(lig[0])) if len(lig) == 1 else None
+            if not (isinstance(a, ast.Assign) and a.targets == [lig[0]]):
+                return False
+            x = a.value
+        return True
+
+    def _builtin(self, nome: str) -> bool:
+        """Um nome sem ligação no ficheiro é o builtin só se existir em `builtins` e
+        nada o puder injectar (sec-review final r4i: `from mydb import *`,
+        `globals()['run'] = …`, `builtins.run = …`, `sys.modules[__name__].run = …`)."""
+        return (nome in _BUILTINS and nome not in self.ligados_algures and not self.introspecao
+                and nome not in self.atributos_escritos)
 
     def _classe_so_dados(self, c, prof: int) -> bool:
         """Uma classe sem métodos nem decoradores, de bases inertes, só com atributos de
@@ -833,7 +914,10 @@ class _Analise:
             com = self._cache["com_app"] = set()
             for x in self.nos:                    # a app, ou uma chamada que a cria
                 if (isinstance(x, ast.Name) and x.id in self.apps) or (isinstance(x, ast.Call) and (
-                        self._cria_app(x.func) or _nome(x.func) in self.fabricas)):
+                        self._cria_app(x.func) or _nome(x.func) in self.fabricas)) or (
+                        # `Config.app`, atributo de uma classe do ficheiro (verifier final r4i)
+                        isinstance(x, ast.Attribute) and x.attr in self.apps and isinstance(x.value, ast.Name)
+                        and any(isinstance(c, ast.ClassDef) for c in self.ligados_algures.get(x.value.id, []))):
                     y = x
                     while isinstance(p := self.pai.get(id(y)), ast.Attribute):
                         y = p
@@ -865,6 +949,9 @@ class _Analise:
             d = omissoes.get(x.arg)
             if x.arg == "request" and d is None and (x.annotation is None or self.de_framework(x.annotation)):
                 continue
+            if self._anota_pedido(x):             # o mesmo pedido por outro nome (verifier final r4i)
+                out |= _TODO_REQUEST
+                continue
             out |= _TODO_REQUEST if x.arg == "request" else self._validado_por(x, d)
         return out
 
@@ -884,7 +971,7 @@ class _Analise:
             o = self._original(m.func)
             if o in _PARAM_CAB and self.de_framework(m.func):
                 return {("request.cab", "*")}
-            if not (o in _PARAM_NOME and self.de_framework(m.func)) or any(k.arg == "alias" for k in m.keywords):
+            if not (o in _PARAM_NOME and self.de_framework(m.func)) or any("alias" in (k.arg or "") for k in m.keywords):
                 return set(_TODO_REQUEST)
         if anot is not None and self._original(anot) in _TIPOS_DA_FRAMEWORK and self.de_framework(anot):
             return set()
@@ -923,10 +1010,17 @@ class _Analise:
         omissoes.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
         out: set = set()
         for x in [*a.args, *a.kwonlyargs]:
-            if x.annotation is not None and self._original(x.annotation) in ("Request", "WebSocket", "HTTPConnection"):
+            if self._anota_pedido(x):
                 return set(_TODO_REQUEST)             # o pedido inteiro
             out |= self._validado_por(x, omissoes.get(x.arg), prof)
         return out
+
+    def _anota_pedido(self, x) -> bool:
+        """A anotação de `x` menciona o pedido (`Request`, `Annotated[Request, …]`,
+        `Request | None`; verifier final r4i: só se via a anotação inteira)."""
+        return x.annotation is not None and any(
+            self._original(y) in ("Request", "WebSocket", "HTTPConnection")
+            for y in ast.walk(x.annotation) if isinstance(y, (ast.Name, ast.Attribute)))
 
     def _e_depends(self, func) -> bool:
         """`Depends`/`Security` do FastAPI pelo nome ORIGINAL do import (sec-review
@@ -1566,10 +1660,12 @@ def _decorador_neutro(d, an) -> bool:
     return _nome(d) in _DECORADORES_NEUTROS and an.de_framework(d)
 
 
-def _decorador_de_rota(d) -> bool:
-    """`@app.route(...)`, `@bp.get(...)`: regista, não valida."""
+def _decorador_de_rota(d, an) -> bool:
+    """`@app.route(...)`, `@bp.get(...)` de uma app/router conhecido: regista, não valida
+    (verifier final r4i: `from .api import api` + `@api.get`, uma classe do ficheiro)."""
     return (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
-            and d.func.attr in ("route", "get", "post", "put", "delete", "patch"))
+            and d.func.attr in ("route", "get", "post", "put", "delete", "patch")
+            and (_raiz_de(d.func) in an.apps or an.de_framework(d.func)))
 
 
 def _segmento(linhas: list[str], n) -> str:
@@ -1690,6 +1786,7 @@ def analyze(fonte: str) -> dict | None:
         fora.append(f"linha {n.lineno}: {texto}")
         linhas_fora.append((n.lineno, n.end_lineno or n.lineno))
     sinks_chamados = set()
+    sink_solto = False                            # verifier final r4i: `corre = partial(conn.executescript)`
     for n in an.nos:
         if isinstance(n, ast.alias) and n.name == "*":
             assinala(n, "import * (nomes por fora da análise)")
@@ -1772,6 +1869,10 @@ def analyze(fonte: str) -> dict | None:
                 fontes_fora |= an.request_inteiro(n)
             if n.attr in _SINKS and id(n) not in sinks_chamados:
                 assinala(n, f"`{n.attr}` usado sem ser chamado (alias de sink)")
+                sink_solto = True
+        if isinstance(n, ast.Constant) and n.value in _SINKS:   # `methodcaller('executescript', …)`
+            assinala(n, f"`{n.value}` em texto (alias de sink)")
+            sink_solto = True
         # em `print(…)`/`raise E(…)` o texto montado é mensagem, mas um literal de
         # SQL ou descodificado continua a contar (revisão r4: `from mydb import
         # RunError`, `__init__ = run`, um dump `print(f"INSERT … '{name}'")`)
@@ -1812,7 +1913,12 @@ def analyze(fonte: str) -> dict | None:
     # chamada, a cadeia do resultado (`.fetchall()`) e um invólucro de um só argumento
     # dentro dela (sec-review r4h: `(db.run(q),)`, `db.run(q).execute("SELECT 1")`)
     # só são próprias as do driver, da stdlib, os builtins e métodos de um literal (`"…".format`)
+    # (verifier final r4i: com um sink guardado num nome, qualquer chamada o pode correr; o
+    # receptor da estática pode ser um invólucro do ficheiro ou do projecto: nada refuta)
     estaticos = {id(f["_no"]) for f in fluxos if f["classe"] in ("parametrizada", "estatica")}
+    estaticos_proprios = set() if sink_solto else {
+        id(f["_no"]) for f in fluxos if id(f["_no"]) in estaticos
+        and not (f["_no"].func.attr in an.redefinidos or an.receptor_de_fora(f["_no"].func))}
     dentro: set[int] = set()
     for x in an.nos if estaticos else ():          # BFS: o pai vem antes dos filhos
         if id(x) in estaticos or id(an.pai.get(id(x))) in dentro:
@@ -1823,14 +1929,16 @@ def analyze(fonte: str) -> dict | None:
     proprias: set[int] = set()
     for x in reversed(an.nos) if estaticos else ():
         if id(x) in dentro and isinstance(x, ast.Call) and (
-                id(x) in estaticos
-                or (isinstance(x.func, ast.Attribute) and (
-                    x.func.attr in _RESULTADO_DBAPI or id(x.func.value) in proprias)
-                    and all(an._inerte(a) for a in [*x.args, *x.keywords]))
-                or (_nome(x.func) not in _ORDEM_SUPERIOR or all(an._inerte(a) for a in [*x.args, *x.keywords])) and (
-                    (isinstance(x.func, ast.Name) and x.func.id not in an.ligados_algures)
+                id(x) in estaticos_proprios
+                or id(x) not in estaticos and (    # a estática só pelo receptor (acima)
+                    (isinstance(x.func, ast.Attribute) and x.func.attr not in an.redefinidos and (
+                        x.func.attr in _RESULTADO_DBAPI or id(x.func.value) in proprias)
+                        and all(an._inerte(a) for a in [*x.args, *x.keywords]))
                     or (isinstance(x.func, ast.Attribute) and isinstance(x.func.value, ast.Constant))
-                    or an.de_framework(x.func, mods=_CONFIAVEIS))):
+                    or (isinstance(x.func, ast.Name) and x.func.id in _CONVERSOES and an._builtin(x.func.id))
+                    or ((isinstance(x.func, ast.Name) and an._builtin(x.func.id))
+                        or an.de_framework(x.func, mods=_CONFIAVEIS))
+                    and all(an._inerte(a) for a in [*x.args, *x.keywords]))):
             proprias.add(id(x))
     subidos: set[int] = set()                     # verifier r4h: S sinks encadeados × cauda
     for f in fluxos:
@@ -1843,10 +1951,11 @@ def analyze(fonte: str) -> dict | None:
                 cur = p
             elif isinstance(p, ast.keyword) and p.value is cur:
                 cur = p
-            elif isinstance(p, ast.Call) and (p.func is cur or (
-                    (isinstance(p.func, ast.Name) and p.func.id not in an.ligados_algures
-                     or an.de_framework(p.func, mods=_CONFIAVEIS))
-                    and all(a is cur or an._inerte(a) for a in [*p.args, *p.keywords]))):
+            elif isinstance(p, ast.Call) and (
+                    (p.func is cur and not (isinstance(cur, ast.Attribute) and cur.attr in an.redefinidos))
+                    or (isinstance(p.func, ast.Name) and an._builtin(p.func.id))
+                    or an.de_framework(p.func, mods=_CONFIAVEIS)) and all(
+                    a is cur or an._inerte(a) for a in [*p.args, *p.keywords]):
                 proprias.add(id(p))
                 cur = p
             else:
@@ -1870,7 +1979,7 @@ def analyze(fonte: str) -> dict | None:
                 for fa, ka in acum["fontes"]):
             motivo = "valor de entrada também usado fora da consulta (validação possível)"
         elif acum["fontes"] and isinstance(esc.no, _FUNCOES) and not all(
-                _decorador_de_rota(d) or _decorador_neutro(d, an) for d in esc.no.decorator_list):
+                _decorador_de_rota(d, an) or _decorador_neutro(d, an) for d in esc.no.decorator_list):
             motivo = "função com decorador que pode validar a entrada"
         elif (acum["fontes"] and isinstance(esc.no, _FUNCOES) and "request" in esc.params
               and an.vista_embrulhada(esc.no.name)):
