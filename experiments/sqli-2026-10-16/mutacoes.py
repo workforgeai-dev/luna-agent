@@ -970,7 +970,7 @@ MUTACOES = [
      ')\n'),
     ("R4i: chamada confiável com código aceite (r4i: só ordem superior)", Q,
      'and all(an._inerte(a) for a in [*x.args, *x.keywords]))):',
-     'and True))):'),
+     'and True)):'),
     ("R4i: método da app não é a framework", Q,
      '                                                   or raiz.id in self.apps)\n',
      ')\n'),
@@ -1070,7 +1070,7 @@ MUTACOES = [
      'return not all(isinstance(a, ast.Name) for a in (p.targets if isinstance(p, ast.Assign) else [p.target]))',
      'return False'),
     ('R4k: app num contentor aceite', Q,
-     'return not isinstance(self.pai.get(id(p)), (ast.Call, ast.keyword))',
+     'return not isinstance(pp, (ast.Call, ast.keyword))',
      'return False'),
     ('R4k: app numa lambda aceite', Q,
      'return isinstance(p, (ast.Lambda, ast.Yield, ast.YieldFrom))',
@@ -1135,6 +1135,9 @@ MUTACOES = [
     ('R4k: método do resultado redefinido aceite (subida)', Q,
      '(p.func is cur and not (isinstance(cur, ast.Attribute) and cur.attr in an.redefinidos))',
      'p.func is cur'),
+    ("R4k: desestruturação da app conta como guardada", Q,
+     '                return False                      # `w, porta = app, 8000`: liga-se elemento a elemento\n',
+     '                return True\n'),
 ]
 TESTES = ["tests/test_sqli_qa.py"]
 

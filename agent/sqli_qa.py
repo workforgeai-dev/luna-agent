@@ -765,7 +765,11 @@ class _Analise:
         if isinstance(p, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
             return not all(isinstance(a, ast.Name) for a in (p.targets if isinstance(p, ast.Assign) else [p.target]))
         if isinstance(p, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
-            return not isinstance(self.pai.get(id(p)), (ast.Call, ast.keyword))
+            pp = self.pai.get(id(p))
+            if (isinstance(p, (ast.Tuple, ast.List)) and isinstance(pp, ast.Assign) and pp.value is p
+                    and all(isinstance(e, ast.Name) for a in pp.targets for e in getattr(a, "elts", [a]))):
+                return False                      # `w, porta = app, 8000`: liga-se elemento a elemento
+            return not isinstance(pp, (ast.Call, ast.keyword))
         return isinstance(p, (ast.Lambda, ast.Yield, ast.YieldFrom))
 
     def _original(self, x) -> str:

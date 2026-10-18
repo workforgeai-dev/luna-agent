@@ -2239,7 +2239,7 @@ class Ronda4Revisao8(unittest.TestCase):
         fetch = ("import sqlite3\n\n\nclass Linhas:\n    def fetchall(self):\n        return []\n\n\n"
                  "def f(conn, n):\n    return conn.execute('SELECT * FROM t WHERE n = ?', (n,)).fetchall()\n")
         for src in (fetch, fetch.replace("    def fetchall(self):\n        return []\n", "    execute = print\n"),
-                    fetch.replace("class Linhas:\n    def fetchall(self):\n        return []\n", "sqlite3.Connection.execute = print\n")):
+                    fetch.replace("class Linhas:\n    def fetchall(self):\n        return []\n", "sqlite3.Cursor.fetchall = print\n")):
             with self.subTest(redefine=src[18:60]):
                 self.assertIsNone(r(src, f"SQL injection na linha {self.linha(src, 'return conn')}."))
         # o driver directo e um parâmetro continuam a refutar
@@ -2262,6 +2262,33 @@ class Ronda4Revisao8(unittest.TestCase):
                 self.assertIsNone(r(src, f"SQL injection na linha {self.linha(src, 'INSERT INTO log')}."))
         src = cab + fim % "str(len(q))"
         self.assertIs(r(src, f"SQL injection na linha {self.linha(src, 'INSERT INTO log')}."), False)
+
+    # --- guardas antigas que a V2/`_app_guardada` também cobriam (mutações 193/208/240) --
+    def test_guardas_isoladas_r4k(self):
+        cab = "import itertools\nimport json\nimport sqlite3\nfrom flask import Flask, Flask as View, request\n\n%s\n\n\n" + Ronda4.ROTA
+        sub = "class Validada(%s):\n    def __call__(self, env, sr):\n        return super().__call__(env, sr)\n"
+        so = "def so_numeros(s, **kw):\n    return json.loads(s)\n\n\n"
+        for app in ("app = Flask(__name__)\n\n\n" + sub % "Flask",           # 193: subclasse da framework
+                    "app = Flask(__name__)\n\n\n" + sub % "View",            # 240: base pelo nome original
+                    "app = Flask(__name__)\n\n\n" + so                        # 208: o `for` liga `a` à app
+                    + "for a in itertools.repeat(app, 1):\n    a.json.loads = so_numeros\n"):
+            with self.subTest(app=app[-50:]):
+                self.inconclusivo(cab % app, marca="request.args['id']")
+        self.certo(cab % "app = Flask(__name__)", marca="request.args['id']")
+        # 272: um subscrito directo da app é conteúdo dela (não `app.config[…]`)
+        self.inconclusivo(cab % ("app = Flask(__name__)\n\n\n" + Ronda4Revisao6.SO + "application = SoNumeros(app[0])\n"),
+                          marca="request.args['id']")
+        # 288: fábricas além do tecto, com a app das rotas conhecida
+        fab = "".join(f"def f{i}():\n    return f{i - 1}()\n\n\n" for i in range(2, 6))
+        self.inconclusivo(cab % ("app = Flask(__name__)\n\n\ndef f1():\n    return app\n\n\n" + fab
+                                 + Ronda4Revisao6.SO + "application = SoNumeros(f5())\n"), marca="request.args['id']")
+        # a desestruturação liga elemento a elemento: a app continua seguida, e só ela
+        self.certo(cab % "app, db = Flask(__name__), sqlite3.connect('x.db')", marca="request.args['id']")
+        # 332: `request.app.state` no endpoint FastAPI não é a app entregue a um driver
+        api = ("import sqlite3\n\nfrom fastapi import FastAPI, Request\n\napp = FastAPI()\napp.state.db = 'x.db'\n\n\n"
+               "@app.get('/p')\ndef p(request: Request):\n    conn = sqlite3.connect(request.app.state.db)\n"
+               "    return conn.execute(f\"SELECT * FROM t WHERE n = '{request.query_params['n']}'\").fetchall()\n")
+        self.certo(api)
 
     # --- robustez e custo ---------------------------------------------------------------
     def test_classdef_com_kwargs_e_bases_em_tuplo(self):
