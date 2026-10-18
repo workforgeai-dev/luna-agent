@@ -1,0 +1,10 @@
+MORTA  344 R4k: nome de sink em texto ignorado  <- SUBFAILED(corre="operator.methodcaller('executescript', 'DELETE FROM t')") tests/test_sqli_qa.py::Ronda4Revisao8::test_alias_de_sink_impede_a_refutacao
+MORTA  345 R4k: refutação com sink solto  <- SUBFAILED(corre='functools.partial(conn.executescript)') tests/test_sqli_qa.py::Ronda4Revisao8::test_alias_de_sink_impede_a_refutacao
+MORTA  346 R4k: método da consulta redefinido aceite  <- SUBFAILED(src=' request\n\napp = Flask(__name__)\n\n\nclass Repo:\n    ') tests/test_sqli_qa.py::Ronda4Revisao8::test_receptor_da_estatica_definido_no_ficheiro_ou_importa
+MORTA  347 R4k: receptor de fora aceite  <- SUBFAILED(src=' request\nfrom .db import repo\napp = Flask(__name__') tests/test_sqli_qa.py::Ronda4Revisao8::test_receptor_da_estatica_definido_no_ficheiro_ou_importado
+MORTA  348 R4k: estática própria por outro ramo  <- SUBFAILED(corre='functools.partial(conn.executescript)') tests/test_sqli_qa.py::Ronda4Revisao8::test_alias_de_sink_impede_a_refutacao
+MORTA  349 R4k: método do resultado redefinido aceite (dentro)  <- SUBFAILED(src=' request\n\napp = Flask(__name__)\n\n\nclass Repo:\n    ') tests/test_sqli_qa.py::Ronda4Revisao8::test_receptor_da_estatica_definido_no_ficheiro_ou_importa
+MORTA  350 R4k: método do resultado redefinido aceite (subida)  <- SUBFAILED(redefine='lass Linhas:\n    def fetchall(self):\n     ') tests/test_sqli_qa.py::Ronda4Revisao8::test_receptor_da_estatica_definido_no_ficheiro_ou_importado
+MORTA  351 R4k: desestruturação da app conta como guardada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao8::test_guardas_isoladas_r4k - Ass...
+lista 8 de 352; não-mortas: 0
+rc=0

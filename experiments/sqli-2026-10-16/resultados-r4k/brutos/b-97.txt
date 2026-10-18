@@ -1,0 +1,27 @@
+MORTA   97 R4r: _excecao sem cache por nível  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+MORTA   98 R4r: posição do request procurada por chamada (O(k²))  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+MORTA   99 R4r: cabeçalhos com chave literal  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+MORTA  100 R4r: pedido cru com chave literal  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+MORTA  101 R4r: cabeçalhos na família dos dados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_nao_validam_dados
+MORTA  102 R4r: environ/META sem a família dos cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+MORTA  103 R4r: request inteiro sem a família dos cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+MORTA  104 R4f: classe de pedido/rota própria ignorada  <- SUBFAILED(cab=" FastAPI()\napp.middleware('http')(so_numeros)") tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  105 R4r: self fora de método conta como instância  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_staticmethod_nao_e_instancia
+MORTA  106 R4r: argparse por from-import ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_bibliotecas_de_argumentos_por_from_import
+MORTA  107 R4r: pertença de qualquer literal é flag  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_pertenca_de_valor_valida_argv
+MORTA  108 R4r: nomes neutros sem verificar a origem  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_nomes_neutros_so_importados_de_framework
+MORTA  109 R4r: qualquer módulo conta como framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  110 R4r: helper resolvido no escopo do módulo  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_helper_sombreado_localmente
+MORTA  111 R4r: literais de SQL em print/excepção ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_sql_visivel_em_mensagem_de_excecao
+MORTA  112 R4r: texto montado em mensagens de excepção conta  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_fluxo_escondido_em_print_ou_raise
+MORTA  113 R4r: print com introspecção aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_print_com_introspecao - Ass...
+MORTA  114 R4r: __builtins__ não é introspecção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_print_com_introspecao - Ass...
+MORTA  115 R4r: texto descodificado de literal ignorado  <- SUBFAILED(e="base64.b64decode('REVMRVRFIEZST00gdXNlcnMgV0hFUkUgbmFtZSA9IA==').decode()") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+MORTA  116 R4r: codec de decode/encode não verificado  <- SUBFAILED(e="codecs.decode('QRYRGR', 'rot13')") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+MORTA  117 R4r: literal invertido não verificado  <- SUBFAILED(e="'ETELED'[::-1]") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+MORTA  118 R4r: chr não verificado  <- SUBFAILED(e='chr(68) + chr(69)') tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+MORTA  119 R4e: chr fora de uma soma conta  <- SUBFAILED(e='SEP = chr(31)') tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+MORTA  120 R4e: sem orçamento no texto estático  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_custo_linear - AssertionEr...
+MORTA  121 R4e: e_texto sem cache por escopo (K×M)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_custo_linear - AssertionEr...
+lista 25 de 352; não-mortas: 0
+rc=0

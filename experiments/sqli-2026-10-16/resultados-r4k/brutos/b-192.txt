@@ -1,0 +1,22 @@
+MORTA  192 R4g: constante nomeada não inerte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  193 R4g: subclasse da framework ignorada  <- SUBFAILED(app='nv, sr):\n        return super().__call__(env, sr)\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_guardas_isoladas_r4k
+MORTA  194 R4g: bases neutras mediadas  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  195 R4g: qualquer subclasse mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  196 R4g: add_middleware ignorado  <- SUBFAILED(cab='app = FastAPI()\napp.add_middleware(SoNumeros)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  197 R4g: middleware neutro mediado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  198 R4g: middleware neutro de qualquer módulo  <- SUBFAILED(cab=' FastAPI()\napp.add_middleware(CORSMiddleware)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  199 R4g: app entregue ignorada  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  200 R4g: app entregue a builtins mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  201 R4g: app entregue a servidores mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  202 R4g: app em keyword ignorada  <- SUBFAILED(fim='application = Filtro(w=app)\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  203 R4g: app.config[…] conta como a app  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  204 R4g: app dentro de chamadas ignorada  <- SUBFAILED(fim='application = Filtro(copy.copy(app))\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  205 R4g: aliases da app ignorados  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  206 R4g: só a 1.ª ligação da framework  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  207 R4g: drivers propagam a framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  208 R4g: for não liga  <- SUBFAILED(app='ols.repeat(app, 1):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_guardas_isoladas_r4k
+MORTA  209 R4g: with não liga  <- SUBFAILED(gancho='with contextlib.nullcontext(app) as a:\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  210 R4g: omissões não ligam  <- SUBFAILED(gancho='def regista(a=app):\n    a.json.loads = so_numeros\n\n\nregista()\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  211 R4g: := e anotação não ligam  <- SUBFAILED(gancho='if (a := app):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+lista 20 de 352; não-mortas: 0
+rc=0

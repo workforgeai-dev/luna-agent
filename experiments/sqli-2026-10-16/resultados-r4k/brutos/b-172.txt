@@ -1,0 +1,22 @@
+MORTA  172 R4g: atributo desconhecido com chave  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_atributos_do_request_por_lista_branca
+MORTA  173 R4g: request passado: atributos por lista negra  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_atributos_do_request_por_lista_branca
+MORTA  174 R4g: type() com 3 argumentos aceite  <- SUBFAILED(src="App', (Flask,), {'request_class': Request})\n\n\n@app") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  175 R4g: escrita dunder aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  176 R4g: input com sys passado aceite  <- SUBFAILED(val='class Fixa:\n    def troca(self') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  177 R4g: input com builtins passado aceite  <- SUBFAILED(val='class Fixa:\n    def troca(self') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  178 R4g: from sys import orig_argv aceite  <- SUBFAILED(val='if not orig_argv[-1].isdigit()') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  179 R4g: /proc/self/cmdline aceite  <- SUBFAILED(val="with open('/proc/self/cmdline'") tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  180 R4g: unittest confiável  <- SUBFAILED(val="mock.patch('sys.argv', ['x', '") tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  181 R4g: alias de request de qualquer módulo  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_nomes_comuns_nao_contam_como_mediacao
+MORTA  182 R4g: middleware= com nome importado aceite  <- SUBFAILED(cab='idacao import MW\napp = FastAPI(middleware=MW)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  183 R4g: middleware=[Middleware(…)] sempre mediado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  184 R4g: par scope/receive ignorado  <- SUBFAILED(cab='l__(self, scope, receive, send):\n        pass') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  185 R4g: escrita na framework ignorada  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  186 R4g: escrita em g/session mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  187 R4g: escrita em qualquer objecto mediada  <- FAILED tests/test_sqli_qa.py::Ronda4::test_atributos_de_self_nao_reescrevem_fontes
+MORTA  188 R4g: escrita sem valor aceite  <- SUBFAILED(gancho='for app.json.loads in [so_numeros]:\n    pass\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  189 R4g: escrita com valor inerte mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  190 R4g: lambda inerte  <- SUBFAILED(gancho="app.json.loads = lambda *a, **kw: {'id': '1'}\n") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  191 R4g: nome do ficheiro inerte  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+lista 20 de 352; não-mortas: 0
+rc=0

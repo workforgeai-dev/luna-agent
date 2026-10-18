@@ -1,0 +1,20 @@
+MORTA    0 Q: gramática deixa de ser fullmatch  <- FAILED tests/test_sqli_qa.py::Obrigacao::test_formas_recusadas - AssertionErr...
+MORTA    1 Q: parâmetro reatribuído conta como entrada  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_parametro_reatribuido_sem_outro_uso
+MORTA    2 Q: input transformado por chamada conta como entrada (revisão 2026-10-17)  <- FAILED tests/test_sqli_qa.py::Analise::test_input_transformado_nao_e_entrada
+MORTA    3 Q: terceiro posicional de .get (tipo) aceite  <- FAILED tests/test_sqli_qa.py::Analise::test_input_transformado_nao_e_entrada
+MORTA    4 Q: request de qualquer origem  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+MORTA    5 Q: sys.argv reescrito aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+MORTA    6 Q: validação directa sobre a fonte ignorada  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_validacao_directa_da_entrada
+MORTA    7 Q: módulo sem escopo de usos  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_validacao_directa_da_entrada
+MORTA    8 Q: len(sys.argv) conta como validação  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_len_de_argv_nao_e_validacao
+MORTA    9 Q: chamada dentro de print escondida  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+MORTA   10 Q: str.format/Template não é texto montado  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+MORTA   11 Q: values( minúsculo fora da regex  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+MORTA   12 Q: argumentos de .format não referenciados contam  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+MORTA   13 Q: código inalcançável analisado  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_codigo_inalcancavel - Ass...
+MORTA   14 Q: __dict__ não é introspecção  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_introspeccao_por_dict_e_modules
+MORTA   15 Q: .get(*a) aceite como fonte  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_guardas_sem_teste_da_ronda_2
+MORTA   16 Q: request.get_json sem chamada aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_guardas_sem_teste_da_ronda_2
+MORTA   17 Q: origem desconhecida conta como entrada  <- FAILED tests/test_sqli_qa.py::Analise::test_ambiguas - AssertionError: Lists ...
+lista 18 de 352; não-mortas: 0
+rc=0

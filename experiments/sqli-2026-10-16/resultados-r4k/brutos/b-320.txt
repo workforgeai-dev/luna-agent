@@ -1,0 +1,10 @@
+MORTA  320 R4j: chamada por nome sem lista branca  <- SUBFAILED(inertes='from mydb import *\n') tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  321 R4j: invólucro por nome sem lista branca  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  322 R4j: método do resultado na subida com qualquer argumento  <- SUBFAILED(ret="conn.execute('SELECT 1').fetchall(q)") tests/test_sqli_qa.py::Ronda4Revisao7::test_metodo_do_resultado_com_argumentos
+MORTA  323 R4k: ClassDef com **kw volta a rebentar  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao8::test_classdef_com_kwargs_e_bases_em_tuplo
+MORTA  324 R4k: keywords de mediação por igualdade  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao8::test_fastapi_pedido_anotado_alias_e_rota
+MORTA  325 R4k: app.__call__ não serve  <- SUBFAILED(app='app = Flask(__name__)', fim='return app.__call__(environ, responder)\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_por_outras_for
+MORTA  326 R4k: pedido construído não conta  <- SUBFAILED(app='RE id = {request.args[\'id\']}")', fim='') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_por_outras_formas
+MORTA  327 R4k: app guardada ignorada  <- SUBFAILED(app='app = Flask(__name__)', fim='ion = SoNumeros()\napplication.app = app\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_por_outras_fo
+lista 8 de 352; não-mortas: 0
+rc=0

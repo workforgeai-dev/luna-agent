@@ -1,0 +1,20 @@
+MORTA   54 Q: {:d} tratado como texto  <- FAILED tests/test_sqli_qa.py::Ronda2::test_formatos_numericos_nao_sao_a_classe
+MORTA   55 Q: constante alterada por atributo aceite  <- FAILED tests/test_sqli_qa.py::Ronda2::test_constante_alterada_pelo_proprio_modulo
+MORTA   56 Q: espaços não possessivos em _SQL_INICIO (O(n²))  <- FAILED tests/test_sqli_qa.py::Analise::test_espacos_a_cabeca_do_literal_sao_lineares
+MORTA   57 R: espaços não possessivos em _CITACAO (O(n²))  <- FAILED tests/test_sqli_qa.py::Analise::test_custo_linear - AssertionError: 17...
+MORTA   58 Q: sem tecto do tamanho da fonte  <- FAILED tests/test_sqli_qa.py::Analise::test_fonte_acima_do_tecto_nao_e_lida
+MORTA   59 Q: tecto da fonte em caracteres, não bytes  <- FAILED tests/test_sqli_qa.py::Analise::test_fonte_acima_do_tecto_nao_e_lida
+MORTA   60 Q: decorador que não é de rota ignorado  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_decorador_que_nao_e_de_rota
+MORTA   61 Q: print/Error sombreado só no módulo  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+MORTA   62 Q: builtins.print reescrito aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_print_sombreado_sem_sql_visivel
+MORTA   63 Q: + com nomes ligados a texto não é texto montado  <- SUBFAILED(extra='\n\ndef apaga(db, name):\n    a = "delete "') tests/test_sqli_qa.py::Revisao20261017R2::test_texto_montado_com_nomes_e_bytes
+MORTA   64 Q: literais bytes não procurados  <- SUBFAILED(extra='\n\ndef apaga(db, name):\n    db.run(b"DELE') tests/test_sqli_qa.py::Revisao20261017R2::test_texto_montado_com_nomes_e_bytes
+MORTA   65 Q: call/exec/grant/with minúsculos fora do _SQL_PEDACO  <- SUBFAILED(lit='call proc(1)') tests/test_sqli_qa.py::Revisao20261017R2::test_sql_pedaco_vocabulario_de_sql_inicio
+MORTA   66 Q: attach com aspas fora do _SQL_PEDACO  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+MORTA   67 Q: sys por alias/os.sys/passado aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_sys_e_input_reescritos_por_outro_caminho
+MORTA   68 Q: builtins.input reescrito aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_sys_e_input_reescritos_por_outro_caminho
+MORTA   69 R4f: sys.stdin reescrito aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_argv_e_stdin_por_outro_caminho
+MORTA   70 Q: vista Django chamada no ficheiro aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_request_de_django_chamada_ou_reatribuida
+MORTA   71 R4: chave ignorada (qualquer uso da família valida)  <- FAILED tests/test_sqli_qa.py::Ronda4::test_argv_noutro_indice_nao_valida - As...
+lista 18 de 352; não-mortas: 0
+rc=0

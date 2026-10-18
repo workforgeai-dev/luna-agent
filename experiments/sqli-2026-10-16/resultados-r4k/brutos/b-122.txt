@@ -1,0 +1,27 @@
+MORTA  122 R4e: imports externos ignorados (request)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_o_request_global
+MORTA  123 R4e: imports externos ignorados (argv)  <- SUBFAILED(imp='import configargparse\n') tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+MORTA  124 R4e: imports externos ignorados (input)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+MORTA  125 R4e: qualquer módulo é confiável  <- SUBFAILED(imp='import configargparse\n') tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+MORTA  126 R4e: importlib confiável  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+MORTA  127 R4e: wsgi_app reescrito ignorado  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  128 R4e: from sys import argv aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+MORTA  129 R4e: staticmethod conta como método  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_staticmethod_nao_e_instancia
+MORTA  130 R4e: instância de framework não seguida  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_decorador_de_instancia_da_framework
+MORTA  131 R4e: instância de qualquer classe é de framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_decorador_de_instancia_da_framework
+MORTA  132 R4e: translate não verificado  <- SUBFAILED(e="'QRYRGR'.translate(T)") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+MORTA  133 R4e: fromhex de qualquer receptor  <- SUBFAILED(e="EPS = float.fromhex('0x1p-52')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+MORTA  134 R4e: unquote/unescape aceites  <- SUBFAILED(e="urllib.parse.unquote('%44ELETE%20FROM')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+MORTA  135 R4e: unquote/unescape sem ver letras codificadas  <- SUBFAILED(e="BARRA = unquote('%2F')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+MORTA  136 R4e: nome ligado a literal não seguido  <- SUBFAILED(e='base64.b64decode(Q).decode()') tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+MORTA  137 R4r: parâmetros recalculados em cada e_texto (P×C)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+MORTA  138 R4r: de_framework sem cache (L×R)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+MORTA  139 R4r: fontes comparadas par a par (Q×F)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+MORTA  140 R: sem tecto de nomes marcados  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_demasiados_nomes_nao_se_marcam
+MORTA  141 R: sem tecto da resposta  <- FAILED tests/test_sqli_qa.py::Ronda2::test_tecto_da_resposta_com_frases_validas
+MORTA  142 V: âncora não comparada  <- SUBFAILED(rota=None, resposta='Linha 6 vulnerável a SQL injection.') tests/test_sqli_qa.py::Integracao::test_estados
+MORTA  143 V: sem âncora prova na mesma  <- FAILED tests/test_sqli_qa.py::Integracao::test_retoma_sem_ancora_nao_prova - ...
+MORTA  144 E: obrigação sqli fora das DATA  <- SUBFAILED(rota=None, resposta='SQL injection em app.py, linha 6: f-stri') tests/test_sqli_qa.py::Integracao::test_estados
+MORTA  145 R4f: refutação estática ignora as linhas fora  <- SUBFAILED(e='pd.read_sql(f"SELECT') tests/test_sqli_qa.py::Ronda4Revisao3::test_linha_com_sql_fora_da_classe_nao_e_refutada
+MORTA  146 R4f: intervalos fora não fundidos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_linha_com_sql_fora_da_classe_nao_e_refutada
+lista 25 de 352; não-mortas: 0
+rc=0

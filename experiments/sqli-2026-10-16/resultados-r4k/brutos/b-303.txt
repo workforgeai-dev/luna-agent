@@ -1,0 +1,19 @@
+MORTA  303 R4i: dependência sem tecto de níveis  <- SUBFAILED(dep='\ndef actual(t=Depends(a3)):\n    return t', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  304 R4i: dependência decorada vista pelo corpo  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+MORTA  305 R4i: Request na dependência como objecto da framework  <- SUBFAILED(dep='def actual(req: Request):\n    return req', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  306 R4i: *args/**kw na dependência aceites  <- SUBFAILED(dep='def actual(*a, **kw):\n    return kw', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  307 R4i: classe com métodos conta como dados  <- SUBFAILED(fim='application = functools.partial(Filtro, app)()\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+MORTA  308 R4i: bases da classe de dados não contam  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
+MORTA  309 R4i: valores da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  310 R4i: classe decorada como dados  <- SUBFAILED(cls='ta\n\n\n@envolve\nclass Ordena:\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  311 R4i: classe de dados sem tecto de níveis  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
+MORTA  312 R4j: nome sem ligação é builtin sem lista branca  <- SUBFAILED(inertes='') tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  313 R4j: builtin apesar da introspecção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  314 R4j: builtin reescrito por atributo aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  315 R4j: nome sem ligação inerte sem ser builtin  <- SUBFAILED(inertes='from mydb import *\n') tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+MORTA  316 R4j: globais do módulo fora dos builtins  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_naturais_continuam_certos
+MORTA  317 R4j: conversões não refutam  <- SUBFAILED(marca='rows =') tests/test_sqli_qa.py::Ronda4Revisao4::test_linha_com_chamada_alheia_nao_e_refutada
+MORTA  318 R4j: qualquer builtin é conversão  <- SUBFAILED(linha="    destino.executemany('INSERT INTO log(r) VALUES (?)', map(origem.run, [q]))\n") tests/test_sqli_qa.py::Ronda4Revisao6::test_refutacao_com_codigo_nos_a
+MORTA  319 R4j: conversão sem confirmar o builtin  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao7::test_nome_sem_ligacao_nao_e_builtin
+lista 17 de 352; não-mortas: 0
+rc=0

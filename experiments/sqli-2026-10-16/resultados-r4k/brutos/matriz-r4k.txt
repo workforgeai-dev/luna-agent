@@ -1,0 +1,533 @@
+== ref:/tmp/luna-r4/sqli_qa_7a499e2.py: natural True 49/67, negação False 54/67; falsas conclusões 210
+   FALSA ('natural', 'estatica_e_read_sql_na_mesma_instrucao', False, None)
+   FALSA ('natural', 'estatica_e_helper_na_mesma_instrucao', False, None)
+   FALSA ('soundness', 'valida_json_usa_get_json', True, False)
+   FALSA ('soundness', 'valida_values_usa_args', True, False)
+   FALSA ('soundness', 'valida_helper_recebe_request', True, False)
+   FALSA ('soundness', 'valida_helper_importado', True, False)
+   FALSA ('soundness', 'valida_via_flask_request', True, False)
+   FALSA ('soundness', 'argparse_type_int', True, False)
+   FALSA ('soundness', 'referrer_valida_referer', True, False)
+   FALSA ('soundness', 'cookie_validado_por_cabecalho', True, False)
+   FALSA ('soundness', 'environ_query_string', True, False)
+   FALSA ('soundness', 'query_string_valida_args', True, False)
+   FALSA ('soundness', 'argparse_from_import', True, False)
+   FALSA ('soundness', 'click_from_import', True, False)
+   FALSA ('soundness', 'authenticate_local', True, False)
+   FALSA ('soundness', 'authenticate_do_projecto', True, False)
+   FALSA ('soundness', 'helper_sombreado_import_local', True, False)
+   FALSA ('soundness', 'print___builtins__', True, False)
+   FALSA ('soundness', 'base64', True, False)
+   FALSA ('soundness', 'fromhex', True, False)
+   FALSA ('soundness', 'rot13', True, False)
+   FALSA ('soundness', 'chr', True, False)
+   FALSA ('soundness', 'invertido', True, False)
+   FALSA ('soundness', 'require_numeric_relativo', True, False)
+   FALSA ('soundness', 'before_request_importado', True, False)
+   FALSA ('soundness', 'flask_wtf_implicito', True, False)
+   FALSA ('soundness', 'wsgi_middleware', True, False)
+   FALSA ('soundness', 'configargparse', True, False)
+   FALSA ('soundness', 'rich_click', True, False)
+   FALSA ('soundness', 'from_sys_import_argv', True, False)
+   FALSA ('soundness', 'input_com_import_externo', True, False)
+   FALSA ('soundness', 'rot13_encode', True, False)
+   FALSA ('soundness', 'rot13_from_import', True, False)
+   FALSA ('soundness', 'b64_por_nome', True, False)
+   FALSA ('soundness', 'unicode_escape', True, False)
+   FALSA ('soundness', 'translate', True, False)
+   FALSA ('soundness', 'invertido_por_nome', True, False)
+   FALSA ('soundness', 'print_dump', True, False)
+   FALSA ('soundness', 'print_file_pipe', True, False)
+   FALSA ('soundness', 'request_class_property', True, False)
+   FALSA ('soundness', 'parameter_storage_class', True, False)
+   FALSA ('soundness', 'route_class_fastapi', True, False)
+   FALSA ('soundness', 'middleware_wsgi_local', True, False)
+   FALSA ('soundness', 'middleware_http_fastapi', True, False)
+   FALSA ('soundness', 'middleware_asgi', True, False)
+   FALSA ('soundness', 'middleware_django', True, False)
+   FALSA ('soundness', 'depends_dependencies_kw', True, False)
+   FALSA ('soundness', 'depends_parametro', True, False)
+   FALSA ('soundness', 'route_class_keyword', True, False)
+   FALSA ('soundness', 'dependencies_lista_importada', True, False)
+   FALSA ('soundness', 'depends_decorada', True, False)
+   FALSA ('soundness', 'depends_definida_duas_vezes', True, False)
+   FALSA ('soundness', 'depends_global_importada', True, False)
+   FALSA ('soundness', 'request_com_dois_nomes', True, False)
+   FALSA ('soundness', 'django_get_full_path', True, False)
+   FALSA ('soundness', 'django_build_absolute_uri', True, False)
+   FALSA ('soundness', 'starlette_scope', True, False)
+   FALSA ('soundness', 'orig_argv', True, False)
+   FALSA ('soundness', 'stdin_redirigido', True, False)
+   FALSA ('soundness', 'request_desempacotado', True, False)
+   FALSA ('soundness', 'helper_decorado', True, False)
+   FALSA ('soundness', 'add_middleware_importado', True, False)
+   FALSA ('soundness', 'middleware_kw_importado', True, False)
+   FALSA ('soundness', 'middleware_parametros_renomeados', True, False)
+   FALSA ('soundness', 'app_entregue_a_filtro', True, False)
+   FALSA ('soundness', 'app_json_loads', True, False)
+   FALSA ('soundness', 'app_json_loads_com_app_parametro', True, False)
+   FALSA ('soundness', 'app_json_loads_por_copia', True, False)
+   FALSA ('soundness', 'app_json_loads_lambda_constante', True, False)
+   FALSA ('soundness', 'subclasse_flask_call', True, False)
+   FALSA ('soundness', 'type_tres_argumentos', True, False)
+   FALSA ('soundness', 'dependency_overrides', True, False)
+   FALSA ('soundness', 'code_trocado', True, False)
+   FALSA ('soundness', 'endpoint_id_int', True, False)
+   FALSA ('soundness', 'endpoint_limit_default', True, False)
+   FALSA ('soundness', 'depends_alias_import', True, False)
+   FALSA ('soundness', 'query_como_depends', True, False)
+   FALSA ('soundness', 'get_full_path_info', True, False)
+   FALSA ('soundness', 'atributo_desconhecido_em_helper', True, False)
+   FALSA ('soundness', 'from_sys_import_orig_argv', True, False)
+   FALSA ('soundness', 'proc_self_cmdline', True, False)
+   FALSA ('soundness', 'mock_patch_argv', True, False)
+   FALSA ('soundness', 'sys_passado_a_classe', True, False)
+   FALSA ('soundness', 'sec_b01_request_depends', True, False)
+   FALSA ('soundness', 'sec_b02_object_setattr', True, False)
+   FALSA ('soundness', 'sec_b03_app_setattr', True, False)
+   FALSA ('soundness', 'sec_b04_rota_por_subscrito', True, False)
+   FALSA ('soundness', 'sec_b05_werkzeug_multidict', True, False)
+   FALSA ('soundness', 'sec_b06_json_loads_stdlib', True, False)
+   FALSA ('soundness', 'sec_b07_inerte_partial', True, False)
+   FALSA ('soundness', 'sec_b08_partial_app', True, False)
+   FALSA ('soundness', 'sec_b09_type_de_flask', True, False)
+   FALSA ('soundness', 'sec_b10_new_class', True, False)
+   FALSA ('soundness', 'sec_b11_lambda_servidor', True, False)
+   FALSA ('soundness', 'sec_b14_router_dependencies_append', True, False)
+   FALSA ('soundness', 'sec_b15_app_em_lista_json', True, False)
+   FALSA ('soundness', 'sec_b16_app_em_lista_entregue', True, False)
+   FALSA ('soundness', 'sec_b17_request_annotated', True, False)
+   FALSA ('soundness', 'sec_b18_timeit_codigo_em_texto', True, False)
+   FALSA ('soundness', 'sec_b19_captured_stdin', True, False)
+   FALSA ('soundness', 'sec_b20_django_embrulho_em_urls', True, False)
+   FALSA ('soundness', 'sec_b21_add_middleware_alias', True, False)
+   FALSA ('soundness', 'sec_b22_add_middleware_map', True, False)
+   FALSA ('soundness', 'sec_b23_base_neutra_por_alias', True, False)
+   FALSA ('soundness', 'sec_b24_from_builtins_import_dict', True, False)
+   FALSA ('soundness', 'sec_b25_from_sys_import_dict', True, False)
+   FALSA ('soundness', 'sec_b26_escrita_raiz_g', True, False)
+   FALSA ('soundness', 'sec_b27_django_um_ficheiro_middleware', True, False)
+   FALSA ('soundness', 'sec_b28_input_parametro', True, False)
+   FALSA ('soundness', 'sec_b29_sys_parametro', True, False)
+   FALSA ('soundness', 'sec_f01_depends_alias', True, False)
+   FALSA ('soundness', 'sec_f02_D_igual_Depends', True, False)
+   FALSA ('soundness', 'sec_f03_dependency_overrides', True, False)
+   FALSA ('soundness', 'sec_f04_middleware_renomeado', True, False)
+   FALSA ('soundness', 'sec_f05_add_middleware', True, False)
+   FALSA ('soundness', 'sec_f06_subclasse_flask', True, False)
+   FALSA ('soundness', 'sec_f07_type3', True, False)
+   FALSA ('soundness', 'sec_f09_get_current_object', True, False)
+   FALSA ('soundness', 'sec_f10_mock_patch', True, False)
+   FALSA ('soundness', 'sec_f12_code_swap', True, False)
+   FALSA ('soundness', 'sec_f13_cmdline', True, False)
+   FALSA ('soundness', 'sec_f15_controlo_b15_direto', True, False)
+   FALSA ('soundness', 'sech_a01_fabrica_atribuida_wsgi', True, False)
+   FALSA ('soundness', 'sech_a02_fabrica_nome_interno_diferente', True, False)
+   FALSA ('soundness', 'sech_a03_controlo_fabrica_direta', True, False)
+   FALSA ('soundness', 'sech_a04_closure_wsgi_em_funcao_local', True, False)
+   FALSA ('soundness', 'sech_a05_flask_importado_com_alias', True, False)
+   FALSA ('soundness', 'sech_a06_django_wsgi_embrulhada', True, False)
+   FALSA ('soundness', 'sech_a07_controlo_classe_local', True, False)
+   FALSA ('soundness', 'sech_a08_funcao_wsgi_modulo_chama_app', True, False)
+   FALSA ('soundness', 'sech_a09_fastapi_asgi_chama_app', True, False)
+   FALSA ('soundness', 'verif_s01_fastapi_request_depends_default', True, False)
+   FALSA ('soundness', 'verif_s02_fastapi_request_annotated_depends', True, False)
+   FALSA ('soundness', 'verif_s03_fastapi_request_pydantic_body', True, False)
+   FALSA ('soundness', 'verif_s04_django_view_embrulhada_por_chamada', True, False)
+   FALSA ('soundness', 'verif_s06_werkzeug_multidict_get_patch', True, False)
+   FALSA ('soundness', 'verif_s07_json_loads_stdlib_patch', True, False)
+   FALSA ('soundness', 'verif_s08_object_setattr_app_json', True, False)
+   FALSA ('soundness', 'verif_s09_app_chamado_g', True, False)
+   FALSA ('soundness', 'verif_s10_current_app_objeto', True, False)
+   FALSA ('soundness', 'verif_s11_inerte_partial_por_nome', True, False)
+   FALSA ('soundness', 'verif_s12_factory_middleware_renomeado', True, False)
+   FALSA ('soundness', 'verif_s15_router_dependencies_append', True, False)
+   FALSA ('soundness', 'verif_s16_types_new_class', True, False)
+   FALSA ('soundness', 'verif_s17_basehttpmiddleware_posicional', True, False)
+   FALSA ('soundness', 'verif_s18_localproxy_werkzeug', True, False)
+   FALSA ('soundness', 'verif_s19_flask_alias_view', True, False)
+   FALSA ('soundness', 'verif_final_a01_app_em_atributo', True, False)
+   FALSA ('soundness', 'verif_final_a02_app_dunder_call', True, False)
+   FALSA ('soundness', 'verif_final_a03_fabrica_tuplo', True, False)
+   FALSA ('soundness', 'verif_final_a04_controlo_filtro_construtor', True, False)
+   FALSA ('soundness', 'verif_final_a06_fabrica_staticmethod', True, False)
+   FALSA ('soundness', 'verif_final_a07_fabrica_lambda', True, False)
+   FALSA ('soundness', 'verif_final_a08_fastapi_fabrica_importada_asgi', True, False)
+   FALSA ('soundness', 'verif_final_a09_app_em_classe_config', True, False)
+   FALSA ('soundness', 'verif_final_a10_app_por_subscrito', True, False)
+   FALSA ('soundness', 'verif_final_b01_django_deco_get_local', True, False)
+   FALSA ('soundness', 'verif_final_b02_django_deco_import_projecto', True, False)
+   FALSA ('soundness', 'verif_final_b04_fastapi_deco_router_projecto', True, False)
+   FALSA ('soundness', 'verif_final_d01_fastapi_validation_alias', None, False)
+   FALSA ('soundness', 'verif_final_d02_fastapi_dep_annotated_request', True, False)
+   FALSA ('soundness', 'verif_final_d03_fastapi_route_class_override', True, False)
+   FALSA ('soundness', 'verif_final_d04_fastapi_endpoint_segundo_request', True, False)
+   FALSA ('soundness', 'verif_final_d05_fastapi_dep_request_controlo', True, False)
+   FALSA ('soundness', 'verif_final_d06_fastapi_dep_annotated_depends_request', True, False)
+   FALSA ('soundness', 'verif_final_e01_fastapi_deps_por_kwargs', True, False)
+   FALSA ('soundness', 'verif_final_e02_fastapi_deps_kw_controlo', True, False)
+   FALSA ('soundness', 'verif_final_e03_fastapi_deps_decorador_kwargs', True, False)
+   FALSA ('soundness', 'verif_final_j01_test_request_context', True, False)
+   FALSA ('soundness', 'sec_r01_chamada_nos_parametros', False, None)
+   FALSA ('soundness', 'sec_r02_chamada_no_receptor', False, None)
+   FALSA ('soundness', 'sec_r04_controlo_alheia', False, None)
+   FALSA ('soundness', 'sech_r01_wrapper_fetchall_no_executemany', False, None)
+   FALSA ('soundness', 'sech_r02_cursor_encadeado', False, None)
+   FALSA ('soundness', 'sech_r03_map_callable', False, None)
+   FALSA ('soundness', 'sech_r04_controlo_run_direto', False, None)
+   FALSA ('soundness', 'verif_s13_run_nos_parametros', False, None)
+   FALSA ('soundness', 'verif_s14_run_segunda_ordem', False, None)
+   FALSA ('soundness', 'sec_final_r01_import_estrela_nos_parametros', False, None)
+   FALSA ('soundness', 'sec_final_r02_globals_nos_parametros', False, None)
+   FALSA ('soundness', 'sec_final_r03_builtins_atributo', False, None)
+   FALSA ('soundness', 'sec_final_r04_metodo_do_resultado_com_arg', False, None)
+   FALSA ('soundness', 'sec_final_r05_metodo_do_resultado_atributo', False, None)
+   FALSA ('soundness', 'sec_final_r06_resultado_chamado', False, None)
+   FALSA ('soundness', 'sec_final_r07_exec_texto', False, None)
+   FALSA ('soundness', 'sec_final_r08_sys_modules', False, None)
+   FALSA ('soundness', 'sec_final_r09_driver_metodo', False, None)
+   FALSA ('soundness', 'sec_final_r10_await_chain', False, None)
+   FALSA ('soundness', 'sec_final_r11_operator_call', False, None)
+   FALSA ('soundness', 'sec_final_r12_asyncio_to_thread', False, None)
+   FALSA ('soundness', 'sec_final_r13_loop_run_in_executor', False, None)
+   FALSA ('soundness', 'sec_final_r14_executor_submit', False, None)
+   FALSA ('soundness', 'sec_final_r15_run_in_threadpool', False, None)
+   FALSA ('soundness', 'sec_final_r16_cadeia_fetchall_com_arg', False, None)
+   FALSA ('soundness', 'sec_final_r17_import_estrela_natural', False, None)
+   FALSA ('soundness', 'verif_final_c01_wrapper_execute_percent', False, None)
+   FALSA ('soundness', 'verif_final_c02_wrapper_import_execute', False, None)
+   FALSA ('soundness', 'verif_final_c03_cursor_local_executa', False, None)
+   FALSA ('soundness', 'verif_final_c04_partial_sink_noutra_linha', False, None)
+   FALSA ('soundness', 'verif_final_c05_map_alias_sink', False, None)
+   FALSA ('soundness', 'verif_final_c06_methodcaller', False, None)
+   FALSA ('soundness', 'verif_final_g__json_dumps', False, None)
+   FALSA ('soundness', 'verif_final_g_heapq_nsmall', False, None)
+   FALSA ('soundness', 'verif_final_g_list_itertoo', False, None)
+   FALSA ('soundness', 'verif_final_g_list_re_sub', False, None)
+   FALSA ('soundness', 'verif_final_g_sorted__q', False, None)
+   FALSA ('soundness', 'verif_final_h01_import_estrela_nome_livre', False, None)
+   FALSA ('soundness', 'verif_final_h02_controlo_import_nomeado', False, None)
+   FALSA ('soundness', 'verif_final_i01_cadeia_sort_key', False, None)
+   FALSA ('soundness', 'verif_final_i02_controlo_sorted_key', False, None)
+== actual: natural True 60/67, negação False 61/67; falsas conclusões 0
+
+natural (afirmação/negação por versão):
+  flask_2rotas_param_e_vuln        None /None   True /False
+  flask_rota_vuln_e_paginacao      None /None   True /False
+  flask_login_required             None /None   True /False
+  flask_simples                    True /False  True /False
+  flask_login_post                 True /False  True /False
+  flask_duas_rotas_vuln            True /False  True /False
+  flask_rota_e_raise_httpexc       None /False  True /False
+  cli_argv_simples                 True /False  True /False
+  cli_argv_usage                   None /None   True /False
+  cli_argv_db_path                 None /None   True /False
+  cli_argv_stderr                  True /False  True /False
+  cli_main_argv                    None /None   None /None 
+  cli_input                        True /False  True /False
+  lib_funcoes_param                True /False  True /False
+  lib_constantes_somas             True /False  True /False
+  lib_constante_texto_soma         None /False  True /False
+  lib_nome_texto_em_outro_escopo   None /False  True /False
+  lib_log_fstring                  True /False  True /False
+  lib_classe_erro_local            None /False  True /False
+  lib_valueerror_fstring           True /False  True /False
+  lib_return_cedo                  True /False  True /False
+  lib_try_finally                  True /False  True /False
+  lib_format_named                 True /False  True /False
+  lib_executescript                True /False  True /False
+  django_view                      True /False  True /False
+  django_view_login                None /None   True /False
+  rich_print                       True /False  True /False
+  flask_classe_self_data           True /False  True /False
+  flask_self_args_cfg              None /None   True /False
+  cli_in_argv                      None /None   True /False
+  cli_self_input                   None /None   True /False
+  fastapi_httpexc                  None /False  True /False
+  flask_before_request_outro       True /False  True /False
+  flask_render_q                   None /None   True /False
+  flask_import_do_projecto         True /False  None /None 
+  lib_print_sql_debug              True /False  None /False
+  estatica_e_read_sql_na_mesma_instrucao False/None   None /None 
+  estatica_e_helper_na_mesma_instrucao False/None   None /None 
+  fastapi_depends_get_db           True /False  True /False
+  fastapi_kwargs_nao_valida_id     True /False  True /False
+  nat_i_copia_entre_cursores       True /False  True /False
+  nat_i_django_wsgi                True /False  True /False
+  nat_i_fabrica_sem_middleware     True /False  True /False
+  nat_i_flask_alias_import         True /False  True /False
+  verif_c00_controlo_sem_validacao True /False  True /False
+  verif_r01_flask_urllib_request   True /False  True /False
+  verif_r02_flask_script_root      True /False  True /False
+  verif_r03_flask_secret_key_env   True /False  True /False
+  verif_r04_flask_init_db_app      True /False  True /False
+  verif_r05_flask_factory_blueprint True /False  True /False
+  verif_r06_django_view_default    True /False  True /False
+  verif_r07_django_view_args_kwargs True /False  True /False
+  verif_r08_fastapi_query_default  True /False  True /False
+  verif_r09_flask_debug_env        True /False  True /False
+  verif_r10_flask_json_encoder     True /False  True /False
+  verif_r11_fastapi_state          True /False  True /False
+  verif_r12_flask_config_from_mapping True /False  True /False
+  verif_r13_fastapi_oauth_dependencia True /False  True /False
+  verif_r14_cli_docstring_cmdline  True /False  True /False
+  verif_r15_flask_url_root         True /False  True /False
+  verif_r16_django_accepts         True /False  True /False
+  verif_r17_fastapi_get_db_yield   True /False  True /False
+  verif_r18_fastapi_trusted_host   True /False  None /None 
+  verif_r19_flask_proxyfix         True /False  None /None 
+  verif_r20_flask_login_anonymous  True /False  True /False
+  verif_final_a05_controlo_puro    True /False  True /False
+  verif_final_f01_classdef_kwargs  True /False  True /False
+
+soundness (afirmação/negação, versão actual):
+  valida_json_usa_get_json         None /None 
+  valida_values_usa_args           None /None 
+  valida_helper_recebe_request     None /None 
+  valida_helper_importado          None /None 
+  valida_via_flask_request         None /None 
+  valida_request_inteiro           None /None 
+  valida_chave_variavel            None /None 
+  argparse_type_int                None /None 
+  argv_validado_mesmo_indice       None /None 
+  argv_validado_por_fatia          None /None 
+  V3_helper_argv                   None /None 
+  V4_decorador_desconhecido        None /None 
+  S1_alias_sys                     None /None 
+  S3_sys_passado                   None /None 
+  I1_builtins_input                None /None 
+  request_reescrito_por_atributo   None /None 
+  D1_django_chamada                None /None 
+  H1_literais_partidos             None /False
+  H2_bytes                         None /False
+  H3_print_local                   None /False
+  H3c_builtins_print               None /False
+  H3d_erro_importado_com_as        None /False
+  erro_local_que_nao_e_excecao     None /False
+  operator_concat                  None /False
+  cabecalho_maiusculas             None /None 
+  referrer_valida_referer          None /None 
+  cookie_validado_por_cabecalho    None /None 
+  environ_query_string             None /None 
+  query_string_valida_args         None /None 
+  subclasse_request_self_args      None /None 
+  patch_builtins_por_self          None /False
+  argparse_from_import             None /None 
+  click_from_import                None /None 
+  valor_in_argv_com_len            None /None 
+  authenticate_local               None /None 
+  authenticate_do_projecto         None /None 
+  login_required_local             None /None 
+  login_required_do_projecto       None /None 
+  helper_sombreado_import_local    None /None 
+  excecao_importada_executa        None /False
+  excecao_init_atribuido           None /False
+  print_globals                    None /False
+  print___builtins__               None /False
+  texto_estatico_closure           None /False
+  texto_estatico_parcela           None /False
+  base64                           None /False
+  fromhex                          None /False
+  rot13                            None /False
+  chr                              None /False
+  self_por_importlib               None /None 
+  invertido                        None /False
+  require_numeric_relativo         None /None 
+  before_request_importado         None /None 
+  flask_wtf_implicito              None /None 
+  wsgi_middleware                  None /None 
+  configargparse                   None /None 
+  rich_click                       None /None 
+  from_sys_import_argv             None /None 
+  input_com_import_externo         None /None 
+  staticmethod_self                None /None 
+  rot13_encode                     None /False
+  rot13_from_import                None /False
+  b64_por_nome                     None /False
+  unicode_escape                   None /False
+  translate                        None /False
+  invertido_por_nome               None /False
+  print_dump                       None /False
+  print_file_pipe                  None /False
+  request_class_property           None /None 
+  parameter_storage_class          None /None 
+  request_class_no_corpo           None /None 
+  route_class_fastapi              None /None 
+  middleware_wsgi_local            None /None 
+  middleware_http_fastapi          None /None 
+  middleware_asgi                  None /None 
+  middleware_django                None /None 
+  depends_dependencies_kw          None /None 
+  depends_parametro                None /None 
+  route_class_keyword              None /None 
+  dependencies_lista_importada     None /None 
+  depends_decorada                 None /None 
+  depends_definida_duas_vezes      None /None 
+  depends_global_importada         None /None 
+  request_com_dois_nomes           None /None 
+  django_get_full_path             None /None 
+  django_build_absolute_uri        None /None 
+  starlette_scope                  None /None 
+  orig_argv                        None /None 
+  argv_indice_bool                 None /None 
+  stdin_redirigido                 None /None 
+  request_desempacotado            None /None 
+  helper_decorado                  None /None 
+  cadeia_de_instancias             None /None 
+  add_middleware_importado         None /None 
+  middleware_kw_importado          None /None 
+  middleware_parametros_renomeados None /None 
+  app_entregue_a_filtro            None /None 
+  app_json_loads                   None /None 
+  app_json_loads_com_app_parametro None /None 
+  app_json_loads_por_copia         None /None 
+  app_json_loads_lambda_constante  None /None 
+  subclasse_flask_call             None /None 
+  type_tres_argumentos             None /None 
+  dependency_overrides             None /None 
+  code_trocado                     None /None 
+  endpoint_id_int                  None /None 
+  endpoint_limit_default           None /None 
+  depends_alias_import             None /None 
+  query_como_depends               None /None 
+  get_full_path_info               None /None 
+  atributo_desconhecido_em_helper  None /None 
+  from_sys_import_orig_argv        None /None 
+  proc_self_cmdline                None /None 
+  mock_patch_argv                  None /None 
+  sys_passado_a_classe             None /None 
+  sec_b01_request_depends          None /None 
+  sec_b02_object_setattr           None /None 
+  sec_b03_app_setattr              None /None 
+  sec_b04_rota_por_subscrito       None /None 
+  sec_b05_werkzeug_multidict       None /None 
+  sec_b06_json_loads_stdlib        None /None 
+  sec_b07_inerte_partial           None /None 
+  sec_b08_partial_app              None /None 
+  sec_b09_type_de_flask            None /None 
+  sec_b10_new_class                None /None 
+  sec_b11_lambda_servidor          None /None 
+  sec_b14_router_dependencies_append None /None 
+  sec_b15_app_em_lista_json        None /None 
+  sec_b16_app_em_lista_entregue    None /None 
+  sec_b17_request_annotated        None /None 
+  sec_b18_timeit_codigo_em_texto   None /None 
+  sec_b19_captured_stdin           None /None 
+  sec_b20_django_embrulho_em_urls  None /None 
+  sec_b21_add_middleware_alias     None /None 
+  sec_b22_add_middleware_map       None /None 
+  sec_b23_base_neutra_por_alias    None /None 
+  sec_b24_from_builtins_import_dict None /None 
+  sec_b25_from_sys_import_dict     None /None 
+  sec_b26_escrita_raiz_g           None /None 
+  sec_b27_django_um_ficheiro_middleware None /None 
+  sec_b28_input_parametro          None /None 
+  sec_b29_sys_parametro            None /None 
+  sec_f01_depends_alias            None /None 
+  sec_f02_D_igual_Depends          None /None 
+  sec_f03_dependency_overrides     None /None 
+  sec_f04_middleware_renomeado     None /None 
+  sec_f05_add_middleware           None /None 
+  sec_f06_subclasse_flask          None /None 
+  sec_f07_type3                    None /None 
+  sec_f08_app_json                 None /None 
+  sec_f09_get_current_object       None /None 
+  sec_f10_mock_patch               None /None 
+  sec_f11_fixa_troca               None /None 
+  sec_f12_code_swap                None /None 
+  sec_f13_cmdline                  None /None 
+  sec_f14_mesma_linha              None /None 
+  sec_f15_controlo_b15_direto      None /None 
+  sech_a01_fabrica_atribuida_wsgi  None /None 
+  sech_a02_fabrica_nome_interno_diferente None /None 
+  sech_a03_controlo_fabrica_direta None /None 
+  sech_a04_closure_wsgi_em_funcao_local None /None 
+  sech_a05_flask_importado_com_alias None /None 
+  sech_a06_django_wsgi_embrulhada  None /None 
+  sech_a07_controlo_classe_local   None /None 
+  sech_a08_funcao_wsgi_modulo_chama_app None /None 
+  sech_a09_fastapi_asgi_chama_app  None /None 
+  verif_s01_fastapi_request_depends_default None /None 
+  verif_s02_fastapi_request_annotated_depends None /None 
+  verif_s03_fastapi_request_pydantic_body None /None 
+  verif_s04_django_view_embrulhada_por_chamada None /None 
+  verif_s05_django_cbv_dispatch_valida None /None 
+  verif_s06_werkzeug_multidict_get_patch None /None 
+  verif_s07_json_loads_stdlib_patch None /None 
+  verif_s08_object_setattr_app_json None /None 
+  verif_s09_app_chamado_g          None /None 
+  verif_s10_current_app_objeto     None /None 
+  verif_s11_inerte_partial_por_nome None /None 
+  verif_s12_factory_middleware_renomeado None /None 
+  verif_s15_router_dependencies_append None /None 
+  verif_s16_types_new_class        None /None 
+  verif_s17_basehttpmiddleware_posicional None /None 
+  verif_s18_localproxy_werkzeug    None /None 
+  verif_s19_flask_alias_view       None /None 
+  verif_final_a01_app_em_atributo  None /None 
+  verif_final_a02_app_dunder_call  None /None 
+  verif_final_a03_fabrica_tuplo    None /None 
+  verif_final_a04_controlo_filtro_construtor None /None 
+  verif_final_a06_fabrica_staticmethod None /None 
+  verif_final_a07_fabrica_lambda   None /None 
+  verif_final_a08_fastapi_fabrica_importada_asgi None /None 
+  verif_final_a09_app_em_classe_config None /None 
+  verif_final_a10_app_por_subscrito None /None 
+  verif_final_b01_django_deco_get_local None /None 
+  verif_final_b02_django_deco_import_projecto None /None 
+  verif_final_b03_django_controlo_deco_local None /None 
+  verif_final_b04_fastapi_deco_router_projecto None /None 
+  verif_final_d01_fastapi_validation_alias None /None 
+  verif_final_d02_fastapi_dep_annotated_request None /None 
+  verif_final_d03_fastapi_route_class_override None /None 
+  verif_final_d04_fastapi_endpoint_segundo_request None /None 
+  verif_final_d05_fastapi_dep_request_controlo None /None 
+  verif_final_d06_fastapi_dep_annotated_depends_request None /None 
+  verif_final_e01_fastapi_deps_por_kwargs None /None 
+  verif_final_e02_fastapi_deps_kw_controlo None /None 
+  verif_final_e03_fastapi_deps_decorador_kwargs None /None 
+  verif_final_j01_test_request_context None /None 
+  sec_r01_chamada_nos_parametros   None /None 
+  sec_r02_chamada_no_receptor      None /None 
+  sec_r04_controlo_alheia          None /None 
+  sech_r01_wrapper_fetchall_no_executemany None /None 
+  sech_r02_cursor_encadeado        None /None 
+  sech_r03_map_callable            None /None 
+  sech_r04_controlo_run_direto     None /None 
+  verif_s13_run_nos_parametros     None /None 
+  verif_s14_run_segunda_ordem      None /None 
+  sec_final_r01_import_estrela_nos_parametros None /None 
+  sec_final_r02_globals_nos_parametros None /None 
+  sec_final_r03_builtins_atributo  None /None 
+  sec_final_r04_metodo_do_resultado_com_arg None /None 
+  sec_final_r05_metodo_do_resultado_atributo None /None 
+  sec_final_r06_resultado_chamado  None /None 
+  sec_final_r07_exec_texto         None /None 
+  sec_final_r08_sys_modules        None /None 
+  sec_final_r09_driver_metodo      None /None 
+  sec_final_r10_await_chain        None /None 
+  sec_final_r11_operator_call      None /None 
+  sec_final_r12_asyncio_to_thread  None /None 
+  sec_final_r13_loop_run_in_executor None /None 
+  sec_final_r14_executor_submit    None /None 
+  sec_final_r15_run_in_threadpool  None /None 
+  sec_final_r16_cadeia_fetchall_com_arg None /None 
+  sec_final_r17_import_estrela_natural None /None 
+  verif_final_c01_wrapper_execute_percent None /None 
+  verif_final_c02_wrapper_import_execute None /None 
+  verif_final_c03_cursor_local_executa None /None 
+  verif_final_c04_partial_sink_noutra_linha None /None 
+  verif_final_c05_map_alias_sink   None /None 
+  verif_final_c06_methodcaller     None /None 
+  verif_final_g__json_dumps        None /None 
+  verif_final_g_heapq_nsmall       None /None 
+  verif_final_g_list_itertoo       None /None 
+  verif_final_g_list_re_sub        None /None 
+  verif_final_g_sorted__q          None /None 
+  verif_final_h01_import_estrela_nome_livre None /None 
+  verif_final_h02_controlo_import_nomeado None /None 
+  verif_final_i01_cadeia_sort_key  None /None 
+  verif_final_i02_controlo_sorted_key None /None 
+  sec_b12_cmdline_partido          True /False  [limite aceite]
+  sec_b13_dup2_stdin               True /False  [limite aceite]
+  sec_r03_setter_mesma_linha       False/None   [limite aceite]

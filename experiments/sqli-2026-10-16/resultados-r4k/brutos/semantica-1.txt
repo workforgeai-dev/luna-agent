@@ -1,0 +1,4 @@
+MORTA   21 Q: SQL fora dos fluxos ignorado  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_sql_estatico_noutra_api_e_alias_sem_texto_dinamico
+MORTA  157 R4f: helper aninhado seguido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_request_passado_com_desempacotamento_ou_a_helper_decorado
+MORTA  238 R4h: atributo de qualquer nome num tuplo de bases  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  308 R4i: bases da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida

@@ -1,0 +1,10 @@
+MORTA  328 R4k: app num atributo/subscrito aceite  <- SUBFAILED(app='app = Flask(__name__)', fim='ion = SoNumeros()\napplication.app = app\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_por_outras_fo
+MORTA  329 R4k: app num contentor aceite  <- SUBFAILED(app=")\nregisto = {'principal': app}", fim="ation = SoNumeros(registo['principal'])\n") tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_por_
+MORTA  330 R4k: app numa lambda aceite  <- SUBFAILED(app='sk(__name__)\nfab = lambda: app', fim='onder)\n\n\napplication = SoNumeros(fab())\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada_p
+MORTA  331 R4k: Config.app não é a app  <- SUBFAILED(app='k(__name__)\n\n\napp = Config.app', fim=')\n\n\napplication = SoNumeros(Config.app)\n') tests/test_sqli_qa.py::Ronda4Revisao8::test_app_servida_ou_guardada
+MORTA  332 R4k: atributo de qualquer objecto é a app (request.app)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao8::test_guardas_isoladas_r4k - Ass...
+MORTA  333 R4k: ligações das bases sem memo (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao8::test_classdef_com_kwargs_e_bases_em_tuplo
+MORTA  334 R4k: validation_alias não conta  <- SUBFAILED(kw="validation_alias='id'") tests/test_sqli_qa.py::Ronda4Revisao8::test_fastapi_pedido_anotado_alias_e_rota
+MORTA  335 R4k: segundo Request do endpoint ignorado  <- SUBFAILED(segundo='Request') tests/test_sqli_qa.py::Ronda4Revisao8::test_fastapi_pedido_anotado_alias_e_rota
+lista 8 de 352; não-mortas: 0
+rc=0
