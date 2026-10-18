@@ -1,0 +1,16 @@
+MORTA  109 R4r: qualquer módulo conta como framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  206 R4g: só a 1.ª ligação da framework  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  226 R4h: invólucro com argumento não inerte aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  227 R4h: método do resultado de uma própria alheio  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_segunda_ordem_e_invalucro_local
+MORTA  228 R4h: método de um literal alheio  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+MORTA  229 R4h: escrita só em objectos da framework  <- SUBFAILED(gancho='json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_escrita_em_objecto_de_qualquer_import
+MORTA  230 R4h: g/session de qualquer módulo isentos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+VIVA   235 R4h: add_middleware sem posicional aceite
+MORTA  238 R4h: atributo de qualquer nome num tuplo de bases  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  241 R4h: dunder lido aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  243 R4h: nome dunder aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+VIVA   257 R4h: Header/Cookie pelo pedido inteiro
+MORTA  258 R4h: Header/Cookie ignorados  <- SUBFAILED(params=", x_token: Annotated[str, Header(pattern=r'^\\w+$')]") tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  270 R4h: fábricas da app ignoradas  <- SUBFAILED(app='__name__)\n\n\napp = create_app()') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+VIVA   276 R4h: inerte sem tecto de profundidade
+lista 15 de 312; não-mortas: 3

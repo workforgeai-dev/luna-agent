@@ -1,0 +1,16 @@
+TIMEOUT 283 R4h: trecho sem tecto antes da redacção (300s)
+MORTA  284 R4h: escopo sem memo do caminho  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_cadeia_de_sinks_estaticos_sob_atributos
+MORTA  285 R4i: app chamada por código do ficheiro ignorada  <- SUBFAILED(fim='def com_validacao(wsgi):\n    def filtra(') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_servida_por_funcao_do_ficheiro
+MORTA  286 R4i: app.wsgi_app(…) chamado ignorado  <- SUBFAILED(fim='def application(environ, responder):\n   ') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_servida_por_funcao_do_ficheiro
+MORTA  287 R4i: app = fábrica() ignorado  <- SUBFAILED(app='__name__)\n\n\napp = create_app()') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  288 R4i: fábricas além do tecto aceites  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  289 R4i: nome local do import decide a app  <- SUBFAILED(app='app = _Flask(__name__)') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  290 R4i: get_wsgi_application não cria app  <- SUBFAILED(fim='application = SoNumeros(get_wsgi_application())\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  291 R4i: chamada que cria a app não conta no argumento  <- SUBFAILED(fim='application = SoNumeros(get_wsgi_application())\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  292 R4i: chamadas a drivers não cortam a propagação  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  293 R4i: alcance sem memo dos nós (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+MORTA  294 R4i: assinatura recalculada por chamada (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+MORTA  295 R4i: argumentos do método do resultado não contam  <- SUBFAILED(linha="    destino.executemany('INSERT INTO c(id, n) VALUES (?, ?)', origem.fetchall(q))\n") tests/test_sqli_qa.py::Ronda4Revisao6::test_refutacao_com_codigo_no
+MORTA  296 R4i: ordem superior com código aceite  <- SUBFAILED(linha="    destino.executemany('INSERT INTO log(r) VALUES (?)', map(origem.run, [q]))\n") tests/test_sqli_qa.py::Ronda4Revisao6::test_refutacao_com_codigo_nos_a
+MORTA  297 R4i: método da app não é a framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_fabrica_com_blueprint - As...
+lista 15 de 312; não-mortas: 1

@@ -1,0 +1,36 @@
+MORTA  191 R4g: nome do ficheiro inerte  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  192 R4g: constante nomeada não inerte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  193 R4g: subclasse da framework ignorada  <- SUBFAILED(src="(self, env, sr):\n        if not env.get('QUERY_STR") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  194 R4g: bases neutras mediadas  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  195 R4g: qualquer subclasse mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+MORTA  196 R4g: add_middleware ignorado  <- SUBFAILED(cab='app = FastAPI()\napp.add_middleware(SoNumeros)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  197 R4g: middleware neutro mediado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  198 R4g: middleware neutro de qualquer módulo  <- SUBFAILED(cab=' FastAPI()\napp.add_middleware(CORSMiddleware)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  199 R4g: app entregue ignorada  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  200 R4g: app entregue a builtins mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  201 R4g: app entregue a servidores mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  202 R4g: app em keyword ignorada  <- SUBFAILED(fim='application = Filtro(w=app)\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+VIVA   203 R4g: app.config[…] conta como a app
+MORTA  204 R4g: app dentro de chamadas ignorada  <- SUBFAILED(fim='application = Filtro(copy.copy(app))\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  205 R4g: aliases da app ignorados  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+MORTA  206 R4g: só a 1.ª ligação da framework  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+VIVA   207 R4g: drivers propagam a framework
+MORTA  208 R4g: for não liga  <- SUBFAILED(gancho='for a in (app,):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  209 R4g: with não liga  <- SUBFAILED(gancho='with contextlib.nullcontext(app) as a:\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  210 R4g: omissões não ligam  <- SUBFAILED(gancho='def regista(a=app):\n    a.json.loads = so_numeros\n\n\nregista()\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  211 R4g: := e anotação não ligam  <- SUBFAILED(gancho='if (a := app):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  212 R4g: x if c else y opaco  <- SUBFAILED(gancho='a = app if True else None\na.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  213 R4g: x or y opaco  <- SUBFAILED(gancho='a = None or app\na.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+MORTA  214 R4g: parâmetros do endpoint ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+VIVA   215 R4g: *args/**kw do endpoint aceites
+MORTA  216 R4g: anotação do endpoint aceite  <- SUBFAILED(params=', tasks: BackgroundTasks') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  217 R4g: tipos da framework contam  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  218 R4g: tipos da framework de qualquer módulo  <- SUBFAILED(params=', tasks: BackgroundTasks') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  219 R4g: request anotado conta  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+MORTA  220 R4g: Depends por nome  <- SUBFAILED(params=', id: int = Depends(get_db)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  221 R4g: Depends de qualquer módulo  <- SUBFAILED(params=', db=Depends(get_db)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  222 R4g: fastapi.Depends não reconhecido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  223 R4g: trecho sem redacção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_segredo_na_linha_do_sink_redigido_antes_do_corte
+MORTA  224 R4h: chamada alheia dentro da consulta estática aceite  <- SUBFAILED(linha='    conn.execute("SELECT * FROM t WHERE id = ?", (db.run(q),))\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_chamada_alheia_dentro_da_consulta_estatica
+MORTA  225 R4h: invólucro não confiável aceite  <- SUBFAILED(linha='    con.run(conn.execute("SELECT sql FROM guardadas").fetchone()[0])\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_segunda_ordem_e_invalucro_local
+lista 35 de 312; não-mortas: 3

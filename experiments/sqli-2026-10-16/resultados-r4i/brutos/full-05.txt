@@ -1,0 +1,32 @@
+MORTA  226 R4h: invólucro com argumento não inerte aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  227 R4h: método do resultado de uma própria alheio  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_segunda_ordem_e_invalucro_local
+MORTA  228 R4h: método de um literal alheio  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+MORTA  229 R4h: escrita só em objectos da framework  <- SUBFAILED(gancho='json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_escrita_em_objecto_de_qualquer_import
+MORTA  230 R4h: g/session de qualquer módulo isentos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+MORTA  231 R4h: escrita por subscrito ignorada  <- SUBFAILED(fim="app.view_functions['u'] = so_numeros(app.view_functions['u'])\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+MORTA  232 R4h: raiz da escrita só por atributos  <- SUBFAILED(fim='current_app._get_current_object().json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_caminhos_do_verifier
+MORTA  233 R4h: mutadores ignorados  <- SUBFAILED(fim='()\napp.router.dependencies.append(Depends(valida))') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+VIVA   234 R4h: referência a add_middleware ignorada
+MORTA  235 R4h: add_middleware sem posicional aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  236 R4h: keyword MIDDLEWARE em maiúsculas ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_middleware_django_num_so_ficheiro
+MORTA  237 R4h: subclasse dinâmica ignorada  <- SUBFAILED(fim="App = type(Flask)('App', (Flask,), {'wsgi_app': Filtro})\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+MORTA  238 R4h: atributo de qualquer nome num tuplo de bases  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  239 R4h: excepções da framework mediadas  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+MORTA  240 R4h: bases pelo nome local  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+MORTA  241 R4h: dunder lido aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  242 R4h: dunder importado aceite  <- SUBFAILED(antes="from builtins import __dict__ as b\nb['input'] = lambda *a: '1'\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+MORTA  243 R4h: nome dunder aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  244 R4h: cmdline numa docstring conta  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+MORTA  245 R4h: input como parâmetro aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_input_e_sys_como_parametros
+MORTA  246 R4h: sys como parâmetro aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_input_e_sys_como_parametros
+MORTA  247 R4h: orig_argv importado aceite  <- SUBFAILED(val='if not orig_argv[-1].isdigit()') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+MORTA  248 R4h: urllib.request é o pedido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+MORTA  249 R4h: módulo da framework conta como de fora  <- FAILED tests/test_sqli_qa.py::Ronda4::test_mesma_chave_por_outro_atributo_de_request
+MORTA  250 R4h: url_root/script_root/accepts não são cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+MORTA  251 R4h: Query do FastAPI conta como SQL  <- SUBFAILED(certo=', skip: int = 0, limit: int = Query(100)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+VIVA   252 R4h: Query de qualquer módulo isento
+MORTA  253 R4h: vista embrulhada por qualquer chamada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_vista_django_embrulhada_na_urlpatterns
+MORTA  254 R4h: vista embrulhada ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_vista_django_embrulhada_na_urlpatterns
+MORTA  255 R4h: tipo simples vale pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+MORTA  256 R4h: chave do endpoint sem repr  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+lista 31 de 312; não-mortas: 2

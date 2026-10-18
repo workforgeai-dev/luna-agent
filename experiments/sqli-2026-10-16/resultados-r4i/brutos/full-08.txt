@@ -1,0 +1,20 @@
+MORTA   21 Q: SQL fora dos fluxos ignorado  <- FAILED tests/test_sqli_qa.py::Analise::test_literal_grande_nao_e_quadratico
+MORTA  109 R4r: qualquer módulo conta como framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  170 R4g: invólucro com keywords aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  186 R4g: escrita em g/session mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  226 R4h: invólucro com argumento não inerte aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  298 R4i: hooks de saída ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  299 R4i: hooks de saída alargados ao descodificador  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  300 R4i: esquema de segurança pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  301 R4i: esquema de segurança não valida cabeçalhos  <- SUBFAILED(dep="ds(oauth2)):\n    return {'token': token}", fonte="headers['authorization']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  302 R4i: APIKeyQuery como cabeçalho  <- SUBFAILED(dep='f actual(k=Depends(chave)):\n    return k', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  303 R4i: dependência sem tecto de níveis  <- SUBFAILED(dep='\ndef actual(t=Depends(a3)):\n    return t', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  304 R4i: dependência decorada vista pelo corpo  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+MORTA  305 R4i: Request na dependência como objecto da framework  <- SUBFAILED(dep='def actual(req: Request):\n    return req', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  306 R4i: *args/**kw na dependência aceites  <- SUBFAILED(dep='def actual(*a, **kw):\n    return kw', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  307 R4i: classe com métodos conta como dados  <- SUBFAILED(fim='application = functools.partial(Filtro, app)()\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+MORTA  308 R4i: bases da classe de dados não contam  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
+MORTA  309 R4i: valores da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  310 R4i: classe decorada como dados  <- SUBFAILED(cls='ta\n\n\n@envolve\nclass Ordena:\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  311 R4i: classe de dados sem tecto de níveis  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
+lista 19 de 312; não-mortas: 0

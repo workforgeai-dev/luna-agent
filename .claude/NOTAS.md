@@ -5407,3 +5407,34 @@ A docstring declara agora que «completa» é relativa às construções reconhe
 **Invariantes de ambiente descobertos:**
 - o stop hook `~/.claude/hooks/stop-run-tests.sh` corre a suite COMPLETA no repositório sempre que um turno termina. Uma suite ou bateria deixada em background ao fechar o turno corre em paralelo com ele. Testes como `test_l4_3_replanning`/`test_budget_effects` criam `tests/luna-*` temporários que o outro processo apanha: a bateria de mutações rebentou no `copytree` e o hook reportou um `test_net.py` alheio como falha. Não deixar corridas longas em background ao fechar um turno;
 - experiências adversariais de custo correm SEMPRE com `prlimit --as` e `timeout` (ver o OOM acima).
+
+## 2026-10-17/18: sec_sqli ronda 4 (r4a a r4i): recall em código natural sem falsas conclusões (milestone por fechar: revisões finais pendentes)
+
+**Modelo: Opus 5.5 (preferido).** Sessão de 17/10 (43dbcbb1) parou a meio do r4h, com verifier e sec-review r4h a correr; a máquina reiniciou às 06:49 de 18/10 e `/tmp/luna-r4` perdeu-se. Retoma do estado por commitar (backup `~/backups/luna-sqli-r4h-20261018-065327/`, com patch, ficheiros, transcripts parciais dos dois revisores e SHA256SUMS). Achados da sec-review r4h recuperados do transcript parcial.
+
+**Política (do dono, ronda 4):** a completude aplica-se a código natural dentro do subconjunto suportado; o que não se analisa com confiança dá NONE; FALSE exige evidência; nunca «aplicação segura».
+
+**O que a ronda 4 fez (r4a a r4h, 17/10):**
+- bloqueador do `request`: fonte comparada por (família, chave literal), não por rótulo; `valida(request)` segue o helper do ficheiro (um nível, `usos_de_parametro`); `json`/`get_json()`, `values` ⊇ `args`, cabeçalhos e cookies como família `request.cab`, pedido cru (`environ`, `META`, `scope`, `url`, …) para as duas; atributos de `request` por lista BRANCA de neutros;
+- as seis regressões de recall, cada uma com teste e guarda refinada (classe `Ronda4`): chave literal (1), excepções próprias/importadas só pelo nome original e `ClassDef` com base de excepção (2), decoradores de autenticação/cache importados de framework (3), `self.args` só com `self`/`cls` 1.º parâmetro de método (4), `"--debug" in sys.argv` como leitura (5), nome ligado a texto por escopo (6);
+- mediação do pedido pela ESTRUTURA (middleware registado, subclasse/escrita em objecto de import, app entregue a código de fora, parâmetros do endpoint FastAPI por nome); refutação só sem chamadas alheias na linha; redacção do trecho linha a linha com tecto antes da redacção.
+
+**r4i (18/10), achados da sec-review r4h e recall do verifier r4h:**
+- True injustificado: app servida por código do ficheiro (`app(environ, …)`, closure `wsgi(…)`, `app.wsgi_app(…)`), `app = create_app()` + `SoNumeros(app)` (fábricas até 3 níveis, além disso mediado), `Flask as _Flask` (nome original), `get_wsgi_application()`;
+- False injustificado na refutação: métodos do resultado e de uma própria, e chamáveis de ordem superior (`map`, `sorted(key=)`, …), só com argumentos inertes;
+- custo: c1 (função local com 10 000 parâmetros × 22 000 chamadas) 9,7 s → 0,94 s (assinatura em cache); c2 (`f(f(…))` D=100 no tecto) 9,7 s → 3,2 s (HEAD 2,5 s) com `_alcance_por_valores` (sobe-se de cada ocorrência pelos pais, cada nó uma vez; `f(app, f(app, …))` D=190: 1,4 s, sem o memo 5,7 s);
+- recall natural recuperado, por estrutura: método da própria app (`app.register_blueprint(bp)`), `Depends` de esquema de segurança que só lê cabeçalhos e de função do ficheiro pelo que os parâmetros dela validam (o FastAPI não tem pedido global), classe só com dados (`anonymous_user = Anonimo`), `json_encoder`/`response_class` (só na resposta).
+
+**Matriz (`recall/matriz.py`, 18/10):** natural True 58/65 e negação False 59/65, 0 falsas conclusões; referência 7a499e2: 47/65 e 156 falsas. Corpus original de 27 ficheiros: **26/27** (eea6ae6: 25/27; 7a499e2: 16/27). Corpus 2 + naturais r4h: 32/38 (7a499e2: 31/38 com 2 falsas). Casos novos em `recall/r4h/soundness/sech_*`, `refuta/sech_*`, `natural/nat_i_*`. **Inconclusivos legítimos que ficam em None:** `TrustedHostMiddleware`/`ProxyFix` (validam ou reescrevem cabeçalhos; a mediação é global, não por família), import do projecto (pode validar o `request` global), SQL num `print` (pode ser dump executado), e as duas estáticas na mesma instrução de um `read_sql`/helper (no HEAD eram False falsos). Âmbito: 0 falsas é na matriz testada, não uma garantia universal.
+
+**Mutações:** 312 (eram 76 no checkpoint 7a499e2). Runner novo `experiments/sqli-2026-10-16/corre_mut.py` (índices, regista o teste que mata cada mutante; ERRO e TIMEOUT contam como NÃO mortas). **312/312 mortas** (as 14 cujas mortes só tinham ficado no stdout repetidas para `brutos/full-10.txt`); resultados brutos e consolidado em `experiments/sqli-2026-10-16/resultados-r4i/`. Mortes por teste de tempo de mutações que não são de custo foram reconfirmadas só com os testes semânticos. **Decisões:**
+- 9 âncoras partidas pelas correcções r4i actualizadas para a mesma mutação no código novo;
+- 12 mutações antigas sobreviviam porque uma guarda posterior cobre o mesmo caso (14, 70, 96, 105, 114, 121, 127, 129, 137, 174, 207, 280): passaram a COMPOSTAS (desligam as duas protecções, padrão já usado na bateria); 207/280 seguem a guarda dos drivers, que passou para `_alcance_por_valores`;
+- as r4h 244 a 284 nunca tinham corrido: 12 vivas, cada uma com teste que isola a guarda (`Ronda4Revisao6.test_guardas_r4h_isoladas`);
+- a 283 (trecho sem tecto) pendurava até ao timeout do harness: o `rapido` dos testes de custo tem agora alarme a 5× o tecto e falha em vez de pendurar.
+
+**Suite completa (checkpoint r4i, 18/10):** 7674 passed, 31 skipped, 0 falhas (525 s, `python3 -m pytest -q`, sem concorrência). p1 idêntico ao HEAD nas 24 combinações.
+
+**Invariante de medição:** com `llama-server`/chromium activos (load ~4) o `test_custo_por_profundidade` está a 3,1 s com tecto 4 s, já igual no r4h. Mortes de mutantes por esse teste não provam a guarda; confirmar sempre com os testes semânticos.
+
+**Fora de âmbito (uma linha):** uma excepção do `_Analise` (ex.: RecursionError sem tecto) propaga-se por `_sqli_checks`; os tectos existem para isso, mas não há rede de segurança no `analyze`.

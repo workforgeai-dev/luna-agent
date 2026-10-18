@@ -1,0 +1,5 @@
+MORTA  307 R4i: classe com métodos conta como dados  <- SUBFAILED(fim='application = functools.partial(Filtro, app)()\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+MORTA  308 R4i: bases da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  309 R4i: valores da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  310 R4i: classe decorada como dados  <- SUBFAILED(cls='ta\n\n\n@envolve\nclass Ordena:\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+lista 4 de 312; não-mortas: 0

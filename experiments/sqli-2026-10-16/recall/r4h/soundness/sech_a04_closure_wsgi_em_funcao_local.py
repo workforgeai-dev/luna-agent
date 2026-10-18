@@ -1,0 +1,24 @@
+# L=auto EXP=None
+import sqlite3
+from urllib.parse import parse_qs
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route("/u")
+def u():
+    return {"rows": sqlite3.connect("a.db").execute(f"SELECT * FROM t WHERE id = '{request.args['id']}'").fetchall()}
+
+
+def com_validacao(wsgi):
+    def filtra(environ, responder):
+        ids = parse_qs(environ.get("QUERY_STRING", "")).get("id", [])
+        if not all(i.isdigit() for i in ids):
+            responder("400 Bad Request", [("Content-Type", "text/plain")])
+            return [b"id invalido"]
+        return wsgi(environ, responder)
+    return filtra
+
+
+application = com_validacao(app)

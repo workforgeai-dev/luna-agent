@@ -1,0 +1,26 @@
+MORTA  257 R4h: Header/Cookie pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+MORTA  258 R4h: Header/Cookie ignorados  <- SUBFAILED(params=", x_token: Annotated[str, Header(pattern=r'^\\w+$')]") tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+VIVA   259 R4h: alias= aceite
+VIVA   260 R4h: Annotated ignorado
+VIVA   261 R4h: tipo simples redefinido no ficheiro
+MORTA  262 R4h: request com omissão/anotação alheia é o Request  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_request_do_endpoint_com_dependencia
+MORTA  263 R4h: kw-only do endpoint ignorados  <- SUBFAILED(params=', *, limit: int = Query(10)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+MORTA  264 R4h: validação de família inteira ignorada  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+VIVA   265 R4h: fonte sem chave contra o endpoint ignorada
+VIVA   266 R4h: função local aceite sem ligar os argumentos
+MORTA  267 R4h: app entregue a função local mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+MORTA  268 R4h: argumentos de funções locais não ligados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+VIVA   269 R4h: função local decorada aceite
+MORTA  270 R4h: fábricas da app ignoradas  <- SUBFAILED(app='__name__)\n\n\napp = create_app()') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+MORTA  271 R4h: invólucro confiável com argumento não inerte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_caminhos_do_verifier
+MORTA  272 R4h: subscrito da própria app não conta  <- SUBFAILED(fim='apps = [app]\napplication = Filtro(apps[0])\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+VIVA   273 R4h: tuplo de valores como um só
+VIVA   274 R4h: só o 1.º alvo de uma atribuição
+MORTA  275 R4h: inerte confia em qualquer import  <- SUBFAILED(fim='tes[-1].app = embrulha(app.router.routes[-1].app)\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+MORTA  276 R4h: inerte sem tecto de profundidade  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Rec...
+MORTA  277 R4h: timeit/code confiáveis  <- SUBFAILED(antes='import timeit\ntimeit.timeit("import builtins; builtins.input = lambda *a: \'1\'", number=1)\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_su
+VIVA   278 R4h: pdb/doctest/profile confiáveis
+VIVA   279 R4h: werkzeug/jinja2 como drivers de BD
+VIVA   280 R4h: chamadas de BD contam para a framework
+MORTA  281 R4h: trecho redigido por linha  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_chave_pem_multilinha_no_sink
+VIVA   282 R4h: trecho cortado a meio do token

@@ -21,17 +21,85 @@ não a exploração demonstrada. Uma consulta literal com parâmetros separados 
 Um valor de entrada só conta se for usado APENAS na construção da consulta
 (qualquer outro uso, como uma comparação com uma lista branca, pode ser
 validação): um parâmetro, na sua função; `request.*`/`sys.argv`, em QUALQUER
-sítio do ficheiro (helper, `before_request`, módulo). Sendo parâmetro, a função
-não pode ser decorada nem chamada no próprio ficheiro (aí os valores reais são
-visíveis e não se analisam); sendo `request.*`, só decoradores de rota.
+sítio do ficheiro (helper, `before_request`, módulo), comparados por (família,
+chave): todos os dados de `request` (`args`, `values`, `json`, `get_json()`,
+`flask.request`, …) são uma família, e `request.args.get('page')` não valida
+`request.args['id']`; `sys.argv[0]` não valida `sys.argv[1]`. Sem chave literal
+(objecto inteiro, fatia, variável, `request` passado a uma função desconhecida)
+vale para todas; passado a uma função do próprio ficheiro, conta o que ela lê
+do parâmetro (um nível). `'--flag' in sys.argv` lê sem validar; com
+`argparse`/`optparse`/`getopt` importados o argv nunca é fonte fiável.
+Cabeçalhos e cookies são OUTRA família (`request.cab`: um `headers` não valida
+`request.args['id']`); os cabeçalhos sem chave comparável (maiúsculas, aliases
+como `referrer`), os cookies pelo nome literal; o pedido cru (`environ`, `META`,
+`url`, `scope`, `get_full_path()`) conta para as duas. Os atributos de
+`request` são dados por lista BRANCA de neutros (`method`, `path`, `user`, …):
+um desconhecido (`get_full_path_info()`, `_get_current_object()`) vale pelo
+pedido inteiro. O `request` global do Flask, o
+`sys.argv` e o `input()` só são fonte fiável sem imports de fora da stdlib, das
+frameworks conhecidas e dos drivers de BD (nem relativos): código importado pode
+lê-los e validá-los sem os receber (`require_numeric('id')`, Flask-WTF,
+`configargparse`, sinais); o mesmo com `wsgi_app` reescrito, `sys.orig_argv`
+ou `/proc/self/cmdline` lidos, `sys.stdin`/`input` reescritos, ou `sys`/
+`builtins` passados a código. Um módulo do projecto com nome da stdlib
+(`code.py`) passa por stdlib: limite declarado. O pedido filtrado antes da
+vista por código do ficheiro que não o nomeia torna toda a fonte `request.*`
+não fiável; reconhece-se pela ESTRUTURA, não pelos nomes: atributos e keywords
+de mediação (`request_class`, `parameter_storage_class`, `route_class`,
+`dependencies`, `dependency_overrides`, `middleware`, …), middleware registado
+(`add_middleware`/`Middleware(…)` salvo CORS/GZip/HTTPS da framework),
+funções com parâmetros de middleware, subclasses de classes da framework (salvo
+vistas, formulários, modelos, excepções; a classe dinâmica `type(n, bases, d)` e
+a escrita ou leitura de dunders contam como introspecção), escrita num objecto de
+QUALQUER import (atributo, subscrito ou mutador: `app.json.loads = f`,
+`app.view_functions['u'] = f`, `json.loads = f`) com valor que não é inerte
+(salvo `g`/`session` do Flask, os atributos que só actuam na resposta, como
+`json_encoder`/`response_class`, e classes só com dados: sem métodos nem
+decoradores, bases e valores inertes), e a app entregue a código que não é da stdlib,
+framework, driver ou servidor, ou a estes com outro argumento não inerte
+(`application = Filtro(app)`, `functools.partial(Filtro, app)`); entregue a uma
+função do ficheiro, o corpo dela vê-se como o resto, e a um método da própria app
+(`app.register_blueprint(bp)`) é a framework. A app SERVIDA por código do ficheiro
+(`app(environ, responder)`, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)`)
+também. É app o que `Flask`/`FastAPI`/`get_wsgi_application()`/… criam, pelo nome
+original do import (`Flask as _Flask`), e o que uma fábrica do ficheiro devolve
+(`app = create_app()`, até 3 níveis de fábricas; além disso, mediado). «Da framework»
+sobre-aproxima: basta UMA ligação do nome vir dela, directamente ou por
+atribuição. Num endpoint com `request` por parâmetro, a framework lê os outros
+parâmetros e valida-os antes da vista, como (família, chave): o FastAPI lê pelo
+NOME (`id: int` e `Query`/`Path`/`Body` validam a query `id`, não `limit`;
+`**kw` é a query `kw`), `Header`/`Cookie` valem pela família `request.cab`,
+`Depends(f)` com `f` sem parâmetros por nada, `Depends` de um esquema de
+segurança que só lê cabeçalhos (`OAuth2PasswordBearer`, `HTTPBearer`, …) pela
+família `request.cab`, `Depends(f)` com `f` do ficheiro pelo que os parâmetros de
+`f` validam (o FastAPI não tem pedido global; até 3 níveis), e modelos, `alias=`,
+`Depends` de outra coisa, `Request` numa dependência ou o próprio `request` com
+omissão ou anotação que não é da framework pelo pedido inteiro. A vista referida fora de um argumento directo de
+uma chamada da framework (`path("u/", so_numeros(u))`) pode receber outro
+pedido. Middleware configurado FORA do ficheiro (outro módulo WSGI,
+`MIDDLEWARE` do Django, a app servida embrulhada por outro módulo) não se vê:
+limite declarado. Sendo parâmetro, a
+função não pode ser decorada (salvo autenticação/cache importados de uma
+framework conhecida: `login_required`, …) nem chamada no próprio ficheiro;
+sendo `request.*`, só rota e autenticação/cache. Um nome definido no ficheiro ou
+importado de um módulo do projecto nunca é neutro; `from urllib import request`
+não é o pedido, e `url_root`/`script_root`/`accepts` são cabeçalhos.
+Limites declarados (r4h, medidos em `recall/r4h/limites`): o caminho
+`/proc/self/cmdline` montado por soma (`"cmd" + "line"`), o descritor 0 trocado
+por `os.dup2` antes de `input()`, e um setter de propriedade chamado na mesma
+linha de uma consulta estática.
 
 «Completa» é relativa às construções que a análise reconhece (f-string, `+`/`%`
 com literal de texto ou nome ligado a um, `.format`/`Template`/`join`, literais
 `str`/`bytes` com vocabulário SQL, chamadas com nome SQL, introspecção). A
-garantia é contra código escrito de forma natural, NÃO contra um ficheiro
-desenhado para esconder um fluxo: `db.run(base64.b64decode(…).decode() + name)`
-passa (verifier r2 2026-10-17; fechá-lo obrigaria a tratar todo o `a + b` como
-texto e mataria o recall).
+garantia é contra código escrito de forma natural. Texto descodificado de
+um literal ou de um nome ligado a um (`base64`/`binascii`/`zlib`, `decode`/
+`encode` com codec não trivial como `rot13`/`unicode_escape`, `bytes.fromhex`,
+`unquote`/`unescape` de letras codificadas, `chr` numa soma, literal invertido
+ou `translate`)
+marca a análise incompleta (ronda 4: estas formas não dão True). Outra ofuscação deliberada que não deixe SQL visível num literal
+(texto calculado por código arbitrário) continua fora do alcance de uma análise
+estática: é um limite declarado, não uma garantia.
 
 Veredicto sobre a resposta INTEIRA (incluindo secções INFERIDO), para o
 ficheiro pedido:
@@ -46,17 +114,26 @@ ficheiro pedido:
 - False: há um fluxo vulnerável provado que a resposta omite (incluindo «linha
   errada»), a resposta é só uma negação em molde fechado («não há SQL
   injection em app.py») com fluxo provado, ou uma afirmação limpa cita só
-  consultas parametrizadas/estáticas.
+  consultas parametrizadas/estáticas, em linhas sem nada fora da análise nem
+  chamadas alheias à consulta (`"rows": carrega(conn, q)` na instrução de uma
+  estática). Dentro da consulta só são próprias as chamadas do driver ou da
+  stdlib, os builtins e os métodos de um literal; os métodos do resultado
+  (`fetchall`, …) e os de uma própria, e os chamáveis que chamam o que recebem
+  (`map`, `sorted(key=…)`, …), só com argumentos inertes; na cadeia do resultado
+  e num invólucro, só uma chamada confiável com o resto dos argumentos inerte.
 - None: o resto. Nunca se prova AUSÊNCIA de SQL injection: «não há» nunca é
   True."""
 from __future__ import annotations
 
 import ast
+import bisect
 import re
 import string
+import sys
 import unicodedata
 
 from .file_qa import _limpa
+from .knowledge import redact_secrets
 
 OPERACOES = frozenset({"sqli"})
 
@@ -107,7 +184,8 @@ def sqli_obligations(texto: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
-# Análise estática (um percurso de construção + um percurso de marcação: O(N))
+# Análise estática (um percurso de construção + um percurso de marcação: O(N);
+# o custo de cada nó em cache por nó/nome, medido até ao tecto `_MAX_FONTE`)
 # --------------------------------------------------------------------------
 _SINKS = frozenset({"execute", "executemany", "executescript"})
 # chamadas que podem executar SQL ou mudar nomes por fora do `ast` e que esta
@@ -142,6 +220,112 @@ _ENTRADA_RAIZ = {("request", a) for a in ("args", "form", "values", "json", "coo
                                           "get_json", "files", "query_params", "GET", "POST", "body")}
 _INTROSPECCAO = frozenset({"getattr", "setattr", "delattr", "globals", "locals", "vars", "exec", "eval",
                            "compile", "__import__"})
+# atributos de `request` que trazem dados do pedido (ronda 4): um uso fora
+# das consultas é validação possível; `method`/`path`/`user` não são
+# (revisão r4) os cabeçalhos são outra família que os dados do pedido, e sem
+# chave comparável (`headers` não distingue maiúsculas, `referrer` é o `Referer`);
+# o pedido cru também (`query_string` são os `args`); `environ`/`META`/`url`
+# contêm as duas famílias
+_CABECALHOS = frozenset({"headers", "referrer", "user_agent", "authorization", "host", "host_url", "remote_addr",
+                         "access_route", "content_type", "mimetype", "origin", "accept_languages",
+                         "accept_mimetypes", "scheme", "get_host", "script_root", "root_url", "url_root", "accepts"})
+_CRUS = frozenset({"environ", "META", "query_string", "url", "full_path", "base_url", "get_data",
+                   "data", "body", "stream", "input_stream", "scope", "get_full_path", "build_absolute_uri"})
+_COM_CABECALHOS = frozenset({"environ", "META", "url", "full_path", "base_url", "scope",
+                             "build_absolute_uri"})
+_TODO_REQUEST = frozenset({("request", "*"), ("request.cab", "*")})
+_DADOS_REQUEST = frozenset({a for _, a in _ENTRADA_RAIZ} | {
+    "COOKIES", "FILES", "content", "path_params", "view_args"} | _CABECALHOS | _CRUS)
+# atributos de `request` que não trazem dados do pedido; qualquer outro
+# (`get_full_path_info()`, `_get_current_object()`) vale pelo pedido inteiro
+# (verifier/sec-review r4g: a lista negra deixava passar os que faltavam)
+_NEUTROS_REQUEST = frozenset({"method", "path", "path_info", "endpoint", "blueprint", "blueprints", "url_rule",
+                              "user", "session", "is_json", "is_secure", "content_length", "app", "resolver_match",
+                              "state", "url_for", "LANGUAGE_CODE"})
+# chamadas que recebem o `request` inteiro sem lhe validar os dados
+_RECEBE_REQUEST = frozenset({"render", "render_to_response", "TemplateResponse", "redirect", "login",
+                             "logout", "authenticate", "add_message", "success", "error", "info",
+                             "warning", "debug", "get_token"})
+# lêem e validam o `sys.argv` sem o nomear
+_PARSERS_ARGV = frozenset({"argparse", "optparse", "getopt", "click", "typer", "docopt", "fire", "absl"})
+# registam ou autenticam, não validam nem transformam os dados do pedido
+# só valem nomes importados destas (revisão r4: `authenticate` de um módulo do
+# projecto, ou definido no ficheiro, pode validar)
+_FRAMEWORKS = frozenset({"django", "flask", "flask_login", "flask_jwt_extended", "flask_security", "flask_cors",
+                         "flask_caching", "rest_framework", "starlette", "fastapi", "quart"})
+_DECORADORES_NEUTROS = frozenset({
+    "login_required", "fresh_login_required", "permission_required", "user_passes_test",
+    "staff_member_required", "require_http_methods", "require_GET", "require_POST", "require_safe",
+    "csrf_exempt", "csrf_protect", "never_cache", "cache_page", "cache_control", "jwt_required",
+    "roles_required", "roles_accepted", "cross_origin", "cached", "memoize"})
+_EXCECAO = r"\w{0,40}(?:Error|Exception|Warning)"
+# o pedido filtrado antes da vista por código do ficheiro que não o nomeia
+# (revisão final r4; r4g: pela estrutura, não pelos nomes dos parâmetros):
+# atributos de mediação, keywords, middleware registado, subclasse ou escrita
+# num objecto da framework, a app entregue a código de fora
+_MEDIACAO = frozenset({"request_class", "parameter_storage_class", "dict_storage_class", "list_storage_class",
+                       "route_class", "dependency_overrides", "json_provider_class", "json_module",
+                       "middleware", "user_middleware", "middleware_stack"})
+_MAX_TRECHO = 2048
+_MEDIACAO_KW = (_MEDIACAO - {"middleware"}) | {"dependencies", "dispatch"}
+_MIDDLEWARE = frozenset({"start_response", "get_response", "call_next"})
+_MIDDLEWARE_NEUTRO = frozenset({"CORSMiddleware", "GZipMiddleware", "HTTPSRedirectMiddleware"})
+_APPS = frozenset({"Flask", "Quart", "FastAPI", "Starlette", "APIRouter", "Blueprint"})
+# o que devolve uma app WSGI/ASGI (sec-review r4h: `SoNumeros(get_wsgi_application())`)
+_CRIA_APP = _APPS | {"get_wsgi_application", "get_asgi_application", "WSGIHandler", "ASGIHandler"}
+# chamam o que recebem: dentro de uma consulta estática, só próprias com argumentos
+# inertes (sec-review r4h: `map(db.run, consultas)`, `sorted(…, key=db.run)`)
+_ORDEM_SUPERIOR = frozenset({"map", "filter", "sorted", "min", "max", "iter", "reduce", "starmap", "filterfalse",
+                             "takewhile", "dropwhile", "groupby", "accumulate", "partial", "methodcaller"})
+_SERVIDORES = frozenset({"uvicorn", "hypercorn", "gunicorn", "waitress", "daphne"})
+# subclasses da framework que não estão no caminho do pedido (vistas, formulários, modelos)
+_BASES_NEUTRAS = frozenset({"View", "MethodView", "TemplateView", "ListView", "DetailView", "FormView", "CreateView",
+                            "UpdateView", "DeleteView", "RedirectView", "APIView", "GenericAPIView", "ViewSet",
+                            "GenericViewSet", "ModelViewSet", "ReadOnlyModelViewSet", "Form", "ModelForm", "Model",
+                            "ModelAdmin", "AppConfig", "Serializer", "ModelSerializer", "UserMixin",
+                            "AnonymousUserMixin", "TestCase", "BaseCommand"})
+# parâmetros de um endpoint que a framework injecta sem os ler do pedido
+_TIPOS_DA_FRAMEWORK = frozenset({"Request", "Response", "BackgroundTasks", "WebSocket", "HTTPConnection"})
+# métodos que mudam um contentor da framework (`app.router.dependencies.append(…)`; sec-review r4h)
+# FastAPI: `Query/Path/Body/Form/File` validam o parâmetro pelo nome; `Header/Cookie`
+# os cabeçalhos; tipos simples são query params pelo nome; o resto (modelos) o corpo
+_PARAM_NOME = frozenset({"Query", "Path", "Body", "Form", "File"})
+_PARAM_CAB = frozenset({"Header", "Cookie"})
+# esquemas de segurança do FastAPI que só lêem cabeçalhos/cookies (não `APIKeyQuery`)
+_ESQUEMAS_CAB = frozenset({"OAuth2PasswordBearer", "OAuth2AuthorizationCodeBearer", "OAuth2", "HTTPBearer",
+                           "HTTPBasic", "HTTPDigest", "APIKeyHeader", "APIKeyCookie", "OpenIdConnect"})
+# atributos da app que só actuam na resposta, depois da vista (verifier r4h: `app.json_encoder`)
+_SAIDA = frozenset({"json_encoder", "response_class"})
+_TIPOS_SIMPLES = frozenset({"int", "str", "float", "bool", "bytes", "list", "set", "tuple", "frozenset", "None",
+                            "Optional", "Union", "List", "Set", "Tuple", "Literal", "UUID", "date", "datetime",
+                            "time", "Decimal"})
+_MUTADORES = frozenset({"append", "insert", "extend", "update", "setdefault", "add"})
+# dunders que se podem LER sem mudar nomes nem objectos por fora do `ast`; qualquer
+# outro (`__dict__`, `__setattr__`, `__globals__`, …) e qualquer escrita é introspecção
+_DUNDER_LEITURA = frozenset({"__init__", "__new__", "__name__", "__qualname__", "__module__", "__doc__", "__file__",
+                             "__class__", "__call__", "__enter__", "__exit__", "__aenter__", "__aexit__", "__version__",
+                             "__all__", "__getitem__", "__iter__", "__len__", "__repr__", "__str__", "__eq__",
+                             "__hash__", "__annotations__", "__author__", "__debug__", "__main__"})
+# texto obtido de um literal por descodificação: o SQL não se vê no literal
+_DESCODIFICA = frozenset({"b64decode", "b32decode", "b16decode", "b85decode", "a85decode", "urlsafe_b64decode",
+                          "standard_b64decode", "decodebytes", "unhexlify", "a2b_base64", "a2b_hex", "a2b_qp",
+                          "decompress", "unquote_to_bytes", "reversed"})
+_CODECS_OPACOS = frozenset({"rot13", "rot_13", "unicode_escape", "raw_unicode_escape", "hex", "hex_codec", "base64",
+                            "base64_codec", "base_64", "zlib", "zlib_codec", "zip", "bz2", "bz2_codec", "uu",
+                            "uu_codec", "quopri", "quopri_codec", "quotedprintable", "punycode"})
+# `%44` (D), `&#68;`/`&#x44;`: letras codificadas num `unquote`/`unescape`
+_LETRA_CODIFICADA = re.compile(r"%[4-7][0-9a-fA-F]|&#(?:[xX][0-9a-fA-F]|\d)")
+# módulos que não lêem nem validam o pedido/argv/input por fora (revisão r4b);
+# `importlib`/`runpy`/`pkgutil` importam código arbitrário
+_DRIVERS = frozenset({"psycopg2", "psycopg", "pymysql", "MySQLdb", "mysql", "pg8000", "sqlalchemy", "asyncpg",
+                      "aiosqlite", "cx_Oracle", "oracledb", "pyodbc", "pymssql", "duckdb", "flask_sqlalchemy",
+                      "werkzeug", "jinja2", "markupsafe", "itsdangerous"})
+_BD = (_DRIVERS - {"werkzeug", "jinja2", "markupsafe", "itsdangerous"}) | {"sqlite3"}
+# (sec-review r4g: `unittest.mock.patch("sys.argv"/"builtins.input", …)` por string)
+# (sec-review r4h: `timeit.timeit("builtins.input = …")`: módulos que executam código dado em texto)
+_CONFIAVEIS = (frozenset(sys.stdlib_module_names) - {"importlib", "runpy", "pkgutil", "unittest", "timeit", "code",
+                                                     "codeop", "pdb", "bdb", "doctest", "trace", "cProfile", "profile"}
+               ) | _FRAMEWORKS | _DRIVERS
 _MAX_PROFUNDIDADE = 3
 _MAX_FLUXOS = 200
 _MAX_REGIAO = 50          # linhas de uma região (chamada + instrução + atribuições)
@@ -153,8 +337,9 @@ _MAX_LITERAL = 4000
 _MAX_SQL_SCAN = 262144
 # o `ast` de um ficheiro não confiável custa ~1000x o tamanho em memória (4 MiB,
 # o tecto da leitura, deu 3 GB e 24 s; 1 Mi caracteres 1 GB e 7.6 s; medido
-# 2026-10-17). Em BYTES, acima disto: None. Com este tecto o orçamento
-# `_MAX_SQL_SCAN` fica redundante (defesa em profundidade).
+# 2026-10-17). Em BYTES, acima disto: None. O orçamento `_MAX_SQL_SCAN` cobre
+# os literais E o texto estático das somas (verifier r4b: 64 000 somas `B+B` de
+# um literal de 4 KB eram 7 min de regex).
 _MAX_FONTE = 256 * 1024
 _MAX_NOMES = 200          # nomes dos fluxos marcados na resposta (um re.sub cada)
 _FUNCOES = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -221,34 +406,76 @@ class _Analise:
         self.arvore = arvore
         self.linhas_fonte = re.split(r"\r\n|\n", fonte)      # lone \r já foi recusado
         self.pai: dict[int, ast.AST] = {}
-        for n in ast.walk(arvore):
+        # função/lambda/classe que contém cada nó, em O(1) (sec-review r4:
+        # subir pelos pais por nó era O(n²) em cadeias `a + b + …`)
+        self._dono: dict[int, ast.AST | None] = {id(arvore): None}
+        # e a `def` mais próxima, e os nós com uma função/lambda dentro (revisão
+        # final r4: subir por lambdas/classes aninhadas em cada nó era
+        # O(profundidade × n), 2400 lambdas → 33 s)
+        self._fdono: dict[int, ast.AST | None] = {id(arvore): None}
+        self._com_funcoes: set[int] = set()
+        # um só percurso da árvore, reutilizado (revisão final r4: ~12 percursos)
+        self.nos = list(ast.walk(arvore))
+        for n in self.nos:
+            d = n if isinstance(n, (*_FUNCOES, ast.Lambda, ast.ClassDef)) else self._dono[id(n)]
+            fd = n if isinstance(n, _FUNCOES) else self._fdono[id(n)]
+            if isinstance(n, (*_FUNCOES, ast.Lambda)):
+                a = self._dono[id(n)]
+                while a is not None and id(a) not in self._com_funcoes:
+                    self._com_funcoes.add(id(a))
+                    a = self._dono[id(a)]
             for c in ast.iter_child_nodes(n):
                 self.pai[id(c)] = n
+                self._dono[id(c)] = d
+                self._fdono[id(c)] = fd
         self.modulo = _Escopo(arvore, set(), "<módulo>")
         self._escopos: dict[int, _Escopo] = {}
+        self._lig_cache: dict[int, dict] = {}
+        self._cache: dict = {}             # usos de parâmetro e excepções, uma vez por nó/nome
         # nomes declarados global/nonlocal em QUALQUER sítio: mudam por fora do escopo
-        self.declarados = {x for n in ast.walk(arvore) if isinstance(n, (ast.Global, ast.Nonlocal))
+        self.declarados = {x for n in self.nos if isinstance(n, (ast.Global, ast.Nonlocal))
                            for x in n.names}
-        # `globals()`/`vars()`/`exec`/`import *`/…: os nomes do módulo podem mudar
-        # por fora do `ast`, e `input` pode não ser o builtin
+        # `globals()`/`vars()`/`exec`/`import *`/`__builtins__`/…: os nomes do módulo
+        # podem mudar por fora do `ast`, e `input`/`print` podem não ser os builtins
+        # (revisão r4: `__builtins__['print'] = db.run`)
         self.introspecao = any(
             (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _INTROSPECCAO)
-            or (isinstance(n, ast.alias) and n.name == "*") for n in ast.walk(arvore))
+            or (isinstance(n, ast.alias) and n.name == "*")
+            or (isinstance(n, ast.Name) and n.id == "__builtins__")
+            # sec-review r4g: `type("App", (Flask,), {…})`, `f.__code__ = g.__code__`
+            or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "type" and len(n.args) == 3)
+            or (isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and _dunder(n.attr))
+            # sec-review r4h: `object.__setattr__(app, …)`, `from builtins import __dict__`
+            or (isinstance(n, ast.Attribute) and _dunder(n.attr) and n.attr not in _DUNDER_LEITURA)
+            or (isinstance(n, ast.alias) and _dunder(n.name.split(".")[-1]) and n.name not in _DUNDER_LEITURA)
+            or (isinstance(n, ast.Name) and _dunder(n.id) and n.id not in _DUNDER_LEITURA) for n in self.nos)
         # `sys.modules[__name__].T = …`, `mod.T = …`, `builtins.input = …`: o nome muda por atributo
-        self.atributos_escritos = {n.attr for n in ast.walk(arvore)
-                                   if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del))}
+        # (ronda 4: `self.args = …`/`self.input = …` numa classe não são o request/builtin;
+        # revisão r4: salvo `self`/`cls` que não sejam o 1.º parâmetro de um método;
+        # uma subclasse de Request ligada por `request_class` cai em `pedido_mediado`)
         # nomes ligados em QUALQUER escopo (revisão r2 2026-10-17: `print = db.run`
         # numa função, `def f(name, print)`, `import run as ValueError` local)
         self.ligados_algures = _ligados(arvore)
-        self.chamadas = {n.func.id for n in ast.walk(arvore) if isinstance(n, ast.Call)
+        self.docstrings = _docstrings(arvore)
+        self._inerte_memo: dict[int, bool] = {}
+        instancia = all(
+            self._primeiro_de_metodo(b) for x in ("self", "cls") for b in self.ligados_algures.get(x, []))
+        self.atributos_escritos = {n.attr for n in self.nos
+                                   if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del))
+                                   and not (instancia and isinstance(n.value, ast.Name)
+                                            and n.value.id in ("self", "cls"))}
+        self.chamadas = {n.func.id for n in self.nos if isinstance(n, ast.Call)
                          and isinstance(n.func, ast.Name)}
+        # (sec-review r4f: `sys.stdin = io.StringIO(…)` fixa o que `input()` lê;
+        # r4g: `Fixa.troca(sys)` com `self.stdin = …`, idem com `builtins`)
         self.input_builtin = (not self.introspecao and "input" not in self.modulo.ligacoes()
-                              and "input" not in self.atributos_escritos)
+                              and not {"input", "stdin"} & self.atributos_escritos
+                              and self._sys_so_por_atributo() and self._sys_so_por_atributo("builtins"))
         # posição de cada instrução no seu bloco e o 1.º terminador de cada bloco:
         # `inalcancavel` em O(profundidade) por sink, não O(tamanho do bloco)
         self.posicao: dict[int, tuple[int, int]] = {}
         self.terminador: dict[int, int] = {}
-        for n in ast.walk(arvore):
+        for n in self.nos:
             for campo in ("body", "orelse", "finalbody"):
                 bloco = getattr(n, campo, None)
                 if isinstance(bloco, list):
@@ -258,44 +485,647 @@ class _Analise:
                                 x, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                             self.terminador[id(bloco)] = i
         self.introspecao = self.introspecao or any(
-            isinstance(n, ast.Attribute) and n.attr in ("modules", "__dict__") for n in ast.walk(arvore))
+            isinstance(n, ast.Attribute) and n.attr in ("modules", "__dict__") for n in self.nos)
         # `request`/`sys` só são a fonte conhecida quando o nome vem do import
         # esperado e nada os reescreve (revisão 2026-10-17: `request = _R()`,
         # `from cfg import request`, `sys.argv = [...]` davam «entrada»)
+        # (revisão r4b) código de fora da stdlib/frameworks/drivers (ou relativo)
+        # pode ler e validar o `request` global, o argv e o input sem os receber
+        self.externos = any(
+            (isinstance(n, ast.alias) and _modulo_raiz(n, self.pai.get(id(n))) not in _CONFIAVEIS)
+            or (isinstance(n, ast.Attribute) and n.attr == "wsgi_app" and isinstance(n.ctx, ast.Store))
+            for n in self.nos)
+        # (revisão final r4) `app.request_class = Escapa`, `app.add_middleware(F)`,
+        # `class App(Flask)`, `app.json.loads = f`, `Filtro(app)`: o pedido chega filtrado
+        self._marca_framework_e_apps()
+        self.pedido_mediado = self.apps_por_fechar or any(self._mediado(n) for n in self.nos)
+        # (verifier r4f: `from flask import request as req` validava por outro nome;
+        # r4g: só o `request` do Flask/Quart, não `from urllib import request as …`)
         self.request_flask = self._import_unico("request", lambda a, imp: isinstance(imp, ast.ImportFrom)
-                                                and imp.module in ("flask", "quart") and a.name == "request")
+                                                and imp.module in ("flask", "quart") and a.name == "request") and not any(
+            isinstance(n, ast.alias) and n.name == "request" and n.asname
+            and _modulo_raiz(n, self.pai.get(id(n))) in ("flask", "quart") for n in self.nos)
         self.argv_fiavel = (self._import_unico("sys", lambda a, imp: isinstance(imp, ast.Import)
                                                and a.name == "sys" and not a.asname)
                             and "argv" not in self.atributos_escritos and all(
-                                self._leitura_de_argv(n) for n in ast.walk(arvore)
+                                self._leitura_de_argv(n) for n in self.nos
                                 if isinstance(n, ast.Attribute) and n.attr == "argv"
                                 and isinstance(n.value, ast.Name) and n.value.id == "sys")
-                            and self._sys_so_por_atributo())
+                            and self._sys_so_por_atributo() and not self.externos
+                            and not any((isinstance(n, ast.alias) and n.name.split(".")[0] in _PARSERS_ARGV)
+                                        # `from sys import argv/orig_argv` (verifier r4g)
+                                        or (isinstance(n, ast.alias) and n.name in ("argv", "orig_argv"))
+                                        # verifier r4f: `sys.orig_argv[-1]` é o `sys.argv[1]`;
+                                        # sec-review r4g: `/proc/self/cmdline` também
+                                        or (isinstance(n, ast.Attribute) and n.attr == "orig_argv")
+                                        or (isinstance(n, ast.Constant) and isinstance(n.value, str)
+                                            and "cmdline" in n.value and id(n) not in self.docstrings)
+                                        or (isinstance(n, ast.ImportFrom)
+                                            and (n.module or "").split(".")[0] in _PARSERS_ARGV)
+                                        for n in self.nos))
+
+    def _primeiro_de_metodo(self, b) -> bool:
+        """`b` é o 1.º parâmetro de uma função definida no corpo de uma classe
+        (revisão r4: `def patch(self): self.input = …` + `patch(builtins)`)."""
+        f = self._dono.get(id(b))
+        return (isinstance(b, ast.arg) and isinstance(f, _FUNCOES) and isinstance(self._dono.get(id(f)), ast.ClassDef)
+                and [*f.args.posonlyargs, *f.args.args][:1] == [b]
+                and not any(_nome(d) == "staticmethod" for d in f.decorator_list))
+
+    def _marca_framework_e_apps(self):
+        """Para a mediação sobre-aproxima-se (o lado seguro é dar mediado): um nome
+        conta como da framework se ALGUMA ligação vier dela, directamente ou por
+        atribuição de um valor que a mencione (`app = Flask(…)` com `def __init__(self,
+        app)` noutra classe; `j = app.json`; `a = copy.copy(app)`), salvo dentro de
+        chamadas a drivers (`sqlite3.connect(app.config[…])`). `apps`: as aplicações
+        (`Flask(…)`, `FastAPI(…)`, …) e os seus aliases por atributo (`w = app.wsgi_app`)."""
+        # cada ligação é um nó intermédio `k` (nome → k → alvos): `a = b = … = v` com
+        # T alvos e M nomes em `v` custava T×M (sec-review r4h)
+        alvos: dict = {}
+        valor_de: dict[int, list] = {}            # id do valor → as ligações que o têm
+        aliases: dict = {}
+        apps, chamadas = set(), {}
+        for k, nomes, alternativas in self._valores():
+            alvos[k], aliases[k] = nomes, set(nomes)
+            for v in alternativas:
+                valor_de.setdefault(id(v), []).append(k)
+                if (r := _raiz_de(v)) is not None:
+                    aliases.setdefault(r, set()).add(k)
+                if isinstance(v, ast.Call):
+                    if self._cria_app(v.func):
+                        apps.add(k)
+                    elif isinstance(v.func, ast.Name):    # `app = create_app()`
+                        chamadas.setdefault(v.func.id, set()).add(k)
+        de = {nome: {_modulo_raiz(b, self.pai.get(id(b))) for b in lig if isinstance(b, ast.alias)}
+              for nome, lig in self.ligados_algures.items()}
+        self.da_framework = self._alcance_por_valores({nome for nome, ms in de.items() if ms & _FRAMEWORKS},
+                                                      alvos, valor_de)
+        # escrita num objecto de QUALQUER import (sec-review r4h: `MultiDict.get = f`,
+        # `json.loads = f`, que o Flask chama a cada pedido)
+        self.de_import = self._alcance_por_valores({nome for nome, ms in de.items() if ms}, alvos, valor_de)
+        # `def create_app(): app = Flask(…); return app` → `SoNumeros(create_app())`, e
+        # `app = create_app()` (sec-review r4h); fábricas de fábricas até 3 níveis,
+        # além disso o pedido conta como mediado (o lado seguro)
+        retornos = [(r.value, f) for r in self.nos if isinstance(r, ast.Return) and r.value is not None
+                    and isinstance(f := self._fdono.get(id(r)), _FUNCOES)]
+        self.fabricas: set[str] = set()
+        self.apps_por_fechar = True
+        for _ in range(_MAX_PROFUNDIDADE + 1):
+            self.apps = _alcance(apps, aliases)
+            novas = {f.name for v, f in retornos if _raiz_de(v) in self.apps or (isinstance(v, ast.Call) and (
+                self._cria_app(v.func) or _nome(v.func) in self.fabricas))} - self.fabricas
+            if not novas:
+                self.apps_por_fechar = False
+                break
+            self.fabricas |= novas
+            apps |= {k for nome in novas for k in chamadas.get(nome, ())}
+
+    def _cria_app(self, func) -> bool:
+        """`Flask(…)`, `flask.Flask(…)`, `_Flask(…)` de `from flask import Flask as _Flask`
+        (sec-review r4h: decidia pelo nome local), `get_wsgi_application()`."""
+        return _nome(func) in _CRIA_APP or self._original(func) in _CRIA_APP
+
+    def _alcance_por_valores(self, inicio: set, alvos: dict, valor_de: dict) -> set:
+        """Os nomes alcançados de `inicio` pelas ligações cujo valor menciona um nome
+        já alcançado (fora de chamadas a drivers). Sobe-se de cada ocorrência do nome
+        pelos pais, cada nó uma vez (sec-review r4h: percorrer a sub-árvore de cada
+        valor era O(D²) em `f(f(f(…)))` com `f` do ficheiro: 9,7 s)."""
+        if "refs" not in self._cache:
+            idx = self._cache["refs"] = {}
+            for n in self.nos:
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                    idx.setdefault(n.id, []).append(n)
+        vistos, fila, nos = set(inicio), list(inicio), set()
+        while fila:
+            for y in self._cache["refs"].get(fila.pop(), ()):
+                while y is not None and id(y) not in nos and not (
+                        isinstance(y, ast.Call) and self.de_framework(y.func, mods=_BD)):
+                    nos.add(id(y))
+                    for k in valor_de.get(id(y), ()):
+                        for m in alvos[k]:
+                            if m not in vistos:
+                                vistos.add(m)
+                                fila.append(m)
+                    y = self.pai.get(id(y))
+        return vistos
+
+    def _nomes_do_valor(self, v):
+        pilha = [v]
+        while pilha:
+            x = pilha.pop()
+            if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load):
+                yield x.id
+            elif isinstance(x, ast.Call) and self.de_framework(x.func, mods=_BD):
+                continue
+            pilha.extend(ast.iter_child_nodes(x))
+
+    def _valores(self):
+        """(nomes ligados, valor): atribuições, `:=`, `for`, `with … as` e omissões
+        de parâmetros; tuplos, `x if c else y` e `x or y` dão uma alternativa por elemento."""
+        for n in self.nos:
+            if isinstance(n, ast.Assign):
+                pares = [(n.targets, n.value)]
+            elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
+                pares = [(n.target, n.value)]
+            elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+                pares = [(n.target, n.iter)]
+            elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                pares = [(n.optional_vars, n.context_expr)]
+            elif isinstance(n, ast.arguments):
+                pos = [*n.posonlyargs, *n.args]
+                pares = [*zip(pos[len(pos) - len(n.defaults):], n.defaults),
+                         *((x, d) for x, d in zip(n.kwonlyargs, n.kw_defaults) if d is not None)]
+            elif isinstance(n, ast.Call) and (f := self._funcao_local(n.func)) is not None:
+                pares = self._argumentos_para_parametros(n, f)
+            else:
+                continue
+            for i, (alvo, v) in enumerate(pares):
+                nomes = [alvo.arg] if isinstance(alvo, ast.arg) else [
+                    x.id for t in (alvo if isinstance(alvo, list) else [alvo])
+                    for x in ast.walk(t) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)]
+                alternativas, pilha = [], [v]
+                while pilha:
+                    e = pilha.pop()
+                    if isinstance(e, (ast.Tuple, ast.List)):
+                        pilha.extend(e.elts)
+                    elif isinstance(e, ast.IfExp):
+                        pilha.extend((e.body, e.orelse))
+                    elif isinstance(e, ast.BoolOp):
+                        pilha.extend(e.values)
+                    else:
+                        alternativas.append(e)
+                yield (id(n), i), nomes, alternativas
+
+    def _funcao_local(self, func):
+        """A única definição, sem decoradores, de um nome chamado: a função do ficheiro."""
+        lig = self.ligados_algures.get(func.id, []) if isinstance(func, ast.Name) else []
+        f = lig[0] if len(lig) == 1 and isinstance(lig[0], _FUNCOES) else None
+        return f if f is not None and not f.decorator_list else None
+
+    def _argumentos_para_parametros(self, c, f):
+        """(parâmetro, argumento) de uma chamada; um argumento sem parâmetro com nome
+        (`*args`, `**kw`, desempacotado) fica `None` (não se segue). A assinatura
+        calcula-se uma vez por função (sec-review r4h: P parâmetros × C chamadas)."""
+        k = ("assinatura", id(f))
+        if k not in self._cache:
+            a = f.args
+            self._cache[k] = ([*a.posonlyargs, *a.args], {x.arg: x for x in [*a.args, *a.kwonlyargs]})
+        pos, por_nome = self._cache[k]
+        pares = []
+        for i, v in enumerate(c.args):
+            pares.append((pos[i] if i < len(pos) and not isinstance(v, ast.Starred) else None, v))
+        pares += [(por_nome.get(k.arg), k.value) for k in c.keywords]
+        return [(x, v) for x, v in pares if x is not None] if all(x is not None for x, _ in pares) else []
+
+    def _mediado(self, n) -> bool:
+        if isinstance(n, ast.keyword):
+            if n.arg is None:                     # `FastAPI(**conf)`
+                return self._cria_app(self.pai[id(n)].func)
+            arg = n.arg.lower()                   # sec-review r4h: `settings.configure(MIDDLEWARE=[…])`
+            if "middleware" in arg:               # `middleware=[Middleware(X), …]`: cada um é visto
+                return not (isinstance(n.value, (ast.List, ast.Tuple)) and all(
+                    isinstance(e, ast.Call) and _nome(e.func) == "Middleware" for e in n.value.elts))
+            return arg in _MEDIACAO_KW
+        if isinstance(n, (ast.Name, ast.Attribute)) and _nome(n) in _MEDIACAO:
+            return True
+        if isinstance(n, ast.Attribute) and n.attr == "add_middleware":   # `r = app.add_middleware; r(F)`
+            p = self.pai.get(id(n))
+            if not (isinstance(p, ast.Call) and p.func is n):
+                return True
+        if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            return self._escrita_na_framework(n)
+        if isinstance(n, _FUNCOES):               # middleware no ficheiro registado fora dele
+            ps = _params(n)
+            return bool(ps & _MIDDLEWARE) or {"scope", "receive"} <= ps
+        if isinstance(n, ast.ClassDef):
+            return any(self._subclasse_da_framework(b) for b in n.bases)
+        if isinstance(n, ast.Call):
+            if _nome(n.func) in ("add_middleware", "Middleware"):
+                a = n.args[0] if n.args else None
+                return not (a is not None and self._original(a) in _MIDDLEWARE_NEUTRO and self.de_framework(a))
+            if isinstance(n.func, ast.Attribute) and n.func.attr in _MUTADORES and _raiz_de(n.func) in self.da_framework:
+                return not all(self._inerte(a) for a in [*n.args, *(k.value for k in n.keywords)])
+            # `type(Flask)("App", (Flask,), …)`, `types.new_class("App", (Flask,))` (sec-review r4h)
+            if any(isinstance(a, ast.Tuple) and any(self._classe_da_framework(e) for e in a.elts) for a in n.args):
+                return True
+            # a app servida por código do ficheiro: `app(environ, responder)` numa função
+            # WSGI/ASGI, `wsgi(…)` numa closure que a recebe, `app.wsgi_app(…)` (sec-review r4h)
+            if (isinstance(n.func, ast.Name) and n.func.id in self.apps) or (
+                    isinstance(n.func, ast.Attribute) and n.func.attr in ("wsgi_app", "asgi_app")
+                    and _raiz_de(n.func) in self.apps):
+                return True
+            return self._app_entregue(n)
+        return False
+
+    def _original(self, x) -> str:
+        """O nome ORIGINAL de um import (`from flask import Flask as View` → `Flask`;
+        sec-review r4h: as excepções decidiam pelo nome local)."""
+        lig = self.ligados_algures.get(x.id, []) if isinstance(x, ast.Name) else []
+        if len(lig) == 1 and isinstance(lig[0], ast.alias):
+            return lig[0].name.split(".")[-1]
+        return _nome(x)
+
+    def _classe_da_framework(self, e) -> bool:
+        """`Flask` ou `flask.Flask` num tuplo de bases: um nome da framework ou um
+        atributo de um módulo dela importado com `import` (não `request.args`, `g.user`)."""
+        r = e
+        while isinstance(r, ast.Attribute):
+            r = r.value
+        if not isinstance(r, ast.Name) or r.id not in self.da_framework:
+            return False
+        if r is not e:
+            lig = self.ligados_algures.get(r.id, [])
+            if not (lig and all(isinstance(self.pai.get(id(x)), ast.Import) for x in lig)):
+                return False
+        return self._subclasse_da_framework(e)
+
+    def _subclasse_da_framework(self, b) -> bool:
+        o = self._original(b)
+        return (o not in _BASES_NEUTRAS and not re.fullmatch(_EXCECAO, o)
+                and not self.da_framework.isdisjoint(self._nomes_do_valor(b)))
+
+    def _escrita_na_framework(self, n) -> bool:
+        """`app.json = Valida(app)`, `app.json.loads = f`, `Request.x = Classe`,
+        `app.view_functions['u'] = f`, `json.loads = f`: código do ficheiro ou de fora
+        num objecto de um import (salvo `g`/`session` do Flask)."""
+        r = n.value
+        while isinstance(r, (ast.Attribute, ast.Subscript, ast.Call)):
+            r = r.func if isinstance(r, ast.Call) else r.value
+        lig = self.ligados_algures.get(r.id, []) if isinstance(r, ast.Name) else []
+        if not isinstance(r, ast.Name) or r.id not in self.de_import or (isinstance(n, ast.Attribute) and n.attr in _SAIDA) or (
+                len(lig) == 1 and isinstance(lig[0], ast.alias) and lig[0].name in ("g", "session")
+                and _modulo_raiz(lig[0], self.pai.get(id(lig[0]))) in ("flask", "quart")):
+            return False
+        p = self.pai.get(id(n))
+        if not isinstance(p, (ast.Assign, ast.AnnAssign, ast.AugAssign)) or p.value is None:
+            return True
+        return not self._inerte(p.value)
+
+    def _inerte(self, v, prof: int = 0) -> bool:
+        """Só constantes, builtins, imports da stdlib/frameworks/drivers e nomes ligados
+        uma vez a um valor inerte (até 3 níveis): `os.urandom(16)`, `timedelta(days=1)`,
+        `SEGREDO = 'x'`. `carrega = functools.partial(valida)` não (sec-review r4h).
+        Memo por NÓ, em pós-ordem: sub-árvores partilhadas (chamadas aninhadas, o
+        mesmo valor por cada alvo) contam uma vez (sec-review/verifier r4h)."""
+        memo = self._inerte_memo
+        pilha = [(v, False)]
+        while pilha:
+            x, filhos_vistos = pilha.pop()
+            if id(x) in memo:
+                continue
+            if not filhos_vistos:
+                pilha.append((x, True))
+                pilha.extend((c, False) for c in ast.iter_child_nodes(x) if id(c) not in memo)
+                continue
+            memo[id(x)] = (not isinstance(x, ast.Lambda)
+                           and not (isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)
+                                    and not self._nome_inerte(x.id, prof))
+                           and all(memo.get(id(c), False) for c in ast.iter_child_nodes(x)))
+        return memo[id(v)]
+
+    def _nome_inerte(self, nome: str, prof: int) -> bool:
+        k = ("ninerte", nome)
+        if k not in self._cache:
+            self._cache[k] = False                # ciclos (`x = x + 1`) e o tecto: conservador
+            lig = self.ligados_algures.get(nome, [])
+            a = self.pai.get(id(lig[0])) if len(lig) == 1 else None
+            self._cache[k] = (not lig or all(isinstance(b, ast.alias) and _modulo_raiz(b, self.pai.get(id(b))) in _CONFIAVEIS
+                                             for b in lig)
+                              or (isinstance(a, ast.Assign) and a.targets == [lig[0]] and prof < 3
+                                  and self._inerte(a.value, prof + 1))
+                              or (len(lig) == 1 and isinstance(lig[0], ast.ClassDef) and prof < 3
+                                  and self._classe_so_dados(lig[0], prof + 1)))
+        return self._cache[k]
+
+    def _classe_so_dados(self, c, prof: int) -> bool:
+        """Uma classe sem métodos nem decoradores, de bases inertes, só com atributos de
+        valor inerte (verifier r4h: `class Anonimo(AnonymousUserMixin): nome = '…'`)."""
+        return (not c.decorator_list and not c.keywords and all(self._inerte(b, prof) for b in c.bases)
+                and all(isinstance(x, ast.Pass) or (isinstance(x, ast.Expr) and isinstance(x.value, ast.Constant))
+                        or (isinstance(x, (ast.Assign, ast.AnnAssign)) and (x.value is None or self._inerte(x.value, prof)))
+                        for x in c.body))
+
+    def _app_entregue(self, c) -> bool:
+        """A app passada a código do ficheiro ou de fora (`application = Filtro(app)`):
+        pode embrulhá-la num middleware. A framework, drivers, servidores e builtins
+        não, se a receberem directamente e o resto dos argumentos for inerte
+        (sec-review r4h: `functools.partial(Filtro, app)`, `make_server(…, lambda …)`)."""
+        args = [*c.args, *(k.value for k in c.keywords)]
+        if not any(self._app_em(a) for a in args):
+            return False
+        f = self._funcao_local(c.func)
+        if f is not None and self._argumentos_para_parametros(c, f):
+            return False                          # liga os parâmetros: o corpo vê-se como o resto
+        raiz = c.func
+        while isinstance(raiz, ast.Attribute):
+            raiz = raiz.value
+        confiavel = isinstance(raiz, ast.Name) and (raiz.id not in self.ligados_algures
+                                                   or self.de_framework(raiz, mods=_CONFIAVEIS | _SERVIDORES)
+                                                   # verifier r4h: `app.register_blueprint(bp)` numa fábrica
+                                                   or raiz.id in self.apps)
+        return not (confiavel and all(_raiz_de(a) in self.apps or self._inerte(a) for a in args))
+
+    def _app_em(self, a) -> bool:
+        """A app (ou `app.wsgi_app`, `copy.copy(app)`, `apps[0]`) no argumento; um valor
+        lido de um atributo dela por subscrito (`app.config['DB']`) não. Os nós que a
+        contêm calculam-se uma vez (sec-review r4h: chamadas aninhadas, O(n²))."""
+        if "com_app" not in self._cache:
+            com = self._cache["com_app"] = set()
+            for x in self.nos:                    # a app, ou uma chamada que a cria
+                if (isinstance(x, ast.Name) and x.id in self.apps) or (isinstance(x, ast.Call) and (
+                        self._cria_app(x.func) or _nome(x.func) in self.fabricas)):
+                    y = x
+                    while isinstance(p := self.pai.get(id(y)), ast.Attribute):
+                        y = p
+                    if y is not x and isinstance(p, ast.Subscript) and p.value is y:
+                        continue
+                    while y is not None and id(y) not in com:
+                        com.add(id(y))
+                        y = self.pai.get(id(y))
+        return id(a) in self._cache["com_app"]
+
+    def validados_pelo_endpoint(self, f) -> set:
+        k = ("ppedido", id(f))
+        if k not in self._cache:                  # sec-review r4h: uma vez por endpoint
+            self._cache[k] = self._validados_pelo_endpoint(f)
+        return self._cache[k]
+
+    def _validados_pelo_endpoint(self, f) -> set:
+        """O que a framework lê do pedido e valida antes da vista, pelos parâmetros do
+        endpoint, como (família, chave) (verifier r4g/r4h: `id: int` valida a query
+        `id`, não `limit`; FastAPI lê pelo nome). O próprio `request` com omissão ou
+        anotação que não é da framework (sec-review r4h: `request: Request =
+        Depends(valida)`, `request: Pesquisa`) vale pelo pedido inteiro."""
+        a = f.args
+        out = {("request", repr(x.arg)) for x in (a.vararg, a.kwarg) if x}   # a chave como em `chave()`
+        pos = [*a.posonlyargs, *a.args]
+        omissoes = {x.arg: d for x, d in zip(pos[len(pos) - len(a.defaults):], a.defaults)}
+        omissoes.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
+        for x in [*pos, *a.kwonlyargs]:
+            d = omissoes.get(x.arg)
+            if x.arg == "request" and d is None and (x.annotation is None or self.de_framework(x.annotation)):
+                continue
+            out |= _TODO_REQUEST if x.arg == "request" else self._validado_por(x, d)
+        return out
+
+    def _validado_por(self, x, d, prof: int = 0) -> set:
+        anot, marcas = x.annotation, [d] if d is not None else []
+        if (isinstance(anot, ast.Subscript) and self._original(anot.value) == "Annotated"
+                and isinstance(anot.slice, ast.Tuple) and anot.slice.elts):
+            anot, *extra = anot.slice.elts
+            marcas += extra
+        for m in marcas:
+            if not isinstance(m, ast.Call):
+                continue
+            if self._e_depends(m.func):
+                if self._dependencia_sem_pedido(m):
+                    return set()
+                return self._valida_dependencia(m, prof)
+            o = self._original(m.func)
+            if o in _PARAM_CAB and self.de_framework(m.func):
+                return {("request.cab", "*")}
+            if not (o in _PARAM_NOME and self.de_framework(m.func)) or any(k.arg == "alias" for k in m.keywords):
+                return set(_TODO_REQUEST)
+        if anot is not None and self._original(anot) in _TIPOS_DA_FRAMEWORK and self.de_framework(anot):
+            return set()
+        if anot is None or all(x.id in _TIPOS_SIMPLES and (x.id not in self.ligados_algures
+                                                           or self.de_framework(x, mods=_CONFIAVEIS))
+                               for x in ast.walk(anot) if isinstance(x, ast.Name)):
+            return {("request", repr(x.arg))}
+        return set(_TODO_REQUEST)                 # modelo: o corpo inteiro
+
+    def _valida_dependencia(self, m, prof: int) -> set:
+        """`Depends(dep)`: o FastAPI só dá à dependência o que os parâmetros DELA pedem
+        (não há pedido global). Um esquema de segurança da framework lê os cabeçalhos
+        (`OAuth2PasswordBearer`, `HTTPBearer()`); uma função do ficheiro valida o que os
+        parâmetros dela validam, até 3 níveis (verifier r4h: `user=Depends(actual)` com
+        `actual(token=Depends(oauth2))`). O resto vale pelo pedido inteiro."""
+        d = m.args[0] if len(m.args) == 1 else None
+        if isinstance(d, ast.Name):
+            lig = self.ligados_algures.get(d.id, [])
+            b = lig[0] if len(lig) == 1 else None
+            if isinstance(b, _FUNCOES) and not b.decorator_list and prof < _MAX_PROFUNDIDADE:
+                k = ("dep", id(b))
+                if k not in self._cache:              # ciclos: o tecto de níveis
+                    self._cache[k] = self._valida_funcao_dependencia(b, prof + 1)
+                return self._cache[k]
+            a = self.pai.get(id(b)) if b is not None else None
+            d = a.value if isinstance(a, ast.Assign) and a.targets == [b] else None
+        if isinstance(d, ast.Call) and self._original(d.func) in _ESQUEMAS_CAB and self.de_framework(d.func):
+            return {("request.cab", "*")}
+        return set(_TODO_REQUEST)
+
+    def _valida_funcao_dependencia(self, f, prof: int) -> set:
+        a = f.args
+        if a.vararg or a.kwarg or a.posonlyargs:
+            return set(_TODO_REQUEST)
+        omissoes = {x.arg: d for x, d in zip(a.args[len(a.args) - len(a.defaults):], a.defaults)}
+        omissoes.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
+        out: set = set()
+        for x in [*a.args, *a.kwonlyargs]:
+            if x.annotation is not None and self._original(x.annotation) in ("Request", "WebSocket", "HTTPConnection"):
+                return set(_TODO_REQUEST)             # o pedido inteiro
+            out |= self._validado_por(x, omissoes.get(x.arg), prof)
+        return out
+
+    def _e_depends(self, func) -> bool:
+        """`Depends`/`Security` do FastAPI pelo nome ORIGINAL do import (sec-review
+        r4g: `Depends as D`, `Query as Depends`)."""
+        if isinstance(func, ast.Attribute):
+            return func.attr in ("Depends", "Security") and self.de_framework(func)
+        lig = self.ligados_algures.get(func.id, []) if isinstance(func, ast.Name) else []
+        return (len(lig) == 1 and isinstance(lig[0], ast.alias) and lig[0].name in ("Depends", "Security")
+                and _modulo_raiz(lig[0], self.pai.get(id(lig[0]))) in ("fastapi", "starlette"))
+
+    def vista_embrulhada(self, nome: str) -> bool:
+        """A vista com `request` por parâmetro referida fora de um argumento directo de
+        uma chamada da framework (`path("u/", so_numeros(u))`): pode chegar-lhe outro
+        pedido, já filtrado (sec-review r4h)."""
+        if ("embrulhada", nome) not in self._cache:
+            if "refs" not in self._cache:
+                idx = self._cache["refs"] = {}
+                for n in self.nos:
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                        idx.setdefault(n.id, []).append(n)
+            embrulhada = False
+            for n in self._cache["refs"].get(nome, []):
+                p = self.pai.get(id(n))
+                if isinstance(p, ast.keyword):
+                    p = self.pai.get(id(p))
+                if not (isinstance(p, ast.Call) and p.func is not n and self.de_framework(p.func)):
+                    embrulhada = True
+                    break
+            self._cache[("embrulhada", nome)] = embrulhada
+        return self._cache[("embrulhada", nome)]
+
+    def _dependencia_sem_pedido(self, c) -> bool:
+        """`Depends(get_db)`: a única definição do nome no ficheiro é uma função
+        sem parâmetros nem decoradores; não recebe nada do pedido."""
+        lig = self.ligados_algures.get(c.args[0].id, []) if len(c.args) == 1 and isinstance(c.args[0], ast.Name) else []
+        f = lig[0] if len(lig) == 1 and isinstance(lig[0], _FUNCOES) else None
+        return (f is not None and not f.decorator_list
+                and not (f.args.posonlyargs or f.args.args or f.args.kwonlyargs or f.args.vararg or f.args.kwarg))
+
+    def de_framework(self, x, prof: int = 0, mods: frozenset = _FRAMEWORKS) -> bool:
+        """A raiz de `x` (`render`, `messages.success`) é importada só de uma
+        framework conhecida, e nada mais a liga no ficheiro (instância de uma
+        instância… até 3 níveis; sec-review r4f: sem tecto, RecursionError)."""
+        while isinstance(x, ast.Attribute):
+            x = x.value
+        if not isinstance(x, ast.Name):
+            return False
+        k = ("fw", x.id, id(mods))
+        if k not in self._cache:                         # sec-review r4b: L ligações × R chamadas
+            lig = self.ligados_algures.get(x.id, [])
+            a = self.pai.get(id(lig[0])) if len(lig) == 1 else None
+            if isinstance(a, ast.Assign) and a.targets == [lig[0]] and isinstance(a.value, ast.Call):
+                # instância de uma classe da framework (`cache = Cache(app)`; verifier r4b)
+                self._cache[k] = False                # ciclos
+                self._cache[k] = prof < 3 and self.de_framework(a.value.func, prof + 1, mods)
+            else:
+                self._cache[k] = bool(lig) and all(
+                    isinstance(b, ast.alias) and _modulo_raiz(b, self.pai.get(id(b))) in mods for b in lig)
+        return self._cache[k]
 
     def _import_unico(self, nome, aceita) -> bool:
         lig = self.modulo.ligacoes().get(nome, [])
         return (len(lig) == 1 and isinstance(lig[0], ast.alias) and nome not in self.declarados
                 and aceita(lig[0], self.pai.get(id(lig[0]))))
 
-    def _sys_so_por_atributo(self) -> bool:
-        """`sys` sem outro nome nem outro caminho (revisão r2 2026-10-17:
+    def _sys_so_por_atributo(self, nome: str = "sys") -> bool:
+        """`sys` (ou `builtins`) sem outro nome nem outro caminho (revisão r2 2026-10-17:
         `import sys as s; s.argv[1:] = …`, `os.sys.argv`, `fix(sys)` mudavam o argv)."""
-        for n in ast.walk(self.arvore):
-            if isinstance(n, ast.alias) and n.name == "sys" and n.asname:
+        for n in self.nos:
+            if isinstance(n, ast.alias) and n.name == nome and n.asname:
                 return False
-            if isinstance(n, ast.Attribute) and n.attr == "sys":
+            if isinstance(n, ast.Attribute) and n.attr == nome:
                 return False
-            if isinstance(n, ast.Name) and n.id == "sys" and isinstance(n.ctx, ast.Load):
+            if isinstance(n, ast.Name) and n.id == nome and isinstance(n.ctx, ast.Load):
                 p = self.pai.get(id(n))
                 if not (isinstance(p, ast.Attribute) and p.value is n):
                     return False
         return True
 
     def _leitura_de_argv(self, n) -> bool:
-        """`sys.argv[i]` lido, ou `len(sys.argv)`: qualquer outro uso (fatia
-        atribuída, `.append`, passado a uma função) pode mudá-lo."""
+        """`sys.argv[i]` lido, `len(sys.argv)` ou `'--flag' in sys.argv`:
+        qualquer outro uso (fatia atribuída, `.append`, passado a uma função)
+        pode mudá-lo."""
         p = self.pai.get(id(n))
-        return (isinstance(p, ast.Subscript) and p.value is n and isinstance(p.ctx, ast.Load)) or self.len_de(n)
+        return ((isinstance(p, ast.Subscript) and p.value is n and isinstance(p.ctx, ast.Load))
+                or self.len_de(n) or self.flag_em(n))
+
+    def flag_em(self, n) -> bool:
+        """`'--debug' in sys.argv`: pertença de uma opção, não restringe sys.argv[i]
+        (revisão r4: `'users' not in sys.argv` com `len(sys.argv) != 2` valida)."""
+        p = self.pai.get(id(n))
+        return (isinstance(p, ast.Compare) and len(p.ops) == 1 and isinstance(p.ops[0], (ast.In, ast.NotIn))
+                and p.comparators[0] is n and isinstance(p.left, ast.Constant)
+                and isinstance(p.left.value, str) and p.left.value.startswith("-"))
+
+    # --- a fonte como (família, chave) (ronda 4) --------------------------
+    def familia(self, n) -> str:
+        """`request.<dados>`/`x.request.<dados>` → "request"; `sys.argv` → "sys.argv"."""
+        if not isinstance(n, ast.Attribute):
+            return ""
+        if n.attr == "argv" and isinstance(n.value, ast.Name) and n.value.id == "sys":
+            return "sys.argv"
+        r = n.value
+        # (verifier r4h: `urllib.request.urlopen` não é o pedido)
+        if n.attr not in _NEUTROS_REQUEST and ((isinstance(r, ast.Name) and r.id == "request")
+                                               or (isinstance(r, ast.Attribute) and r.attr == "request"
+                                                   and not self._modulo_de_fora(r.value))):
+            return "request"
+        return ""
+
+    def _modulo_de_fora(self, x) -> bool:
+        """`x` é um módulo importado com `import` que não é de uma framework (`urllib`)."""
+        if not isinstance(x, ast.Name):
+            return False
+        if ("mfora", x.id) not in self._cache:
+            lig = self.ligados_algures.get(x.id, [])
+            self._cache[("mfora", x.id)] = bool(lig) and all(
+                isinstance(self.pai.get(id(b)), ast.Import) and _modulo_raiz(b, self.pai.get(id(b))) not in _FRAMEWORKS
+                for b in lig)
+        return self._cache[("mfora", x.id)]
+
+    def chave(self, n) -> str:
+        """A chave literal com que o acesso `n` é lido (`X['id']`, `X.get('id', …)`,
+        `get_json()['id']`, `argv[1]`); "*" sem chave literal (objecto inteiro,
+        fatia, variável, índice negativo, cabeçalhos e pedido cru)."""
+        if n.attr in _CABECALHOS or n.attr in _CRUS:
+            return "*"
+        p = self.pai.get(id(n))
+        if isinstance(p, ast.Call) and p.func is n and not p.args:       # request.get_json()
+            n, p = p, self.pai.get(id(p))
+        k = None
+        if isinstance(p, ast.Subscript) and p.value is n:
+            k = p.slice
+        elif isinstance(p, ast.Attribute) and p.value is n and p.attr == "get":
+            c = self.pai.get(id(p))
+            if isinstance(c, ast.Call) and c.func is p and c.args:
+                k = c.args[0]
+        # `argv[-1]` é UnaryOp no `ast`, não Constant: cai em "*"
+        if isinstance(k, ast.Constant) and isinstance(k.value, (str, int)) and not isinstance(k.value, bool):
+            return repr(k.value)
+        return "*"
+
+    def fontes(self, n) -> set:
+        """(família, chave) lidas por `n` (`request.<dados>`, `sys.argv`)."""
+        fam = self.familia(n)
+        if fam != "request":
+            return {(fam, self.chave(n))} if fam else set()
+        return self.fontes_de_request(n)
+
+    def fontes_de_request(self, n) -> set:
+        if n.attr not in _DADOS_REQUEST:             # desconhecido: o pedido inteiro (r4g)
+            return set(_TODO_REQUEST)
+        fam = "request.cab" if n.attr in _CABECALHOS or n.attr in ("cookies", "COOKIES") else "request"
+        return {(fam, self.chave(n))} | ({("request.cab", "*")} if n.attr in _COM_CABECALHOS else set())
+
+    def usos_de_parametro(self, f, nome: str) -> set:
+        """(família, chave) lidas do parâmetro `nome` no corpo de `f` (o
+        `request` passado a um helper do ficheiro, um nível); qualquer outro
+        uso do parâmetro → ("request", "*")."""
+        if ("param", id(f), nome) in self._cache:
+            return self._cache[("param", id(f), nome)]
+        out = self._cache[("param", id(f), nome)] = set()
+        if ("nomes", id(f)) not in self._cache:          # um percurso por função, não por parâmetro
+            idx = self._cache[("nomes", id(f))] = {}
+            for n in ast.walk(f):
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                    idx.setdefault(n.id, []).append(n)
+        for n in self._cache[("nomes", id(f))].get(nome, []):
+            p = self.pai.get(id(n))
+            if isinstance(p, ast.Attribute) and p.value is n:
+                if p.attr not in _NEUTROS_REQUEST:
+                    out |= self.fontes_de_request(p)
+            else:
+                out |= _TODO_REQUEST
+        return out
+
+    def request_inteiro(self, n) -> set:
+        """O `request` usado sem ser por um atributo (`valida(request)`, `r = request`)."""
+        p = self.pai.get(id(n))
+        if isinstance(p, ast.Attribute) and p.value is n:
+            return set()
+        if isinstance(p, ast.Call) and ("args", id(p)) not in self._cache:     # O(args) por chamada
+            self._cache[("args", id(p))] = (None if any(isinstance(a, ast.Starred) for a in p.args)
+                                            else {id(a): i for i, a in enumerate(p.args)})
+        i = (self._cache[("args", id(p))] or {}).get(id(n)) if isinstance(p, ast.Call) else None
+        if i is not None:
+            nome = _nome(p.func)
+            if nome in _RECEBE_REQUEST and self.de_framework(p.func):
+                return set()
+            # ligado uma só vez no ficheiro (revisão r4: `from checks import valida` local sombreava)
+            lig = self.ligados_algures.get(nome, []) if isinstance(p.func, ast.Name) else []
+            if len(lig) == 1 and isinstance(lig[0], _FUNCOES) and nome not in self.declarados:
+                f = lig[0]
+                pos = [*f.args.posonlyargs, *f.args.args]
+                # só ao nível do módulo (sec-review r4f: um helper aninhado era percorrido
+                # inteiro a cada nível); aninhado fica conservador
+                if i < len(pos) and not f.decorator_list and self._funcao_de(f) is None:
+                    return self.usos_de_parametro(f, pos[i].arg)
+        return set(_TODO_REQUEST)
 
     def inalcancavel(self, st) -> bool:
         """Uma instrução antes de `st` (ou de um bloco que o contém) no mesmo
@@ -316,54 +1146,215 @@ class _Analise:
 
     def so_texto(self, n) -> bool:
         """`print(...)` ou o construtor de uma excepção (`ValueError(...)`), não sombreados."""
-        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and (n.func.id == "print" or bool(re.fullmatch(r"\w{0,40}(?:Error|Exception|Warning)", n.func.id)))
-                and n.func.id not in self.ligados_algures and n.func.id not in self.atributos_escritos)
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)) or n.func.id in self.atributos_escritos:
+            return False
+        if n.func.id == "print":       # (revisão r4: `globals()['print'] = …`, `__builtins__`)
+            return n.func.id not in self.ligados_algures and not self.introspecao
+        # (ronda 4: `HTTPException` importada e `class NotFoundError(Exception)`
+        # local são excepções; `import run as XError` ou `def XError` não)
+        if ("exc", n.func.id) not in self._cache:
+            self._cache[("exc", n.func.id)] = bool(re.fullmatch(_EXCECAO, n.func.id)) and self._excecao(n.func.id, 0)
+        return self._cache[("exc", n.func.id)]
+
+    def _excecao(self, nome: str, prof: int) -> bool:
+        if ("exc", nome, prof) not in self._cache:      # sec-review r4: sem isto, b³ em bases repetidas
+            self._cache[("exc", nome, prof)] = self._excecao_(nome, prof)
+        return self._cache[("exc", nome, prof)]
+
+    def _excecao_(self, nome: str, prof: int) -> bool:
+        """Todas as ligações de `nome` são import sem `as` ou uma classe sem
+        métodos cujas bases são excepções (por sua vez, até 3 níveis)."""
+        for b in self.ligados_algures.get(nome, []):
+            if isinstance(b, ast.alias):
+                if b.asname:
+                    return False
+            elif isinstance(b, ast.ClassDef):
+                if prof >= 3 or b.decorator_list or b.keywords or not b.bases or id(b) in self._com_funcoes:
+                    return False
+                for base in b.bases:
+                    nb = base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else ""
+                    if not re.fullmatch(_EXCECAO, nb) or (isinstance(base, ast.Name)
+                                                          and not self._excecao(nb, prof + 1)):
+                        return False
+            else:
+                return False
+        return True
+
+    def e_texto(self, x) -> bool:
+        """`x` (um Name) ligado a um literal de texto no escopo que o resolve
+        (ronda 4: `sep = ', '` noutra função não faz de `a + sep` texto).
+        Uma vez por (`def`, nome) (revisão final r4: por uso era O(profundidade))."""
+        f = self._fdono[id(x)]
+        if ("etx", id(f), x.id) not in self._cache:
+            self._cache[("etx", id(f), x.id)] = self._e_texto(f, x.id)
+        return self._cache[("etx", id(f), x.id)]
+
+    def _e_texto(self, f, nome: str) -> bool:
+        while f is not None:
+            if ("params", id(f)) not in self._cache:     # sec-review r4b: P×C sem isto
+                self._cache[("params", id(f))] = _params(f)
+            if nome in self._cache[("params", id(f))]:
+                return False
+            lig = self._lig(f).get(nome)
+            if lig:
+                return self._texto_em(id(f), nome, lig)
+            f = self._fdono[id(f)]
+        return self._texto_em(id(self.arvore), nome, self.modulo.ligacoes().get(nome, []))
+
+    def _texto_em(self, escopo: int, nome: str, lig) -> bool:
+        """Uma vez por (escopo, nome) (verifier r4b: K ligações × M usos)."""
+        if ("txt", escopo, nome) not in self._cache:
+            self._cache[("txt", escopo, nome)] = any(self._liga_texto(b) for b in lig)
+        return self._cache[("txt", escopo, nome)]
+
+    def literal_de(self, a):
+        """O valor de um literal `str`/`bytes`, ou de um nome ligado UMA vez a um."""
+        if isinstance(a, ast.Constant) and isinstance(a.value, (str, bytes)):
+            return a.value
+        lig = self.ligados_algures.get(a.id, []) if isinstance(a, ast.Name) else []
+        if (len(lig) == 1 and a.id not in self.declarados and a.id not in self.atributos_escritos
+                and not self.introspecao and self._liga_texto(lig[0])):
+            return self.pai[id(lig[0])].value.value
+        return None
+
+    def descodifica_literal(self, n) -> bool:
+        """`b64decode('REVM…')`, `codecs.decode(Q, 'rot13')`, `chr(68) + …`,
+        `'ETELED'[::-1]`: texto calculado a partir de um literal (ronda 4)."""
+        if isinstance(n, ast.Subscript):
+            return (self.literal_de(n.value) is not None and isinstance(n.slice, ast.Slice)
+                    and n.slice.step is not None)
+        if not isinstance(n, ast.Call):
+            return False
+        nome = _nome(n.func)
+        if nome == "chr":                    # `SEP = chr(31)` é natural; numa soma monta texto
+            return isinstance(self.pai.get(id(n)), ast.BinOp)
+        if nome == "translate":              # `'QRYRGR'.translate(T)`: cifra de um literal
+            return isinstance(n.func, ast.Attribute) and self.literal_de(n.func.value) is not None
+        if nome == "fromhex":                # `float.fromhex('0x1p-52')` não é texto
+            return isinstance(n.func, ast.Attribute) and _nome(n.func.value) in ("bytes", "bytearray")
+        if nome in ("decode", "encode"):     # qualquer receptor/alias: decide o codec
+            return any(isinstance(a, ast.Constant) and isinstance(a.value, str)
+                       and a.value.lower().replace("-", "_") in _CODECS_OPACOS
+                       for a in [*n.args, *(k.value for k in n.keywords)])
+        vals = [v for v in map(self.literal_de, n.args) if v is not None]
+        if nome in ("unquote", "unquote_plus", "unescape"):
+            return any(not isinstance(v, str) or _LETRA_CODIFICADA.search(v[:_MAX_LITERAL]) for v in vals)
+        return nome in _DESCODIFICA and bool(vals)
+
+    def trecho(self, n) -> str:
+        """As linhas da chamada JUNTAS (uma chave PEM multilinha casa inteira; sec-review
+        r4h), cortadas a 2 KiB num separador (o token cortado sai; os comentários não têm
+        tecto no `ast` e a redacção é quadrática), redigidas, e só depois colapsadas e
+        cortadas (sec-review r4f: redigir depois de cortar deixava um token cortado)."""
+        t = "\n".join(self.linhas_fonte[i - 1].strip() for i in sorted(_linhas(n)) if 0 < i <= len(self.linhas_fonte))
+        if len(t) > _MAX_TRECHO:
+            t = t[:_MAX_TRECHO]
+            t = t[:max(t.rfind(" "), t.rfind("\n"), t.rfind("\t"), 0)]
+        return _imprimivel(" ".join(redact_secrets(t).split())[:400], 160)
+
+    def _lig(self, f) -> dict:
+        """`ligacoes()` de uma função, calculadas uma vez (O(n) no ficheiro)."""
+        if id(f) not in self._lig_cache:
+            self._lig_cache[id(f)] = _Escopo(f, set(), "").ligacoes()
+        return self._lig_cache[id(f)]
+
+    def _liga_texto(self, b) -> bool:
+        a = self.pai.get(id(b))
+        return (isinstance(a, (ast.Assign, ast.AnnAssign)) and isinstance(a.value, ast.Constant)
+                and isinstance(a.value.value, (str, bytes)))
+
+    def texto_estatico(self, n):
+        """O valor de `a + b + …` só com literais de texto e nomes
+        ligados uma vez a um literal (`BASE + "/app.db"`), ou None. Só a raiz
+        da cadeia se avalia (sec-review r4: por BinOp era O(n³)); uma parcela
+        interna vale "" se a raiz é estática (já verificada), senão None."""
+        if not (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add)):
+            return None
+        p = self.pai.get(id(n))
+        if isinstance(p, ast.BinOp) and isinstance(p.op, ast.Add):
+            r = "" if self._cache.get(("est", id(p))) is not None else None
+        else:
+            r = self._texto_estatico(n)
+        self._cache[("est", id(n))] = r
+        return r
+
+    def _texto_estatico(self, n):
+        out, total = [], 0
+        for x in _achata_soma(n):
+            if isinstance(x, ast.Name):
+                # ligado UMA vez em todo o ficheiro, a um literal (revisão r4:
+                # sombreado numa closure, compreensão ou parâmetro não conta)
+                lig = self.ligados_algures.get(x.id, [])
+                a = self.pai.get(id(lig[0])) if len(lig) == 1 else None
+                if (self.introspecao or x.id in self.declarados or x.id in self.atributos_escritos
+                        or not (isinstance(a, ast.Assign) and len(a.targets) == 1 and a.targets[0] is lig[0]
+                                and self._liga_texto(lig[0]))):
+                    return None
+                x = a.value
+            if not (isinstance(x, ast.Constant) and isinstance(x.value, str)):
+                return None
+            out.append(x.value)
+            total += len(x.value)
+            if total > _MAX_LITERAL:
+                break                       # sec-review r4: sem tecto o join chegava a GB; quem chama marca
+        return "".join(out)
 
     def fonte_fiavel(self, rot: str, esc) -> bool:
         if self.introspecao:
             return False
         if rot == "input()":
-            return self.input_builtin and "input" not in esc.ligacoes()
+            return (self.input_builtin and not self.externos and "input" not in esc.ligacoes()
+                    and "input" not in esc.params)
         if rot == "sys.argv":
-            return self.argv_fiavel and (esc is self.modulo or "sys" not in esc.ligacoes())
-        if rot.split(".", 1)[1] in self.atributos_escritos:
+            return self.argv_fiavel and (esc is self.modulo or ("sys" not in esc.ligacoes()
+                                                               and "sys" not in esc.params))
+        if rot.split(".", 1)[1] in self.atributos_escritos or self.pedido_mediado:
             return False
         if esc is not self.modulo and "request" in esc.params:      # vista Django: `def v(request)`
             # chamada no próprio ficheiro, o `request` pode ser qualquer objecto (revisão r2)
             return not esc.ligacoes().get("request") and esc.nome not in self.chamadas
-        return self.request_flask and (esc is self.modulo or "request" not in esc.ligacoes())
+        return self.request_flask and not self.externos and (esc is self.modulo or "request" not in esc.ligacoes())
 
     def escopo_de(self, no):
         """A função que contém o nó (no CORPO; decoradores/defaults correm no
         escopo de fora → None), o módulo, ou None (lambda, classe, aninhada)."""
-        filho, p = no, self.pai.get(id(no))
+        # memo pelo caminho (verifier r4h: S sinks sob uma cadeia de N atributos, S×N)
+        caminho, filho, p = [], no, self.pai.get(id(no))
+        r = self.modulo
         while p is not None:
+            if ("esc", id(filho)) in self._cache:
+                r = self._cache[("esc", id(filho))]
+                break
+            caminho.append(filho)
             if isinstance(p, _FUNCOES):
-                if filho not in p.body:
-                    return None
-                if self._funcao_de(p) is not None:
-                    return None                       # função aninhada: closures não se resolvem
-                if id(p) not in self._escopos:
-                    self._escopos[id(p)] = _Escopo(p, _params(p), p.name)
-                return self._escopos[id(p)]
+                if filho not in p.body or self._funcao_de(p) is not None:
+                    r = None                          # decorador/omissão; aninhada: closures não se resolvem
+                else:
+                    if id(p) not in self._escopos:
+                        self._escopos[id(p)] = _Escopo(p, _params(p), p.name)
+                    r = self._escopos[id(p)]
+                break
             if isinstance(p, (ast.Lambda, ast.ClassDef)):
-                return None
+                r = None
+                break
             filho, p = p, self.pai.get(id(p))
-        return self.modulo
+        for x in caminho:
+            self._cache[("esc", id(x))] = r
+        return r
 
     def _funcao_de(self, no):
-        p = self.pai.get(id(no))
-        while p is not None:
-            if isinstance(p, (*_FUNCOES, ast.Lambda, ast.ClassDef)):
-                return p
-            p = self.pai.get(id(p))
-        return None
+        return self._dono.get(id(no))
 
     def instrucao(self, no):
-        p = no
+        caminho, p = [], no
         while p is not None and not isinstance(p, ast.stmt):
+            if ("instr", id(p)) in self._cache:
+                p = self._cache[("instr", id(p))]
+                break
+            caminho.append(p)
             p = self.pai.get(id(p))
+        for x in caminho:
+            self._cache[("instr", id(x))] = p
         return p
 
     # --- origem de um valor interpolado ---------------------------------
@@ -374,7 +1365,8 @@ class _Analise:
         rot = _entrada_conhecida(e)
         if rot and self.fonte_fiavel(rot, esc):
             if rot != "input()":                 # cada `input()` é um valor novo; o resto pode ser validado
-                acum["fontes"].add(rot)
+                raiz = next((x for x in ast.walk(e) if self.familia(x)), None)
+                acum["fontes"] |= self.fontes(raiz) if raiz else {(rot, "*")}
             return "entrada", rot
         if rot or not isinstance(e, ast.Name) or prof > _MAX_PROFUNDIDADE or e.id in self.declarados:
             return None
@@ -439,7 +1431,8 @@ class _Analise:
         elif (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "format"
               and isinstance(e.func.value, ast.Constant) and isinstance(e.func.value.value, str)):
             construcao = ".format"
-            campos = _campos_format(e.func.value.value)
+            # (sec-review r4f: 199 sinks × um literal de 128 K campos → 10 s)
+            campos = _campos_format(e.func.value.value) if len(e.func.value.value) <= _MAX_LITERAL else []
             if (any(isinstance(a, ast.Starred) for a in e.args) or any(k.arg is None for k in e.keywords)
                     or not campos):
                 return "ambigua", construcao
@@ -554,14 +1547,23 @@ def _entrada_conhecida(e) -> str:
     return ""
 
 
-def _fonte_de_atributo(n) -> str:
-    """O rótulo de `_entrada_conhecida` para a raiz `request.X`/`sys.argv`."""
-    if isinstance(n.value, ast.Name):
-        if (n.value.id, n.attr) in _ENTRADA_RAIZ:
-            return f"request.{n.attr}"
-        if (n.value.id, n.attr) == ("sys", "argv"):
-            return "sys.argv"
-    return ""
+def _nome(x) -> str:
+    return x.id if isinstance(x, ast.Name) else x.attr if isinstance(x, ast.Attribute) else ""
+
+
+def _modulo_raiz(a, imp) -> str:
+    """`django` para `from django.shortcuts import render`/`import django.x`;
+    "" num import relativo."""
+    if isinstance(imp, ast.ImportFrom):
+        return (imp.module or "").split(".")[0] if not imp.level else ""
+    return a.name.split(".")[0]
+
+
+def _decorador_neutro(d, an) -> bool:
+    """`@login_required` (de uma framework conhecida): autentica ou guarda em
+    cache, não valida."""
+    d = d.func if isinstance(d, ast.Call) else d
+    return _nome(d) in _DECORADORES_NEUTROS and an.de_framework(d)
 
 
 def _decorador_de_rota(d) -> bool:
@@ -583,25 +1585,47 @@ def _segmento(linhas: list[str], n) -> str:
     return "\n".join([primeira, *linhas[a + 1:b], ultima])
 
 
-def _ligados(arvore) -> set[str]:
-    """Todo o nome ligado em algum escopo do ficheiro."""
-    out = set()
+def _ligados(arvore) -> dict[str, list]:
+    """Todo o nome ligado em algum escopo do ficheiro → os nós que o ligam."""
+    out: dict[str, list] = {}
     for n in ast.walk(arvore):
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
-            out.add(n.id)
+            out.setdefault(n.id, []).append(n)
         elif isinstance(n, ast.arg):
-            out.add(n.arg)
+            out.setdefault(n.arg, []).append(n)
         elif isinstance(n, ast.alias):
-            out.add((n.asname or n.name).split(".")[0])
+            out.setdefault((n.asname or n.name).split(".")[0], []).append(n)
         elif isinstance(n, (*_FUNCOES, ast.ClassDef)):
-            out.add(n.name)
+            out.setdefault(n.name, []).append(n)
         elif isinstance(n, (ast.Global, ast.Nonlocal)):
-            out.update(n.names)
+            for x in n.names:
+                out.setdefault(x, []).append(n)
         elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
-            out.add(n.name)
+            out.setdefault(n.name, []).append(n)
         elif isinstance(n, ast.MatchMapping) and n.rest:
-            out.add(n.rest)
+            out.setdefault(n.rest, []).append(n)
     return out
+
+
+def _raiz_de(v) -> str | None:
+    """O nome na raiz de `a.b.c`."""
+    while isinstance(v, ast.Attribute):
+        v = v.value
+    return v.id if isinstance(v, ast.Name) else None
+
+
+def _alcance(inicio: set, arestas: dict) -> set:
+    fila, vistos = list(inicio), set(inicio)
+    while fila:
+        for m in arestas.get(fila.pop(), ()):
+            if m not in vistos:
+                vistos.add(m)
+                fila.append(m)
+    return vistos
+
+
+def _dunder(nome: str) -> bool:
+    return len(nome) > 4 and nome.startswith("__") and nome.endswith("__")
 
 
 def _sem_subscritos(e):
@@ -620,12 +1644,12 @@ def _docstrings(arvore) -> set[int]:
     return out
 
 
-def _texto_dinamico(n, nomes_texto: set[str]) -> bool:
+def _texto_dinamico(n, e_texto) -> bool:
     """f-string com valores, `+`/`%` com literal de texto (ou nome ligado a um
-    literal de texto: `a = "delete "; a + b + name`, revisão r2), `.format`/
-    `.join` sobre literal: texto montado em execução."""
+    literal de texto no seu escopo: `a = "delete "; a + b + name`, revisão r2),
+    `.format`/`.join` sobre literal: texto montado em execução."""
     lit = lambda x: ((isinstance(x, ast.Constant) and isinstance(x.value, (str, bytes)))  # noqa: E731
-                     or (isinstance(x, ast.Name) and x.id in nomes_texto))
+                     or (isinstance(x, ast.Name) and e_texto(x)))
     if isinstance(n, ast.JoinedStr):
         return any(isinstance(v, ast.FormattedValue) for v in n.values)
     if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
@@ -657,17 +1681,27 @@ def analyze(fonte: str) -> dict | None:
         return None
     an = _Analise(arvore, fonte)
     fluxos, fora = [], []
+    # as linhas do que fica fora (e, abaixo, das chamadas alheias): uma consulta
+    # estática não refuta uma linha citada que também as toca (verifier r4f:
+    # `pd.read_sql(f"…")` na mesma instrução)
+    linhas_fora: list[tuple[int, int]] = []
+
+    def assinala(n, texto: str):
+        fora.append(f"linha {n.lineno}: {texto}")
+        linhas_fora.append((n.lineno, n.end_lineno or n.lineno))
     sinks_chamados = set()
-    for n in ast.walk(arvore):
+    for n in an.nos:
         if isinstance(n, ast.alias) and n.name == "*":
-            fora.append(f"linha {getattr(n, 'lineno', '?')}: import * (nomes por fora da análise)")
+            assinala(n, "import * (nomes por fora da análise)")
         if not isinstance(n, ast.Call):
             continue
         nome = n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id if isinstance(n.func, ast.Name) else ""
         if nome in _FORA_DA_CLASSE or (
                 _NOME_SQL.search(nome) and nome not in _RESULTADO_DBAPI
-                and not (isinstance(n.func, ast.Attribute) and nome in _SINKS)):
-            fora.append(f"linha {n.lineno}: chamada `{_imprimivel(nome, 40)}` fora da classe analisada")
+                and not (isinstance(n.func, ast.Attribute) and nome in _SINKS)
+                # `Query(…)` do FastAPI declara um parâmetro, não é SQL
+                and not (an._original(n.func) in _PARAM_NOME and an.de_framework(n.func))):
+            assinala(n, f"chamada `{_imprimivel(nome, 40)}` fora da classe analisada")
             continue
         if not (isinstance(n.func, ast.Attribute) and nome in _SINKS):
             continue
@@ -702,17 +1736,15 @@ def analyze(fonte: str) -> dict | None:
                        else sorted(acum["nomes"]),
                        "construcao": construcao, "origens": [_imprimivel(o, 120) for o in acum["origens"]],
                        "funcao": _imprimivel(esc.nome, 40) if esc else "?", "_esc": esc, "_acum": acum,
-                       "trecho": _imprimivel(" ".join(an.linhas_fonte[i - 1].strip() for i in sorted(_linhas(n))
-                                                      if 0 < i <= len(an.linhas_fonte)), 160)})
+                       "trecho": an.trecho(n),
+                       "_no": n})
     # um só percurso: o que está dentro das raízes dos fluxos (consulta e
     # atribuições), o texto dinâmico e o SQL fora delas, os usos dos nomes de
     # entrada fora delas (validação possível) e as referências a funções
     raizes = {id(r) for f in fluxos for r in f["_acum"]["raizes"]}
-    docs = _docstrings(arvore)
-    nomes_texto = {t.id for a in ast.walk(arvore) if isinstance(a, (ast.Assign, ast.AnnAssign))
-                   and isinstance(a.value, ast.Constant) and isinstance(a.value.value, (str, bytes))
-                   for t in (a.targets if isinstance(a, ast.Assign) else [a.target]) if isinstance(t, ast.Name)}
+    docs = an.docstrings
     usos_fora: dict[int, set[str]] = {}
+    fontes_fora: set[tuple[str, str]] = set()      # (família, chave) lidas fora das consultas
     referidos: set[str] = set()
     # o módulo também é um escopo de usos (revisão 2026-10-17: `name = sys.argv[1]`
     # validado ao nível do módulo não tornava o fluxo ambíguo)
@@ -726,27 +1758,46 @@ def analyze(fonte: str) -> dict | None:
             if not dentro:
                 for f in funcs:
                     usos_fora.setdefault(f, set()).add(n.id)
+                if n.id == "request":
+                    fontes_fora |= an.request_inteiro(n)
         elif isinstance(n, ast.Attribute):
             referidos.add(n.attr)
-            # a fonte de entrada usada fora das consultas (`request.args['id'].isdigit()`)
-            fonte = _fonte_de_atributo(n)
-            if fonte and not dentro and not an.len_de(n):
-                for f in funcs:
-                    usos_fora.setdefault(f, set()).add(fonte)
+            # a fonte de entrada usada fora das consultas (`request.args['id'].isdigit()`),
+            # por (família, chave): `request.values.get('id')` valida `request.args['id']`
+            fam = an.familia(n)
+            if fam and not dentro and not an.len_de(n) and not an.flag_em(n):
+                fontes_fora |= an.fontes(n)
+            elif (n.attr == "request" and isinstance(n.ctx, ast.Load) and not dentro
+                  and not isinstance(an.pai.get(id(n)), ast.Attribute)):
+                fontes_fora |= an.request_inteiro(n)
             if n.attr in _SINKS and id(n) not in sinks_chamados:
-                fora.append(f"linha {n.lineno}: `{n.attr}` usado sem ser chamado (alias de sink)")
-        if not dentro and not em_print:
-            if _texto_dinamico(n, nomes_texto):
-                fora.append(f"linha {n.lineno}: texto montado fora de um fluxo analisado")
+                assinala(n, f"`{n.attr}` usado sem ser chamado (alias de sink)")
+        # em `print(…)`/`raise E(…)` o texto montado é mensagem, mas um literal de
+        # SQL ou descodificado continua a contar (revisão r4: `from mydb import
+        # RunError`, `__init__ = run`, um dump `print(f"INSERT … '{name}'")`)
+        if not dentro:
+            estatico = an.texto_estatico(n) if not em_print else None
+            if estatico is not None:
+                # `BASE + "/app.db"`: o valor é conhecido, é texto e não SQL (ronda 4)
+                if len(estatico) > _MAX_LITERAL or orcamento <= 0:
+                    assinala(n, "texto acima do tecto, não analisado")
+                else:
+                    orcamento -= len(estatico)
+                    if _SQL_PEDACO.search(estatico):
+                        assinala(n, "SQL fora de um fluxo analisado")
+            elif not em_print and _texto_dinamico(n, an.e_texto):
+                assinala(n, "texto montado fora de um fluxo analisado")
+            elif an.descodifica_literal(n):
+                assinala(n, "texto descodificado de um literal, não analisado")
             elif isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)) and id(n) not in docs:
                 if len(n.value) > _MAX_LITERAL or orcamento <= 0:
-                    fora.append(f"linha {n.lineno}: literal acima do tecto, não analisado")
+                    assinala(n, "literal acima do tecto, não analisado")
                 else:
                     orcamento -= len(n.value)
                     # `b"DELETE …".decode()` também é SQL (revisão r2)
                     v = n.value if isinstance(n.value, str) else n.value.decode("latin-1")
                     if _SQL_PEDACO.search(v):
-                        fora.append(f"linha {n.lineno}: SQL fora de um fluxo analisado")
+                        assinala(n, "SQL fora de um fluxo analisado")
         # texto dentro de `print(...)`/`raise E(...)` não é consulta; mas uma
         # chamada lá dentro pode executá-la (revisão 2026-10-17:
         # `print(db.run(f"…"))` escondia o fluxo) e volta a ser analisada
@@ -755,26 +1806,100 @@ def analyze(fonte: str) -> dict | None:
         for c in ast.iter_child_nodes(n):
             pilha.append((c, dentro, passa and c is not getattr(n, "func", None)
                           and not (isinstance(c, ast.Call) and not an.so_texto(c)), sub))
+    # chamadas alheias às consultas estáticas/parametrizadas (verifier r4g:
+    # `"rows": carrega(conn, q)` na instrução de uma estática; sec-review r4g:
+    # `execute("SELECT 1"); db.run(q)`): não são da consulta a sub-árvore da
+    # chamada, a cadeia do resultado (`.fetchall()`) e um invólucro de um só argumento
+    # dentro dela (sec-review r4h: `(db.run(q),)`, `db.run(q).execute("SELECT 1")`)
+    # só são próprias as do driver, da stdlib, os builtins e métodos de um literal (`"…".format`)
+    estaticos = {id(f["_no"]) for f in fluxos if f["classe"] in ("parametrizada", "estatica")}
+    dentro: set[int] = set()
+    for x in an.nos if estaticos else ():          # BFS: o pai vem antes dos filhos
+        if id(x) in estaticos or id(an.pai.get(id(x))) in dentro:
+            dentro.add(id(x))
+    # (de baixo para cima: `str(uid).strip()`, método do resultado de uma própria)
+    # (sec-review r4h: `origem.fetchall(q)`, `repo.cursor().run(q)`, `map(db.run, qs)`:
+    # métodos do resultado e chamáveis que chamam o que recebem, só com argumentos inertes)
+    proprias: set[int] = set()
+    for x in reversed(an.nos) if estaticos else ():
+        if id(x) in dentro and isinstance(x, ast.Call) and (
+                id(x) in estaticos
+                or (isinstance(x.func, ast.Attribute) and (
+                    x.func.attr in _RESULTADO_DBAPI or id(x.func.value) in proprias)
+                    and all(an._inerte(a) for a in [*x.args, *x.keywords]))
+                or (_nome(x.func) not in _ORDEM_SUPERIOR or all(an._inerte(a) for a in [*x.args, *x.keywords])) and (
+                    (isinstance(x.func, ast.Name) and x.func.id not in an.ligados_algures)
+                    or (isinstance(x.func, ast.Attribute) and isinstance(x.func.value, ast.Constant))
+                    or an.de_framework(x.func, mods=_CONFIAVEIS))):
+            proprias.add(id(x))
+    subidos: set[int] = set()                     # verifier r4h: S sinks encadeados × cauda
     for f in fluxos:
-        esc, acum = f.pop("_esc"), f.pop("_acum")
+        if id(f["_no"]) not in estaticos:
+            continue
+        cur, p = f["_no"], an.pai.get(id(f["_no"]))
+        while id(cur) not in subidos and (cur is f["_no"] or id(cur) not in estaticos):
+            subidos.add(id(cur))
+            if (isinstance(p, (ast.Attribute, ast.Subscript)) and p.value is cur) or isinstance(p, ast.Await):
+                cur = p
+            elif isinstance(p, ast.keyword) and p.value is cur:
+                cur = p
+            elif isinstance(p, ast.Call) and (p.func is cur or (
+                    (isinstance(p.func, ast.Name) and p.func.id not in an.ligados_algures
+                     or an.de_framework(p.func, mods=_CONFIAVEIS))
+                    and all(a is cur or an._inerte(a) for a in [*p.args, *p.keywords]))):
+                proprias.add(id(p))
+                cur = p
+            else:
+                break
+            p = an.pai.get(id(cur))
+    alheias = [(x.lineno, x.end_lineno or x.lineno) for x in an.nos   # sem estáticas não há refutação
+               if estaticos and isinstance(x, ast.Call) and id(x) not in proprias]
+    fams_fora = {fb for fb, _ in fontes_fora}
+    fams_tudo = {fb for fb, kb in fontes_fora if kb == "*"}
+    for f in fluxos:
+        esc, acum, _ = f.pop("_esc"), f.pop("_acum"), f.pop("_no")
         if f["classe"] != "vulneravel":
             continue
         fid = id(esc.no)
         motivo = ""
         # `request`/`sys.argv` são globais: validados em qualquer escopo (helper,
         # `before_request`, módulo) contam (revisão r2 2026-10-17)
-        if (acum["nomes"] & usos_fora.get(fid, set())) or (acum["fontes"] & usos_fora.get(id(arvore), set())):
+        # (mesma família e chave, ou "*" de um dos lados; por índice, não Q×F)
+        if (acum["nomes"] & usos_fora.get(fid, set())) or any(
+                (fa, ka) in fontes_fora or fa in fams_tudo or (ka == "*" and fa in fams_fora)
+                for fa, ka in acum["fontes"]):
             motivo = "valor de entrada também usado fora da consulta (validação possível)"
         elif acum["fontes"] and isinstance(esc.no, _FUNCOES) and not all(
-                _decorador_de_rota(d) for d in esc.no.decorator_list):
+                _decorador_de_rota(d) or _decorador_neutro(d, an) for d in esc.no.decorator_list):
             motivo = "função com decorador que pode validar a entrada"
+        elif (acum["fontes"] and isinstance(esc.no, _FUNCOES) and "request" in esc.params
+              and an.vista_embrulhada(esc.no.name)):
+            motivo = "vista referida fora de um argumento directo da framework (pode ser embrulhada)"
+        elif (acum["fontes"] and isinstance(esc.no, _FUNCOES) and "request" in esc.params
+              and (val := an.validados_pelo_endpoint(esc.no)) and any(
+                  (fa, ka) in val or (fa, "*") in val or (ka == "*" and fa in {v for v, _ in val})
+                  for fa, ka in acum["fontes"])):
+            motivo = "parâmetro do endpoint que a framework lê do pedido e valida antes da vista"
         elif acum["de_parametro"] and isinstance(esc.no, _FUNCOES) and (
-                esc.no.decorator_list or esc.no.name in referidos):
+                not all(_decorador_neutro(d, an) for d in esc.no.decorator_list)
+                or esc.no.name in referidos):
             motivo = "função decorada ou chamada no ficheiro (valores reais dos parâmetros por analisar)"
         if motivo:
             f["classe"], f["construcao"] = "ambigua", f"{f['construcao']}; {motivo}"
     completa = not fora and all(f["classe"] != "ambigua" for f in fluxos)
-    return {"fluxos": sorted(fluxos, key=lambda f: f["linha"]), "fora": fora[:20], "completa": completa}
+    return {"fluxos": sorted(fluxos, key=lambda f: f["linha"]), "fora": fora[:20], "completa": completa,
+            "linhas_opacas": _funde(linhas_fora + alheias)}
+
+
+def _funde(iv: list) -> list:
+    """Intervalos de linhas ordenados e disjuntos (procura por bissecção)."""
+    out: list[list[int]] = []
+    for a, b in sorted(iv):
+        if out and a <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
 
 
 # --------------------------------------------------------------------------
@@ -1003,6 +2128,12 @@ def sqli_result(ob: dict, fonte: str, resposta: str) -> tuple:
 
     def toca(c, fs):
         return [f for f in fs if any(c[0] <= x <= c[1] for x in regioes[id(f)])]
+
+    inicios = [a for a, _ in an["linhas_opacas"]]
+
+    def toca_opaca(c):
+        i = bisect.bisect_right(inicios, c[1]) - 1
+        return i >= 0 and an["linhas_opacas"][i][1] >= c[0]
     citadas = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in cits)
     # omissão: nenhuma citação TOCA o fluxo (um intervalo que o contém não omite)
     atingidos = {id(f) for c in cits for f in toca(c, vuln)}
@@ -1015,7 +2146,7 @@ def sqli_result(ob: dict, fonte: str, resposta: str) -> tuple:
         return None, f"{det}; resposta fora da afirmação fechada: {motivo}"
     # refutar por «parametrizada/estática» exige um literal puro (não depende
     # de nomes) ou a análise completa (a constante do módulo não mudou por fora)
-    if all((alvo := dentro(c, seguros)) and not toca(c, vuln + ambiguos)
+    if all((alvo := dentro(c, seguros)) and not toca(c, vuln + ambiguos) and not toca_opaca(c)
            and (an["completa"] or all(f["construcao"] == "literal" for f in alvo)) for c in cits):
         return False, f"{det}; a(s) linha(s) citada(s) {citadas} são consultas parametrizadas ou estáticas"
     if not all(dentro(c, vuln) for c in cits):

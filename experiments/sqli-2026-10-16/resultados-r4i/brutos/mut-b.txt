@@ -1,0 +1,16 @@
+MORTA  293 R4i: alcance sem memo dos nós (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+MORTA  298 R4i: hooks de saída ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  299 R4i: hooks de saída alargados ao descodificador  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+MORTA  300 R4i: esquema de segurança pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  301 R4i: esquema de segurança não valida cabeçalhos  <- SUBFAILED(dep="ds(oauth2)):\n    return {'token': token}", fonte="headers['authorization']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  302 R4i: APIKeyQuery como cabeçalho  <- SUBFAILED(dep='f actual(k=Depends(chave)):\n    return k', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  303 R4i: dependência sem tecto de níveis  <- SUBFAILED(dep='\ndef actual(t=Depends(a3)):\n    return t', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  304 R4i: dependência decorada vista pelo corpo  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+MORTA  305 R4i: Request na dependência como objecto da framework  <- SUBFAILED(dep='def actual(req: Request):\n    return req', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  306 R4i: *args/**kw na dependência aceites  <- SUBFAILED(dep='def actual(*a, **kw):\n    return kw', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+MORTA  307 R4i: classe com métodos conta como dados  <- SUBFAILED(fim='application = functools.partial(Filtro, app)()\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+VIVA   308 R4i: bases da classe de dados não contam
+VIVA   309 R4i: valores da classe de dados não contam
+VIVA   310 R4i: classe decorada como dados
+MORTA  311 R4i: classe de dados sem tecto de níveis  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+lista 15 de 312; não-mortas: 3

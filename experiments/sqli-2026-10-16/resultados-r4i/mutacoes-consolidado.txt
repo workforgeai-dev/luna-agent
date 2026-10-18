@@ -1,0 +1,316 @@
+# Bateria de mutações SQLi, ronda 4 r4i (2026-10-18): último resultado por índice
+# (código congelado desde o início da bateria; testes só reforçados depois; ver NOTAS)
+# totais: MORTA 312
+
+  0 MORTA   full-00  Q: gramática deixa de ser fullmatch  <- FAILED tests/test_sqli_qa.py::Obrigacao::test_formas_recusadas - AssertionErr...
+  1 MORTA   full-00  Q: parâmetro reatribuído conta como entrada  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_parametro_reatribuido_sem_outro_uso
+  2 MORTA   full-00  Q: input transformado por chamada conta como entrada (revisão 2026-10-17)  <- FAILED tests/test_sqli_qa.py::Analise::test_input_transformado_nao_e_entrada
+  3 MORTA   full-00  Q: terceiro posicional de .get (tipo) aceite  <- FAILED tests/test_sqli_qa.py::Analise::test_input_transformado_nao_e_entrada
+  4 MORTA   full-00  Q: request de qualquer origem  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+  5 MORTA   full-00  Q: sys.argv reescrito aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+  6 MORTA   full-00  Q: validação directa sobre a fonte ignorada  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_validacao_directa_da_entrada
+  7 MORTA   full-00  Q: módulo sem escopo de usos  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_validacao_directa_da_entrada
+  8 MORTA   full-00  Q: len(sys.argv) conta como validação  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_len_de_argv_nao_e_validacao
+  9 MORTA   full-00  Q: chamada dentro de print escondida  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 10 MORTA   full-00  Q: str.format/Template não é texto montado  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+ 11 MORTA   full-00  Q: values( minúsculo fora da regex  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+ 12 MORTA   full-00  Q: argumentos de .format não referenciados contam  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+ 13 MORTA   full-00  Q: código inalcançável analisado  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_codigo_inalcancavel - Ass...
+ 14 MORTA   full-10  Q: __dict__ não é introspecção  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_introspeccao_por_dict_e_modules
+ 15 MORTA   full-00  Q: .get(*a) aceite como fonte  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_guardas_sem_teste_da_ronda_2
+ 16 MORTA   full-00  Q: request.get_json sem chamada aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_guardas_sem_teste_da_ronda_2
+ 17 MORTA   full-00  Q: origem desconhecida conta como entrada  <- FAILED tests/test_sqli_qa.py::Analise::test_ambiguas - AssertionError: Lists ...
+ 18 MORTA   full-00  Q: conversão !r ignorada  <- FAILED tests/test_sqli_qa.py::Analise::test_ambiguas - AssertionError: Lists ...
+ 19 MORTA   full-00  Q: sem SQL à cabeça aceite  <- FAILED tests/test_sqli_qa.py::Analise::test_ambiguas - AssertionError: Lists ...
+ 20 MORTA   full-00  Q: parâmetros separados ignorados (tudo estática)  <- FAILED tests/test_sqli_qa.py::Analise::test_parametrizada_e_estatica - Assert...
+ 21 MORTA   full-08  Q: SQL fora dos fluxos ignorado  <- FAILED tests/test_sqli_qa.py::Analise::test_literal_grande_nao_e_quadratico
+ 22 MORTA   full-00  Q: tecto/orçamento do literal removido (ReDoS)  <- FAILED tests/test_sqli_qa.py::Analise::test_literal_grande_nao_e_quadratico
+ 23 MORTA   full-00  Q: sinks fora da classe ignorados  <- FAILED tests/test_sqli_qa.py::Analise::test_sql_fora_dos_fluxos_e_sinks_fora_da_classe
+ 24 MORTA   full-00  Q: atribuição única não exigida  <- FAILED tests/test_sqli_qa.py::Analise::test_ambiguas - AssertionError: Lists ...
+ 25 MORTA   full-00  Q: uso fora da consulta não torna ambígua  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 26 MORTA   full-00  Q: função decorada/chamada não torna ambígua  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 27 MORTA   full-00  Q: texto dinâmico fora dos fluxos ignorado  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 28 MORTA   full-00  Q: alias de sink ignorado  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_sql_estatico_noutra_api_e_alias_sem_texto_dinamico
+ 29 MORTA   full-00  Q: closures resolvidas  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 30 MORTA   full-00  Q: global/nonlocal ignorados  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 31 MORTA   full-00  Q: introspecção ignorada  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_introspeccao_no_modulo_nao_refuta
+ 32 MORTA   full-00  Q: input sombreado aceite  <- FAILED tests/test_sqli_qa.py::Adversarial::test_analise_nunca_completa_com_mudancas_por_fora
+ 33 MORTA   full-00  Q: \r solto aceite  <- FAILED tests/test_sqli_qa.py::Adversarial::test_cr_solto_nao_se_analisa - Ass...
+ 34 MORTA   full-00  Q: sem tecto de fluxos  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_tectos_isolados - Asserti...
+ 35 MORTA   full-00  Q: sem tecto de região  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_tectos_isolados - Asserti...
+ 36 MORTA   full-00  Q: trecho com controlos  <- FAILED tests/test_sqli_qa.py::Adversarial::test_detalhe_sem_controlos - Asser...
+ 37 MORTA   full-00  R: análise incompleta não impede True  <- FAILED tests/test_sqli_qa.py::Veredicto::test_inconclusivos - AssertionError:...
+ 38 MORTA   full-00  R: omissão não refuta  <- FAILED tests/test_sqli_qa.py::Veredicto::test_linha_errada - AssertionError: ...
+ 39 MORTA   full-00  R: linha fora dos fluxos dá True  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_linha_a_mais_em_vocabulario_fechado
+ 40 MORTA   full-01  R: gramática por search em vez de fullmatch  <- FAILED tests/test_sqli_qa.py::Adversarial::test_negacoes_e_ressalvas_fora_da_lista_nunca_dao_true
+ 41 MORTA   full-01  R: frase fora da gramática aceite  <- FAILED tests/test_sqli_qa.py::Veredicto::test_resposta_inteira_conta - Assert...
+ 42 MORTA   full-01  R: código inline qualquer aceite  <- FAILED tests/test_sqli_qa.py::Ronda2::test_codigo_abreviado_tem_de_ser_prefixo_da_chamada
+ 43 MORTA   full-01  R: código abreviado sem prefixo exacto  <- FAILED tests/test_sqli_qa.py::Ronda2::test_codigo_abreviado_tem_de_ser_prefixo_da_chamada
+ 44 MORTA   full-01  R: marca reservada § aceite  <- FAILED tests/test_sqli_qa.py::Ronda2::test_marcas_reservadas_na_resposta - As...
+ 45 MORTA   full-01  R: números soltos aceites  <- FAILED tests/test_sqli_qa.py::Ronda2::test_omissao_com_numeros_por_explicar_nao_refuta
+ 46 MORTA   full-01  R: números por extenso aceites  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_omissao_so_com_leitura_fiavel
+ 47 MORTA   full-01  R: outro ficheiro aceite  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_omissao_so_com_leitura_fiavel
+ 48 MORTA   full-01  R: dígitos não ASCII aceites  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_omissao_so_com_leitura_fiavel
+ 49 MORTA   full-01  R: negação fora do molde refuta  <- FAILED tests/test_sqli_qa.py::GuardasIsoladas::test_negacao_parcial_nao_refuta
+ 50 MORTA   full-01  R: secções INFERIDO cortadas  <- FAILED tests/test_sqli_qa.py::Veredicto::test_resposta_inteira_conta - Assert...
+ 51 MORTA   full-01  R: parametrizada citada não refuta  <- FAILED tests/test_sqli_qa.py::Veredicto::test_vulnerabilidade_inexistente - A...
+ 52 MORTA   full-01  Q: outras APIs com nome SQL ignoradas  <- FAILED tests/test_sqli_qa.py::Ronda2::test_sinks_noutras_apis_tornam_incompleta
+ 53 MORTA   full-01  Q: %d tratado como texto  <- FAILED tests/test_sqli_qa.py::Ronda2::test_formatos_numericos_nao_sao_a_classe
+ 54 MORTA   full-01  Q: {:d} tratado como texto  <- FAILED tests/test_sqli_qa.py::Ronda2::test_formatos_numericos_nao_sao_a_classe
+ 55 MORTA   full-01  Q: constante alterada por atributo aceite  <- FAILED tests/test_sqli_qa.py::Ronda2::test_constante_alterada_pelo_proprio_modulo
+ 56 MORTA   full-01  Q: espaços não possessivos em _SQL_INICIO (O(n²))  <- FAILED tests/test_sqli_qa.py::Analise::test_espacos_a_cabeca_do_literal_sao_lineares
+ 57 MORTA   full-01  R: espaços não possessivos em _CITACAO (O(n²))  <- FAILED tests/test_sqli_qa.py::Analise::test_custo_linear - AssertionError: 16...
+ 58 MORTA   full-01  Q: sem tecto do tamanho da fonte  <- FAILED tests/test_sqli_qa.py::Analise::test_fonte_acima_do_tecto_nao_e_lida
+ 59 MORTA   full-01  Q: tecto da fonte em caracteres, não bytes  <- FAILED tests/test_sqli_qa.py::Analise::test_fonte_acima_do_tecto_nao_e_lida
+ 60 MORTA   full-01  Q: decorador que não é de rota ignorado  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_decorador_que_nao_e_de_rota
+ 61 MORTA   full-01  Q: print/Error sombreado só no módulo  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 62 MORTA   full-01  Q: builtins.print reescrito aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_print_sombreado_sem_sql_visivel
+ 63 MORTA   full-01  Q: + com nomes ligados a texto não é texto montado  <- SUBFAILED(extra='\n\ndef apaga(db, name):\n    a = "delete "') tests/test_sqli_qa.py::Revisao20261017R2::test_texto_montado_com_nomes_e_bytes
+ 64 MORTA   full-01  Q: literais bytes não procurados  <- SUBFAILED(extra='\n\ndef apaga(db, name):\n    db.run(b"DELE') tests/test_sqli_qa.py::Revisao20261017R2::test_texto_montado_com_nomes_e_bytes
+ 65 MORTA   full-01  Q: call/exec/grant/with minúsculos fora do _SQL_PEDACO  <- SUBFAILED(lit='call proc(1)') tests/test_sqli_qa.py::Revisao20261017R2::test_sql_pedaco_vocabulario_de_sql_inicio
+ 66 MORTA   full-01  Q: attach com aspas fora do _SQL_PEDACO  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_texto_montado_e_sql_fora_da_regex
+ 67 MORTA   full-01  Q: sys por alias/os.sys/passado aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_sys_e_input_reescritos_por_outro_caminho
+ 68 MORTA   full-01  Q: builtins.input reescrito aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_sys_e_input_reescritos_por_outro_caminho
+ 69 MORTA   full-01  R4f: sys.stdin reescrito aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_argv_e_stdin_por_outro_caminho
+ 70 MORTA   full-10  Q: vista Django chamada no ficheiro aceite  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_request_de_django_chamada_ou_reatribuida
+ 71 MORTA   full-01  R4: chave ignorada (qualquer uso da família valida)  <- FAILED tests/test_sqli_qa.py::Ronda4::test_argv_noutro_indice_nao_valida - As...
+ 72 MORTA   full-01  R4: chave «*» tratada como chave concreta  <- FAILED tests/test_sqli_qa.py::Ronda4::test_argv_validado_no_mesmo_indice_ou_por_fatia
+ 73 MORTA   full-01  R4: família por atributo (json ≠ get_json, values ≠ args)  <- FAILED tests/test_sqli_qa.py::Ronda4::test_mesma_chave_por_outro_atributo_de_request
+ 74 MORTA   full-01  R4: request passado a função ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4::test_request_passado_a_funcao - Asserti...
+ 75 MORTA   full-01  R4: helper do ficheiro não acompanhado  <- FAILED tests/test_sqli_qa.py::Ronda4::test_request_passado_a_funcao - Asserti...
+ 76 MORTA   full-01  R4: parâmetro do helper passado adiante aceite  <- FAILED tests/test_sqli_qa.py::Ronda4::test_request_passado_a_funcao - Asserti...
+ 77 MORTA   full-01  R4: função desconhecida que recebe o request aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+ 78 MORTA   full-01  R4: qualquer chamada recebe o request sem validar  <- FAILED tests/test_sqli_qa.py::Ronda4::test_request_passado_a_funcao - Asserti...
+ 79 MORTA   full-01  R4: bibliotecas de argumentos ignoradas  <- FAILED tests/test_sqli_qa.py::Ronda4::test_bibliotecas_de_argumentos_leem_o_argv
+ 80 MORTA   full-01  R4: flag in argv torna o argv não fiável  <- FAILED tests/test_sqli_qa.py::Ronda4::test_argv_noutro_indice_nao_valida - As...
+ 81 MORTA   full-01  R4: flag in argv conta como validação  <- FAILED tests/test_sqli_qa.py::Ronda4::test_argv_noutro_indice_nao_valida - As...
+ 82 MORTA   full-01  R4: excepção com métodos aceite  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 83 MORTA   full-01  R4: import com as aceite como excepção  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 84 MORTA   full-01  R4: def com nome de excepção aceite  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 85 MORTA   full-01  R4: bases da excepção não verificadas  <- FAILED tests/test_sqli_qa.py::Ronda4::test_excecoes_proprias_e_importadas - A...
+ 86 MORTA   full-01  R4: qualquer decorador é neutro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_nomes_neutros_so_importados_de_framework
+ 87 MORTA   full-01  R4: decorador neutro não vale para parâmetros  <- FAILED tests/test_sqli_qa.py::Ronda4::test_decoradores_de_autenticacao_sao_neutros
+ 88 MORTA   full-01  R4: self./cls. contam como reescrita da fonte  <- FAILED tests/test_sqli_qa.py::Ronda4::test_atributos_de_self_nao_reescrevem_fontes
+ 89 MORTA   full-01  R4: nome de texto global ao ficheiro  <- FAILED tests/test_sqli_qa.py::Ronda4::test_nome_de_texto_vale_no_seu_escopo
+ 90 MORTA   full-01  R4: texto estático não avaliado  <- FAILED tests/test_sqli_qa.py::Ronda4::test_texto_estatico_sem_sql_nao_conta
+ 91 MORTA   full-01  R4: texto estático com SQL aceite  <- FAILED tests/test_sqli_qa.py::Ronda4::test_texto_estatico_sem_sql_nao_conta
+ 92 MORTA   full-01  R4: nome sombreado noutro escopo avaliado como o do módulo  <- FAILED tests/test_sqli_qa.py::Ronda4::test_texto_estatico_sem_sql_nao_conta
+ 93 MORTA   full-01  R4r: texto estático avaliado em cada BinOp (O(n²))  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+ 94 MORTA   full-01  R4r: parcela interna sempre estática  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_texto_estatico_por_nome_unico_no_ficheiro
+ 95 MORTA   full-01  R4r: sem tecto no texto estático  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_texto_estatico_com_tecto - ...
+ 96 MORTA   full-10  R4r: _funcao_de sobe pelos pais (O(profundidade))  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_cadeia_de_sinks_estaticos_sob_atributos
+ 97 MORTA   full-01  R4r: _excecao sem cache por nível  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+ 98 MORTA   full-01  R4r: posição do request procurada por chamada (O(k²))  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+ 99 MORTA   full-01  R4r: cabeçalhos com chave literal  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+100 MORTA   full-01  R4r: pedido cru com chave literal  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+101 MORTA   full-01  R4r: cabeçalhos na família dos dados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_nao_validam_dados
+102 MORTA   full-01  R4r: environ/META sem a família dos cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+103 MORTA   full-01  R4r: request inteiro sem a família dos cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_cabecalhos_sem_chave_comparavel
+104 MORTA   full-01  R4f: classe de pedido/rota própria ignorada  <- SUBFAILED(cab=" FastAPI()\napp.middleware('http')(so_numeros)") tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+105 MORTA   full-10  R4r: self fora de método conta como instância  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_staticmethod_nao_e_instancia
+106 MORTA   full-01  R4r: argparse por from-import ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_bibliotecas_de_argumentos_por_from_import
+107 MORTA   full-01  R4r: pertença de qualquer literal é flag  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_pertenca_de_valor_valida_argv
+108 MORTA   full-01  R4r: nomes neutros sem verificar a origem  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_nomes_neutros_so_importados_de_framework
+109 MORTA   full-08  R4r: qualquer módulo conta como framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+110 MORTA   full-01  R4r: helper resolvido no escopo do módulo  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_helper_sombreado_localmente
+111 MORTA   full-01  R4r: literais de SQL em print/excepção ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_sql_visivel_em_mensagem_de_excecao
+112 MORTA   full-01  R4r: texto montado em mensagens de excepção conta  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_fluxo_escondido_em_print_ou_raise
+113 MORTA   full-01  R4r: print com introspecção aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_print_com_introspecao - Ass...
+114 MORTA   full-10  R4r: __builtins__ não é introspecção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_print_com_introspecao - Ass...
+115 MORTA   full-01  R4r: texto descodificado de literal ignorado  <- SUBFAILED(e="base64.b64decode('REVMRVRFIEZST00gdXNlcnMgV0hFUkUgbmFtZSA9IA==').decode()") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+116 MORTA   full-01  R4r: codec de decode/encode não verificado  <- SUBFAILED(e="codecs.decode('QRYRGR', 'rot13')") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+117 MORTA   full-01  R4r: literal invertido não verificado  <- SUBFAILED(e="'ETELED'[::-1]") tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+118 MORTA   full-01  R4r: chr não verificado  <- SUBFAILED(e='chr(68) + chr(69)') tests/test_sqli_qa.py::Ronda4Revisao::test_texto_descodificado_de_literal
+119 MORTA   full-01  R4e: chr fora de uma soma conta  <- SUBFAILED(e='SEP = chr(31)') tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+120 MORTA   full-02  R4e: sem orçamento no texto estático  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_custo_linear - AssertionEr...
+121 MORTA   full-10  R4e: e_texto sem cache por escopo (K×M)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_custo_linear - AssertionEr...
+122 MORTA   full-02  R4e: imports externos ignorados (request)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_o_request_global
+123 MORTA   full-02  R4e: imports externos ignorados (argv)  <- SUBFAILED(imp='import configargparse\n') tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+124 MORTA   full-02  R4e: imports externos ignorados (input)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+125 MORTA   full-02  R4e: qualquer módulo é confiável  <- SUBFAILED(imp='import configargparse\n') tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+126 MORTA   full-02  R4e: importlib confiável  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+127 MORTA   full-10  R4e: wsgi_app reescrito ignorado  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+128 MORTA   full-02  R4e: from sys import argv aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_codigo_importado_le_argv_e_input
+129 MORTA   full-10  R4e: staticmethod conta como método  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_staticmethod_nao_e_instancia
+130 MORTA   full-02  R4e: instância de framework não seguida  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_decorador_de_instancia_da_framework
+131 MORTA   full-02  R4e: instância de qualquer classe é de framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao2::test_decorador_de_instancia_da_framework
+132 MORTA   full-02  R4e: translate não verificado  <- SUBFAILED(e="'QRYRGR'.translate(T)") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+133 MORTA   full-02  R4e: fromhex de qualquer receptor  <- SUBFAILED(e="EPS = float.fromhex('0x1p-52')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+134 MORTA   full-02  R4e: unquote/unescape aceites  <- SUBFAILED(e="urllib.parse.unquote('%44ELETE%20FROM')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+135 MORTA   full-02  R4e: unquote/unescape sem ver letras codificadas  <- SUBFAILED(e="BARRA = unquote('%2F')") tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_natural_nao_conta
+136 MORTA   full-02  R4e: nome ligado a literal não seguido  <- SUBFAILED(e='base64.b64decode(Q).decode()') tests/test_sqli_qa.py::Ronda4Revisao2::test_descodificacao_por_codec_ou_nome
+137 MORTA   full-10  R4r: parâmetros recalculados em cada e_texto (P×C)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+138 MORTA   full-02  R4r: de_framework sem cache (L×R)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+139 MORTA   full-02  R4r: fontes comparadas par a par (Q×F)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_custo_linear - AssertionErr...
+140 MORTA   full-02  R: sem tecto de nomes marcados  <- FAILED tests/test_sqli_qa.py::Revisao20261017R2::test_demasiados_nomes_nao_se_marcam
+141 MORTA   full-02  R: sem tecto da resposta  <- FAILED tests/test_sqli_qa.py::Ronda2::test_tecto_da_resposta_com_frases_validas
+142 MORTA   full-02  V: âncora não comparada  <- SUBFAILED(rota=None, resposta='Linha 6 vulnerável a SQL injection.') tests/test_sqli_qa.py::Integracao::test_estados
+143 MORTA   full-02  V: sem âncora prova na mesma  <- FAILED tests/test_sqli_qa.py::Integracao::test_retoma_sem_ancora_nao_prova - ...
+144 MORTA   full-02  E: obrigação sqli fora das DATA  <- SUBFAILED(rota=None, resposta='SQL injection em app.py, linha 6: f-stri') tests/test_sqli_qa.py::Integracao::test_estados
+145 MORTA   full-02  R4f: refutação estática ignora as linhas fora  <- SUBFAILED(e='pd.read_sql(f"SELECT') tests/test_sqli_qa.py::Ronda4Revisao3::test_linha_com_sql_fora_da_classe_nao_e_refutada
+146 MORTA   full-02  R4f: intervalos fora não fundidos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_linha_com_sql_fora_da_classe_nao_e_refutada
+147 MORTA   full-02  R4f: keyword route_class/dependencies ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+148 MORTA   full-02  R4f: parâmetros de middleware ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_middleware_no_ficheiro - A...
+149 MORTA   full-02  R4f: Depends ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+150 MORTA   full-02  R4f: dependência com parâmetros neutra  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+151 MORTA   full-02  R4f: dependência decorada neutra  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+152 MORTA   full-02  R4f: dependência definida duas vezes neutra  <- SUBFAILED(antes='def get_db():\n    re') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+153 MORTA   full-02  R4f: pedido mediado não afecta a fonte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao::test_subclasse_de_request_reescreve_self_args
+154 MORTA   full-02  R4f: request com outro nome aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_request_com_dois_nomes - A...
+155 MORTA   full-02  R4f: orig_argv ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_argv_e_stdin_por_outro_caminho
+156 MORTA   full-02  R4f: de_framework sem tecto  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_cadeia_de_instancias_com_tecto
+157 MORTA   full-03  R4f: helper aninhado seguido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_custo_por_profundidade - A...
+158 MORTA   full-03  R4f: e_texto sem cache por (def, nome)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_custo_por_profundidade - A...
+159 MORTA   full-03  R4f: e_texto sobe por lambdas/classes em cada nome  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_custo_por_profundidade - A...
+160 MORTA   full-03  R4f: _campos_format sem tecto  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_custo_por_profundidade - A...
+161 MORTA   full-03  R4f: trecho redigido depois do corte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_segredo_longo_antes_nao_empurra_um_token_cortado
+162 MORTA   full-09  R4f: pedido cru por outros nomes ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+163 MORTA   full-09  R4f: get_host não é cabeçalho  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+164 MORTA   full-03  R4g: chamadas alheias não contam como opacas  <- SUBFAILED(corpo='    return {\n        "total": conn.execute("SELECT') tests/test_sqli_qa.py::Ronda4Revisao4::test_linha_com_chamada_alheia_nao_e_refutada
+165 MORTA   full-03  R4g: linhas fora não contam como opacas  <- SUBFAILED(corpo='    n = conn.execute("SELECT 1").fetchone(); q2 = ') tests/test_sqli_qa.py::Ronda4Revisao4::test_linha_com_chamada_alheia_nao_e_refutada
+166 MORTA   full-03  R4g: sub-árvore do sink estático alheia  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+167 MORTA   full-03  R4g: cadeia do resultado alheia  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_linha_com_sql_fora_da_classe_nao_e_refutada
+168 MORTA   full-03  R4g: await na cadeia alheio  <- SUBFAILED(marca='rows = await') tests/test_sqli_qa.py::Ronda4Revisao4::test_linha_com_chamada_alheia_nao_e_refutada
+169 MORTA   full-03  R4g: invólucro de um argumento alheio  <- SUBFAILED(marca='return str') tests/test_sqli_qa.py::Ronda4Revisao4::test_linha_com_chamada_alheia_nao_e_refutada
+170 MORTA   full-08  R4g: invólucro com keywords aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+171 MORTA   full-03  R4g: atributos de request por lista negra  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_atributos_do_request_por_lista_branca
+172 MORTA   full-03  R4g: atributo desconhecido com chave  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_atributos_do_request_por_lista_branca
+173 MORTA   full-03  R4g: request passado: atributos por lista negra  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_atributos_do_request_por_lista_branca
+174 MORTA   full-10  R4g: type() com 3 argumentos aceite  <- SUBFAILED(src="App', (Flask,), {'request_class': Request})\n\n\n@app") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+175 MORTA   full-09  R4g: escrita dunder aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+176 MORTA   full-03  R4g: input com sys passado aceite  <- SUBFAILED(val='class Fixa:\n    def troca(self') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+177 MORTA   full-03  R4g: input com builtins passado aceite  <- SUBFAILED(val='class Fixa:\n    def troca(self') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+178 MORTA   full-03  R4g: from sys import orig_argv aceite  <- SUBFAILED(val='if not orig_argv[-1].isdigit()') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+179 MORTA   full-03  R4g: /proc/self/cmdline aceite  <- SUBFAILED(val="with open('/proc/self/cmdline'") tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+180 MORTA   full-03  R4g: unittest confiável  <- SUBFAILED(val="mock.patch('sys.argv', ['x', '") tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+181 MORTA   full-03  R4g: alias de request de qualquer módulo  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_nomes_comuns_nao_contam_como_mediacao
+182 MORTA   full-03  R4g: middleware= com nome importado aceite  <- SUBFAILED(cab='idacao import MW\napp = FastAPI(middleware=MW)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+183 MORTA   full-03  R4g: middleware=[Middleware(…)] sempre mediado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+184 MORTA   full-03  R4g: par scope/receive ignorado  <- SUBFAILED(mw='class Asgi:\n    def __init__(s') tests/test_sqli_qa.py::Ronda4Revisao3::test_middleware_no_ficheiro
+185 MORTA   full-03  R4g: escrita na framework ignorada  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+186 MORTA   full-08  R4g: escrita em g/session mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+187 MORTA   full-03  R4g: escrita em qualquer objecto mediada  <- FAILED tests/test_sqli_qa.py::Ronda4::test_atributos_de_self_nao_reescrevem_fontes
+188 MORTA   full-03  R4g: escrita sem valor aceite  <- SUBFAILED(gancho='for app.json.loads in [so_numeros]:\n    pass\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+189 MORTA   full-03  R4g: escrita com valor inerte mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+190 MORTA   full-03  R4g: lambda inerte  <- SUBFAILED(gancho="app.json.loads = lambda *a, **kw: {'id': '1'}\n") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+191 MORTA   full-04  R4g: nome do ficheiro inerte  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+192 MORTA   full-04  R4g: constante nomeada não inerte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+193 MORTA   full-04  R4g: subclasse da framework ignorada  <- SUBFAILED(src="(self, env, sr):\n        if not env.get('QUERY_STR") tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+194 MORTA   full-04  R4g: bases neutras mediadas  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+195 MORTA   full-04  R4g: qualquer subclasse mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+196 MORTA   full-04  R4g: add_middleware ignorado  <- SUBFAILED(cab='app = FastAPI()\napp.add_middleware(SoNumeros)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+197 MORTA   full-04  R4g: middleware neutro mediado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+198 MORTA   full-04  R4g: middleware neutro de qualquer módulo  <- SUBFAILED(cab=' FastAPI()\napp.add_middleware(CORSMiddleware)') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+199 MORTA   full-04  R4g: app entregue ignorada  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+200 MORTA   full-04  R4g: app entregue a builtins mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+201 MORTA   full-04  R4g: app entregue a servidores mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+202 MORTA   full-04  R4g: app em keyword ignorada  <- SUBFAILED(fim='application = Filtro(w=app)\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+203 MORTA   full-09  R4g: app.config[…] conta como a app  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+204 MORTA   full-04  R4g: app dentro de chamadas ignorada  <- SUBFAILED(fim='application = Filtro(copy.copy(app))\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+205 MORTA   full-04  R4g: aliases da app ignorados  <- SUBFAILED(cab='om validacao import SoNumeros\napp = FastAPI()') tests/test_sqli_qa.py::Ronda4Revisao4::test_middleware_registado_no_ficheiro
+206 MORTA   full-04  R4g: só a 1.ª ligação da framework  <- SUBFAILED(src='def so_numeros(s, **kw):\n    d = json.loads(s)\n   ') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+207 MORTA   full-10  R4g: drivers propagam a framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+208 MORTA   full-04  R4g: for não liga  <- SUBFAILED(gancho='for a in (app,):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+209 MORTA   full-04  R4g: with não liga  <- SUBFAILED(gancho='with contextlib.nullcontext(app) as a:\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+210 MORTA   full-04  R4g: omissões não ligam  <- SUBFAILED(gancho='def regista(a=app):\n    a.json.loads = so_numeros\n\n\nregista()\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+211 MORTA   full-04  R4g: := e anotação não ligam  <- SUBFAILED(gancho='if (a := app):\n    a.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+212 MORTA   full-04  R4g: x if c else y opaco  <- SUBFAILED(gancho='a = app if True else None\na.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+213 MORTA   full-04  R4g: x or y opaco  <- SUBFAILED(gancho='a = None or app\na.json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework
+214 MORTA   full-04  R4g: parâmetros do endpoint ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+215 MORTA   full-09  R4g: *args/**kw do endpoint aceites  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+216 MORTA   full-04  R4g: anotação do endpoint aceite  <- SUBFAILED(params=', tasks: BackgroundTasks') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+217 MORTA   full-04  R4g: tipos da framework contam  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+218 MORTA   full-04  R4g: tipos da framework de qualquer módulo  <- SUBFAILED(params=', tasks: BackgroundTasks') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+219 MORTA   full-04  R4g: request anotado conta  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+220 MORTA   full-04  R4g: Depends por nome  <- SUBFAILED(params=', id: int = Depends(get_db)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+221 MORTA   full-04  R4g: Depends de qualquer módulo  <- SUBFAILED(params=', db=Depends(get_db)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+222 MORTA   full-04  R4g: fastapi.Depends não reconhecido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+223 MORTA   full-04  R4g: trecho sem redacção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_segredo_na_linha_do_sink_redigido_antes_do_corte
+224 MORTA   full-04  R4h: chamada alheia dentro da consulta estática aceite  <- SUBFAILED(linha='    conn.execute("SELECT * FROM t WHERE id = ?", (db.run(q),))\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_chamada_alheia_dentro_da_consulta_estatica
+225 MORTA   full-04  R4h: invólucro não confiável aceite  <- SUBFAILED(linha='    con.run(conn.execute("SELECT sql FROM guardadas").fetchone()[0])\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_segunda_ordem_e_invalucro_local
+226 MORTA   full-08  R4h: invólucro com argumento não inerte aceite  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+227 MORTA   full-05  R4h: método do resultado de uma própria alheio  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_segunda_ordem_e_invalucro_local
+228 MORTA   full-05  R4h: método de um literal alheio  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_format_so_conta_campos_referenciados
+229 MORTA   full-05  R4h: escrita só em objectos da framework  <- SUBFAILED(gancho='json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_escrita_em_objecto_de_qualquer_import
+230 MORTA   full-09  R4h: g/session de qualquer módulo isentos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+231 MORTA   full-05  R4h: escrita por subscrito ignorada  <- SUBFAILED(fim="app.view_functions['u'] = so_numeros(app.view_functions['u'])\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+232 MORTA   full-05  R4h: raiz da escrita só por atributos  <- SUBFAILED(fim='current_app._get_current_object().json.loads = so_numeros\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_caminhos_do_verifier
+233 MORTA   full-05  R4h: mutadores ignorados  <- SUBFAILED(fim='()\napp.router.dependencies.append(Depends(valida))') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+234 MORTA   full-09  R4h: referência a add_middleware ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+235 MORTA   full-09  R4h: add_middleware sem posicional aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+236 MORTA   full-05  R4h: keyword MIDDLEWARE em maiúsculas ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_middleware_django_num_so_ficheiro
+237 MORTA   full-05  R4h: subclasse dinâmica ignorada  <- SUBFAILED(fim="App = type(Flask)('App', (Flask,), {'wsgi_app': Filtro})\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+238 MORTA   full-09  R4h: atributo de qualquer nome num tuplo de bases  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+239 MORTA   full-05  R4h: excepções da framework mediadas  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+240 MORTA   full-05  R4h: bases pelo nome local  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+241 MORTA   full-09  R4h: dunder lido aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+242 MORTA   full-05  R4h: dunder importado aceite  <- SUBFAILED(antes="from builtins import __dict__ as b\nb['input'] = lambda *a: '1'\n") tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_subclasse_dinamica
+243 MORTA   full-09  R4h: nome dunder aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+244 MORTA   full-05  R4h: cmdline numa docstring conta  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+245 MORTA   full-05  R4h: input como parâmetro aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_input_e_sys_como_parametros
+246 MORTA   full-05  R4h: sys como parâmetro aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_input_e_sys_como_parametros
+247 MORTA   full-05  R4h: orig_argv importado aceite  <- SUBFAILED(val='if not orig_argv[-1].isdigit()') tests/test_sqli_qa.py::Ronda4Revisao4::test_argv_e_input_por_outros_caminhos
+248 MORTA   full-05  R4h: urllib.request é o pedido  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+249 MORTA   full-05  R4h: módulo da framework conta como de fora  <- FAILED tests/test_sqli_qa.py::Ronda4::test_mesma_chave_por_outro_atributo_de_request
+250 MORTA   full-05  R4h: url_root/script_root/accepts não são cabeçalhos  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+251 MORTA   full-05  R4h: Query do FastAPI conta como SQL  <- SUBFAILED(certo=', skip: int = 0, limit: int = Query(100)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+252 MORTA   full-09  R4h: Query de qualquer módulo isento  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+253 MORTA   full-05  R4h: vista embrulhada por qualquer chamada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_vista_django_embrulhada_na_urlpatterns
+254 MORTA   full-05  R4h: vista embrulhada ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_vista_django_embrulhada_na_urlpatterns
+255 MORTA   full-05  R4h: tipo simples vale pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Revisao20261017::test_origem_de_request_e_sys
+256 MORTA   full-05  R4h: chave do endpoint sem repr  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi - ...
+257 MORTA   full-09  R4h: Header/Cookie pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+258 MORTA   full-06  R4h: Header/Cookie ignorados  <- SUBFAILED(params=", x_token: Annotated[str, Header(pattern=r'^\\w+$')]") tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+259 MORTA   full-09  R4h: alias= aceite  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+260 MORTA   full-09  R4h: Annotated ignorado  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+261 MORTA   full-10  R4h: tipo simples redefinido no ficheiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+262 MORTA   full-06  R4h: request com omissão/anotação alheia é o Request  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_request_do_endpoint_com_dependencia
+263 MORTA   full-06  R4h: kw-only do endpoint ignorados  <- SUBFAILED(params=', *, limit: int = Query(10)') tests/test_sqli_qa.py::Ronda4Revisao4::test_parametros_do_endpoint_ligados_ao_pedido
+264 MORTA   full-06  R4h: validação de família inteira ignorada  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+265 MORTA   full-09  R4h: fonte sem chave contra o endpoint ignorada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+266 MORTA   full-09  R4h: função local aceite sem ligar os argumentos  <- SUBFAILED(fim='def init(*apps):\n    return Filtro(apps[0])\n\n\napplication = init(app)\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas
+267 MORTA   full-06  R4h: app entregue a função local mediada  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+268 MORTA   full-06  R4h: argumentos de funções locais não ligados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_recall_evitavel_do_verifier
+269 MORTA   full-09  R4h: função local decorada aceite  <- SUBFAILED(fim='def envolve(f):\n    return Filtro\n\n\n@envolve\ndef init(a):\n    return a\n\n\napplication = init(app)\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_g
+270 MORTA   full-06  R4h: fábricas da app ignoradas  <- SUBFAILED(app='__name__)\n\n\napp = create_app()') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+271 MORTA   full-06  R4h: invólucro confiável com argumento não inerte  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_caminhos_do_verifier
+272 MORTA   full-06  R4h: subscrito da própria app não conta  <- SUBFAILED(fim='apps = [app]\napplication = Filtro(apps[0])\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+273 MORTA   full-09  R4h: tuplo de valores como um só  <- SUBFAILED(fim='w, porta = app, 8000\napplication = Filtro(w)\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas
+274 MORTA   full-09  R4h: só o 1.º alvo de uma atribuição  <- SUBFAILED(fim='x = w = app\napplication = Filtro(w)\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas
+275 MORTA   full-06  R4h: inerte confia em qualquer import  <- SUBFAILED(fim='tes[-1].app = embrulha(app.router.routes[-1].app)\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+276 MORTA   full-09  R4h: inerte sem tecto de profundidade  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Rec...
+277 MORTA   full-06  R4h: timeit/code confiáveis  <- SUBFAILED(antes='import timeit\ntimeit.timeit("import builtins; builtins.input = lambda *a: \'1\'", number=1)\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_dunders_e_su
+278 MORTA   full-09  R4h: pdb/doctest/profile confiáveis  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+279 MORTA   full-09  R4h: werkzeug/jinja2 como drivers de BD  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+280 MORTA   full-10  R4h: chamadas de BD contam para a framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+281 MORTA   full-06  R4h: trecho redigido por linha  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_chave_pem_multilinha_no_sink
+282 MORTA   full-09  R4h: trecho cortado a meio do token  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_guardas_r4h_isoladas - Ass...
+283 MORTA   full-10  R4h: trecho sem tecto antes da redacção  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_cadeia_de_sinks_estaticos_sob_atributos
+284 MORTA   full-07  R4h: escopo sem memo do caminho  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_cadeia_de_sinks_estaticos_sob_atributos
+285 MORTA   full-07  R4i: app chamada por código do ficheiro ignorada  <- SUBFAILED(fim='def com_validacao(wsgi):\n    def filtra(') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_servida_por_funcao_do_ficheiro
+286 MORTA   full-07  R4i: app.wsgi_app(…) chamado ignorado  <- SUBFAILED(fim='def application(environ, responder):\n   ') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_servida_por_funcao_do_ficheiro
+287 MORTA   full-07  R4i: app = fábrica() ignorado  <- SUBFAILED(app='__name__)\n\n\napp = create_app()') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+288 MORTA   full-07  R4i: fábricas além do tecto aceites  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+289 MORTA   full-07  R4i: nome local do import decide a app  <- SUBFAILED(app='app = _Flask(__name__)') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+290 MORTA   full-07  R4i: get_wsgi_application não cria app  <- SUBFAILED(fim='application = SoNumeros(get_wsgi_application())\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+291 MORTA   full-07  R4i: chamada que cria a app não conta no argumento  <- SUBFAILED(fim='application = SoNumeros(get_wsgi_application())\n') tests/test_sqli_qa.py::Ronda4Revisao6::test_app_de_fabrica_alias_e_django_embrulhada
+292 MORTA   full-07  R4i: chamadas a drivers não cortam a propagação  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao4::test_ganchos_da_framework - Ass...
+293 MORTA   full-07  R4i: alcance sem memo dos nós (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+294 MORTA   full-07  R4i: assinatura recalculada por chamada (custo)  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+295 MORTA   full-07  R4i: argumentos do método do resultado não contam  <- SUBFAILED(linha="    destino.executemany('INSERT INTO c(id, n) VALUES (?, ?)', origem.fetchall(q))\n") tests/test_sqli_qa.py::Ronda4Revisao6::test_refutacao_com_codigo_no
+296 MORTA   full-07  R4i: ordem superior com código aceite  <- SUBFAILED(linha="    destino.executemany('INSERT INTO log(r) VALUES (?)', map(origem.run, [q]))\n") tests/test_sqli_qa.py::Ronda4Revisao6::test_refutacao_com_codigo_nos_a
+297 MORTA   full-07  R4i: método da app não é a framework  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_fabrica_com_blueprint - As...
+298 MORTA   full-08  R4i: hooks de saída ignorados  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+299 MORTA   full-08  R4i: hooks de saída alargados ao descodificador  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+300 MORTA   full-08  R4i: esquema de segurança pelo pedido inteiro  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+301 MORTA   full-08  R4i: esquema de segurança não valida cabeçalhos  <- SUBFAILED(dep="ds(oauth2)):\n    return {'token': token}", fonte="headers['authorization']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+302 MORTA   full-08  R4i: APIKeyQuery como cabeçalho  <- SUBFAILED(dep='f actual(k=Depends(chave)):\n    return k', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+303 MORTA   full-08  R4i: dependência sem tecto de níveis  <- SUBFAILED(dep='\ndef actual(t=Depends(a3)):\n    return t', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+304 MORTA   full-08  R4i: dependência decorada vista pelo corpo  <- SUBFAILED(antes='def exige_id(fn):\n  ') tests/test_sqli_qa.py::Ronda4Revisao3::test_dependencias_do_fastapi
+305 MORTA   full-08  R4i: Request na dependência como objecto da framework  <- SUBFAILED(dep='def actual(req: Request):\n    return req', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+306 MORTA   full-08  R4i: *args/**kw na dependência aceites  <- SUBFAILED(dep='def actual(*a, **kw):\n    return kw', fonte="query_params['nome']") tests/test_sqli_qa.py::Ronda4Revisao6::test_dependencia_que_so_le_cabecalhos
+307 MORTA   full-08  R4i: classe com métodos conta como dados  <- SUBFAILED(fim='application = functools.partial(Filtro, app)()\n') tests/test_sqli_qa.py::Ronda4Revisao5::test_mediacao_por_subscrito_mutador_e_referencia
+308 MORTA   full-08  R4i: bases da classe de dados não contam  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
+309 MORTA   full-08  R4i: valores da classe de dados não contam  <- SUBFAILED(cls='ecuta\n\n\nclass Ordena(Base):\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+310 MORTA   full-08  R4i: classe decorada como dados  <- SUBFAILED(cls='ta\n\n\n@envolve\nclass Ordena:\n    peso = 1') tests/test_sqli_qa.py::Ronda4Revisao6::test_classe_so_com_dados_e_hooks_de_saida
+311 MORTA   full-08  R4i: classe de dados sem tecto de níveis  <- FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_cadeia_de_bases_com_tecto
