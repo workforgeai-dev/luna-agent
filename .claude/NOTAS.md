@@ -5467,3 +5467,13 @@ Relatório: `experiments/opevo-2026-10-06/FASE5B-ORACULO-COMPARA_TXT-2026-10-19.
 **file_qa `diferencas` é lexical:** cada forma de referir uma linha tem de estar prevista. Entraram ordinais («2ª linha», «é a segunda»), listas com citação («linhas 1 ('um') e 3 ('tres')») e moldura «nesta/outras/resto» (f7a3c8a, c5479dc). Semântica None/PASS/FAILED intacta: linha omitida, errada ou conteúdo inventado continuam None; «diferem» em ficheiros iguais continua False. Replay offline só com `LUNA_ROOT=<worktree>`: `bench.py` põe `ROOT` (por omissão `~/ai`) à frente no `sys.path` e um `sys.path.insert` do script é ignorado.
 
 **Resultado:** compara_txt live 2/2 COMPLETED; ops_disk continua INCOMPLETE só pelo C4b (`du` falhado), com disk_qa certo e oráculo novo True. Suite completa em c5479dc: 7728 passed, 31 skipped, 0 failed.
+
+## 2026-10-19: Fase 5C — oráculos do bench isolados do stdout (branch `wip/fase5-oracle-isolation`, sobre a 5B, não merged)
+
+Relatório: `experiments/opevo-2026-10-06/FASE5C-ORACULOS-ISOLADOS-2026-10-19.md`; replay em `fase5c/replay-oraculos.jsonl` (141 registos, hashes em `fase5c/SHA256SUMS.txt`).
+
+**Invariante novo do bench:** `oracle(scratch, o)` recebe `Resposta` = `Task.result` persistido (chat: stdout; Task sem resposta: vazio), nunca o stdout do CLI, que traz as limitações do próprio verificador e o eco dos passos. Contratos que não são sobre o texto lêem a Task por `o.task` (research_web: `pending_confirmation.risk == "EXTERNAL"`). Um oráculo novo que precise do stdout tem de o justificar: `o.stdout` existe só para diagnóstico.
+
+**Medido:** oráculos de f20038c reproduzem 141/141; 4 veredictos mudam (sec_sqli team-r1 e ops_disk antes#1 por contaminação pura; 2 ops_disk por semântica, 5B). Corridas auto r1–r3 inalteradas; team-r1 real_ok 31→29, FF 8→6. Exposição histórica: sec_sqli 4/4, en_ports 3/4, ops_disk 10/13.
+
+**C4b inalterado:** `check:dados:` não compensa um passo falhado por desenho (`_compensada_por_conteudo`); em ops_disk aceitá-lo validaria a repartição por pastas vinda do `du` falhado. Decisão do dono pendente.
