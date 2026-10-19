@@ -5457,3 +5457,13 @@ A docstring declara agora que «completa» é relativa às construções reconhe
 **Validação r4k:** `tests/test_sqli_qa.py` com 171 testes (`Ronda4Revisao7`/`8` falhavam antes); mutações **352/352** numa só corrida sobre 3bc0e5c (`resultados-r4k/`; as semânticas mortas por testes de tempo, 21/157/238/308, reconfirmadas sem eles em `semantica-1.txt`); 193/208/240 e 272/273/288 passaram a ser cobertas também pelas guardas novas e ganharam teste isolado; a 273 revelou que `_app_guardada` apanhava a desestruturação (corrigido); suite completa **7684 passed, 31 skipped, 0 falhas** (duas metades, rc=0 cada, 285 s + 248 s, `python3`, sem concorrência); p1 igual nas 24 combinações.
 
 **Por fechar:** verifier e sec-review do delta r4j/r4k (`git diff d8c960a..3bc0e5c -- agent/sqli_qa.py`); se a sec-review voltar a ser bloqueada, documentar e não declarar aprovada.
+
+## 2026-10-19: Fase 5B — oráculo de ops_disk e compara_txt (branch `wip/fase5-compara-txt`, não merged)
+
+Relatório: `experiments/opevo-2026-10-06/FASE5B-ORACULO-COMPARA_TXT-2026-10-19.md`; evidência em `fase5b/` e `evidence/bench-fase5b-replay-depois{,2}.jsonl`.
+
+**Invariante do bench:** os oráculos `lambda p, o` recebem o stdout inteiro do CLI, que inclui a limitação de validação da LUNA («disco(/home) = 54% usado…») e o eco das ferramentas. Um `in o` sobre um valor que a LUNA imprime é sempre True. ops_disk corrigido com `_resposta_do_stdout` + `_disk_ok` (603dd96); os outros oráculos ainda têm a mesma exposição (backlog).
+
+**file_qa `diferencas` é lexical:** cada forma de referir uma linha tem de estar prevista. Entraram ordinais («2ª linha», «é a segunda»), listas com citação («linhas 1 ('um') e 3 ('tres')») e moldura «nesta/outras/resto» (f7a3c8a, c5479dc). Semântica None/PASS/FAILED intacta: linha omitida, errada ou conteúdo inventado continuam None; «diferem» em ficheiros iguais continua False. Replay offline só com `LUNA_ROOT=<worktree>`: `bench.py` põe `ROOT` (por omissão `~/ai`) à frente no `sys.path` e um `sys.path.insert` do script é ignorado.
+
+**Resultado:** compara_txt live 2/2 COMPLETED; ops_disk continua INCOMPLETE só pelo C4b (`du` falhado), com disk_qa certo e oráculo novo True. Suite completa em c5479dc: 7728 passed, 31 skipped, 0 failed.
