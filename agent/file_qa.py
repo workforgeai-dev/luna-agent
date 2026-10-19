@@ -593,7 +593,12 @@ _FRAME_DIFERENCA = frozenset("""
     idênticos iguais igual especificamente foi passou mudou para changed to became replaced by por
     whereas while has contains value uppercase lowercase case caixa letras letters capitalization
     apenas only mas but texto text escrito escrita aparece appears em in no na with com
-    diferença difference inferido desconhecido insuficiente""".split()) | _SUJEITO_OK | _SUJEITO_LINHA
+    diferença difference inferido desconhecido insuficiente
+    nesta nessa neste nesse outra outras outro outros restante restantes resto rest remaining
+    other others this""".split()) | _SUJEITO_OK | _SUJEITO_LINHA
+# «diferem apenas nesta linha», «as outras linhas são idênticas» (Fase 5B, live):
+# demonstrativo e quantificador de moldura, sem conteúdo próprio; a igualdade
+# das restantes já é consequência de citar todas as linhas alteradas
 # «O conteúdo do b.txt consiste nas linhas "um", "DOIS" e "tres"»: afirmação
 # sobre o conteúdo de UM ficheiro, verificada contra esse ficheiro
 _DESCREVE_CONTEUDO = re.compile(r"\b(?:consiste\w*|conte[úu]do|cont[ée]m|content|contains|consists)\b", re.I)

@@ -85,3 +85,44 @@ def test_falta_de_evidencia_continua_none():
 ])
 def test_normalizacao_de_ordinais(entrada, saida):
     assert _ordinais_de_linha(entrada) == saida
+
+
+# --- live (bench `evidence/bench-fase5b-replay-depois.jsonl`, 2 corridas): depois da
+# correcção dos históricos, o modelo escreveu «diferem apenas nesta linha» / «As outras
+# linhas ... são idênticas» e «O resto das linhas ... é idêntico»; «nesta» e «outras» eram
+# palavras por explicar (moldura), embora «outras/resto» já fossem sujeito de igualdade
+# parcial. Os dois davam None antes de alargar a moldura.
+L1 = ("As linhas diferentes estão na linha 2:\n- a.txt: 'dois'\n- b.txt: 'DOIS'\n\nOs ficheiros diferem "
+      "apenas nesta linha (diferença de maiúsculas/minúsculas). As outras linhas ('um' e 'tres') são idênticas.")
+L2 = ("As diferenças entre a.txt e b.txt são:\n- Na linha 2: a.txt tem 'dois' enquanto b.txt tem 'DOIS'.\n\n"
+      "O resto das linhas ('um', 'tres') é idêntico.")
+L_EN = ("The files differ only in this line, line 2: 'dois' vs 'DOIS'. "
+        "The other lines ('um', 'tres') are identical.")
+
+
+@pytest.mark.parametrize("resposta", [L1, L2, L_EN], ids=["l1-nesta-outras", "l2-resto", "en-this-other"])
+def test_live_demonstrativo_e_quantificador_passam(resposta):
+    ok, det = _v(resposta)
+    assert ok is True, det
+
+
+def test_outras_identicas_nao_cobre_linha_alterada_omitida():
+    # duas linhas alteradas, a resposta cita uma e diz que as outras são idênticas: continua None
+    ok, det = _v(L1, A, "um\nDOIS\nTRES\n")
+    assert ok is None and "não cita" in det, det
+
+
+def test_nesta_linha_com_linha_errada_continua_none():
+    ok, det = _v("Diferem apenas nesta linha, a linha 3: 'tres' vs 'TRES'. As outras linhas são idênticas.")
+    assert ok is None, det
+
+
+def test_outras_identicas_com_conteudo_inventado_continua_none():
+    ok, det = _v("Diferem apenas nesta linha, a linha 2: 'dois' vs 'DOIS'. "
+                 "As outras linhas ('um' e 'quatro') são idênticas.")
+    assert ok is None and "quatro" in det, det
+
+
+def test_resto_identico_em_ficheiros_iguais_refuta():
+    ok, det = _v("Os ficheiros diferem apenas nesta linha, a linha 2. O resto é idêntico.", A, A)
+    assert ok is False, det
