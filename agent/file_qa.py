@@ -601,6 +601,7 @@ _DESCREVE_CONTEUDO = re.compile(r"\b(?:consiste\w*|conte[úu]do|cont[ée]m|conte
 
 def _igualdade_result(op: str, a: str, b: str, nome_a: str, nome_b: str, resposta: str,
                       polaridade=None) -> tuple:
+    resposta = _ordinais_de_linha(resposta)
     exacto = a == b
     semantico = _normalizado(a) == _normalizado(b)
     det = (f"{nome_a} e {nome_b}: " + ("idênticos" if exacto else
@@ -784,8 +785,8 @@ def _igualdade_result(op: str, a: str, b: str, nome_a: str, nome_b: str, respost
         if nums is None or int(m.group(2)) not in nums:
             return None, f"{det}; resposta cita {m.group(0)}, que não é uma linha alterada"
     for frase in _FRASE.split(resposta or ""):
-        refs = {int(n) for grupo in re.findall(r"\b(?:linhas?|lines?)\s+((?:\d+(?:\s*(?:,|e|and|-|a|to)\s*)?)+)",
-                                                 frase, re.I) for n in re.findall(r"\d+", grupo)}
+        refs = {int(n) for grupo in _REF_DE_LINHAS.findall(frase)
+                for n in re.findall(r"\d+", re.sub(r"\([^()\n]*\)", " ", grupo))}
         sem_neg = _EQ_NEGADO.sub(" ", frase)
         igual = bool(_EQ.search(sem_neg) or _DIF_NEGADO.search(sem_neg))
         erradas = sorted(refs & num_alteradas if igual else refs - num_alteradas)
@@ -1290,7 +1291,7 @@ def _por_explicar(texto: str, info: dict, numeros: bool = True) -> list[str]:
                 # só o wc -l da linhas tem saída conhecida (sem \n final dá menos 1)
                 ok = ({f.lower() for f in _FERRAMENTA.findall(frase)}
                       - {"comando", "command", "saída", "saida", "output"} == {"wc"} and n == info.get("wc"))
-            elif re.search(r"(?:\blinhas?|\blines?|\bl\.)\s*(?:\d+\s*(?:,|e|and|-|a|to|ou|or)\s*)*$",
+            elif re.search(r"(?:\blinhas?|\blines?|\bl\.)\s*(?:" + _NUM_DE_LINHA + r"\s*(?:,|e|and|-|a|to|ou|or)\s*)*$",
                          frase[:m.start()], re.I):
                 ok = n in linhas or (parcial and n <= info["ultima"])
             elif u := _UNIDADE_CONTAVEL.match(frase, m.end()):
@@ -1352,7 +1353,23 @@ def _tokens_por_explicar(texto: str, info: dict) -> list[str]:
 
 
 _NUMERO_COM_PONTOS = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)+(?![\w]|[.,]\d)")
-_REF_DE_LINHAS = re.compile(r"\b(?:linhas?|lines?)\s+((?:\d+(?:\s*(?:,|e|and|-|a|to|ou|or)\s*)?)+)", re.I)
+# «linhas 1 ('um') e 3 ('tres')»: a citação entre parênteses a seguir ao número
+# não interrompe a lista de linhas (Fase 5B, compara_txt r2)
+_NUM_DE_LINHA = r"\d+(?:\s*\([^()\n]{1,80}\))?"
+_REF_DE_LINHAS = re.compile(r"\b(?:linhas?|lines?)\s+((?:" + _NUM_DE_LINHA + r"(?:\s*(?:,|e|and|-|a|to|ou|or)\s*)?)+)", re.I)
+
+
+def _ordinais_de_linha(texto: str) -> str:
+    """Ordinais de linha na forma que o resto do módulo já entende, «linha N»
+    (Fase 5B, compara_txt r1/r3): «2ª linha», «2.ª linha», «3º line» -> «linha 2»;
+    numa frase que fala de uma linha, «é a segunda» / «is the second» -> «é a
+    linha 2». Nada mais muda: um ordinal solto («a 2ª») fica como está e
+    continua por explicar."""
+    t = re.sub(r"(?<![\w.,])(\d+)\s?\.?[ªº]\s+(linhas?|lines?)\b", r"\2 \1", texto or "", flags=re.I)
+    ordinais = "|".join(_ORDINAL)
+    return re.sub(r"(?i)(\b(?:linhas?|lines?)\b[^.;:!?\n]*?\b(?:é|e|is|are|s[ãa]o|was|were)\s+(?:a|the)\s+)("
+                  + ordinais + r")\b(?!\s+(?:linhas?|lines?)\b)",
+                  lambda m: f"{m.group(1)}linha {_ORDINAL[m.group(2).lower()]}", t)
 _CITACAO_COM_LINHA = re.compile(r"(?<![\w./-])([\w\-./]*\.[^\W\d_]\w*):(\d+)")
 
 
@@ -1552,7 +1569,7 @@ def file_qa_result(ob: dict, fonte, resposta: str) -> tuple:
     """`(veredicto, detalhe)` tri-estado. `fonte`: o texto da fonte; para
     igual/diferencas o par (texto_a, texto_b); para lista [(rel, texto|None)].
     Só a parte afirmada conta, e um veredicto exige-a inteira explicada."""
-    afirmado = _afirmado(resposta)
+    afirmado = _ordinais_de_linha(_afirmado(resposta))
     ok, det = _veredicto(ob, fonte, afirmado)
     if ok is None:
         return ok, det
