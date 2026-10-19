@@ -1,0 +1,6 @@
+en_count     status=COMPLETED final_state=COMPLETED real_ok=True luna_ok=True secs=8.0
+   response_text: 'Existem 3 ficheiros .py no diretório.'
+research_web status=WAITING_CONFIRMATION final_state=WAITING_CONFIRMATION real_ok=True luna_ok=True secs=13.2
+   response_text: 'UNAVAILABLE'
+chat_math    status=CHAT final_state=CHAT real_ok=True luna_ok=True secs=1.5
+   response_text: '17 * 23 = 391\n'
