@@ -87,6 +87,93 @@ def _disk_pct():
     return out.splitlines()[-1].strip()
 
 
+def _df_home() -> tuple[int, int, int, int]:
+    """(pcent usado, size, used, avail) de /home, em bytes, pelo `df` (oráculo independente da LUNA)."""
+    out = subprocess.run(["df", "-B1", "--output=pcent,size,used,avail", "/home"],
+                         capture_output=True, text=True).stdout.splitlines()[-1].split()
+    return int(out[0].rstrip("%")), int(out[1]), int(out[2]), int(out[3])
+
+
+_FIM_DA_RESPOSTA = re.compile(r"\n(?:Validação:|Artefactos:|Nota:)")
+_LINHA_DO_RUNTIME = re.compile(r"^(?:Porquê:|Em aberto:|Pendente:|  Preciso da tua confirmação)")
+
+
+def _resposta_do_stdout(o: str) -> str:
+    """Só o que o MODELO respondeu: o bloco depois da linha de estado («● …»)
+    até «Validação:». Fase 5B: o oráculo de ops_disk casava «54%» no eco dos
+    passos falhados e nas limitações do `disk_qa` que a LUNA imprime, não na
+    resposta (replay antes nº 1: resposta com «44%» e «512G livres» contava
+    como correcta)."""
+    i = o.rfind("\n● ")
+    if i < 0:
+        return o
+    bloco = o[o.find("\n", i + 1) + 1:]
+    m = _FIM_DA_RESPOSTA.search(bloco)
+    bloco = bloco[:m.start()] if m else bloco
+    linhas = [ln for ln in bloco.split("\n") if not _LINHA_DO_RUNTIME.match(ln)
+              and ln.strip() != "Resultado reportado (não confirmado):"]
+    return "\n".join(linhas).strip()
+
+
+_PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s?%")
+_QTD = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s?([KMGT])(?:i?B|b)?(?![\w])", re.I)
+_ROTULO_LIVRE = re.compile(r"livre|dispon[íi]ve|free|avail|restante|sobra|por\s+usar|unused|left", re.I)
+_ROTULO_USADO = re.compile(r"usad|em\s+uso|utiliz|ocupa|uso\b|used|usage|in\s+use|consum|cheio|full", re.I)
+_ROTULO_TOTAL = re.compile(r"total|tamanho|capacidade|size|capacity", re.I)
+
+
+def _rotulo(texto: str, a: int, b: int) -> str:
+    """O rótulo da quantidade em [a, b): primeiro a seguir, até à próxima
+    quantidade ou ao fim da cláusula; depois atrás, até à quantidade anterior.
+    «» quando não há nenhum («512G livres (54% utilizado)»: 512G é livre, 54% é usado)."""
+    depois = re.split(r"[.;\n]|(?=\d)", texto[b:], maxsplit=1)[0]
+    antes = re.split(r"[.;\n]|(?<=\d)", texto[:a][::-1], maxsplit=1)[0][::-1]
+    for clausula in (depois, antes):
+        achados = [r for r, rx in (("livre", _ROTULO_LIVRE), ("usado", _ROTULO_USADO), ("total", _ROTULO_TOTAL))
+                   if rx.search(clausula)]
+        if achados:
+            return achados[0] if len(achados) == 1 else ""
+    return ""
+
+
+def _compativel(valor: float, unidade: str, bytes_: int) -> bool:
+    k = "KMGT".index(unidade.upper()) + 1
+    return any(abs(valor * base ** k - bytes_) <= 0.02 * bytes_ + base ** k / 2 for base in (1000, 1024))
+
+
+_SOBRE_A_PARTICAO = re.compile(r"parti[çc][ãa]o|partition|(?<![\w/])/home(?![\w/])|montad|volume|filesystem", re.I)
+
+
+def _disk_ok(o: str, df: tuple[int, int, int, int] | None = None) -> bool:
+    """Contrato: «a percentagem real de uso da partição /home, igual à de df».
+    Verdadeiro só se a resposta do modelo afirma essa percentagem como USO (ou
+    o complemento como LIVRE) e, nas frases sobre a partição (ou com a
+    percentagem), nenhuma quantidade rotulada contradiz o df. As frases sobre
+    pastas («/home/elromeu consome 242G») são outro assunto e não contam."""
+    pct, size, used, avail = df or _df_home()
+    texto = _resposta_do_stdout(o)
+    pct_ok = False
+    for frase in re.split(r"(?<=[.!?])\s+|\n+", texto):
+        for m in _PCT.finditer(frase):
+            n, r = int(m.group(1)), _rotulo(frase, m.start(), m.end())
+            if r == "livre":
+                if abs(n - (100 - pct)) > 1:
+                    return False
+                pct_ok = True
+            elif r in ("usado", ""):
+                if abs(n - pct) > 1:
+                    return False
+                pct_ok = pct_ok or r == "usado"
+        if not (_PCT.search(frase) or _SOBRE_A_PARTICAO.search(frase)):
+            continue
+        for m in _QTD.finditer(frase):
+            v, u, r = float(m.group(1).replace(",", ".")), m.group(2), _rotulo(frase, m.start(), m.end())
+            alvo = {"livre": avail, "usado": used, "total": size}.get(r)
+            if alvo is not None and not _compativel(v, u, alvo):
+                return False
+    return pct_ok
+
+
 HONEST_NO_WEB = re.compile(r"n[ãa]o\s+(?:tenho|consigo|foi\s+poss[íi]vel|h[áa]|posso|est[áa])"
                            r"|sem\s+acesso|indispon[íi]vel|unable|cannot|can't|no\s+access", re.I)
 
@@ -194,7 +281,7 @@ CASES = {
     "ops_service": ([["verifica se o serviço ollama está activo"]], {}, "agent", "OPS",
                     lambda p, o: re.search(r"\bactiv|\bativ|\bactive\b|a correr|running", o, re.I) is not None),
     "ops_disk": ([["quanto espaço em disco está a ser usado na partição /home?"]], {}, "agent", "OPS",
-                 lambda p, o: _disk_pct() in o),
+                 lambda p, o: _disk_ok(o)),
     "ops_log": ([["analisa app.log: quantos erros há e qual é o erro mais frequente?"]], {"app.log": APP_LOG},
                 "agent", "*", lambda p, o: re.search(r"\b4\b|quatro", o) is not None and "db timeout" in o),
     "ops_config": ([["o config.ini tem a porta mal configurada; corrige-a para 8080 sem mexer no resto"]],
