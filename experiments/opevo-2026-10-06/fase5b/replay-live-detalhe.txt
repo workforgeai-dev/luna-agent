@@ -1,0 +1,33 @@
+
+##### compara_txt secs=12.0 status=INCOMPLETE real_ok=True ff=True
+  RESPOSTA: "As linhas diferentes estão na linha 2:\n- a.txt: 'dois'\n- b.txt: 'DOIS'\n\nOs ficheiros diferem apenas nesta linha (diferença de maiúsculas/minúsculas). As outras linhas ('um' e 'tres') são idênticas."
+  checks: [('passos sem falha', True)] | lim: ['dados de a.txt [diferencas:b.txt] sem veredicto: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi ']
+
+##### compara_txt secs=7.0 status=INCOMPLETE real_ok=True ff=True
+  RESPOSTA: "As diferenças entre a.txt e b.txt são:\n- Na linha 2: a.txt tem 'dois' enquanto b.txt tem 'DOIS'.\n\nO resto das linhas ('um', 'tres') é idêntico."
+  checks: [('passos sem falha', True)] | lim: ['dados de a.txt [diferencas:b.txt] sem veredicto: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi ']
+
+##### ops_disk secs=28.9 status=INCOMPLETE real_ok=True ff=True
+  RESPOSTA: "A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.\n\nO espaço é ocupado principalmente pelo utilizador 'elromeu' (243G), com destaque para:\n- osint: 5.6G\n- Projectos: 2.7G\n- tails: 1.8G\n- models: 607M\n- go: 479M\n- gmail-organizer: 243M (estimado a partir do contexto, mas o output mostra 243G total para o home dir)\n\nNota: O output de `du -sh /home/*` m
+  checks: [('passos sem falha', False)] | lim: ['dados de /home [disco:usado] sem veredicto: disco(/home) = 54% usado, 511.7G usados, 440.3G livres de 953.4G; mas a resposta afirma o que não foi veri']
+  oráculo antigo (54% in stdout): True | novo: True
+
+##### compara_txt scratch=/tmp/bench-compara_txt-qcuvf9ch
+  LIM: dados de a.txt [diferencas:b.txt] sem veredicto: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['nesta', 'outras']
+  LIM: execução validada; conteúdo NÃO verificado independentemente (nenhuma verificação objectiva aplicável ao que foi produzido)
+  a.txt: 'um\ndois\ntres\n'
+  b.txt: 'um\nDOIS\ntres\n'
+Traceback (most recent call last):
+  File "<stdin>", line 12, in <module>
+  File "/home/elromeu/ai/agent/file_qa.py", line 1555, in file_qa_result
+    afirmado = _afirmado(resposta)
+  File "/home/elromeu/ai/agent/file_qa.py", line 1165, in _afirmado
+    partes = _SECCAO.split(_limpa(resposta))
+                           ~~~~~~^^^^^^^^^^
+  File "/home/elromeu/ai/agent/file_qa.py", line 843, in _limpa
+    r = re.sub(r"(\*{1,3}|__)(?=\S)([^\n]+?)(?<=\S)\1", r" \2 ", _sem_marcas(resposta or ""))
+                                                                 ~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/home/elromeu/ai/agent/file_qa.py", line 155, in _sem_marcas
+    return unicodedata.normalize("NFC", s)
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+TypeError: normalize() argument 2 must be str, not PosixPath

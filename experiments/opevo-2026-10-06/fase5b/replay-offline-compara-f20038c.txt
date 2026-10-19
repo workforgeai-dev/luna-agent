@@ -1,0 +1,10 @@
+r1 (None, "a.txt e b.txt: diferem; resposta afirma sobre ['ª'], que não são das linhas alteradas")
+r2 (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+r3 (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+team (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+   r1 "A única diferença está na 2ª linha: em a.txt é 'dois' (minús" a.txt e b.txt: diferem; resposta afirma sobre ['ª'], que não são das linhas alteradas
+   r1 "As linhas 1 ('um') e 3 ('tres') são idênticas." a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['dois', 'DOIS']
+   r2 "A única linha diferente é a linha 2: em a.txt é 'dois' e em " a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)
+   r2 "As linhas 1 ('um') e 3 ('tres') são idênticas." a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['dois', 'DOIS']
+   r3 "A linha diferente é a segunda: em a.txt é 'dois' e em b.txt " a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)
+   r3 'As linhas 1 e 3 são iguais.' a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['dois', 'DOIS']
