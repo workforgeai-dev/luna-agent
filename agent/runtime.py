@@ -75,8 +75,20 @@ class ConfirmationDeferred(Exception):
 
 def _depende_do_mundo(task) -> bool:
     """O plano desta task declara, por escrito, que depende do estado de
-    alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)"""
+    alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)
+
+    Fase 5I: um pedido de ESTADO DE SERVIÇO («verifica se o serviço X está
+    activo») depende do mundo pela sua própria forma, mesmo que o plano não
+    declare `entity_ref`/`REQUIRES_STATE` — é o caso read-only de ops_service,
+    cuja verificação «observado == reportado» precisa dos serviços observados
+    no store. Reconhecimento determinístico (`service_state_qa.service_query`),
+    não texto do modelo; mantém-se o princípio «observa-se só quando se
+    depende do mundo» (não em todas as tasks)."""
     from . import hierarchy as hier
+    from . import service_state_qa as ssq
+    q = ssq.service_query(getattr(task, "request", "") or "")
+    if q and ssq.resolve_service(q["service"]):   # só um serviço CONHECIDO observa o mundo
+        return True
     st = hier.state_if_any(task)
     if not st:
         return False

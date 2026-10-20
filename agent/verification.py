@@ -2742,9 +2742,14 @@ def gather_world_evidence(task, *, world, now: Optional[float] = None) -> list[d
         return []
     from . import entities as wm
     from . import hierarchy as hier
+    # Fase 5I: a verificação read-only «observado == reportado» de um pedido
+    # de estado de serviço vem do PEDIDO, não de uma entidade que o plano
+    # declarou — por isso é independente de `st` (o histórico de ops_service
+    # não declarava entidade nenhuma e a evidência saía vazia).
+    extra = service_state_evidence(task, world=world, now=now)
     st = hier.state_if_any(task)
     if not st:
-        return []
+        return extra
     agora = _now(now)
     # duas passagens: uma expectativa DECLARADA ganha sempre a uma entidade
     # apenas referida. Numa só passagem, um nó com `entity_ref` visto antes do
@@ -2789,7 +2794,94 @@ def gather_world_evidence(task, *, world, now: Optional[float] = None) -> list[d
             continue
         out.append(evidence_from_world(entidade, atributo, esperado,
                                        world=world, now=agora))
-    return out
+    return out + extra
+
+
+def _reported_answer(task) -> str:
+    """O que o agente REPORTOU: a sua resposta final em linguagem natural
+    (`task.result`, fixada em `runtime._execute` quando a acção é `done`).
+    Nunca o returncode nem o output de um comando (isso seria confiar no
+    resultado de execução — um `curl` com rc 0 e o serviço parado é falha);
+    só a afirmação que o agente deu como resposta.
+
+    `task.result` é a fonte primária porque na rota OPS não há claim de
+    resposta (`register_answer_claim` só cria claim em capabilities factuais
+    ou quando há critério de resposta). O claim é o recurso de reserva para
+    as rotas onde ele existe."""
+    res = getattr(task, "result", None)
+    if res:
+        return str(res)
+    ctx = getattr(task, "context", None)
+    if not isinstance(ctx, dict):
+        return ""
+    try:
+        claims = epistemic.state(task)["claims"]
+    except Exception:
+        return ""
+    cid = ctx.get("answer_claim_id")
+    if cid and cid in claims:
+        return str(claims[cid].get("value") or "")
+    pedido = getattr(task, "request", None)
+    for c in claims.values():
+        if c.get("subject") == pedido:
+            return str(c.get("value") or "")
+    return ""
+
+
+def service_state_evidence(task, *, world, now: Optional[float] = None) -> list[dict]:
+    """Fase 5I: verificação READ-ONLY «observado == reportado» para um pedido
+    de estado de serviço.
+
+    Distinta de `REQUIRES_STATE` (pré-requisito de planeamento): não impõe um
+    estado esperado, compara o estado REAL observado (modelo do mundo, via
+    doctor) com o que o agente REPORTOU. `True` confirma (activo/activo ou
+    inactivo/inactivo), `False` refuta (divergência), `None` não julga (serviço
+    não resolúvel, estado desconhecido/obsoleto, ou resposta ambígua).
+
+    A resolução pedido->serviço é determinística e não concede escrita; a
+    dimensão observada (saúde do endpoint) é nomeada no detalhe, para não a
+    confundir com systemctl nem com disponibilidade de modelo."""
+    if world is None:
+        return []
+    from . import service_state_qa as ssq
+    from . import entities as wm
+    q = ssq.service_query(getattr(task, "request", "") or "")
+    if not q:
+        return []
+    agora = _now(now)
+
+    def ev(origin, ok, detail):
+        return Evidence(method="WORLD_STATE", origin=origin,
+                        independence=independence_class("WORLD_STATE", origin=origin),
+                        ok=ok, detail=detail, observed_at=agora,
+                        verifier="service_state").to_dict()
+
+    canonico = ssq.resolve_service(q["service"])
+    if canonico is None:
+        return [ev(f"world:service-query:{q['service']}", None,
+                   f"serviço '{q['service']}' não resolve para um serviço conhecido do mundo")]
+    entidade = wm.find_by_ref_or_name(world, canonico)
+    if entidade is None:
+        return [ev(f"world:service:{canonico}", None,
+                   f"{canonico} não está no modelo do mundo")]
+    origem = f"world:{entidade['entity_id']}"
+    attrs = world.current_attributes(entidade["entity_id"], now=now)
+    atributo = "state" if attrs.get("state") else "availability"
+    corrente = attrs.get(atributo)
+    if not corrente or corrente.get("temporal") == "UNKNOWN":
+        return [ev(origem, None, f"estado de {canonico} desconhecido ou obsoleto")]
+    observado = ssq.observed_axis(corrente.get("value"))
+    reportado = ssq.reported_state(_reported_answer(task))
+    dim = f"saúde do endpoint ({canonico} state={corrente.get('value')})"
+    if observado is None:
+        return [ev(origem, None, f"estado observado não é claramente activo/inactivo ({dim})")]
+    if reportado is None:
+        return [ev(origem, None,
+                   f"observado {observado} ({dim}); a resposta do agente não afirma activo nem inactivo")]
+    ok = observado == reportado
+    verbo = "confere" if ok else "DIVERGE"
+    return [ev(origem, ok,
+               f"observado {observado} ({dim}); reportado {reportado} -> {verbo}")]
 
 
 def gather_evidence(task, *, world=None, artifact_store=None,
