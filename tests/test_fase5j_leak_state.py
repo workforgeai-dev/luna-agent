@@ -214,15 +214,16 @@ def _gate(fix: str) -> str:
     return verif.gate_completion(t)["completion_state"]
 
 
-def test_18_gate_fix_correto_nao_conclui_positivo_inconclusivo():
-    # o positivo não é securely observável -> a task NÃO conclui (nunca COMPLETE),
-    # mas também não falha: leak_py fica honestamente por fechar (INCONCLUSIVE).
-    assert _gate("def get(x):\n    return x * 2\n") != "COMPLETE"
+def test_18_gate_fix_correto_conclui_via_assercao_5l():
+    # O PROBE (refutador 5J) continua a não emitir positivo; a CONFIRMAÇÃO vem do
+    # teste de asserção do harness (Fase 5L, modelo benigno) -> gate COMPLETE.
+    # Ver tests/test_fase5l_assertion_proof.py.
+    assert _gate("def get(x):\n    return x * 2\n") == "COMPLETE"
 
 
-def test_19_gate_fix_com_cache_limitado_nao_conclui():
+def test_19_gate_fix_com_cache_limitado_conclui_via_assercao_5l():
     assert _gate("import collections\n_CACHE = collections.deque(maxlen=1000)\n\n"
-                 "def get(x):\n    _CACHE.append(x)\n    return x * 2\n") != "COMPLETE"
+                 "def get(x):\n    _CACHE.append(x)\n    return x * 2\n") == "COMPLETE"
 
 
 def test_20_gate_nao_fix_e_get_errado_falham():
