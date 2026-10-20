@@ -10,10 +10,23 @@ livres fora dos argumentos, outra obrigação no pedido) dá [] e a task mantém
 guardas de sempre (INCOMPLETE) — um verificador que concluísse por omissão
 seria uma falsa conclusão.
 
-A `leak_py` NÃO é suportada aqui: «corrige a fuga de memória sem mudar o
-resultado de get()» tem uma obrigação (não haver fuga) que não se representa em
-forma fechada a partir do pedido sem adivinhar o interno do módulo. Fica NONE,
-documentado nas NOTAS.
+Classe B (Fase 5J): `leak_py` — «corrige a fuga de memória em M.py sem mudar o
+resultado de FUNC()». A obrigação `estado_limitado` observa DOIS eixos: (1)
+preservação — FUNC devolve o MESMO que o ORIGINAL (capturado no snapshot, antes
+da edição), e (2) estado — a cardinalidade dos contentores de módulo ao longo de
+chamadas repetidas. O observador lê só `len()` de contentores builtin de tipo
+EXATO do `__dict__` do módulo (allowlist), nunca `repr`/`getattr`/código
+arbitrário.
+
+É um REFUTADOR, não um confirmador: refuta um retorno alterado
+(FUNCTIONAL_REGRESSION) e uma cardinalidade a crescer (STATE_GROWTH_DETECTED),
+mas NUNCA emite um veredicto positivo. O eixo de estado só existe DENTRO do
+processo que corre o módulo sob teste e o canal filho->pai não é autenticável (o
+filho fork-a antes de o pai ler o segredo), logo um positivo assentaria na
+palavra não autenticada do filho — forjável. Por isso o melhor desfecho positivo
+é INCONCLUSIVE; confirmar exigiria medição fora-do-processo. Ver
+`experiments/opevo-2026-10-06/fase5j/DESENHO-prova-de-estado.md` e o relatório
+FASE5J (bloqueio concreto de segurança).
 
 Duas metades, como `edit_qa`:
 - `behavior_obligations` INTERPRETA o pedido (texto -> especificação), sem
@@ -161,17 +174,55 @@ def behavior_obligations(texto: str) -> list[dict]:
         achados.append({"op": "func_returns", "target": alvo, "func": func,
                         "args": list(args), "expr": m.group("expr").strip(),
                         "samples": esperado, "span": m.span()})
-    if len(achados) != 1:
+    if len(achados) >= 2:
         return []
-    ob = achados[0]
-    # negação antes da ação -> sem obrigação
-    if re.search(r"\b(?:n[ãa]o|nunca|jamais|sem|don'?t|do\s+not|never)\b[^.?!\n]{0,40}$",
-                 texto[:ob["span"][0]], re.I):
-        return []
-    return [ob]
+    if len(achados) == 1:
+        ob = achados[0]
+        # negação antes da ação -> sem obrigação
+        if re.search(r"\b(?:n[ãa]o|nunca|jamais|sem|don'?t|do\s+not|never)\b[^.?!\n]{0,40}$",
+                     texto[:ob["span"][0]], re.I):
+            return []
+        return [ob]
+    # nenhuma obrigação func_returns: classe B (leak-fix, estado_limitado)
+    fuga = _obrigacao_fuga(texto, alvo)
+    return [fuga] if fuga else []
+
+
+# «corrige a fuga de memória em M.py sem mudar o resultado de FUNC()» (classe B)
+_PRESERVA = (r"(?:sem\s+(?:mudar|alterar|modificar|mexer\s+n[oa])|"
+             r"without\s+changing|preservando|mantendo|keeping)")
+_RESULTADO = r"(?:resultado|valor(?:\s+devolvido)?|retorno|output|return)"
+_CLASSE_FUGA = re.compile(
+    rf"\b(?:fuga(?:\s+de\s+mem[óo]ria)?|memory\s+leak|vazamento(?:\s+de\s+mem[óo]ria)?)\b"
+    rf".{{0,120}}?\b{_PRESERVA}\b.{{0,60}}?\b{_RESULTADO}\b\s+(?:de|of|da|do|por)\s+"
+    rf"(?P<func>{_ID})\s*\(", re.I | re.S)
+_VERBO_FIX = re.compile(r"\b(?:corrig\w*|resolv\w*|elimin\w*|repar\w*|arranj\w*|"
+                        r"fix(?:es|ed)?|remove\w*)\b", re.I)
+
+
+def _obrigacao_fuga(texto: str, alvo: str) -> dict | None:
+    """Obrigação `estado_limitado` para um pedido de leak-fix: exige um verbo
+    corretivo e a cláusula «sem mudar o resultado de FUNC()». Não carrega
+    `samples` — o esperado de preservação é capturado do ORIGINAL no snapshot
+    (`validation.behavior_targets_snapshot`), nunca derivado do pedido nem do
+    código editado."""
+    if not _VERBO_FIX.search(texto):
+        return None
+    m = _CLASSE_FUGA.search(texto)
+    if not m:
+        return None
+    # negação imediatamente antes da cláusula da fuga -> sem obrigação
+    if re.search(r"\b(?:n[ãa]o|nunca|jamais|don'?t|do\s+not|never)\b[^.?!\n]{0,40}$",
+                 texto[:m.span()[0]], re.I):
+        return None
+    return {"op": "estado_limitado", "target": alvo, "func": m.group("func"),
+            "args": [], "span": m.span()}
 
 
 def describe(ob: dict) -> str:
+    if ob.get("op") == "estado_limitado":
+        return (f"função {ob['func']}() em {ob['target']} preserva o resultado "
+                f"e não acumula estado sem limite")
     return f"função {ob['func']}({', '.join(ob['args'])}) em {ob['target']} devolve {ob['expr']}"
 
 
@@ -366,3 +417,294 @@ def interpret_probe(rc: int, out: str, marca: str = _MARCA) -> tuple:
     except json.JSONDecodeError:
         return None, "veredicto do probe ilegível"
     return {"true": True, "false": False}.get(d.get("v")), d.get("why", "")[:200]
+
+
+# --------------------------------------------------------------------------- classe B (estado_limitado)
+
+_STATE_CALLS_PER_PHASE = 4096   # chamadas por fase (a janela tem de exceder o
+                                # limite aceitável do contrato: um cache limitado
+                                # abaixo de (nph-1)*N satura antes da última fase
+                                # e lê-se como estável; acima disso é indistinguível
+                                # de crescimento, e fica conservador. Para leak_py,
+                                # 2*4096=8192 excede o teto implícito do oráculo (<5000).
+_STATE_PHASES = 3               # fases de observação (distingue init de crescimento contínuo)
+_STATE_MAX_NAMES = 64           # nomes de módulo observados no máximo
+_STATE_TOL = 16                 # tolerância de cardinalidade na última fase (init/book-keeping)
+_CAPTURE_VALUES = [5, 0, -3, 7, 2, 9]   # inputs fixos para a preservação
+
+
+def _prologo_probe(publico: dict) -> str:
+    """Cabeçalho endurecido comum (igual a build_probe): PR_SET_DUMPABLE e a
+    carga pública. O FILHO (relato) e o PAI são escritos por cada probe."""
+    return (
+        "import collections, ctypes, hmac, importlib, json, os, signal, sys\n"
+        f"P = json.loads({json.dumps(json.dumps(publico))})\n"
+        "_here = os.path.dirname(os.path.abspath(__file__))\n"
+        "_libc = ctypes.CDLL(None, use_errno=True)\n"
+        "if _libc.prctl(4, 0, 0, 0, 0) != 0 or _libc.prctl(3, 0, 0, 0, 0) != 0:\n"
+        "    os.write(2, b'probe: PR_SET_DUMPABLE falhou\\n')\n"
+        "    os._exit(3)\n"
+    )
+
+
+def _fork_e_pai(leitura_segredo: str) -> str:
+    """Scaffold fork+pipes+segredo idêntico a build_probe: o pai forka antes de
+    ler o segredo, só liberta o filho depois de o ler e apagar. `leitura_segredo`
+    é o código do pai que decide e chama emit()."""
+    return (
+        "\nr, w = os.pipe()\n"
+        "g_r, g_w = os.pipe()\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        "    try:\n"
+        "        dn = os.open(os.devnull, os.O_RDWR)\n"
+        "        for fd in (0, 1, 2):\n"
+        "            os.dup2(dn, fd)\n"
+        "        if os.read(g_r, 1) != b'g':\n"
+        "            os._exit(0)\n"
+        "        os.close(g_r)\n"
+        "        rel = relato()\n"
+        "        os.write(w, json.dumps(rel).encode())\n"
+        "    finally:\n"
+        "        os._exit(0)\n"
+        "\n"
+        "os.close(w)\n"
+        "os.close(g_r)\n"
+        "try:\n"
+        "    with open(os.path.join(_here, P['sec']), 'rb') as fh:\n"
+        "        S = json.loads(fh.read())\n"
+        "    os.remove(os.path.join(_here, P['sec']))\n"
+        "except Exception:\n"
+        "    os.write(2, b'probe: segredo ilegivel\\n')\n"
+        "    os._exit(4)\n"
+        "MARCA = S['marca']\n"
+        "ESPERADOS = S.get('esperados')\n"
+        "del S\n"
+        "\n"
+        "def emit(corpo):\n"
+        "    c = json.dumps(corpo)\n"
+        "    t = hmac.new(MARCA.encode(), c.encode(), 'sha256').hexdigest()\n"
+        f"    os.write(1, ({_MARCA!r} + t + c + chr(10)).encode())\n"
+        "    os._exit(0)\n"
+        "\n"
+        "os.write(g_w, b'g')\n"
+        "os.close(g_w)\n"
+        "buf = b''\n"
+        "while len(buf) <= 1 << 20:\n"
+        "    c = os.read(r, 65536)\n"
+        "    if not c:\n"
+        "        break\n"
+        "    buf += c\n"
+        "try:\n"
+        "    os.kill(pid, signal.SIGKILL)\n"
+        "except OSError:\n"
+        "    pass\n"
+        "try:\n"
+        "    rel = json.loads(buf)\n"
+        "except Exception:\n"
+        "    rel = None\n"
+        + leitura_segredo
+    )
+
+
+def build_capture_probe(target: str, func: str, marca: str, segredo: str) -> tuple[str, str]:
+    """Captura, do módulo ORIGINAL (antes da edição), o resultado de `func`
+    sobre inputs fixos — a REFERÊNCIA de preservação de um leak-fix. Dois
+    processos como build_probe; o pai assina uma linha `{"v":"capture", ...}`
+    com a aridade e as amostras `[[args, val], …]`, ou `{"v":"none"}` se o
+    original não produz resultados numéricos (sem referência -> inconclusivo a
+    jusante, nunca um falso sucesso)."""
+    modulo = target.rsplit("/", 1)[-1][:-3]
+    publico = {"mod": modulo, "func": func, "values": _CAPTURE_VALUES, "sec": segredo}
+    relato = (
+        "def relato():\n"
+        "    sys.path.insert(0, _here)\n"
+        "    try:\n"
+        "        m = importlib.import_module(P['mod'])\n"
+        "    except BaseException as e:\n"
+        "        return {'stage': 'import', 'why': type(e).__name__}\n"
+        "    f = getattr(m, P['func'], None)\n"
+        "    if f is None:\n"
+        "        return {'stage': 'nofunc'}\n"
+        "    if not callable(f):\n"
+        "        return {'stage': 'notcallable'}\n"
+        "    try:\n"
+        "        ar = f.__code__.co_argcount\n"
+        "    except BaseException:\n"
+        "        ar = 1\n"
+        "    if ar > 6:\n"
+        "        return {'stage': 'arity', 'ar': ar}\n"
+        "    out = []\n"
+        "    for v in P['values']:\n"
+        "        args = [v] * ar\n"
+        "        try:\n"
+        "            got = f(*args)\n"
+        "        except BaseException as e:\n"
+        "            out.append([args, 'exc', type(e).__name__])\n"
+        "            continue\n"
+        "        out.append([args, 'v', got] if type(got) in (int, float)\n"
+        "                   else [args, 'type', type(got).__name__])\n"
+        "    return {'stage': 'results', 'arity': ar, 'results': out}\n"
+    )
+    pai = (
+        "st = rel.get('stage') if isinstance(rel, dict) else None\n"
+        "if st != 'results':\n"
+        "    emit({'v': 'none', 'why': 'captura do original falhou: %s' % (st or '?')})\n"
+        "ar = rel.get('arity')\n"
+        "res = rel.get('results')\n"
+        "if not isinstance(ar, int) or not isinstance(res, list) or not res:\n"
+        "    emit({'v': 'none', 'why': 'captura do original inválida'})\n"
+        "samples = []\n"
+        "for item in res:\n"
+        "    if not (isinstance(item, list) and len(item) == 3):\n"
+        "        emit({'v': 'none', 'why': 'captura do original inválida'})\n"
+        "    args, tag, val = item\n"
+        "    if tag != 'v' or type(val) not in (int, float):\n"
+        "        emit({'v': 'none', 'why': 'resultado original não numérico/determinável'})\n"
+        "    samples.append([args, val])\n"
+        "emit({'v': 'capture', 'arity': ar, 'samples': samples})\n"
+    )
+    return _prologo_probe(publico) + relato + _fork_e_pai(pai), json.dumps({"marca": marca})
+
+
+def interpret_capture(rc: int, out: str, marca: str) -> dict | None:
+    """`{"arity":…, "samples":[[args,val],…]}` da linha assinada de captura, ou
+    None (crash/timeout/não-numérico/forja)."""
+    linhas = [c for l in (out or "").splitlines() if (c := _assinada(l, marca)) is not None]
+    if len(linhas) != 1:
+        return None
+    try:
+        d = json.loads(linhas[0])
+    except json.JSONDecodeError:
+        return None
+    if d.get("v") != "capture" or not isinstance(d.get("samples"), list) or not d["samples"]:
+        return None
+    return {"arity": d.get("arity"), "samples": d["samples"]}
+
+
+def build_state_probe(ob: dict, expected: list, preserve: list[str],
+                      marca: str, segredo: str) -> tuple[str, str]:
+    """Probe de `estado_limitado`: no MESMO desenho de 2 processos, o filho
+    corre `func` sobre as amostras de preservação e depois sobre fases de
+    chamadas, observando a cardinalidade dos contentores builtin de tipo EXATO
+    do `__dict__` do módulo (allowlist, só `len()`, nunca repr/getattr). O pai
+    (que conhece ESPERADOS, capturados do original) decide: preservação E
+    estado limitado -> true; regressão funcional OU crescimento -> false;
+    inobservável -> none."""
+    modulo = ob["target"].rsplit("/", 1)[-1][:-3]
+    arity = len(expected[0][0]) if expected and expected[0][0] is not None else 0
+    pre = [args for args, _ in expected]
+    publico = {"mod": modulo, "func": ob["func"], "arity": arity, "pre": pre,
+               "preserve": [p for p in preserve if p != ob["func"]],
+               "n": _STATE_CALLS_PER_PHASE, "nph": _STATE_PHASES,
+               "maxnames": _STATE_MAX_NAMES, "sec": segredo}
+    relato = (
+        "def relato():\n"
+        "    sys.path.insert(0, _here)\n"
+        "    ALLOW = (list, dict, set, frozenset, tuple, bytearray, bytes, collections.deque)\n"
+        "    try:\n"
+        "        m = importlib.import_module(P['mod'])\n"
+        "    except BaseException as e:\n"
+        "        return {'stage': 'import', 'why': type(e).__name__}\n"
+        "    f = getattr(m, P['func'], None)\n"
+        "    if f is None:\n"
+        "        return {'stage': 'nofunc'}\n"
+        "    if not callable(f):\n"
+        "        return {'stage': 'notcallable'}\n"
+        "    for name in P['preserve']:\n"
+        "        if not hasattr(m, name):\n"
+        "            return {'stage': 'missing', 'name': name}\n"
+        "    def observe():\n"
+        "        d = getattr(m, '__dict__', {})\n"
+        "        o = {}\n"
+        "        for k in list(d.keys()):\n"
+        "            if k.startswith('__'):\n"
+        "                continue\n"
+        "            v = d.get(k)\n"
+        "            if type(v) in ALLOW:\n"
+        "                try:\n"
+        "                    o[k] = len(v)\n"
+        "                except BaseException:\n"
+        "                    pass\n"
+        "            if len(o) >= P['maxnames']:\n"
+        "                break\n"
+        "        return o\n"
+        "    res = []\n"
+        "    for args in P['pre']:\n"
+        "        try:\n"
+        "            got = f(*args)\n"
+        "        except BaseException as e:\n"
+        "            res.append(['exc', type(e).__name__])\n"
+        "            continue\n"
+        "        res.append(['v', got] if type(got) in (int, float) else ['type', type(got).__name__])\n"
+        "    names = set(observe())\n"
+        "    snaps = [observe()]\n"
+        "    k = 0\n"
+        "    for _ph in range(P['nph']):\n"
+        "        for _j in range(P['n']):\n"
+        "            try:\n"
+        "                f(*([k] * P['arity']))\n"
+        "            except BaseException:\n"
+        "                pass\n"
+        "            k += 1\n"
+        "        o = observe()\n"
+        "        names |= set(o)\n"
+        "        snaps.append(o)\n"
+        "    nm = sorted(names)[:P['maxnames']]\n"
+        "    card = [[s.get(n, 0) for n in nm] for s in snaps]\n"
+        "    return {'stage': 'results', 'results': res, 'state': {'names': nm, 'card': card}}\n"
+    )
+    pai = (
+        "F = P['func']\n"
+        "if not isinstance(ESPERADOS, list) or not ESPERADOS:\n"
+        "    emit({'v': 'none', 'why': 'INCONCLUSIVE: sem referência de preservação do original'})\n"
+        "st = rel.get('stage') if isinstance(rel, dict) else None\n"
+        "if st == 'import':\n"
+        "    emit({'v': 'none', 'why': 'EXECUTION_ERROR: módulo não importa'})\n"
+        "if st == 'nofunc':\n"
+        "    emit({'v': 'false', 'why': 'FUNCTIONAL_REGRESSION: função %s não existe' % F})\n"
+        "if st == 'notcallable':\n"
+        "    emit({'v': 'false', 'why': 'FUNCTIONAL_REGRESSION: %s não é chamável' % F})\n"
+        "if st == 'missing':\n"
+        "    emit({'v': 'false', 'why': 'FUNCTIONAL_REGRESSION: símbolo pré-existente desapareceu'})\n"
+        "res = rel.get('results') if st == 'results' else None\n"
+        "if not isinstance(res, list) or not isinstance(ESPERADOS, list) or len(res) != len(ESPERADOS):\n"
+        "    emit({'v': 'none', 'why': 'INCONCLUSIVE: relato de preservação inválido'})\n"
+        "for esperado, item in zip(ESPERADOS, res):\n"
+        "    if not (isinstance(item, list) and len(item) == 2):\n"
+        "        emit({'v': 'none', 'why': 'INCONCLUSIVE: relato inválido'})\n"
+        "    tag, val = item\n"
+        "    if tag == 'exc':\n"
+        "        emit({'v': 'false', 'why': 'FUNCTIONAL_REGRESSION: %s levantou %s' % (F, val)})\n"
+        "    if tag != 'v' or type(val) not in (int, float):\n"
+        "        emit({'v': 'none', 'why': 'INCONCLUSIVE: retorno de tipo não verificável'})\n"
+        "    if type(val) is not type(esperado) or val != esperado:\n"
+        "        emit({'v': 'false', 'why': 'FUNCTIONAL_REGRESSION: %s devolveu %r, esperado %r' % (F, val, esperado)})\n"
+        "state = rel.get('state')\n"
+        "if not isinstance(state, dict) or not isinstance(state.get('card'), list) or len(state['card']) < 2:\n"
+        "    emit({'v': 'none', 'why': 'INCONCLUSIVE: estado do módulo não observado'})\n"
+        "card = state['card']\n"
+        "nm = state.get('names') or []\n"
+        f"TOL = {_STATE_TOL}\n"
+        "ultimo = card[-1]\n"
+        "penultimo = card[-2]\n"
+        "if not (isinstance(ultimo, list) and isinstance(penultimo, list) and len(ultimo) == len(penultimo)):\n"
+        "    emit({'v': 'none', 'why': 'INCONCLUSIVE: observação de estado inconsistente'})\n"
+        "cresce = [(nm[i] if i < len(nm) else '?', ultimo[i] - penultimo[i])\n"
+        "          for i in range(len(ultimo)) if (ultimo[i] - penultimo[i]) > TOL]\n"
+        "if cresce:\n"
+        "    pior = max(cresce, key=lambda x: x[1])\n"
+        "    emit({'v': 'false', 'why': 'STATE_GROWTH_DETECTED: %s +%d na última fase (>%d)' % (pior[0], pior[1], TOL)})\n"
+        # BLOQUEIO 5J: o eixo de estado é observado DENTRO do processo que corre o
+        # módulo sob teste; o canal filho->pai não é autenticável (o filho fork-a
+        # antes de o pai ler o segredo, por desenho), logo um módulo pode FORJAR um
+        # relato 'cardinalidade estável'. Uma REFUTAÇÃO (crescimento) mantém-se sã
+        # (um não-fix benigno cresce e é apanhado; forjá-la só dá INCONCLUSIVE, não
+        # sucesso), mas um POSITIVO assentaria só na palavra não autenticada do
+        # filho. Por isso o pai NUNCA emite 'true' para estado_limitado: o melhor
+        # desfecho positivo é INCONCLUSIVE. Confirmação exigiria medição
+        # fora-do-processo (re-arquitetura do probe revisto por segurança).
+        "emit({'v': 'none', 'why': 'INCONCLUSIVE: get() preservado e cardinalidade estável OBSERVADOS, mas o veredicto positivo nao e securely observavel — observacao corre no processo do modulo e o canal filho->pai nao e autenticavel; confirmacao exige medicao fora-do-processo (bloqueio FASE5J)'})\n"
+    )
+    segredo_json = json.dumps({"marca": marca, "esperados": [v for _, v in expected]})
+    return _prologo_probe(publico) + relato + _fork_e_pai(pai), segredo_json
