@@ -77,46 +77,52 @@ def test_autorizacao_read_only_avanca_alteracao_de_estado_exige_confirmacao(cmd,
     assert d.decision == decisao and d.risk == risco
 
 
-# ---------------- o falso-insucesso: critério world: sem evidência ----------------
+# ---------------- o caminho DECLARADO (REQUIRES_STATE/entity_ref) ----------------
+# NOTA 5I: `gather_world_evidence` passou a produzir TAMBÉM a verificação
+# read-only «observado == reportado» (verifier="service_state", ver Fase 5I),
+# que vem do PEDIDO e não do plano. Estes testes do caminho DECLARADO filtram
+# por `verifier=="world_model"` para isolar o que verificam; a lacuna que o
+# `_task` sem resposta deixava (evidência vazia) está fechada pela 5I e é
+# coberta em tests/test_fase5i_service_state.py.
 
-def test_sem_entidade_declarada_nao_ha_evidencia_e_fica_insufficient():
-    # reproduz o histórico: plano sem nó de entidade -> gather_world_evidence []
+def _decl(ev):
+    return [e for e in ev if e.get("verifier") == "world_model"]
+
+
+def test_sem_entidade_declarada_o_caminho_declarado_fica_vazio():
+    # o caminho DECLARADO continua vazio sem nó de entidade (o histórico); a 5I
+    # cobre a lacuna pela via service_state (observado==reportado), não aqui.
     store = _store_com_servico()
     task = _task({"n1": {"id": "n1", "entity_ref": "", "depends_on": []}})
-    ev = gather_world_evidence(task, world=store)
-    assert ev == []
-    assert verify_criterion(task, CRIT, ev, depth="MODERATE")["status"] == "INSUFFICIENT"
+    assert _decl(gather_world_evidence(task, world=store)) == []
 
 
-def test_nome_do_pedido_ollama_nao_resolve_para_a_entidade_do_mundo():
-    # o blocker concreto de nomes: ollama != LLM
+def test_nome_do_pedido_ollama_nao_resolve_no_caminho_declarado():
+    # find_by_ref_or_name não conhece o alias de ambiente (ollama!=LLM); é a
+    # resolução determinística da 5I (service_state_qa.resolve_service) que o faz.
     store = _store_com_servico()
     assert wm.find_by_ref_or_name(store, "LLM") is not None
     assert wm.find_by_ref_or_name(store, "ollama") is None
     task = _task({"n1": {"id": "n1", "entity_ref": "ollama", "depends_on": []}})
-    ev = gather_world_evidence(task, world=store)
-    assert len(ev) == 1 and ev[0]["ok"] is None and "não está no modelo" in ev[0]["detail"]
-    assert verify_criterion(task, CRIT, ev, depth="MODERATE")["status"] == "UNAVAILABLE"
+    decl = _decl(gather_world_evidence(task, world=store))
+    assert len(decl) == 1 and decl[0]["ok"] is None and "não está no modelo" in decl[0]["detail"]
 
 
 def test_entity_ref_sem_valor_esperado_observa_mas_nao_julga():
-    # observação read-only sem expected -> ok=None (observa, não julga) -> UNAVAILABLE
+    # observação read-only sem expected -> ok=None (observa, não julga)
     store = _store_com_servico()
     task = _task({"n1": {"id": "n1", "entity_ref": "LLM", "depends_on": []}})
-    ev = gather_world_evidence(task, world=store)
-    assert len(ev) == 1 and ev[0]["ok"] is None and "sem valor esperado" in ev[0]["detail"]
-    assert verify_criterion(task, CRIT, ev, depth="MODERATE")["status"] == "UNAVAILABLE"
+    decl = _decl(gather_world_evidence(task, world=store))
+    assert len(decl) == 1 and decl[0]["ok"] is None and "sem valor esperado" in decl[0]["detail"]
 
-
-# ---------------- a via FUNCIONA quando a entidade é declarada, resolúvel e o esperado bate ----------------
 
 def test_entidade_declarada_resoluvel_e_estado_esperado_verifica():
     store = _store_com_servico(estado="OK")
     task = _task({"n1": {"id": "n1", "entity_ref": "LLM",
                          "depends_on": [{"kind": "REQUIRES_STATE", "ref": "LLM", "detail": "OK"}]}})
-    ev = gather_world_evidence(task, world=store)
-    assert len(ev) == 1 and ev[0]["ok"] is True and ev[0]["method"] == "WORLD_STATE"
-    assert verify_criterion(task, CRIT, ev, depth="MODERATE")["status"] == "VERIFIED"
+    decl = _decl(gather_world_evidence(task, world=store))
+    assert len(decl) == 1 and decl[0]["ok"] is True and decl[0]["method"] == "WORLD_STATE"
+    assert verify_criterion(task, CRIT, decl, depth="MODERATE")["status"] == "VERIFIED"
 
 
 def test_entidade_errada_observa_o_servico_errado():
@@ -125,10 +131,10 @@ def test_entidade_errada_observa_o_servico_errado():
     store = _store_com_servico(nome="QDRANT", estado="OK")   # só QDRANT no mundo, não LLM
     task = _task({"n1": {"id": "n1", "entity_ref": "QDRANT",
                          "depends_on": [{"kind": "REQUIRES_STATE", "ref": "QDRANT", "detail": "OK"}]}})
-    ev = gather_world_evidence(task, world=store)
+    decl = _decl(gather_world_evidence(task, world=store))
     qdrant_id = wm.find_by_ref_or_name(store, "QDRANT")["entity_id"]
-    assert len(ev) == 1 and ev[0]["ok"] is True          # observou QDRANT, o serviço errado
-    assert ev[0]["origin"] == f"world:{qdrant_id}"
+    assert len(decl) == 1 and decl[0]["ok"] is True          # observou QDRANT, o serviço errado
+    assert decl[0]["origin"] == f"world:{qdrant_id}"
     # a entidade do pedido (ollama/LLM) nunca foi observada
     assert wm.find_by_ref_or_name(store, "LLM") is None
 
