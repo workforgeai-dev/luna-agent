@@ -1,0 +1,15 @@
+== CONTRATO ==
+data_value_requested(REQ) = True
+data_obligations(REQ) = [{'source': 'vendas.csv', 'op': 'filtro', 'column': 'valor', 'comparador': 'gt', 'limiar': 100.0, 'destino': 'filtradas.csv', 'text': 'de valor acima de 100'}]
+data_destinations(REQ) = ['filtradas.csv']
+
+== CAMADA 1: data_checks (output histórico correto) ==
+checks = [{'check': 'dados:vendas.csv#filtro:valor', 'level': 'content', 'ok': True, 'ref': '192c444bbec28955', 'detail': 'vendas.csv [filtro:valor] -> filtradas.csv: 2 linha(s) com valor > 100, iguais ao filtro da fonte'}]
+limitacoes = []
+critério DATA -> VERIFIED
+
+== CAMADA 2: gate derivado _derivado_sem_prova ==
+[CORRETO] derived_artifacts=['filtradas.csv'] dados_ok=[True] proven_data_destination=True unproven=[]
+           _derivado_sem_prova='' -> CONCLUI (COMPLETED)
+[ERRADO (linha a mais)] derived_artifacts=['filtradas.csv'] dados_ok=[False] proven_data_destination=False unproven=['filtradas.csv (de vendas.csv)']
+           _derivado_sem_prova='conteúdo derivado não verificado mecanicamente: filtradas.csv (de vendas.csv)' -> BLOQUEIA (UNCERTAIN/INCOMPLETE)
