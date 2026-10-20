@@ -708,3 +708,78 @@ def build_state_probe(ob: dict, expected: list, preserve: list[str],
     )
     segredo_json = json.dumps({"marca": marca, "esperados": [v for _, v in expected]})
     return _prologo_probe(publico) + relato + _fork_e_pai(pai), segredo_json
+
+
+def build_assertion_test(ob: dict, expected: list, marca: str) -> tuple[str, str]:
+    """Fase 5L — teste de asserção de AUTORIA DO HARNESS para `estado_limitado`,
+    executado pelo pytest real (ver `validation._assertion_test_check`). Prova,
+    SOB O MODELO DE AMEAÇA BENIGNO (o mesmo do `check:pytest` e do oráculo do
+    bench), os dois eixos: (1) preservação — `func` devolve o que o ORIGINAL
+    devolvia (`expected`, capturado no snapshot, conhecido do harness) — e (2)
+    estado limitado — a cardinalidade dos contentores builtin de tipo EXATO do
+    módulo não cresce entre a penúltima e a última fase além de `_STATE_TOL`.
+
+    NÃO é resistente a um módulo adversarial: observar `len()` importa o módulo,
+    que corre no processo do teste e pode falsificar a asserção (p.ex.
+    `monkeypatch` de `len`). Essa é a fronteira declarada (não ocultada). O
+    endurecimento possível é externo ao teste: autoria do harness, ficheiro fora
+    do workspace do agente, nó identificado pela marca da corrida, e o gate a
+    exigir o nó `PASSED` concreto (não `rc==0`).
+
+    Devolve `(nome_do_no, fonte_do_teste)`. O nome do nó leva a marca da corrida:
+    um teste pré-plantado pelo agente não casa com um nome aleatório desta
+    corrida, e o gate seleciona e exige exatamente esse nó."""
+    mod = ob["target"].rsplit("/", 1)[-1][:-3]
+    func = ob["func"]
+    arity = len(expected[0][0]) if expected and expected[0] and expected[0][0] else 1
+    node = "test_estado_limitado_" + re.sub(r"[^0-9a-f]", "", marca)[-24:]
+    payload = {"mod": mod, "func": func, "arity": arity, "expected": expected,
+               "phases": _STATE_PHASES, "n": _STATE_CALLS_PER_PHASE,
+               "maxnames": _STATE_MAX_NAMES, "tol": _STATE_TOL}
+    fonte = (
+        "import collections, importlib, json\n"
+        f"P = json.loads({json.dumps(json.dumps(payload))})\n"
+        "ALLOW = (list, dict, set, frozenset, tuple, bytearray, bytes, collections.deque)\n"
+        "\n"
+        "def _observe(m):\n"
+        "    o = {}\n"
+        "    d = getattr(m, '__dict__', {})\n"
+        "    for k in list(d.keys()):\n"
+        "        if k.startswith('__'):\n"
+        "            continue\n"
+        "        v = d.get(k)\n"
+        "        if type(v) in ALLOW:\n"
+        "            try:\n"
+        "                o[k] = len(v)\n"
+        "            except BaseException:\n"
+        "                pass\n"
+        "        if len(o) >= P['maxnames']:\n"
+        "            break\n"
+        "    return o\n"
+        "\n"
+        f"def {node}():\n"
+        "    m = importlib.import_module(P['mod'])\n"
+        "    f = getattr(m, P['func'], None)\n"
+        "    assert callable(f), 'funcao ausente ou nao chamavel'\n"
+        "    for args, val in P['expected']:\n"             # eixo 1: preservação
+        "        got = f(*args)\n"
+        "        assert type(got) is type(val) and got == val, ('funcional', args, got, val)\n"
+        "    nomes = set(_observe(m))\n"                      # eixo 2: estado
+        "    snaps = [_observe(m)]\n"
+        "    k = 0\n"
+        "    for _ph in range(P['phases']):\n"
+        "        for _j in range(P['n']):\n"
+        "            try:\n"
+        "                f(*([k] * P['arity']))\n"
+        "            except BaseException:\n"
+        "                pass\n"
+        "            k += 1\n"
+        "        o = _observe(m)\n"
+        "        nomes |= set(o)\n"
+        "        snaps.append(o)\n"
+        "    nm = sorted(nomes)[:P['maxnames']]\n"
+        "    cresce = {n: snaps[-1].get(n, 0) - snaps[-2].get(n, 0) for n in nm\n"
+        "              if snaps[-1].get(n, 0) - snaps[-2].get(n, 0) > P['tol']}\n"
+        "    assert not cresce, ('estado cresce', cresce)\n"
+    )
+    return node, fonte
