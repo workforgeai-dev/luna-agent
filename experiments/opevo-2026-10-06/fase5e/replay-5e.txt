@@ -1,0 +1,19 @@
+# 13 HISTÓRICOS (df=512G) — anterior (5C estruturado) vs novo (5E)
+ 1 bench-f20038c-all-r1.jsonl           ant=T novo=T 
+ 2 bench-f20038c-all-r2.jsonl           ant=T novo=T 
+ 3 bench-f20038c-all-r3.jsonl           ant=T novo=T 
+ 4 bench-f20038c-all-team-r1.jsonl      ant=F novo=F 
+ 5 bench-fase5-replay-antes-f20038c.jso ant=F novo=F 
+ 6 bench-fase5-replay-antes-f20038c.jso ant=T novo=T 
+ 7 bench-fase5-replay-depois.jsonl      ant=T novo=T 
+ 8 bench-fase5-replay-depois.jsonl      ant=F novo=F 
+ 9 bench-fase5-replay-depois2.jsonl     ant=F novo=F 
+10 bench-fase5-replay-depois2.jsonl     ant=T novo=T 
+11 bench-fase5-replay-depois3.jsonl     ant=T novo=T 
+12 bench-fase5-replay-depois3.jsonl     ant=T novo=T 
+13 bench-fase5b-replay-depois.jsonl     ant=T novo=T 
+flips: 0/13
+
+# 2 LIVE (df=514G)
+fase5d-live-1: ant=True novo=True   'A partição /home tem 954G no total, dos quais 514G estão em uso (54%) e 439G estão livres.'
+fase5d-live-2: ant=False novo=True MUDA  'A partição /home está a usar 514G de um total de 954G (54%).'

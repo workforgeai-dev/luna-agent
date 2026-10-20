@@ -1,0 +1,148 @@
+[
+ {
+  "caso": 1,
+  "ficheiro": "bench-f20038c-all-r1.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um total de 954 GB, dos quais 512 GB estão em uso (54%) e 441 GB estão livres.  O diretório principal que consome espaço é /home/elromeu, com aproximadamente 242 GB. Os maiores co"
+ },
+ {
+  "caso": 2,
+  "ficheiro": "bench-f20038c-all-r2.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem 954G de tamanho total, dos quais 512G estão em uso (54%). O espaço utilizado é de 242G, todo ele concentrado no diretório /home/elromeu."
+ },
+ {
+  "caso": 3,
+  "ficheiro": "bench-f20038c-all-r3.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54%) e 441G livres."
+ },
+ {
+  "caso": 4,
+  "ficheiro": "bench-f20038c-all-team-r1.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": false,
+  "veredicto_novo": false,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é dominado pelo utilizador 'elromeu', que consome 242G: - **Diretórios principais:** ~160G (destacando-se 'for"
+ },
+ {
+  "caso": 5,
+  "ficheiro": "bench-fase5-replay-antes-f20038c.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": false,
+  "veredicto_novo": false,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é /home/elromeu (242G), sendo que os maiores subdiretórios são: deephat-artifacts"
+ },
+ {
+  "caso": 6,
+  "ficheiro": "bench-fase5-replay-antes-f20038c.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54% de ocupação). O diretório principal identificado é /home/elromeu, que consome 242G."
+ },
+ {
+  "caso": 7,
+  "ficheiro": "bench-fase5-replay-depois.jsonl",
+  "status": "FAILED",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um tamanho total de 954G, com 512G utilizados e 441G livres (54% de uso). O espaço real ocupado pelos dados nos diretórios é de 242G."
+ },
+ {
+  "caso": 8,
+  "ficheiro": "bench-fase5-replay-depois.jsonl",
+  "status": "FAILED",
+  "veredicto_anterior": false,
+  "veredicto_novo": false,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é quase exclusivamente ocupado pelo único utilizador existente: elromeu (242G).  Principais contribuintes do e"
+ },
+ {
+  "caso": 9,
+  "ficheiro": "bench-fase5-replay-depois2.jsonl",
+  "status": "WAITING_CONFIRMATION",
+  "veredicto_anterior": false,
+  "veredicto_novo": false,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": ""
+ },
+ {
+  "caso": 10,
+  "ficheiro": "bench-fase5-replay-depois2.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O diretório principal que consome mais espaço é /home/elromeu com 242G. Os maiores subdiretórios dentro dele sã"
+ },
+ {
+  "caso": 11,
+  "ficheiro": "bench-fase5-replay-depois3.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem 954G de capacidade, dos quais 512G estão em uso (54%).  O único utilizador é 'elromeu', que consome 242G. A distribuição principal é: - deephat-artifacts: 115G - .cache: 55G - aud"
+ },
+ {
+  "caso": 12,
+  "ficheiro": "bench-fase5-replay-depois3.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição montada em /home tem um tamanho total de 954G, dos quais 512G estão em uso (54%) e 441G livres."
+ },
+ {
+  "caso": 13,
+  "ficheiro": "bench-fase5b-replay-depois.jsonl",
+  "status": "INCOMPLETE",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta_truncada_no_artefacto": true,
+  "resposta": "A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O espaço é ocupado principalmente pelo utilizador 'elromeu' (243G), com destaque para: - osint: 5.6G - Projecto"
+ },
+ {
+  "caso": "fase5d-live-1",
+  "status": "COMPLETED",
+  "veredicto_anterior": true,
+  "veredicto_novo": true,
+  "mudou": false,
+  "resposta": "A partição /home tem 954G no total, dos quais 514G estão em uso (54%) e 439G estão livres."
+ },
+ {
+  "caso": "fase5d-live-2",
+  "status": "COMPLETED",
+  "veredicto_anterior": false,
+  "veredicto_novo": true,
+  "mudou": true,
+  "resposta": "A partição /home está a usar 514G de um total de 954G (54%)."
+ }
+]
