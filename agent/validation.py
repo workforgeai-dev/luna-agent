@@ -2329,10 +2329,43 @@ _MAX_BEHAVIOR_COPY_FILES = 200
 _MAX_BEHAVIOR_COPY_BYTES = 2_000_000
 
 
+def _captura_referencia(ob: dict, raiz: Path) -> tuple[list | None, str]:
+    """Fase 5J: executa o módulo ORIGINAL (antes da edição) num probe isolado e
+    captura o resultado de `func` sobre inputs fixos — a referência de
+    preservação de um leak-fix. `(samples, "")` ou `(None, motivo)`. Fail-closed:
+    sem sandbox ou sem resultado numérico -> None (inconclusivo a jusante)."""
+    import secrets as _secrets
+    import shutil
+    from . import tools
+    from .code_behavior_qa import _MARCA, build_capture_probe, interpret_capture
+    if not tools._sandbox_disponivel():
+        return None, "sem sandbox para capturar o estado original"
+    copia, motivo = _copia_workspace_para_prova(raiz)
+    if copia is None:
+        return None, motivo
+    try:
+        marca = _MARCA + _secrets.token_hex(8)
+        segredo = f"_luna_capture_{os.getpid()}.sec"
+        fonte, dados = build_capture_probe(ob["target"], ob["func"], marca, segredo)
+        (copia / f"_luna_capture_{os.getpid()}.py").write_text(fonte, encoding="utf-8")
+        (copia / segredo).write_text(dados, encoding="utf-8")
+        rc, out = _run(["python3", "-I", f"_luna_capture_{os.getpid()}.py"], copia, 30, no_net=True)
+    finally:
+        shutil.rmtree(copia, ignore_errors=True)
+    cap = interpret_capture(rc, out, marca)
+    if cap is None:
+        return None, "não foi possível capturar o resultado original de forma verificável"
+    return cap["samples"], ""
+
+
 def behavior_targets_snapshot(task, working_directory: Path) -> dict:
     """Antes do 1.º passo: por alvo comportamental, `{existed, preserve, sha}`
     (nomes públicos do módulo original, por AST) ou `{error}`. Não copia o
-    ficheiro; só precisa dos nomes para a preservação."""
+    ficheiro; só precisa dos nomes para a preservação.
+
+    Fase 5J: para uma obrigação `estado_limitado` (leak-fix) captura também, do
+    módulo ORIGINAL, o resultado de `func` (`expected_samples`) — a referência
+    de preservação, conhecida ANTES da edição e nunca derivada do código editado."""
     import time
     from .code_behavior_qa import behavior_obligations, public_defs
     raiz = working_directory.resolve()
@@ -2351,8 +2384,14 @@ def behavior_targets_snapshot(task, working_directory: Path) -> dict:
         if motivo:
             out[alvo] = {"error": motivo}
             continue
-        out[alvo] = {"existed": True, "preserve": public_defs(bruto),
-                     "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+        entrada = {"existed": True, "preserve": public_defs(bruto),
+                   "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+        if ob.get("op") == "estado_limitado":
+            samples, cap_motivo = _captura_referencia(ob, raiz)
+            entrada["expected_samples"] = samples
+            if samples is None:
+                entrada["expected_error"] = cap_motivo
+        out[alvo] = entrada
     return out
 
 
@@ -2393,7 +2432,7 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
     import shutil
     from . import tools
     from .code_behavior_qa import (_MARCA, behavior_obligations, build_probe,
-                                    interpret_probe)
+                                    build_state_probe, interpret_probe)
     ctx = getattr(task, "context", None)
     registo = ctx.get("_behavior_targets") if isinstance(ctx, dict) else None
     raiz = working_directory.resolve()
@@ -2415,6 +2454,13 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
                       else e.get("error"))
             limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
             continue
+        # Fase 5J: leak-fix exige a referência de preservação capturada do
+        # original no snapshot. Sem ela (sandbox ausente/captura falhada) ->
+        # limitação, nunca conclusão positiva.
+        if ob.get("op") == "estado_limitado" and not e.get("expected_samples"):
+            limitacoes.append(f"comportamento de {alvo} não verificado: "
+                              f"{e.get('expected_error') or 'sem referência de preservação do original'}")
+            continue
         copia, motivo = _copia_workspace_para_prova(raiz)
         if copia is None:
             limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
@@ -2426,7 +2472,11 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
             # uma linha de veredicto que conte (ver build_probe)
             marca = _MARCA + secrets.token_hex(8)
             segredo = f"_luna_behavior_{os.getpid()}.sec"
-            fonte_probe, dados_segredo = build_probe(ob, e.get("preserve") or [], marca, segredo)
+            if ob.get("op") == "estado_limitado":
+                fonte_probe, dados_segredo = build_state_probe(
+                    ob, e["expected_samples"], e.get("preserve") or [], marca, segredo)
+            else:
+                fonte_probe, dados_segredo = build_probe(ob, e.get("preserve") or [], marca, segredo)
             (copia / probe).write_text(fonte_probe, encoding="utf-8")
             (copia / segredo).write_text(dados_segredo, encoding="utf-8")
             # mesma fronteira do pytest: bwrap, rede cortada. `-I` (isolado) NÃO
