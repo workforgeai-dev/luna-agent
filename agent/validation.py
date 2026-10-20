@@ -793,6 +793,7 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     from .ports_qa import ports_state
     from .kernel_qa import OPERACOES as _KERNEL
     from .sqli_qa import OPERACOES as _SQLI
+    from .filter_qa import OPERACOES as _FILTRO
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
@@ -804,6 +805,8 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
         elif ob["op"] in _KERNEL:
             out[_chave_de_qa(ob)] = _kernel_anchor(ob, working_directory, raiz)
         elif ob["op"] in _SQLI:
+            out[_chave_de_qa(ob)] = _content_source(working_directory / ob["source"], raiz)[1]
+        elif ob["op"] in _FILTRO:
             out[_chave_de_qa(ob)] = _content_source(working_directory / ob["source"], raiz)[1]
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
@@ -1954,6 +1957,43 @@ def secret_checks(task, working_directory: Path) -> list[dict]:
     return checks
 
 
+def _filter_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
+    """Transformação de filtragem CSV (`filter_qa`): recompõe o filtro sobre a
+    FONTE lida antes do 1.º passo (âncora de independência) e compara o conjunto
+    de linhas com o DESTINO escrito. Sem âncora, fonte alterada, ou ficheiro
+    ilegível, limitação; nunca refutação inventada."""
+    from .filter_qa import filter_result
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    raiz = working_directory.resolve()
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        fonte, sha, motivo = _content_source(working_directory / src, raiz)
+        if not motivo:
+            ancora = inicial.get(chave)
+            if not ancora:
+                motivo = ("sem leitura anterior à execução" if chave not in inicial
+                          else "fonte ausente ou ilegível antes da execução")
+            elif ancora != sha:
+                motivo = f"fonte alterada durante a task (âncora {ancora}, actual {sha})"
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        destino, _, dmotivo = _content_source(working_directory / ob["destino"], raiz)
+        if dmotivo:
+            limitacoes.append(f"destino {ob['destino']} [{regra}] não verificado: {dmotivo}")
+            continue
+        ok, det = filter_result(ob, fonte, destino)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": sha, "detail": f"{src} [{regra}] -> {ob['destino']}: {det}"})
+    return checks, limitacoes
+
+
 def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """M36.2 DATA: checks de VALOR para as obrigações decidíveis do pedido.
 
@@ -1985,10 +2025,13 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
                                        [o for o in obrigacoes if o["op"] in _KERNEL])
     from .sqli_qa import OPERACOES as _SQLI
     sq_checks, sq_lim = _sqli_checks(task, working_directory, [o for o in obrigacoes if o["op"] in _SQLI])
-    qa_checks = qa_checks + dk_checks + pt_checks + kn_checks + sq_checks
-    qa_lim = qa_lim + dk_lim + pt_lim + kn_lim + sq_lim
+    from .filter_qa import OPERACOES as _FILTRO
+    fi_checks, fi_lim = _filter_checks(task, working_directory, [o for o in obrigacoes if o["op"] in _FILTRO])
+    qa_checks = qa_checks + dk_checks + pt_checks + kn_checks + sq_checks + fi_checks
+    qa_lim = qa_lim + dk_lim + pt_lim + kn_lim + sq_lim + fi_lim
     obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO
-                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL and o["op"] not in _SQLI]
+                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL and o["op"] not in _SQLI
+                  and o["op"] not in _FILTRO]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()
