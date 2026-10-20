@@ -2050,7 +2050,14 @@ _ROTULO = r"(?:(?:known|verificado|confirmado|confirmed|verified|resultado|resul
 _ART = r"(?:(?:a|as|o|the)\s+)?"
 _CONSTR = (r"(?:f-?string|concatena[çc][ãa]o(?:\s+de\s+strings?)?|interpola[çc][ãa]o|formata[çc][ãa]o(?:\s+com\s+%)?"
            r"|string\s+concatenation|concatenation|interpolation|string\s+formatting|\.format)")
-_ITEM = (rf"(?:{_CONSTR}(?:\s+(?:na|da|em|in\s+the|of\s+the|into\s+the)\s+(?:query|consulta|sql))?"
+_VERBO_CONSTR = (r"(?:(?:usa(?:ndo)?|utiliza(?:ndo)?|constr[óo]i|constru(?:indo|[ií]da?)|monta(?:ndo)?"
+                 r"|cria(?:ndo)?|faz(?:endo)?|concatena(?:ndo)?|interpola(?:ndo)?|uses?|using|builds?"
+                 r"|constructs?|concatenates?)\s+(?:a\s+|o\s+|the\s+|uma?\s+|an?\s+|with\s+(?:an?\s+)?"
+                 r"|com\s+(?:uma?\s+)?)?)?")
+_ANUNCIO = (r"(?:(?:h[áa]|existe(?:m)?|encontr(?:ei|[áa]mos)|detet(?:ei|[áa]mos)"
+            r"|detect(?:ei|[áa]mos)|identifiqu(?:ei|[áa]mos)|report(?:ei|o|[áa]mos)"
+            r"|found|i\s+found|there(?:\s+is|'s))\s+)?")
+_ITEM = (rf"(?:{_VERBO_CONSTR}{_CONSTR}(?:\s+(?:na|da|em|in\s+the|of\s+the|into\s+the)\s+(?:query|consulta|sql))?"
          rf"(?:\s+(?:com|de|with|of)\s+(?:o\s+(?:par[âa]metro|valor)\s+|the\s+(?:parameter|value)\s+)?§n)?"
          r"|(?:sem|without)\s+(?:parametriza[çc][ãa]o|par[âa]metros|placeholders|parameteri[sz]ation)"
          r"|(?:a\s+|the\s+)?(?:query|consulta)\s+(?:n[ãa]o\s+(?:est[áa]|[ée])\s+parametrizada|is\s+not\s+parameteri[sz]ed)"
@@ -2065,8 +2072,9 @@ _EXPL = rf"(?:\s*(?::|,|;|—|–|-|\(|\bporque\b|\bbecause\b|\bvia\b|\bpor\b)\s
 _EM_FICHEIRO = r"(?:\s+(?:em|no|in)\s+(?:o\s+ficheiro\s+|the\s+file\s+)?§f)?"
 _FRASES_AFIRMATIVAS = [re.compile(rf"{_ROTULO}{x}{_EXPL}") for x in (
     # «SQL injection em app.py, linha 6», «há SQL injection na linha 6»
-    rf"(?:(?:h[áa]|existe|encontrei|found)\s+)?(?:uma\s+|an?\s+)?(?:vulnerabilidade\s+(?:de\s+)?|vulnerability\s+(?:to\s+)?)?"
-    rf"{_TEMA_R}(?:\s+(?:known|confirmad[ao]|confirmed))?{_EM_FICHEIRO}\s*,?\s*(?:(?:na|nas|em|on|at|in)\s+)?{_ART}{_LIN}",
+    rf"{_ANUNCIO}(?:(?:uma?|an?|a|the)\s+)?(?:vulnerabilidade\s+(?:de\s+)?|vulnerability\s+(?:to\s+)?)?"
+    rf"{_TEMA_R}(?:\s+(?:vulnerabilit(?:y|ies)|vulnerabilidades?))?(?:\s+(?:known|confirmad[ao]|confirmed))?"
+    rf"{_EM_FICHEIRO}(?:\s*,?\s*(?:(?:na|nas|em|on|at|in)\s+)?{_ART}{_LIN})?",
     # «a linha 6 (de app.py) é vulnerável a SQL injection»
     rf"{_ART}{_LIN}(?:\s+(?:de|do|of|in)\s+§f)?\s*(?::|—|–|-)?\s*(?:(?:é|está|são|estão|is|are)\s+)?{_VULN}\s+(?:a|to)\s+{_TEMA_R}",
     # «linha 6: SQL injection», «app.py:6 — SQL injection»
@@ -2076,6 +2084,11 @@ _FRASES_AFIRMATIVAS = [re.compile(rf"{_ROTULO}{x}{_EXPL}") for x in (
     rf"{_ART}§v(?:\s*(?::|—|–|-)\s*{_TEMA_R})?",
     # «vulnerável a SQL injection na linha 6»
     rf"{_VULN}\s+(?:a|to)\s+{_TEMA_R}{_EM_FICHEIRO}\s*,?\s*(?:na|nas|em|on|at|in)\s+{_ART}{_LIN}",
+    # «a vulnerabilidade de SQL injection está em app.py:6 / na linha 6»;
+    # também a ordem inversa «the SQL injection vulnerability is on line 6»
+    rf"{_ART}(?:(?:vulnerabilidade|vulnerability)(?:\s+(?:de\s+|to\s+)?{_TEMA_R})?"
+    rf"|{_TEMA_R}\s+(?:vulnerabilit(?:y|ies)|vulnerabilidades?))\s+(?:est[áa]|fica|encontra-se|is|lies)\s+"
+    rf"(?:em|na|no|at|in|on)\s+{_ART}{_LIN}{_EM_FICHEIRO}",
 )]
 _FRASE_CORRECAO = re.compile(
     r"(?:corre[çc][ãa]o|recomenda[çc][ãa]o|solu[çc][ãa]o|mitiga[çc][ãa]o|fix|recommendation)\s*:\s*"
@@ -2148,7 +2161,15 @@ def _marca_ficheiro(texto: str, fonte: str) -> str:
 
 def _afirmacao_fechada(marcado: str) -> str:
     """'' quando CADA frase de `marcado` casa inteira uma forma afirmativa (ou
-    a frase de correcção) e há pelo menos uma afirmativa; senão o motivo."""
+    a frase de correcção) e há pelo menos uma afirmativa; senão o motivo.
+
+    É um ALLOWLIST fechado: uma frase que não case uma forma reconhecida deixa
+    o resultado indeciso (None a jusante), nunca positivo — por isso negação,
+    hipótese, condição, menção solta, contradição e retratação (reconhecidas ou
+    não) nunca passam a veredicto. O fecho de `sec_sqli` alargou as FORMAS
+    AFIRMATIVAS reconhecidas (ver `_FRASES_AFIRMATIVAS`), não a tolerância a
+    frases por reconhecer. A LINHA é fixada à parte pela máquina de citações
+    (`_citacoes`/`dentro`/omissão)."""
     frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+|\n+", marcado.lower()) if f.strip(" .")]
     frases = [" ".join(f.rstrip(" .").split()) for f in frases]
     if not frases:
