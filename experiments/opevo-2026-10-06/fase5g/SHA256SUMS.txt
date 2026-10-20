@@ -1,0 +1,5 @@
+675cd1d79c3be4ba4416b68bfc84ff3c2b10d96b8bed8a26652240a4056aa32a  FASE5G-DOC-SUMMARY-2026-10-20.md
+70babdf251f3410cf903775dbf5117bf9f5b8d29119e69af1ae9d5daa3c305f7  fase5g/replay_offline.py
+4881a99e0f88c87e3e364eb9317c160f70f4dae7b3636c2ffc75edb0e379a019  fase5g/replay-offline.txt
+ffd89ec794f3500d680bf56737051f18adfeaca4257baeae97201b7b3be0820c  fase5g/suite-afetada.log
+eadc7d29223536a13fd8eccd29504f5adcb479bc9e51127fdf370102f926f11a  evidence/bench-fase5g-probe.jsonl
