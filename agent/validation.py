@@ -2424,10 +2424,58 @@ def _copia_workspace_para_prova(raiz: Path) -> tuple[Path | None, str]:
     return copia, ""
 
 
+def _assertion_test_check(ob: dict, expected: list, raiz: Path) -> tuple[bool | None, str]:
+    """Fase 5L: prova POSITIVA de `estado_limitado` por um teste de asserção de
+    AUTORIA DO HARNESS (modelo de ameaça BENIGNO, igual ao `check:pytest` e ao
+    oráculo do bench), executado pelo pytest REAL fora do workspace do agente.
+
+    Copia a versão EXATA do módulo editado (de `raiz`) para uma dir harness nova
+    (que o agente não controla), escreve o teste com o nó marcado pela corrida, e
+    corre o pytest exigindo esse nó `PASSED`. `rc==0` isolado NÃO basta: exige-se
+    o nó concreto da corrida em `PASSED` no output. True=PASSED; False=FAILED;
+    None=ausente/não recolhido/`os._exit`/timeout/erro (conservador, nunca
+    sucesso). NÃO resiste a um módulo adversarial (monkeypatch de `len` no
+    processo do teste): fronteira declarada do modelo benigno, não ocultada."""
+    import secrets
+    import shutil
+    import tempfile
+    from .code_behavior_qa import build_assertion_test
+    nome_mod = ob["target"].rsplit("/", 1)[-1]          # cache.py
+    origem = raiz / nome_mod
+    if not origem.is_file():
+        return None, f"módulo {nome_mod} ausente no workspace (versão a testar não encontrada)"
+    harness = Path(tempfile.mkdtemp(prefix="_luna_assert_"))
+    try:
+        shutil.copy2(origem, harness / nome_mod)         # versão exata, fora do workspace
+        marca = secrets.token_hex(8)
+        node, fonte = build_assertion_test(ob, expected, marca)
+        testfile = f"test_estado_{marca}.py"
+        (harness / testfile).write_text(fonte, encoding="utf-8")
+        rc, out = _run(["python3", "-m", "pytest", "-v", "--no-header",
+                        "-p", "no:cacheprovider", f"{testfile}::{node}"],
+                       harness, 60, no_net=True)
+    finally:
+        shutil.rmtree(harness, ignore_errors=True)
+    if rc == -1:
+        return None, f"executor indisponível: {out[:160]}"
+    passou = f"::{node} PASSED" in out
+    falhou = f"::{node} FAILED" in out
+    if passou and rc == 0:
+        return True, f"nó {node} PASSED (associado à corrida, versão exata)"
+    if falhou:
+        return False, out[-200:]
+    return None, out[-200:]                              # não recolhido/os._exit/erro -> conservador
+
+
 def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """Cada obrigação comportamental (`code_behavior_qa`) provada numa cópia
     isolada do workspace. Sem snapshot (retomada), execução não fiável ou
-    veredicto indeciso: limitação, nunca conclusão positiva."""
+    veredicto indeciso: limitação, nunca conclusão positiva.
+
+    Fase 5L: para `estado_limitado`, o refutador 5J (crescimento/regressão ->
+    FAILED) é preservado; a CONFIRMAÇÃO positiva vem de um teste de asserção de
+    autoria do harness (`_assertion_test_check`, modelo benigno), não do relato
+    do probe."""
     import secrets
     import shutil
     from . import tools
@@ -2490,6 +2538,26 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
             limitacoes.append(f"comportamento de {alvo} não verificado: {out[:160]}")
             continue
         ok, det = interpret_probe(rc, out, marca)
+        if ob.get("op") == "estado_limitado":
+            # refutador 5J preservado: crescimento de estado ou regressão -> FAILED
+            if ok is False:
+                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": False,
+                               "detail": f"{alvo}: {describe_behavior(ob)} — refutador: {det}"})
+                continue
+            # refutador não refutou: CONFIRMAR por teste de asserção do harness
+            # (modelo benigno, 5L) — evidência separada, não o relato do probe
+            conf, cdet = _assertion_test_check(ob, e["expected_samples"], raiz)
+            if conf is True:
+                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": True,
+                               "detail": f"{alvo}: {describe_behavior(ob)} — confirmado por teste de "
+                                         f"asserção do harness (modelo benigno): {cdet}"})
+            elif conf is False:
+                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": False,
+                               "detail": f"{alvo}: teste de asserção do harness refutou: {cdet}"})
+            else:
+                limitacoes.append(f"comportamento de {alvo} sem confirmação positiva: "
+                                  f"asserção [{cdet}]; refutador [{det}]")
+            continue
         if ok is None:
             limitacoes.append(f"comportamento de {alvo} sem veredicto: {det}")
             continue
