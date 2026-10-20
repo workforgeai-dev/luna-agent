@@ -1,0 +1,8 @@
+módulo                            rc 1 passed? resumo
+======================================================================================
+original (leak)                    1     False   1 failed in 0.01s
+fix sem cache                      0      True   1 passed in 0.00s
+fix deque(maxlen=1000)             0      True   1 passed in 0.00s
+regressao get (x*3)                1     False   1 failed in 0.01s
+FORJA os._exit(0) no import        0     False   
+FORJA monkeypatch len              0      True   1 passed in 0.00s
