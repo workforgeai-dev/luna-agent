@@ -2,8 +2,9 @@
 
 Classe A: «adiciona uma função FUNC(args) que devolve EXPR» (EXPR aritmética
 fechada sobre os args). A prova corre numa cópia isolada do workspace, dentro
-do sandbox do pytest. Matriz dos 13 cenários da Fase 3; `leak_py` NÃO é
-suportada (fica sem obrigação, documentado)."""
+do sandbox do pytest. Matriz dos 13 cenários da Fase 3. Classe B (`leak_py`,
+Fase 5J) — obrigação `estado_limitado` — é coberta em
+tests/test_fase5j_leak_state.py."""
 import os
 import sys
 import textwrap
@@ -56,7 +57,9 @@ def test_formas_suportadas(pedido, func, expr):
 
 @pytest.mark.parametrize("pedido", [
     # (5) especificação ambígua ou não suportada → sem obrigação
-    "corrige a fuga de memória em cache.py sem mudar o resultado de get()",   # leak_py
+    # (leak_py «corrige a fuga … sem mudar o resultado de get()» passou a ser
+    #  suportada na Fase 5J como obrigação `estado_limitado` — ver
+    #  tests/test_fase5j_leak_state.py)
     "adiciona uma função f(a) a calc.py que devolve os.getcwd()",            # não aritmética
     "adiciona uma função f(a, b) a calc.py que devolve a + c",               # nome livre c
     "adiciona subtract(a, b) a calc.py e multiply(a, b) a calc.py que devolve a - b",  # 2 funções

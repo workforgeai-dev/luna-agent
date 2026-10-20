@@ -61,14 +61,16 @@ def _oracle(src: str) -> bool:
     return r.returncode == 0
 
 
-# ---------------- a lacuna de reconhecimento (não é «falta um check:pytest») ----
+# ---------------- reconhecimento: era a lacuna da 5I, FECHADA na 5J ----------------
 
-def test_contrato_do_leak_py_nao_e_reconhecido_como_obrigacao_de_comportamento():
-    # o contrato comparativo «corrige a fuga sem mudar get()» não é uma spec
-    # fechada «FUNC(args) devolve EXPR» -> behavior_obligations devolve [].
-    assert behavior_obligations(REQ) == []
-    assert behavior_obligations("Corrigir a fuga de memória em cache.py sem alterar "
-                                "o valor devolvido por get().") == []
+def test_contrato_do_leak_py_e_reconhecido_na_fase5j():
+    # Fase 5I diagnosticou que o contrato comparativo «corrige a fuga sem mudar
+    # get()» NÃO era reconhecido (behavior_obligations == []). A Fase 5J fechou
+    # a lacuna com a obrigação `estado_limitado` (ver test_fase5j_leak_state.py).
+    for req in (REQ, "Corrigir a fuga de memória em cache.py sem alterar "
+                     "o valor devolvido por get()."):
+        obs = behavior_obligations(req)
+        assert len(obs) == 1 and obs[0]["op"] == "estado_limitado"
 
 
 def test_criterio_de_comportamento_e_podado_criterio_de_testes_fica_sem_prova():
