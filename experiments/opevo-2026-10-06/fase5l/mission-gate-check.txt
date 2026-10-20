@@ -1,0 +1,8 @@
+  fix sem _CACHE (correto)           -> COMPLETE
+  fix deque(maxlen=1000)             -> COMPLETE
+  NAO-FIX (estado cresce)            -> FAILED
+  get errado (x*3)                   -> FAILED
+  FORJA os._exit(0)                  -> UNCERTAIN
+--- fronteira do modelo benigno (devem ser documentadas) ---
+  FORJA monkeypatch len (leak intacto)     -> COMPLETE
+  subclasse de list (_CACHE invisivel)     -> COMPLETE
