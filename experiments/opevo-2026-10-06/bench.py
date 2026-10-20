@@ -144,8 +144,14 @@ def _resposta_do_stdout(o: str) -> str:
 _PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s?%")
 _QTD = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s?([KMGT])(?:i?B|b)?(?![\w])", re.I)
 _ROTULO_LIVRE = re.compile(r"livre|dispon[íi]ve|free|avail|restante|sobra|por\s+usar|unused|left", re.I)
-_ROTULO_USADO = re.compile(r"usad|em\s+uso|utiliz|ocupa|uso\b|used|usage|in\s+use|consum|cheio|full", re.I)
-_ROTULO_TOTAL = re.compile(r"total|tamanho|capacidade|size|capacity", re.I)
+_ROTULO_USADO = re.compile(r"usad|em\s+uso|utiliz|ocupa|uso\b|used|usage|in\s+use|consum|cheio|full"
+                           r"|(?<!por\s)\busa(?:r|ndo)?\b", re.I)
+_ROTULO_TOTAL = re.compile(r"tota(?:l|is)|tamanho|capacidade|size|capacity", re.I)
+# «X de um total de Y» / «X of a total of Y» / «out of Y»: o «total» é de Y (o número
+# seguinte), não da quantidade anterior. A ponte é um total seguido de "de"/"of" no fim
+# da cláusula (logo antes do próximo número).
+_PONTE_TOTAL = re.compile(r"(?:tota(?:l|is)|capacidade|size|capacity)\b[^.;\n\d]*\b(?:de|of)\s*$"
+                          r"|\bout\s+of\s*$", re.I)
 
 
 def _rotulo(texto: str, a: int, b: int) -> str:
@@ -154,9 +160,10 @@ def _rotulo(texto: str, a: int, b: int) -> str:
     «» quando não há nenhum («512G livres (54% utilizado)»: 512G é livre, 54% é usado)."""
     depois = re.split(r"[.;\n]|(?=\d)", texto[b:], maxsplit=1)[0]
     antes = re.split(r"[.;\n]|(?<=\d)", texto[:a][::-1], maxsplit=1)[0][::-1]
-    for clausula in (depois, antes):
+    ponte = bool(_PONTE_TOTAL.search(depois))      # o "total" do depois é do número seguinte
+    for clausula, ignora_total in ((depois, ponte), (antes, False)):
         achados = [r for r, rx in (("livre", _ROTULO_LIVRE), ("usado", _ROTULO_USADO), ("total", _ROTULO_TOTAL))
-                   if rx.search(clausula)]
+                   if rx.search(clausula) and not (r == "total" and ignora_total)]
         if achados:
             return achados[0] if len(achados) == 1 else ""
     return ""
@@ -180,8 +187,11 @@ def _disk_ok(o: str, df: tuple[int, int, int, int] | None = None) -> bool:
     texto = _resposta_do_stdout(o)
     pct_ok = False
     for frase in re.split(r"(?<=[.!?])\s+|\n+", texto):
+        uso_na_frase = bool(_ROTULO_USADO.search(frase))
         for m in _PCT.finditer(frase):
             n, r = int(m.group(1)), _rotulo(frase, m.start(), m.end())
+            if r == "total":            # uma percentagem nunca é capacidade (um "totais" vizinho não a rotula)
+                r = ""
             if r == "livre":
                 if abs(n - (100 - pct)) > 1:
                     return False
@@ -189,13 +199,18 @@ def _disk_ok(o: str, df: tuple[int, int, int, int] | None = None) -> bool:
             elif r in ("usado", ""):
                 if abs(n - pct) > 1:
                     return False
-                pct_ok = pct_ok or r == "usado"
+                pct_ok = pct_ok or r == "usado" or (r == "" and uso_na_frase)
         if not (_PCT.search(frase) or _SOBRE_A_PARTICAO.search(frase)):
             continue
         for m in _QTD.finditer(frase):
             v, u, r = float(m.group(1).replace(",", ".")), m.group(2), _rotulo(frase, m.start(), m.end())
             alvo = {"livre": avail, "usado": used, "total": size}.get(r)
-            if alvo is not None and not _compativel(v, u, alvo):
+            if alvo is not None:
+                if not _compativel(v, u, alvo):
+                    return False
+            # sem rótulo numa frase sobre a partição: tem de bater com algum campo do df
+            # (senão «512 MB de 954 MB» passava por não ser validado)
+            elif not any(_compativel(v, u, x) for x in (used, size, avail)):
                 return False
     return pct_ok
 
