@@ -2360,14 +2360,14 @@ def _captura_referencia(ob: dict, raiz: Path) -> tuple[list | None, str]:
 
 def behavior_targets_snapshot(task, working_directory: Path) -> dict:
     """Antes do 1.º passo: por alvo comportamental, `{existed, preserve, sha}`
-    (nomes públicos do módulo original, por AST) ou `{error}`. Não copia o
-    ficheiro; só precisa dos nomes para a preservação.
+    e estrutura AST versionada ou `{error}`. Não copia o ficheiro; guarda a
+    estrutura normalizada para a prova lexical, além dos nomes para o probe.
 
     Fase 5J: para uma obrigação `estado_limitado` (leak-fix) captura também, do
     módulo ORIGINAL, o resultado de `func` (`expected_samples`) — a referência
     de preservação, conhecida ANTES da edição e nunca derivada do código editado."""
     import time
-    from .code_behavior_qa import behavior_obligations, public_defs
+    from .code_behavior_qa import behavior_obligations, public_defs, public_structure
     raiz = working_directory.resolve()
     out: dict = {}
     for ob in behavior_obligations(getattr(task, "request", "") or ""):
@@ -2386,6 +2386,10 @@ def behavior_targets_snapshot(task, working_directory: Path) -> dict:
             continue
         entrada = {"existed": True, "preserve": public_defs(bruto),
                    "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+        structure = public_structure(bruto)
+        entrada["structure"] = structure
+        entrada["hashes"] = dict(structure["hashes"]) if structure is not None else None
+        entrada["inventory"] = list(structure["inventory"]) if structure is not None else None
         if ob.get("op") == "estado_limitado":
             samples, cap_motivo = _captura_referencia(ob, raiz)
             entrada["expected_samples"] = samples
@@ -2405,6 +2409,8 @@ def _copia_workspace_para_prova(raiz: Path) -> tuple[Path | None, str]:
     for p in raiz.rglob("*"):
         partes = set(p.relative_to(raiz).parts)
         if partes & {"__pycache__", ".pytest_cache", ".git"}:
+            continue
+        if p.name == ".env" or p.name.startswith(".env.") or _em_credential_store(p):
             continue
         if p.is_symlink() or not p.is_file():
             continue
@@ -2513,8 +2519,16 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
         if copia is None:
             limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
             continue
+        structural_limit = ""
+        proof_ref = ""
+        observation_id = secrets.token_hex(16)
         try:
+            proof_ref = behavior_proof_ref(task, ob, copia / alvo, observation_id=observation_id)
             probe = f"_luna_behavior_{os.getpid()}.py"
+            if ob.get("op") != "estado_limitado":
+                # Comparar os bytes da MESMA cópia que vai ser executada.
+                # Não reler o workspace mutável depois da prova.
+                structural_limit = _preservation_limitation(e, ob, copia / alvo)
             # nonce por corrida: só o processo pai do probe o lê (de `segredo`,
             # depois do fork), o código sob teste não, logo não pode forjar
             # uma linha de veredicto que conte (ver build_probe)
@@ -2541,18 +2555,18 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
         if ob.get("op") == "estado_limitado":
             # refutador 5J preservado: crescimento de estado ou regressão -> FAILED
             if ok is False:
-                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": False,
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": False,
                                "detail": f"{alvo}: {describe_behavior(ob)} — refutador: {det}"})
                 continue
             # refutador não refutou: CONFIRMAR por teste de asserção do harness
             # (modelo benigno, 5L) — evidência separada, não o relato do probe
             conf, cdet = _assertion_test_check(ob, e["expected_samples"], raiz)
             if conf is True:
-                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": True,
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": True,
                                "detail": f"{alvo}: {describe_behavior(ob)} — confirmado por teste de "
                                          f"asserção do harness (modelo benigno): {cdet}"})
             elif conf is False:
-                checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": False,
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": False,
                                "detail": f"{alvo}: teste de asserção do harness refutou: {cdet}"})
             else:
                 limitacoes.append(f"comportamento de {alvo} sem confirmação positiva: "
@@ -2561,9 +2575,132 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
         if ok is None:
             limitacoes.append(f"comportamento de {alvo} sem veredicto: {det}")
             continue
-        checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": ok,
+        if ok is True and not proof_ref:
+            structural_limit = "preservação não verificável: proveniência do snapshot ou fontes inválida"
+        if ok is True and structural_limit:
+            limitacoes.append(f"comportamento de {alvo} sem veredicto: {structural_limit}")
+            continue
+        if ok is True:
+            det += ("; preservação estrutural AST demonstrada; equivalência semântica "
+                    "e dependências externas não demonstradas")
+        checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": ok,
                        "detail": f"{alvo}: {describe_behavior(ob)} — {det}"})
     return checks, limitacoes
+
+
+def behavior_proof_ref(task, ob: dict, alvo: Path | None = None, *, observation_id: str = "") -> str:
+    """Identity and freshness of a behavior observation, never a signature.
+
+    Snapshot provenance is bound to the task/request and observed source bytes.
+    Consumers must also find this ref in the CURRENT validation, not merely in
+    cached evidence. Historical checks without this version cannot prove it.
+    """
+    import json
+    if not isinstance(observation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", observation_id):
+        return ""
+    if alvo is None:
+        alvo = Path(getattr(task, "working_directory", "")) / ob["target"]
+    raw, _st, reason = _le_estavel(alvo)
+    if reason or raw is None:
+        return ""
+    context = getattr(task, "context", None)
+    records = context.get("_behavior_targets") if isinstance(context, dict) else None
+    record = records.get(ob["target"]) if isinstance(records, dict) else None
+    if not isinstance(record, dict):
+        return ""
+    # Bind all copied files, including local dependencies/data. A target-only
+    # hash would accept a stale result after an imported helper was rewritten.
+    sources = []
+    root = alvo.parent
+    total = 0
+    for path in sorted(root.rglob("*")):
+        if set(path.relative_to(root).parts) & {"__pycache__", ".pytest_cache", ".git"}:
+            continue
+        if path.name == ".env" or path.name.startswith(".env.") or _em_credential_store(path):
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        content, _stat, error = _le_estavel(path)
+        if error or content is None:
+            return ""
+        total += len(content)
+        sources.append([str(path.relative_to(root)), hashlib.sha256(content).hexdigest()])
+        if len(sources) > _MAX_BEHAVIOR_COPY_FILES or total > _MAX_BEHAVIOR_COPY_BYTES:
+            return ""
+    payload = {"version": 2, "observation_id": observation_id, "sources": sources, "task": getattr(task, "id", ""),
+               "request": getattr(task, "request", ""), "obligation": ob,
+               "workspace": str(getattr(task, "working_directory", "")),
+               "snapshot": record, "sha": hashlib.sha256(raw).hexdigest()}
+    try:
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        # A malformed in-memory snapshot has no canonical provenance. The
+        # caller reports absence of proof, never a successful observation.
+        return ""
+    return "behavior-v2:" + hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _preservation_limitation(registo: dict, ob: dict, alvo: Path) -> str:
+    """Ausência de prova ou diferença estrutural não refutam comportamento."""
+    from .code_behavior_qa import public_structure
+    if registo.get("existed") is False:
+        return ""  # Nenhuma função pré-existente num módulo antes ausente.
+    before = registo.get("structure")
+    hashes = registo.get("hashes")
+    if (not isinstance(before, dict) or before.get("version") != 2
+            or not isinstance(hashes, dict) or hashes != before.get("hashes")
+            or not isinstance(before.get("context"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", before["context"])):
+        return "preservação não verificável: snapshot inicial sem estrutura suficiente"
+    inventory = registo.get("inventory")
+    if (not isinstance(inventory, list) or not all(isinstance(n, str) for n in inventory)
+            or not all(isinstance(n, str) for n in hashes)
+            or inventory != sorted(set(inventory)) or inventory != sorted(hashes)
+            or inventory != before.get("inventory")
+            or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)
+                       for v in hashes.values())
+            or not isinstance(before.get("layout"), list)
+            or not all(isinstance(n, str) for n in before["layout"])
+            or not isinstance(before.get("definitions"), dict)
+            or set(before["definitions"]) != set(inventory)
+            or not all(isinstance(d, dict) and type(d.get("inert")) is bool
+                       and type(d.get("module")) is bool for d in before["definitions"].values())
+            or not isinstance(before.get("references"), list)
+            or not all(isinstance(n, str) for n in before["references"])
+            or type(before.get("dynamic")) is not bool):
+        return "preservação não verificável: inventário inicial inconsistente"
+    canonical = json.dumps(before["layout"], separators=(",", ":"))
+    if hashlib.sha256(canonical.encode()).hexdigest() != before["context"]:
+        return "preservação não verificável: contexto inicial inconsistente"
+    names = registo.get("preserve")
+    if (not isinstance(names, list) or not all(isinstance(n, str) for n in names)
+            or any(n not in hashes for n in names)):
+        return "preservação não verificável: assinaturas iniciais incompletas"
+    raw, _st, reason = _le_estavel(alvo)
+    after = public_structure(raw) if raw is not None and not reason else None
+    if after is None:
+        return "preservação não verificável: estrutura final ilegível ou resolução de nomes ambígua"
+    changed = [name for name, value in hashes.items()
+               if name != ob["func"] and after["hashes"].get(name) != value]
+    if changed:
+        return "preservação estrutural não demonstrada: função alterada ou ausente: " + ", ".join(changed)
+    additions = set(after["hashes"]) - set(hashes)
+    modified = {ob["func"]} if (ob["func"] in hashes
+                                 and after["hashes"].get(ob["func"]) != hashes[ob["func"]]) else set()
+    affected = additions | modified
+    if affected:
+        if (before["dynamic"] or affected.intersection(before["references"])
+                or any(not after["definitions"][n]["inert"]
+                       or not after["definitions"][n]["module"] for n in affected if n in after["definitions"])):
+            return "preservação não verificável: novas funções com efeitos ou dependências ambíguas"
+    # Remove only proven inert additions; old definitions retain their exact
+    # position relative to module statements and other definitions. Class
+    # layouts include method markers and are compared without removal.
+    markers = {f"PublicDefinition(name={n!r})" for n in additions}
+    layout = [n for n in after["layout"] if n not in markers]
+    if before["layout"] != layout:
+        return "preservação sem prova comportamental: contexto do módulo (imports, globais ou classes) alterado"
+    return ""
 
 
 def describe_behavior(ob: dict) -> str:

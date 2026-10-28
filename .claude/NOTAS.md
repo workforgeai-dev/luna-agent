@@ -1,5 +1,17 @@
 # NOTAS — Luna
 
+## 2026-10-27 · Preservação estrutural de funções, revisão isolada da Fase 5
+
+- Branch `fix/fase5-preservacao-funcoes-ast`, base exclusiva `81af60f`, sem commit. Relatório: `RELATORIO_PRESERVACAO_FUNCOES_2026-10-27.md`.
+- Snapshot estrutural versionado: funções públicas sync/async e métodos qualificados, AST sem posições/docstrings/comentários; contexto local separado. Snapshot antigo, incompleto ou resolução ambígua retira prova positiva, nunca inventa refutação comportamental.
+- Comparar a cópia que o probe executa, antes da execução; preservar um FALSE independente. Igualdade lexical não prova semântica, efeitos de execução de decoradores/defaults, dependências externas nem resolução dinâmica.
+- O ramo `estado_limitado` mantém o contrato benigno Fase 5L. Esta correção não fornece observação independente de estado em `leak_py`; as notas históricas de classe A não descrevem os avanços posteriores 5J/5L presentes nesta base.
+- Testes só no bwrap sem rede/IPC, raiz só de leitura, área exclusiva `/tmp/luna-preservacao-20261027`. As suites de transcrição requerem modelos ausentes e não pertencem à validação desta correção; não descarregar modelos.
+
+- [2026-10-28] A revisão P0/P1 suplantou a suficiência da implementação de 27/10: estrutura v2 exige inventário por travessia independente, hashes sem aliasing e sequência com marcadores AST impossíveis na origem. Ver aditamento K do relatório, mantendo o histórico.
+- [2026-10-28] Prova comportamental só vale com observação atual identificada, ligada à task/pedido/snapshot e manifesto da cópia; consultar cache/gate também confere proveniência. Checkpoints históricos incompatíveis não são migrados por inferência a partir do código editado.
+- [2026-10-28] Adições só no subconjunto aritmético fechado e com headers inertes; chamadas/imports/reflexão no original retiram prova. Recusa conservadora é ausência de prova, não FAILED. Não alargar sem novos contraexemplos/revisão. Validação final: 736 testes + 213 subtests; sem integração autorizada.
+
 ## 2026-09-23 · M36.2: prova determinística de conteúdo (por committer)
 
 **Dívida fechada.** Requisitos `kind=content` eram detectados e ficavam sempre

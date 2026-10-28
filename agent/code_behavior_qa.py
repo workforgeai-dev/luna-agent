@@ -42,6 +42,7 @@ sobreposição em repetição aninhada."""
 from __future__ import annotations
 
 import ast
+import hashlib
 import hmac
 import json
 import math
@@ -241,7 +242,154 @@ def public_defs(fonte: bytes | str) -> list[str]:
     except (SyntaxError, UnicodeDecodeError):
         return []
     return [n.name for n in arvore.body
-            if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")]
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("_")]
+
+
+def public_structure(fonte: bytes | str) -> dict | None:
+    """Prova lexical versionada, nunca equivalência semântica.
+
+    Guarda funções públicas e métodos qualificados, incluindo async. A AST
+    sem posições nem docstrings conserva assinaturas, decoradores e corpos.
+    Marcadores conservam a ordem das definições no módulo e nas classes.
+    Adições exigem cabeçalhos literais, retorno aritmético fechado e ausência
+    de chamadas/imports/reflexão no original; casos ambíguos ficam sem prova.
+    Definições condicionais ou duplicadas são insuficientes, nunca sucesso.
+    """
+    try:
+        tree = ast.parse(fonte)  # Comentários de tipos também são comentários.
+    except (SyntaxError, UnicodeDecodeError, ValueError, RecursionError):
+        return None
+
+    class Normalize(ast.NodeTransformer):
+        def generic_visit(self, node):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = node.body
+                if (body and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)
+                        and isinstance(body[0].value.value, str)):
+                    node.body = body[1:]
+            return super().generic_visit(node)
+
+    def digest(node):
+        return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+
+    class PublicDefinition(ast.AST):
+        # This node cannot be produced by ast.parse of Python source. A string
+        # literal or other real statement must never impersonate a definition.
+        _fields = ("name",)
+
+    hashes = {}
+    definitions = {}
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+    def scope(body, prefix=""):
+        context = []
+        seen = set()
+        public_names = {n.name for n in body if isinstance(n, (*functions, ast.ClassDef))
+                        and not n.name.startswith("_")}
+        for node in body:
+            if isinstance(node, (*functions, ast.ClassDef)) and not node.name.startswith("_"):
+                if node.name in seen:
+                    raise ValueError("definição pública ambígua")
+                seen.add(node.name)
+                name = prefix + node.name
+                if isinstance(node, functions):
+                    hashes[name] = digest(node)
+                    # Only literal headers are inert at definition time. Bodies
+                    # are not executed by the def statement.
+                    args = node.args
+                    annotations = [a.annotation for a in
+                                   [*args.posonlyargs, *args.args, *args.kwonlyargs,
+                                    *([args.vararg] if args.vararg else []),
+                                    *([args.kwarg] if args.kwarg else [])]]
+                    inert = (not node.decorator_list and not node.returns
+                             and not any(annotations) and not getattr(node, "type_params", [])
+                             and all(isinstance(d, ast.Constant) for d in
+                                     [*args.defaults, *[d for d in args.kw_defaults if d is not None]]))
+                    # A newly callable function must also be closed over its
+                    # arguments and side-effect free in this small AST grammar.
+                    allowed = (ast.Return, ast.Name, ast.Load, ast.Constant, ast.BinOp,
+                               ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                               ast.FloorDiv, ast.Mod, ast.Pow, ast.UAdd, ast.USub)
+                    parameters = {a.arg for a in [*args.posonlyargs, *args.args,
+                                                  *args.kwonlyargs]}
+                    pure = (len(node.body) == 1 and isinstance(node.body[0], ast.Return)
+                            and all(isinstance(c, allowed) for c in ast.walk(node.body[0]))
+                            and all(c.id in parameters for c in ast.walk(node.body[0])
+                                    if isinstance(c, ast.Name)))
+                    definitions[name] = {"inert": inert and pure, "module": not prefix}
+                    context.append(PublicDefinition(name=name))
+                else:
+                    node.body = scope(node.body, name + ".")
+                    context.append(node)
+            else:
+                # Não resolver funções condicionais nem rebindings por AST
+                # como se fossem uma definição pública inequívoca.
+                if not isinstance(node, functions):
+                    for child in ast.walk(node):
+                        if isinstance(child, (*functions, ast.ClassDef)):
+                            raise ValueError("definição condicional")
+                        if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                            if child.id in public_names:
+                                raise ValueError("nome público redefinido")
+                        if isinstance(child, ast.alias):
+                            if child.name == "*" or (child.asname or child.name.split(".")[0]) in public_names:
+                                raise ValueError("import ambíguo")
+                context.append(node)
+        return context
+
+    try:
+        if any((isinstance(n, ast.Name) and n.id == "__doc__")
+               or (isinstance(n, ast.Attribute) and n.attr == "__doc__")
+               for n in ast.walk(tree)):
+            return None  # Docstrings are observable in this module.
+        tree = Normalize().visit(tree)
+        # Includes names in old bodies, headers, private code and class scopes.
+        # Dynamic namespace access prevents establishing that a new binding is
+        # unobserved. This is deliberately a limited contract, not an interpreter.
+        references = sorted({n.id for n in ast.walk(tree) if isinstance(n, ast.Name)})
+        dynamic = any(
+            isinstance(n, (ast.Call, ast.Import, ast.ImportFrom))
+            or (isinstance(n, ast.Name) and n.id in {
+                "globals", "locals", "vars", "eval", "exec", "getattr", "setattr",
+                "delattr", "dir", "__import__"})
+            or (isinstance(n, ast.Attribute) and n.attr.startswith("__"))
+            for n in ast.walk(tree))
+        # Executable module/class statements or nonliteral old headers may
+        # inspect the namespace through arbitrary helper/decorator code.
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Module, ast.ClassDef)):
+                for statement in n.body:
+                    if not isinstance(statement, (*functions, ast.ClassDef)):
+                        if any(isinstance(c, (ast.Call, ast.Attribute, ast.Subscript))
+                               for c in ast.walk(statement)):
+                            dynamic = True
+            if isinstance(n, (*functions, ast.ClassDef)):
+                headers = ([*n.decorator_list, *n.bases, *[k.value for k in n.keywords]]
+                           if isinstance(n, ast.ClassDef) else
+                           [*n.decorator_list, *n.args.defaults,
+                            *[d for d in n.args.kw_defaults if d is not None]])
+                if any(not isinstance(h, ast.Constant) for h in headers):
+                    dynamic = True
+        # Independent traversal, before scope mutates class bodies. Do not
+        # derive the inventory from the hash dictionary it must audit.
+        def inventory_of(body, prefix=""):
+            names = []
+            for node in body:
+                if isinstance(node, functions) and not node.name.startswith("_"):
+                    names.append(prefix + node.name)
+                elif isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                    names.extend(inventory_of(node.body, prefix + node.name + "."))
+            return names
+        inventory = sorted(inventory_of(tree.body))
+        tree.body = scope(tree.body)
+        layout = [ast.dump(n, include_attributes=False) for n in tree.body]
+        return {"version": 2, "hashes": hashes, "inventory": inventory,
+                "context": hashlib.sha256(json.dumps(layout, separators=(",", ":")).encode()).hexdigest(),
+                "layout": layout, "definitions": definitions,
+                "references": references, "dynamic": dynamic}
+    except (ValueError, RecursionError):
+        return None
 
 
 def build_probe(ob: dict, preserve: list[str], marca: str, segredo: str) -> tuple[str, str]:

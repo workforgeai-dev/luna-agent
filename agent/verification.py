@@ -339,6 +339,57 @@ def _obrigacoes_de_dados_vistas(task, positivos: list) -> tuple[set, set]:
     return pedidas, vistas
 
 
+def _behavior_origin(e: dict) -> str:
+    origin = str(e.get("origin", ""))
+    if origin.startswith(_REWRAP_VALIDACAO):
+        origin = "check:" + origin[len(_REWRAP_VALIDACAO):]
+    return origin if origin.startswith("check:comportamento:") else ""
+
+
+def _current_behavior_evidence(task, e: dict) -> bool:
+    """An old ref is insufficient: require a matching current observation and
+    recompute its task/request/snapshot/source binding. No execution here."""
+    from .validation import behavior_proof_ref
+    from .code_behavior_qa import behavior_obligations
+    origin = _behavior_origin(e)
+    target = origin.removeprefix("check:comportamento:")
+    ob = next((o for o in behavior_obligations(getattr(task, "request", "") or "")
+               if o["target"] == target), None)
+    ref = e.get("ref", "")
+    if ob is None or not isinstance(ref, str) or not ref.startswith("behavior-v2:"):
+        return False
+    validation = getattr(task, "validation", None)
+    checks = validation.get("checks") if isinstance(validation, dict) else None
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return False
+    matches = [c for c in checks if c.get("check") == "comportamento:" + target]
+    if (len(matches) != 1 or matches[0].get("ref") != ref
+            or matches[0].get("ok") is not e.get("ok")
+            or matches[0].get("level") != "content"):
+        return False
+    root = getattr(task, "working_directory", "")
+    if not root:
+        return False
+    return ref == behavior_proof_ref(task, ob, observation_id=matches[0].get("observation_id", ""))
+
+
+def _behavior_revision(task, criterion: str) -> list | None:
+    m = _COMPORTAMENTO_DO_MOLDE.fullmatch(criterion or "")
+    if not m:
+        return None
+    validation = getattr(task, "validation", None)
+    checks = validation.get("checks") if isinstance(validation, dict) else None
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return []
+    current = []
+    for check in checks:
+        if check.get("check") == "comportamento:" + m.group(1):
+            ev = evidence_from_check(check)
+            if _current_behavior_evidence(task, ev):
+                current.append([ev["origin"], ev["ref"], ev["ok"]])
+    return current
+
+
 def _prova_comportamental(task, criterio: str, positivos: list) -> bool:
     """Verificação comportamental (`code_behavior_qa`): a prova é um
     `check:comportamento:<alvo>` determinístico e independente (execução
@@ -1231,6 +1282,8 @@ def verify_criterion(task, criterion: str, evidence: list, *,
             f"autoridade {authority!r} não declara verificações; um modelo propõe evidência")
     criterio = sanitise_criterion(criterion)
     agora = _now(now)
+    evidence = [e for e in evidence if not _behavior_origin(e)
+                or _current_behavior_evidence(task, e)]
     mapa = map_criterion(criterio, evidence)
     relevante = mapa["matched"]
 
@@ -1425,6 +1478,13 @@ def _highest_level(evidence: list, *, satisfying: bool = True) -> str:
 def _store(task, v: Verification) -> dict:
     st = state(task)
     st["results"][criterion_key(v.criterion)] = v.to_dict()
+    revision = _behavior_revision(task, v.criterion)
+    if revision is not None:
+        st["results"][criterion_key(v.criterion)]["behavior_revision"] = [
+            list(item) for item in sorted({
+                (_behavior_origin(e), e.get("ref", ""), e.get("ok"))
+                for e in v.evidence if _behavior_origin(e)
+                and _current_behavior_evidence(task, e)})]
     return st["results"][criterion_key(v.criterion)]
 
 
@@ -1438,6 +1498,12 @@ def is_stale(result: dict, *, task=None, now: Optional[float] = None) -> tuple[b
     Nunca se confia numa verificação obsoleta."""
     agora = _now(now)
     if task is not None:
+        revision = _behavior_revision(task, result.get("criterion", ""))
+        if revision is not None and result.get("behavior_revision") != revision:
+            return True, "evidência comportamental alterada, ausente ou histórica"
+        if any(_behavior_origin(e) and not _current_behavior_evidence(task, e)
+               for e in result.get("evidence", [])):
+            return True, "proveniência comportamental incompatível com validação actual"
         if result.get("task_id") and result["task_id"] != getattr(task, "id", ""):
             return True, "verificação de outra task"
         if result.get("plan_version", 1) != _plan_version(task):
@@ -1522,6 +1588,12 @@ def invalidate_changed_content(task, evidence: list) -> list[str]:
     afectados = []
     for chave, r in st["results"].items():
         if r.get("status") == "STALE":
+            continue
+        if (_behavior_revision(task, r.get("criterion", "")) is not None
+                or any(_behavior_origin(e) for e in r.get("evidence", []))) and is_stale(r, task=task)[0]:
+            r["status"] = "STALE"
+            r["reason"] = "evidência comportamental alterada, ausente ou histórica"
+            afectados.append(chave)
             continue
         for e in r.get("evidence", []):
             origem = str(e.get("origin", ""))
@@ -1650,6 +1722,7 @@ def verify_goal(task, criteria: list, evidence: list, *,
         return {"status": "INSUFFICIENT", "verified": 0, "total": 0, "results": [],
                 "independent": False, "reason": "sem critérios verificáveis"}
 
+    invalidate_changed_content(task, evidence)
     resultados = []
     for criterio in limpos:
         d = depth or required_depth(task, criterion=criterio)["depth"]
@@ -2374,6 +2447,12 @@ def gate_completion(task) -> Optional[dict]:
             return {"completion_state": "COMPLETE", "verified": 1, "total": 1,
                     "reason": "memória gravada e confirmada por releitura"}
         return _bloqueio("UNCERTAIN", [str(directiva.get("reason") or "memória por confirmar")])
+    invalidate_changed_content(task, gather_evidence(task))
+    validation = getattr(task, "validation", None)
+    if isinstance(validation, dict) and "checks" in validation:
+        checks = validation["checks"]
+        if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+            return _bloqueio("UNCERTAIN", ["validação actual com estrutura de evidência inválida"])
     gaps = completion_gaps(task)
     por_cobrir = uncovered_requirements(task)
     conflito = _conflito_por_resolver(task)
@@ -2893,9 +2972,16 @@ def gather_evidence(task, *, world=None, artifact_store=None,
     É o ponto de partida barato, antes de decidir se vale a pena escalar."""
     agora = _now(now)
     out = []
-    validation = getattr(task, "validation", None) or {}
-    for check in (validation.get("checks") or []):
-        out.append(evidence_from_check(check))
+    validation = getattr(task, "validation", None)
+    validation = validation if isinstance(validation, dict) else {}
+    checks = validation.get("checks")
+    checks = checks if isinstance(checks, list) else []
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        ev = evidence_from_check(check)
+        if not _behavior_origin(ev) or _current_behavior_evidence(task, ev):
+            out.append(ev)
     if artifact_store is not None:
         for aid in (getattr(task, "artifact_ids", None) or []):
             art = artifact_store.get(aid)
