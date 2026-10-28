@@ -1,5 +1,12 @@
 # NOTAS — Luna
 
+## P0-A — consolidação isolada, 2026-10-28
+
+- P0-A fechado na branch `consolidation/p0-a-self-review-20261028`, base `81af60f` mais cópia exata da preservação v2 (`1c6e930`) e correção `4f0e3d3`. Suite completa hermética: 7975 passed, 95 skipped, 3427 subtests; integração na main não executada. Origem intocada; recuperação verificada fora de /tmp. Proveniência e evidência: `docs/consolidation/P0-A-2026-10-28.md`.
+- A nota anterior de preservação descreve a branch de origem e resultados históricos; não é aprovação desta composição. Os XML/scripts históricos em /tmp desapareceram.
+- Invariante: apoio positivo de validação deve corresponder à resposta/observação atual também no cache, gate direto e recuperação; ausência de validação nunca aprova. Refutação continua até reavaliação explícita do mesmo check. Preservar cache de provas independentes do resultado textual.
+- Escopo fechado: não integrar SQLi, alterar Policy/autorizações/sandbox nem iniciar P0-B.
+
 ## 2026-10-27 · Preservação estrutural de funções, revisão isolada da Fase 5
 
 - Branch `fix/fase5-preservacao-funcoes-ast`, base exclusiva `81af60f`, sem commit. Relatório: `RELATORIO_PRESERVACAO_FUNCOES_2026-10-27.md`.
