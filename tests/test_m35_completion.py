@@ -297,7 +297,7 @@ class TestPolaridadeEValidacao(unittest.TestCase):
             (Path(tmp) / "saida" / "notas.md").write_text("relatorio", encoding="utf-8")
             t = _task("cria o ficheiro notas.md com o resumo", wd=tmp)
             v = validate(t, Path(tmp))
-            t.validation = {"checks": v.checks}
+            t.validation = v.to_dict()
             ev = verif.gather_evidence(t)
             r = verif.verify_goal(t, ["o entregável notas.md existe"], ev, depth="MODERATE")
             self.assertEqual("VERIFIED", r["status"])

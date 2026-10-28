@@ -40,10 +40,11 @@ class Validation:
     verdict: str = "PARTIAL"          # PASS | EXECUTED | FAIL | PARTIAL
     checks: list[dict] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    response_ref: str = ""
 
     def to_dict(self) -> dict:
         return {"verdict": self.verdict, "checks": self.checks,
-                "limitations": self.limitations}
+                "limitations": self.limitations, "response_ref": self.response_ref}
 
 
 # B1: checks `level == "content"` que só provam EXISTÊNCIA (ficheiro com ≥1
@@ -292,7 +293,8 @@ def _testes_por_confirmar(task) -> bool:
 def validate(task, working_directory: Path) -> Validation:
     """Valida uma task concluída. Para tarefas de código corre testes/lint/compile
     quando disponíveis; caso contrário valida que os passos previstos correram."""
-    v = Validation()
+    from .verification import response_ref
+    v = Validation(response_ref=response_ref(task))
     wrote_files = any(s.tool in ("write_file", "delete") and s.ok for s in task.steps)
     is_py = (working_directory / "pyproject.toml").exists() or \
             any((working_directory).glob("*.py")) or \

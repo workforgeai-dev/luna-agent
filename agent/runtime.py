@@ -2990,6 +2990,8 @@ class AgentRuntime:
         self.progress("validating")
         v = validate(task, Path(task.working_directory).resolve())
         task.validation = v.to_dict()
+        from . import verification as verif
+        task.validation["response_ref"] = verif.response_ref(task)
         log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
         self.progress("validated", verdict=v.verdict)
         # missão M13 Fase 1: liga validate() (já a matriz de verificação
@@ -3004,6 +3006,8 @@ class AgentRuntime:
         if isinstance(task.context, dict):
             from .epistemic import claim_from_validation
             for check in v.checks:
+                if check.get("ok") is not True and check.get("ok") is not False:
+                    continue  # Ausência de observação não é uma refutação.
                 claim_from_validation(task, check,
                                       subject=f"{task.request} — {check.get('check', '')}")
         self._verify_criteria(task, log)
@@ -3185,26 +3189,42 @@ class AgentRuntime:
             record_replan(task, reason=f"self-review: veredicto {verdict} ({outcome})")
         from .adaptive_planner import record_plan_version
         record_plan_version(task, trigger="self-review", reason=f"veredicto {verdict} ({outcome})")
-        n0 = len(task.steps)
+        n0, r0 = len(task.steps), task.result
+        previous = (task.validation or {}).get("checks", [])
         self._execute(task, log)              # continua no mesmo orçamento de passos
-        if len(task.steps) > n0:
+        if len(task.steps) > n0 or task.result != r0:
             v2 = validate(task, Path(task.working_directory).resolve())
-            merged = {"verdict": v2.verdict, "checks": v2.to_dict()["checks"] +
-                      [{"check": "self-review", "level": "execution",
-                        "ok": v2.verdict in ("PASS", "EXECUTED"),
-                        "detail": f"reparação após {verdict} ({len(task.steps) - n0} passo(s))"}],
-                      "limitations": v2.to_dict()["limitations"]}
-            task.validation = merged
-            # M29: a reparação mudou o estado, logo a verificação anterior
-            # deixou de valer. M36.3c: a revisão não muda o plano, logo não
-            # avança `plan_version`; a obsolescência é esta invalidação
-            # explícita, porque houve passos novos. Sem re-verificar aqui, o
-            # fecho da task leria uma verificação que já não descreve o que
-            # existe — e verificação obsoleta não se usa.
+            checks2 = v2.to_dict()["checks"]
+            # Só uma nova observação decidível do MESMO check substitui uma
+            # refutação. Omissão ou ok=None não apagam o que já foi refutado.
+            decided = {c.get("check") for c in checks2
+                       if c.get("ok") is True or c.get("ok") is False}
+            refuted = [dict(c, detail=(f"{c.get('detail', '')} "
+                                      "[resposta anterior ao self-review, refutada]").strip())
+                       for c in previous if c.get("ok") is False
+                       and c.get("check") not in decided
+                       and c.get("check") != "self-review"]
+            verdict2 = "FAIL" if refuted else v2.verdict
+            detail = f"reparação após {verdict} ({len(task.steps) - n0} passo(s)"
+            detail += ", resposta final reescrita)" if task.result != r0 else ")"
+            task.validation = {
+                "verdict": verdict2, "checks": checks2 + refuted +
+                [{"check": "self-review", "level": "execution",
+                  "ok": verdict2 in ("PASS", "EXECUTED"), "detail": detail}],
+                "limitations": v2.to_dict()["limitations"]}
             from . import verification as verif
+            task.validation["response_ref"] = verif.response_ref(task)
+            if isinstance(task.context, dict):
+                from .epistemic import claim_from_validation
+                for check in checks2:
+                    if check.get("ok") is True or check.get("ok") is False:
+                        claim_from_validation(task, check,
+                                              subject=f"{task.request} — {check.get('check', '')}")
+            # A resposta, tal como os efeitos, mudou a observação. Não avançar
+            # plan_version: invalidar a verificação e observar o estado final.
             verif.invalidate(task, reason=f"reparação de self-review após {verdict}")
             self._verify_criteria(task, log)
-            log.emit("review.completed", verdict=v2.verdict,
+            log.emit("review.completed", verdict=verdict2,
                      repair_steps=len(task.steps) - n0)
 
     def resume(self, task: Task) -> Task:

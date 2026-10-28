@@ -26,7 +26,7 @@ import types
 import pytest
 
 from agent.executive import (content_obligations, _itens_exactos, _resumo_de)
-from agent.verification import verify_criterion
+from tests.validation_fixtures import verify_current
 
 NOTAS = ("# Reunião\n\nDecidimos migrar a base de dados para PostgreSQL em novembro.\n"
          "O orçamento aprovado é de 12 mil euros.\nA Ana fica responsável pela migração.\n"
@@ -107,7 +107,7 @@ def _status(criterio, rule_origin, req):
     task = types.SimpleNamespace(id="t", request=req, context={}, plan={})
     evid = [_ev("check:conteudo:" + rule_origin),
             _ev("claim:validation:conteudo:" + rule_origin)]
-    return verify_criterion(task, criterio, evid, depth="MODERATE")
+    return verify_current(task, criterio, evid, depth="MODERATE")
 
 
 def test_criterio_summary_of_fica_em_partial_com_evidencia_lexical():

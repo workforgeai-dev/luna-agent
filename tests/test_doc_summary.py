@@ -652,7 +652,7 @@ class ResumoSemProvaSemantica(_Base):
         # verifier 2026-10-10: `map_criterion` casa por `search`; o guard
         # por `fullmatch` deixava «o conteúdo de … satisfaz […]» VERIFIED
         from agent.contracts import Task
-        from agent.verification import verify_criterion
+        from tests.validation_fixtures import verify_current as verify_criterion
         ev = [{"method": "DETERMINISTIC", "origin": f"check:{CHECK}", "independence": "SEPARATE",
                "ok": True, "detail": "x", "ref": "", "observed_at": 1e12, "verifier": "validation"}]
         for criterio in (f"conteúdo de resumo.md satisfaz [{REGRA}]",

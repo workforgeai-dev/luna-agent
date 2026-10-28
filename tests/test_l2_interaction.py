@@ -205,8 +205,13 @@ def test_12_13_verificacao_e_completion_iguais(monkeypatch, tmp_path):
     res = _baseline_vs_modes(monkeypatch, tmp_path, [w], request="cria a.txt com ola")
 
     def key(t):
+        from agent.verification import response_ref
+        assert t.validation["response_ref"] == response_ref(t)
+        validation = {k: v for k, v in t.validation.items() if k != "response_ref"}
         ex = t.context.get("executive", {})
-        return (t.status, t.validation, ex.get("completion_state"), ex.get("verification_reason"))
+        return (t.status, validation, ex.get("completion_state"), ex.get("verification_reason"))
+    assert len({r.task.id for r in res.values()}) == len(res)
+    assert len({r.task.validation["response_ref"] for r in res.values()}) == len(res)
     for m, r in res.items():
         assert key(r.task) == key(res[None].task), m
 

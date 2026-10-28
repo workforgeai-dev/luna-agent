@@ -2361,7 +2361,7 @@ class Integracao(unittest.TestCase):
     def test_prova_so_por_check_deterministico(self):
         """O critério DATA não se satisfaz com o claim da resposta, nem com uma
         execução ok, nem com um `check:dados:` de outra obrigação."""
-        from agent.verification import verify_criterion
+        from tests.validation_fixtures import verify_current as verify_criterion
         from agent.contracts import Task
         from agent.executive import _SUCCESS_CRITERIA_BY_DOMAIN
         criterio = _SUCCESS_CRITERIA_BY_DOMAIN["DATA"][0]

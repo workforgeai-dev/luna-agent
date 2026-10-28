@@ -38,6 +38,7 @@ from agent.executive import establish_goal                       # noqa: E402
 from agent.executive import state as exec_state                  # noqa: E402
 from agent.routing import route                                  # noqa: E402
 from agent.runtime import AgentRuntime                           # noqa: E402
+from tests.validation_fixtures import current_validation          # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
 
@@ -78,9 +79,9 @@ def _ev(origin: str, ok, method: str = "DETERMINISTIC") -> dict:
                           verifier="teste").to_dict()
 
 
-def _vc(criterio: str, ev: list, depth: str) -> dict:
-    return verif.verify_criterion(Task(request="x", working_directory="/nonexistent"),
-                                  criterio, ev, depth=depth)
+def _vc(criterio: str, ev: list, depth: str, pedido: str = "x") -> dict:
+    task = Task(request=pedido, working_directory="/nonexistent")
+    return verif.verify_criterion(task, criterio, current_validation(task, ev), depth=depth)
 
 
 def _resumo(r: dict) -> str:
@@ -165,9 +166,8 @@ class TestAdmissibilidadeDATA(unittest.TestCase):
     def test_positivo_high_exige_duas_raizes_do_valor(self):
         # M36.2: `check:dados:*` compara o recálculo com a resposta, e isso é o
         # caminho independente que HIGH pede, sem contar como duas raízes
-        uma = verif.verify_criterion(
-            Task(request=SOMA, working_directory="/nonexistent"), DATA,
-            [_ev("check:dados:itens.csv#soma:preco", True)], depth="HIGH")
+        uma = _vc(DATA, [_ev("check:dados:itens.csv#soma:preco", True)],
+                  depth="HIGH", pedido=SOMA)
         self.assertEqual("VERIFIED", uma["status"], _resumo(uma))
         self.assertEqual(1, uma["independent_paths"], _resumo(uma))
         duas = _vc(DATA, [_ev("check:dados:soma", True),
@@ -180,10 +180,9 @@ class TestAdmissibilidadeDATA(unittest.TestCase):
         self.assertEqual(1, r["independent_paths"], _resumo(r))
         # M36.2: uma raiz que recalcula e compara cumpre HIGH quando cobre a
         # obrigação do pedido; continua UMA raiz
-        r = verif.verify_criterion(
-            Task(request=SOMA, working_directory="/nonexistent"), DATA,
-            [_ev("check:dados:itens.csv#soma:preco", True),
-             _ev("claim:validation:dados:itens.csv#soma:preco", True)], depth="HIGH")
+        r = _vc(DATA, [_ev("check:dados:itens.csv#soma:preco", True),
+                       _ev("claim:validation:dados:itens.csv#soma:preco", True)],
+                depth="HIGH", pedido=SOMA)
         self.assertEqual("VERIFIED", r["status"], _resumo(r))
         self.assertEqual(1, r["independent_paths"], _resumo(r))
 
@@ -221,8 +220,8 @@ class TestObrigacaoDATA(unittest.TestCase):
 
     def test_positivo_prova_admissivel_suficiente_conclui(self):
         t = self._task(SOMA)
-        verif.verify_goal(t, [DATA], [_ev("check:dados:soma", True),
-                                      _ev("check:dados:recalculo", True)], depth="HIGH")
+        evidence = [_ev("check:dados:soma", True), _ev("check:dados:recalculo", True)]
+        verif.verify_goal(t, [DATA], current_validation(t, evidence), depth="HIGH")
         g = verif.gate_completion(t)
         self.assertTrue(g is None or g["completion_state"] == "COMPLETE", g)
 

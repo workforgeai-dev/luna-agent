@@ -28,6 +28,7 @@ from agent import verification as verif                          # noqa: E402
 from agent.config import AgentConfig                             # noqa: E402
 from agent.contracts import Task, TaskState                      # noqa: E402
 from agent.runtime import AgentRuntime                           # noqa: E402
+from tests.validation_fixtures import current_validation, verify_current          # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
 
@@ -58,8 +59,8 @@ def _dados(ok=True, alvo="itens.csv#soma:preco", level="content") -> dict:
 
 
 def _vc(ev: list, depth: str = "HIGH", pedido: str = SOMA) -> dict:
-    return verif.verify_criterion(Task(request=pedido, working_directory="/nonexistent"),
-                                  DATA, ev, depth=depth)
+    task = Task(request=pedido, working_directory="/nonexistent")
+    return verif.verify_criterion(task, DATA, current_validation(task, ev), depth=depth)
 
 
 DUAS = ("Soma a coluna preco de itens.csv e confirma com a soma da coluna preco "
@@ -131,7 +132,7 @@ class TestExcepcaoDelimitada(unittest.TestCase):
     """A raiz única só cumpre HIGH pela família que compara com a resposta."""
 
     def test_pytest_sozinho_continua_partial_em_high(self):
-        r = verif.verify_criterion(Task(request="x", working_directory="/nonexistent"),
+        r = verify_current(Task(request="x", working_directory="/nonexistent"),
                                    "os testes automatizados passam",
                                    [verif.evidence_from_check({"check": "pytest",
                                                                "level": "content", "ok": True})],

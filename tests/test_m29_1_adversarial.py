@@ -22,6 +22,7 @@ import unittest
 
 from agent import verification as V
 from agent.contracts import Task, TaskState
+from tests.validation_fixtures import current_validation
 
 
 TESTES = "os testes automatizados passam"
@@ -37,7 +38,7 @@ def check(nome, level="content", ok=True, detail=""):
 
 
 def estado(t, criterio, evidencia, **kw):
-    return V.verify_criterion(t, criterio, evidencia, **kw)
+    return V.verify_criterion(t, criterio, current_validation(t, evidencia), **kw)
 
 
 def cruzada(claim, ok, origem):

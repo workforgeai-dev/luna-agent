@@ -38,6 +38,7 @@ from agent.verification import (_LEVEL_RANK, _PREFIX_CEILING, attainable_level,
                                 cached, evidence_from_check, expected_evidence,
                                 independent_paths, state_if_any,
                                 verify_criterion, Evidence)
+from tests.validation_fixtures import current_validation, verify_current, goal_current
 
 EXISTE = "entregável RELATORIO.md existe"
 
@@ -110,13 +111,13 @@ class TestIndependenciaPreservada(unittest.TestCase):
     def test_pytest_isolado_em_profundidade_alta_continua_parcial(self):
         """A correcção é específica do critério. Se isto passasse a VERIFIED,
         tinha-se enfraquecido M29 em geral para resolver um caso."""
-        r = verify_criterion(_task(), "os testes automatizados passam",
+        r = verify_current(_task(), "os testes automatizados passam",
                              [_chk("pytest", detalhe="7 passed")], depth="HIGH")
         self.assertEqual("PARTIAL", r["status"])
         self.assertIn("independente", r["reason"])
 
     def test_pytest_isolado_em_profundidade_moderada_verifica_como_sempre(self):
-        r = verify_criterion(_task(), "os testes automatizados passam",
+        r = verify_current(_task(), "os testes automatizados passam",
                              [_chk("pytest")], depth="MODERATE")
         self.assertEqual("VERIFIED", r["status"])
 
@@ -185,7 +186,8 @@ class TestEvidenciaDeEntregavelNaoContaminaOutrosCriterios(unittest.TestCase):
         ev = [_chk("dados:validacao", detalhe="7 linhas validadas"),
               Evidence(method="STRUCTURAL", origin="artifact:a7",
                        independence="SEPARATE", ok=True).to_dict()]
-        r = verify_criterion(_task(), crit, ev, depth="HIGH")
+        task = _task()
+        r = verify_criterion(task, crit, current_validation(task, ev), depth="HIGH")
         self.assertEqual(2, r["independent_paths"])
         self.assertEqual("VERIFIED", r["status"])
 

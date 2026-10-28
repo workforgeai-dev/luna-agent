@@ -65,7 +65,7 @@ def _ev_check(nome: str, ok: bool, level: str = "content") -> dict:
 
 def _rewrap(t: Task, *checks: dict) -> list:
     """Espelha runtime._validate: check -> evidência `check:` + claim re-embrulhado."""
-    t.validation = {"checks": list(checks)}
+    t.validation = {"checks": list(checks), "response_ref": verif.response_ref(t)}
     for c in checks:
         claim_from_validation(t, c, subject=f"{t.request} — {c['check']}")
     return verif.gather_evidence(t)
