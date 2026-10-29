@@ -3,7 +3,7 @@
   "date": "2026-10-29",
   "base_commit": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
   "branch": "p0-b/isolation-fail-closed",
-  "head": "bbbeb0db96d2b5f4f9b2e98326248891029ceb7a",
+  "head": "88e40ccf7ee2ee1a611ad1e6c4038ff4bb70724a",
   "status_porcelain": [
     " M agent/sectools.py",
     " M docs/consolidation/P0-B-2026-10-29.md",
@@ -457,6 +457,14 @@
     "full-1 correu com outro pytest em paralelo; as falhas m17/sqli passaram isoladas.",
     "full-final é a execução autoritativa antes das correções da revisão.",
     "full-final-2 é a execução autoritativa depois das correções (team/env/teste timeout).",
-    "full-final-3 é a execução autoritativa final, após restringir a rede das sectools às capabilities de rede."
-  ]
+    "full-final-3 é a execução autoritativa final, após restringir a rede das sectools às capabilities de rede.",
+    "head=88e40cc, o commit de código que fixa a árvore testada em full-final-3; head_at_test=bbbeb0d + worktree sujo. source_sha256 coincide 384/384."
+  ],
+  "head_at_test": "bbbeb0db96d2b5f4f9b2e98326248891029ceb7a",
+  "status_at_test": [
+    " M agent/sectools.py",
+    " M docs/consolidation/P0-B-2026-10-29.md",
+    " M tests/test_p0b_isolation.py"
+  ],
+  "status_after_commit": []
 }
