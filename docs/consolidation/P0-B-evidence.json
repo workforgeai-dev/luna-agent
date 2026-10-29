@@ -3,7 +3,7 @@
   "date": "2026-10-29",
   "base_commit": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
   "branch": "p0-b/isolation-fail-closed",
-  "head": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
+  "head": "dacaf43b640b4489c244f325c611cc7020b4def5",
   "status_porcelain": [
     " M .claude/NOTAS.md",
     " M agent/doctor.py",
@@ -458,6 +458,27 @@
   "notes": [
     "full-1 correu com outro pytest em paralelo; as falhas m17/sqli passaram isoladas.",
     "full-final é a execução autoritativa antes das correções da revisão.",
-    "full-final-2 é a execução autoritativa depois das correções (team/env/teste timeout)."
-  ]
+    "full-final-2 é a execução autoritativa depois das correções (team/env/teste timeout).",
+    "head_at_test=858ebfb + worktree sujo (o que foi testado); head=dacaf43, o commit local que fixa exatamente essa árvore. source_sha256 coincide 384/384."
+  ],
+  "head_at_test": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
+  "status_at_test": [
+    " M .claude/NOTAS.md",
+    " M agent/doctor.py",
+    " M agent/mcp/client.py",
+    " M agent/runtime.py",
+    " M agent/sectools.py",
+    " M agent/team.py",
+    " M agent/tools.py",
+    " M agent/validation.py",
+    " M tests/test_closeout_processes.py",
+    " M tests/test_l2_interaction.py",
+    " M tests/test_m19_exit_code.py",
+    " M tests/test_run_fs_confinement.py",
+    " M tests/test_state_boundary.py",
+    "?? docs/consolidation/P0-B-2026-10-29.md",
+    "?? docs/consolidation/P0-B-evidence.json",
+    "?? tests/test_p0b_isolation.py"
+  ],
+  "status_after_commit": []
 }
