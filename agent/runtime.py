@@ -30,7 +30,7 @@ from .logging import EventLog
 from .persistence import TaskStore
 from .planner import make_plan, next_action, validate_action
 from .policy import PolicyEngine, PolicyResult
-from .tools import ToolContext, ToolError, build_registry, effective_risk
+from .tools import ToolContext, ToolError, build_registry, effective_risk, network_para_passo
 from .validation import validate
 
 
@@ -1880,10 +1880,18 @@ class AgentRuntime:
                 task.steps.append(step)
                 task.current_step = len(task.steps)
                 self.store.save(task)
+                # P0-B: rede é excepção explícita e decidida AQUI, nunca por
+                # argumentos do modelo. Só um `run` que a policy classificou
+                # EXTERNAL (logo sujeito a confirmação/allow_external) ou um
+                # loopback PROVADO (curl/wget com URL literal desta máquina)
+                # recebe rede; tudo o resto corre em netns próprio.
+                tctx.network = network_para_passo(spec, args, decision.risk)
                 try:
                     ok, out, err = spec.run(args, tctx)
                 except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                finally:
+                    tctx.network = False
                 step.finished_at = time.time()
                 step.ok = ok
                 # segredos nunca persistem em step.output/step.error/event log/task.errors,
@@ -1906,7 +1914,17 @@ class AgentRuntime:
                 for ev in emitted:
                     if ev.get("kind") == "process_result":
                         step.exit_code = ev.get("returncode")
-                emitted = [ev for ev in emitted if ev.get("kind") != "process_result"]
+                        # P0-B: proveniência do isolamento e limites efetivos,
+                        # no ledger do passo. Um passo isolado e um passo que
+                        # recusou execução deixam de ser indistinguíveis.
+                        log.emit("tool.isolation", n=n, tool=tool_name,
+                                 mechanism=ev.get("isolation"), network=ev.get("network"),
+                                 probe=ev.get("probe"), limits=ev.get("limits"))
+                    elif ev.get("kind") == "sandbox_refused":
+                        log.emit("tool.sandbox_refused", n=n, tool=tool_name,
+                                 reason=ev.get("reason"), network=ev.get("network"))
+                emitted = [ev for ev in emitted
+                           if ev.get("kind") not in ("process_result", "sandbox_refused")]
                 if ok and emitted:
                     self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
                 # missão M18: só verifica pós-condição/marca committed para passos

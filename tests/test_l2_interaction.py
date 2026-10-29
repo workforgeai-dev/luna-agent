@@ -191,7 +191,8 @@ def test_8b_yes_continua_igual_ao_baseline_com_modo(monkeypatch, tmp_path):
 def test_11_sandbox_continua_activo(monkeypatch, tmp_path):
     seen = []
     real = tools._sandbox_argv
-    monkeypatch.setattr(tools, "_sandbox_argv", lambda cmd, ws: seen.append(cmd) or real(cmd, ws))
+    monkeypatch.setattr(tools, "_sandbox_argv",
+                        lambda cmd, ws, **kw: seen.append(cmd) or real(cmd, ws, **kw))
     counts = {}
     for m in ALL:
         seen.clear()

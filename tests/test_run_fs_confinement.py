@@ -224,8 +224,8 @@ class CaminhoConstruidoEmRuntime(unittest.TestCase):
     falham aqui e não em produção.
 
     Pedem bwrap de propósito. Sem ele a fronteira de kernel não existe e
-    `_confine` devolve (None, "") — fallback textual, e o skip é a resposta
-    honesta em vez de uma falha que não diz nada sobre o código."""
+    `_confine` recusa a execução (P0-B, fail-closed) — já não há fallback
+    textual. O skip continua a distinguir o mecanismo ausente do código."""
 
     def setUp(self):
         self._ws = tempfile.TemporaryDirectory()

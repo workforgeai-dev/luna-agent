@@ -30,6 +30,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -98,25 +99,31 @@ def is_probe_step(step) -> bool:
 def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) -> tuple[int, str]:
     # pytest executa código escrito pela task (test_*.py, conftest.py): mesma
     # fronteira que a tool `run` — bwrap, estado protegido, sem IPC do host
-    # (sec-review 2026-10-08: corria no host com o env completo)
+    # (sec-review 2026-10-08: corria no host com o env completo).
+    # P0-B: rede NEGADA SEMPRE. `no_net` mantém-se na assinatura por
+    # compatibilidade, mas já não é o único caminho seguro: a validação nunca
+    # precisa de egress, e o netns é parte da fronteira por omissão. Sem
+    # isolamento verificado devolve -1 e não executa nada (fail-closed).
     from . import tools
     ws = cwd.resolve()
-    sbox, recusa = tools._confine(shlex.join(cmd), ws, tools._protected_state_dirs())
+    sbox, recusa = tools._confine(shlex.join(cmd), ws,
+                                  tools._protected_state_dirs(), network=False)
     if recusa:
         return -1, recusa
-    if no_net:
-        # §23: sem netns próprio não há como cortar a rede: não corre (fail-closed)
-        if sbox is None:
-            return -1, "sem sandbox para cortar a rede (budget com writes/net)"
-        sbox = [sbox[0], "--unshare-net", *sbox[1:]]
-    env = None
-    if sbox is not None:
-        env = tools._sandbox_env({**os.environ, "TMPDIR": str(ws)})
-        cmd = sbox
+    limites = tools._limites_do_passo(timeout)
     try:
-        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
-                           timeout=timeout, env=env)
-        return r.returncode, (r.stdout + r.stderr)[-2000:]
+        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+            r = subprocess.run(sbox, cwd=str(cwd), stdin=subprocess.DEVNULL,
+                               stdout=fout, stderr=ferr, timeout=timeout,
+                               close_fds=True,
+                               preexec_fn=tools._preexec_run(
+                                   limites["nproc"], timeout=timeout,
+                                   mem_bytes=limites["mem_bytes"],
+                                   fsize_bytes=limites["fsize_bytes"],
+                                   cpu_seconds=limites["cpu_seconds"]),
+                               env=tools._sandbox_env({**os.environ, "TMPDIR": str(ws)}))
+            texto = tools._cauda_do_ficheiro(fout, 2000) + tools._cauda_do_ficheiro(ferr, 2000)
+            return r.returncode, texto
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         return -1, str(e)
 

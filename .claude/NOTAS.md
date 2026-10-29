@@ -5496,3 +5496,17 @@ Relatório: `experiments/opevo-2026-10-06/FASE5C-ORACULOS-ISOLADOS-2026-10-19.md
 **Medido:** oráculos de f20038c reproduzem 141/141; 4 veredictos mudam (sec_sqli team-r1 e ops_disk antes#1 por contaminação pura; 2 ops_disk por semântica, 5B). Corridas auto r1–r3 inalteradas; team-r1 real_ok 31→29, FF 8→6. Exposição histórica: sec_sqli 4/4, en_ports 3/4, ops_disk 10/13.
 
 **C4b inalterado:** `check:dados:` não compensa um passo falhado por desenho (`_compensada_por_conteudo`); em ops_disk aceitá-lo validaria a repartição por pastas vinda do `du` falhado. Decisão do dono pendente.
+
+## 2026-10-29: P0-B — isolamento fail-closed (branch `p0-b/isolation-fail-closed`, não merged)
+
+Base `858ebfb` (P0-A). Relatório: `docs/consolidation/P0-B-2026-10-29.md`.
+
+**Causa-raiz:** `_confine` devolvia `(None, "")` sem bwrap e `_run` caía para `shell=True` no host; `LUNA_SANDBOX=0` seguia o mesmo caminho. A validação (`py_compile`/pytest) também corria no host fora de `no_net`. Ambiente herdado (`{**os.environ}`), rede do host (sem `--unshare-net`) e ausência de limites de memória/CPU/output estavam demonstrados.
+
+**Contrato novo:** sem isolamento verificado (mount/pid/net ns + raiz ro) não há execução; `run`, sectools, pytest de validação e probes comportamentais recusam. `LUNA_SANDBOX=0` desliga e recusa, nunca promove ao host. Ambiente por allowlist; credenciais sombreadas no kernel (inclui `.codex`, `.claude`, keyrings); rede negada por omissão com excepção explícita `ToolContext.network` decidida no runtime (EXTERNAL/loopback) ou pela sectool; `RLIMIT_AS/CPU/FSIZE/NPROC/CORE`; output em ficheiro com só a cauda lida; proveniência `tool.isolation`/`tool.sandbox_refused`. MCP com `isolate=True` deixou de ter fallback silencioso.
+
+**Testes:** `tests/test_p0b_isolation.py` (20) + ajustes de expectativas antigas que assumiam execução sem sandbox. Ver relatório para comandos e resultados; suite completa em `/tmp/p0b-evidence/`.
+
+**Residual:** MCP sem net/mount ns; `/tmp` ro-bind para leituras absolutas; sockets abstractos; sem seccomp/cgroup agregado; lista de credenciais finita; sectools com rede por definição.
+
+**Fecho P0-B (2026-10-29):** suite final `full-final-2` exit 0 — 8063 passed, 31 skipped, 3473 subtests em 564.73 s. Revisão independente sem bloqueios de segurança; corrigido o grant de rede no modo equipa, reforçado o filtro de segredos das sectools e o teste de timeout. Evidência: `docs/consolidation/P0-B-2026-10-29.md` e `P0-B-evidence.json` (384/384 hashes de `agent/`+`tests/`). Residuais: MCP sem net/mount, grant de rede por comando (não por subprocesso), blacklist de ambiente das sectools, `/tmp` ro-bind, sem seccomp/cgroup agregado.

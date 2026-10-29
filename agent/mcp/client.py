@@ -53,8 +53,12 @@ class StdioClient:
         if not argv:
             raise McpError("argv vazio")
         self.argv = list(argv)                 # lista, nunca string -> sem shell expansion
-        self.isolate = isolate and _UNSHARE is not None
-        self.isolated = False                  # ficou mesmo isolado? (pode falhar -> fallback)
+        # P0-B: `isolate=True` é uma exigência, não uma preferência. Se o
+        # mecanismo não existe ou falha no arranque, `start()` recusa (fail-
+        # closed); nunca há spawn silencioso no host. `isolate=False` continua
+        # a ser o opt-out explícito do operador (AI_MCP_ISOLATE=0).
+        self.isolate = bool(isolate)
+        self.isolated = False                  # ficou mesmo isolado?
         self.env = dict(env)
         self.cwd = cwd
         self.stderr_cb = stderr_cb or (lambda line: None)
@@ -85,28 +89,42 @@ class StdioClient:
             close_fds=True)
 
     def start(self) -> None:
+        if self.isolate and _UNSHARE is None:
+            raise McpProcessDied(
+                "isolamento MCP pedido mas `unshare` indisponível (fail-closed)")
         argv = (_UNSHARE + self.argv) if self.isolate else self.argv
         try:
             self.proc = self._spawn(argv)
         except (OSError, ValueError) as e:
             raise McpProcessDied(f"falhou o spawn de {self.argv[0]}: {e}") from e
         self.isolated = self.isolate
-        # confirma que não morreu no arranque; se estava isolado e o userns falhou,
-        # faz FALLBACK para spawn normal (uma vez) em vez de rebentar.
+        # confirma que não morreu no arranque. Se estava isolado e o userns
+        # falhou, NÃO há fallback para spawn normal (P0-B): o servidor não
+        # arranca e o operador decide explicitamente desligar o isolamento.
         deadline = time.time() + self.startup_timeout
         while time.time() < deadline:
             rc = self.proc.poll()
             if rc is not None:
                 if self.isolated:
-                    self.isolated = False
-                    try:
-                        self.proc = self._spawn(self.argv)
-                    except (OSError, ValueError) as e:
-                        raise McpProcessDied(f"falhou o spawn de {self.argv[0]}: {e}") from e
-                    deadline = time.time() + self.startup_timeout
-                    continue
+                    raise McpProcessDied(
+                        f"isolamento MCP falhou no arranque (rc={rc}); "
+                        f"spawn não isolado recusado")
                 raise McpProcessDied(f"processo saiu no arranque (rc={rc})")
             if self.proc.stdout and self.proc.stdin:
+                # estabilização curta: um `unshare` que falha sai antes de o
+                # protocolo começar. Sem esta janela, os pipes já abertos
+                # faziam o arranque passar por bom e o fallback silencioso
+                # (agora removido) nunca era detetado.
+                try:
+                    rc = self.proc.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    break
+                if rc is not None:
+                    if self.isolated:
+                        raise McpProcessDied(
+                            f"isolamento MCP falhou no arranque (rc={rc}); "
+                            f"spawn não isolado recusado")
+                    raise McpProcessDied(f"processo saiu no arranque (rc={rc})")
                 break
             time.sleep(0.02)
         try:
