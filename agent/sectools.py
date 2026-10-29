@@ -39,6 +39,15 @@ from .tools import (ToolContext, ToolError, ToolSpec, _cauda_do_ficheiro, _confi
 # tecto de saída por chamada (mesma ordem de grandeza do _run do core)
 _MAX_OUT = 8000
 
+# P0-B: só estas capabilities precisam de egress. Ferramentas forenses,
+# malware, cracking local, threat-intel offline e reverse engineering correm
+# no netns próprio (rede negada) como qualquer outro código não confiável.
+_NETWORK_CAPABILITIES = frozenset({"RECON", "WEB", "ENUMERATION", "OSINT", "IDENTITY"})
+
+
+def _precisa_de_rede(defn: "SecToolDef") -> bool:
+    return str(getattr(defn, "capability", "")) in _NETWORK_CAPABILITIES
+
 _GOBUSTER_MODES = {"dir", "dns", "vhost", "fuzz", "s3", "gcs", "az"}
 
 
@@ -326,14 +335,14 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
         argv = defn.build(args, ctx)
     except ToolError as e:
         return False, "", str(e)
-    # mesma fronteira de execução do `run`: flags livres (`-oN`, `-o`,
-    # `--output-dir`) não escrevem fora do workspace nem em estado protegido.
-    # P0-B: rede é a FUNÇÃO destas tools (autorizadas pela policy/scope), por
-    # isso é a única excepção explícita; o isolamento de ficheiros/processos e
-    # o ambiente filtrado continuam obrigatórios. Sem sandbox verificado não
-    # há execução (fail-closed), mesmo com estado protegido ausente.
+    # P0-B: a rede é excepção EXPLÍCITA e só para capabilities de rede
+    # (RECON/WEB/ENUMERATION/OSINT/IDENTITY). Ferramentas locais (forense,
+    # malware, cracking, reverse) correm com rede negada. O isolamento de
+    # ficheiros/processos e o ambiente filtrado continuam obrigatórios em
+    # ambas; sem sandbox verificado não há execução (fail-closed).
     ws = ctx.working_directory.resolve()
-    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected, network=True)
+    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected,
+                            network=_precisa_de_rede(defn))
     if recusa:
         return False, "", recusa
     limite = min(ctx.timeout, defn.timeout)

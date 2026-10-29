@@ -3,24 +3,11 @@
   "date": "2026-10-29",
   "base_commit": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
   "branch": "p0-b/isolation-fail-closed",
-  "head": "dacaf43b640b4489c244f325c611cc7020b4def5",
+  "head": "bbbeb0db96d2b5f4f9b2e98326248891029ceb7a",
   "status_porcelain": [
-    " M .claude/NOTAS.md",
-    " M agent/doctor.py",
-    " M agent/mcp/client.py",
-    " M agent/runtime.py",
     " M agent/sectools.py",
-    " M agent/team.py",
-    " M agent/tools.py",
-    " M agent/validation.py",
-    " M tests/test_closeout_processes.py",
-    " M tests/test_l2_interaction.py",
-    " M tests/test_m19_exit_code.py",
-    " M tests/test_run_fs_confinement.py",
-    " M tests/test_state_boundary.py",
-    "?? docs/consolidation/P0-B-2026-10-29.md",
-    "?? docs/consolidation/P0-B-evidence.json",
-    "?? tests/test_p0b_isolation.py"
+    " M docs/consolidation/P0-B-2026-10-29.md",
+    " M tests/test_p0b_isolation.py"
   ],
   "python_version": "3.14.8 (main, Oct 13 2026, 10:43:33) [GCC 16.2.1 20260810]",
   "sandbox": {
@@ -52,6 +39,17 @@
         "errors": 0,
         "skipped": 31,
         "time": 564.543
+      }
+    },
+    "full-final-3": {
+      "returncode": 0,
+      "summary": "8064 passed, 31 skipped, 3473 subtests passed in 590.07s (0:09:50)",
+      "junit": {
+        "tests": 11568,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 31,
+        "time": 590.021
       }
     }
   },
@@ -124,7 +122,7 @@
     "agent/resources.py": "d47625c3c19cc57d47890864d0387cb3672b947d1b27f4e749c0248acb5006ba",
     "agent/routing.py": "e01142524c8879cdb7d4d94320db5b8edfb47b3eeba628dd007591f657ec7544",
     "agent/runtime.py": "69bf489b081e1ee37e41094497eda9837ee113ffbe5aac91c32c83a69ce1489e",
-    "agent/sectools.py": "1fa3b7ef598da5f15dd017a623f907ba5493788df01f54dd7ca7a7f2297d2864",
+    "agent/sectools.py": "01503800333593e9682e1ef0bcd0ef1b34404bb02b909369369103dce8615597",
     "agent/service_state_qa.py": "abbc494ab43220c7fc8cb300cf526eb588df956888c5e4f608f251e9cc80cc1d",
     "agent/session_cli.py": "145d8a83d9b7d8a173b3304cda250941ea9b47790e8fe660d1eaf4aaba122528",
     "agent/simulation.py": "0f406a2432bd533ba6fd9a06df3855b8ec8467649dc19bbc3398fae8fb72276c",
@@ -391,7 +389,7 @@
     "tests/test_opevo_shell.py": "9e7a7d6dd5d6206c4bd9ff973c9aadbc50569549f9a293b2a88bc0e3fd22dc50",
     "tests/test_outcome_learning.py": "d73c66090df70b5e694c7fbbdf59d648921e51833494473aab64cd2baf080607",
     "tests/test_p0a_self_review_evidence.py": "0e31a95055238809dead1143f57f79d106de80b3dc47f87e87378771d2977371",
-    "tests/test_p0b_isolation.py": "c2d84452725657f8a10057ba0814628e7ccdcf8a402ac87186413edc20713e95",
+    "tests/test_p0b_isolation.py": "4af59ba0207ece299aa6103bf7b99abd05b0e03e7b3889451a3d4257271a12a5",
     "tests/test_p6_contagem_diretorio.py": "72962b14a58c4dc4fb807a632473692f814cfa3d1e7afb2636a663cfa852100b",
     "tests/test_planner_decomposition.py": "00251b5c7fa021f996c7bb5a014196318edd34d821f6d5b494c0319eaec43230",
     "tests/test_planner_extract_json.py": "8524c9cea962bd44d452fee14e86e675356d265d1d29aa9b7b17aa6b38066c1c",
@@ -459,26 +457,6 @@
     "full-1 correu com outro pytest em paralelo; as falhas m17/sqli passaram isoladas.",
     "full-final é a execução autoritativa antes das correções da revisão.",
     "full-final-2 é a execução autoritativa depois das correções (team/env/teste timeout).",
-    "head_at_test=858ebfb + worktree sujo (o que foi testado); head=dacaf43, o commit local que fixa exatamente essa árvore. source_sha256 coincide 384/384."
-  ],
-  "head_at_test": "858ebfb96a34bcd695c0972e52a0b1f692e2d09a",
-  "status_at_test": [
-    " M .claude/NOTAS.md",
-    " M agent/doctor.py",
-    " M agent/mcp/client.py",
-    " M agent/runtime.py",
-    " M agent/sectools.py",
-    " M agent/team.py",
-    " M agent/tools.py",
-    " M agent/validation.py",
-    " M tests/test_closeout_processes.py",
-    " M tests/test_l2_interaction.py",
-    " M tests/test_m19_exit_code.py",
-    " M tests/test_run_fs_confinement.py",
-    " M tests/test_state_boundary.py",
-    "?? docs/consolidation/P0-B-2026-10-29.md",
-    "?? docs/consolidation/P0-B-evidence.json",
-    "?? tests/test_p0b_isolation.py"
-  ],
-  "status_after_commit": []
+    "full-final-3 é a execução autoritativa final, após restringir a rede das sectools às capabilities de rede."
+  ]
 }

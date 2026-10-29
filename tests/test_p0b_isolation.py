@@ -126,6 +126,16 @@ def test_rede_so_para_external_ou_loopback_provado():
                                         RiskLevel.EXTERNAL)
 
 
+def test_sectools_so_abrem_rede_nas_capabilities_de_rede():
+    from types import SimpleNamespace
+    from agent import sectools
+    assert sectools._precisa_de_rede(SimpleNamespace(capability="RECON"))
+    assert sectools._precisa_de_rede(SimpleNamespace(capability="OSINT"))
+    assert not sectools._precisa_de_rede(SimpleNamespace(capability="FORENSICS"))
+    assert not sectools._precisa_de_rede(SimpleNamespace(capability="MALWARE_ANALYSIS"))
+    assert not sectools._precisa_de_rede(SimpleNamespace(capability="REVERSE_ENGINEERING"))
+
+
 # ---------------------------------------------------------------------------
 # Mecanismo real: namespaces, ambiente, rede e limites
 # ---------------------------------------------------------------------------
