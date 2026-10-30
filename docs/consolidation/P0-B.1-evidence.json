@@ -3,7 +3,7 @@
   "date": "2026-10-29",
   "base_commit": "8b7ed240cae1642566919c4ee2cce35e34b1a0f6",
   "branch": "p0-b1/mcp-network-isolation",
-  "head": "8b7ed240cae1642566919c4ee2cce35e34b1a0f6",
+  "head": "eeca3b6fce6f05b4c47614b2c97bb6511302adfd",
   "status_porcelain": [
     " M .claude/NOTAS.md",
     " M agent/config.py",
@@ -461,6 +461,22 @@
   "notes": [
     "Hashes calculados sobre o worktree que correu full-final-7; HEAD/commit são ligados no commit de evidência.",
     "full-final-7 é a execução autoritativa após mount namespace, cap-drop e testes adicionais (18 MCP).",
-    "A suite pode incluir testes live de Ollama; flakiness externa é registada, não mascarada."
-  ]
+    "A suite pode incluir testes live de Ollama; flakiness externa é registada, não mascarada.",
+    "head=eeca3b6, commit que fixa a árvore testada em full-final-7; head_at_test=8b7ed24+dirty. source_sha256 385/385."
+  ],
+  "head_at_test": "8b7ed240cae1642566919c4ee2cce35e34b1a0f6",
+  "status_at_test": [
+    " M .claude/NOTAS.md",
+    " M agent/config.py",
+    " M agent/mcp/client.py",
+    " M agent/mcp/manager.py",
+    " M agent/mcp/registry.py",
+    " M agent/mcp_cli.py",
+    " M docs/consolidation/P0-B-2026-10-29.md",
+    " M tests/test_p0b_isolation.py",
+    " M tests/test_team.py",
+    "?? docs/consolidation/P0-B.1-2026-10-29.md",
+    "?? tests/test_p0b1_mcp_network.py"
+  ],
+  "status_after_commit": []
 }
