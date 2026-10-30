@@ -50,14 +50,45 @@ class McpManager:
         c = self._clients.get(server.id)
         if c and c.proc and c.proc.poll() is None:
             return c
+        # P0-B.1: a política é avaliada ANTES de qualquer spawn. Sem
+        # isolamento não há servidor: um `AI_MCP_ISOLATE=0` antigo não pode
+        # transformar-se em rede do host. Config inválida também recusa.
+        if not self.isolate:
+            motivo = "MCP exige isolamento; AI_MCP_ISOLATE=0 recusado"
+            self._emit("mcp.policy_refused", mcp_id=server.id, reason=motivo)
+            raise McpError(motivo)
+        if server.config_error:
+            motivo = f"configuração MCP inválida: {server.config_error}"
+            self._emit("mcp.policy_refused", mcp_id=server.id, reason=motivo)
+            raise McpError(motivo)
+        isolamento = "unshare-hostnet" if server.network else "unshare-net"
+        self._emit("mcp.policy", mcp_id=server.id, network=bool(server.network),
+                   isolation=isolamento, isolate=True)
         stderr_lines: list[str] = []
         c = StdioClient(server.command, env=server.build_env(), cwd=server.cwd,
-                        stderr_cb=lambda ln: stderr_lines.append(ln), isolate=self.isolate)
-        c.start()
-        self._emit("mcp.started", mcp_id=server.id, pid=(c.proc.pid if c.proc else None))
-        c.initialize()
+                        stderr_cb=lambda ln: stderr_lines.append(ln),
+                        isolate=True, network=server.network)
+        try:
+            c.start()
+        except McpError as e:
+            self._emit("mcp.start_failed", mcp_id=server.id, reason=str(e)[:200],
+                       network=bool(server.network), isolation=isolamento)
+            raise
+        self._emit("mcp.started", mcp_id=server.id, pid=(c.proc.pid if c.proc else None),
+                   network=bool(server.network), isolation=isolamento)
+        try:
+            c.initialize()
+        except McpError as e:
+            self._emit("mcp.initialize_failed", mcp_id=server.id, reason=str(e)[:200],
+                       network=bool(server.network), isolation=isolamento)
+            try:
+                c.stop()
+            except Exception:  # noqa: BLE001 - cleanup nunca derruba o manager
+                pass
+            raise
         self._emit("mcp.initialized", mcp_id=server.id,
-                   server=c.server_info.get("name", server.id) if c.server_info else server.id)
+                   server=c.server_info.get("name", server.id) if c.server_info else server.id,
+                   network=bool(server.network), isolation=isolamento)
         self._clients[server.id] = c
         return c
 
@@ -206,15 +237,24 @@ class McpManager:
             return {"mcp_id": mcp_id, "configured": False}
         if not s.enabled:
             return {"mcp_id": mcp_id, "configured": True, "enabled": False, "reachable": None}
-        info = {"mcp_id": mcp_id, "configured": True, "enabled": True}
+        info = {"mcp_id": mcp_id, "configured": True, "enabled": True,
+                "network": bool(s.network),
+                "isolated": bool(self.isolate)}
+        if not self.isolate:
+            info.update(reachable=False, error="MCP exige isolamento; AI_MCP_ISOLATE=0 recusado")
+            return info
+        if s.config_error:
+            info.update(reachable=False, error=f"configuração inválida: {s.config_error}"[:160])
+            return info
         try:
-            c = StdioClient(s.command, env=s.build_env(), cwd=s.cwd, isolate=self.isolate,
-                            startup_timeout=8, init_timeout=15)
+            c = StdioClient(s.command, env=s.build_env(), cwd=s.cwd, isolate=True,
+                            network=s.network, startup_timeout=8, init_timeout=15)
             c.start()
             c.initialize()
             tools = c.list_tools()
             info.update(reachable=True, tools=len(tools),
-                        server=(c.server_info or {}).get("name", mcp_id))
+                        server=(c.server_info or {}).get("name", mcp_id),
+                        isolation=c.isolation)
             c.stop()
         except (McpError, OSError) as e:
             info.update(reachable=False, error=str(e)[:160])

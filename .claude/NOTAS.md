@@ -5510,3 +5510,15 @@ Base `858ebfb` (P0-A). Relatório: `docs/consolidation/P0-B-2026-10-29.md`.
 **Residual:** MCP sem net/mount ns; `/tmp` ro-bind para leituras absolutas; sockets abstractos; sem seccomp/cgroup agregado; lista de credenciais finita; sectools com rede por definição.
 
 **Fecho P0-B (2026-10-29):** suite final `full-final-3` exit 0 — 8064 passed, 31 skipped, 3473 subtests em 590.07 s. Revisão independente sem bloqueios de segurança; corrigido o grant de rede no modo equipa, reforçado o filtro de segredos das sectools (rede só em capabilities de rede) e o teste de timeout. Evidência: `docs/consolidation/P0-B-2026-10-29.md` e `P0-B-evidence.json` (384/384 hashes de `agent/`+`tests/`). Residuais: MCP sem net/mount, grant de rede por comando (não por subprocesso), blacklist de ambiente das sectools, `/tmp` ro-bind, sem seccomp/cgroup agregado.
+
+## 2026-10-29: P0-B.1 — rede MCP por servidor + E2E do modo equipa (branch `p0-b1/mcp-network-isolation`, não merged)
+
+Base `8b7ed24` (fecho P0-B). Relatório: `docs/consolidation/P0-B.1-2026-10-29.md`.
+
+**Contrato MCP:** `McpServerSpec.network=False` por omissão; `unshare --net` (lo down, sem rotas); opt-in estrito `network: true` só no overlay do operador; configuração inválida põe `config_error` e recusa antes do spawn; sem fallback para host; `AI_MCP_ISOLATE=0` recusado. Sonda real de netns (`/proc/net/route`, `/proc/net/dev`, sentinela) corre antes do servidor. Mount ns (`--mount`) mascara `/run` e sockets conhecidos de `/tmp`; `setpriv --bounding-set=-all` larga todas as caps antes do exec (impede `umount2` do mask). Ledger: `mcp.policy`, `mcp.started`/`initialized` com `network`/`isolation`, `mcp.start_failed`, `mcp.policy_refused`. Reinício reavalia a política; subprocessos herdam o netns.
+
+**Equipa:** `tests/test_team.py::TestRedeNoModoEquipa` prova passo local sem rede, `curl localhost` EXTERNAL com rede, argumento `network=true` ignorado e ledger `[False, True, False]`; servidor TCP local só recebe o passo externo.
+
+**Testes:** `tests/test_p0b1_mcp_network.py` (18), `test_mcp.py` (28), E2E da equipa (1). Suite completa em `/tmp/p0b1-evidence/`.
+
+**Residual:** opt-in dá rede host inteira (sem allowlist/proxy); `unshare` não isola mount/FS; sem seccomp/cgroup por servidor; `StdioClient(isolate=False)` é low-level e o manager recusa.

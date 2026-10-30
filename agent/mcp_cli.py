@@ -53,6 +53,9 @@ def cmd_inspect(cfg, name) -> int:
     print(f"  scope     : {s.scope}")
     print(f"  risk      : {s.risk_profile}")
     print(f"  enabled   : {GRN('sim') if s.enabled else RED('não')}   path_confined: {s.path_confined}")
+    print(f"  rede      : {YEL('AUTORIZADA (host net)') if s.network else GRN('negada (netns)')}")
+    if s.config_error:
+        print(f"  config    : {RED(s.config_error)}")
     print(f"  command   : {DIM(' '.join(s.command))}")
     print(f"  env(names): {', '.join(s.env_names) or '—'}")
     if s.tool_overrides:

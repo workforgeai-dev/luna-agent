@@ -337,5 +337,6 @@ def test_mcp_isolamento_que_falha_no_arranque_nao_cai_para_host(monkeypatch):
     c = mcp_client.StdioClient(["/bin/true"], env={}, isolate=True, startup_timeout=1)
     with pytest.raises(mcp_client.McpProcessDied) as e:
         c.start()
-    assert "não isolado recusado" in str(e.value)
+    # P0-B.1: a sonda de netns corre antes do spawn; /bin/false falha-a
+    assert "isolamento de rede MCP não demonstrado" in str(e.value)
 

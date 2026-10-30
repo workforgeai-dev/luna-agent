@@ -28,9 +28,61 @@ PROTOCOL_VERSION = "2024-11-05"
 # Prefixo de isolamento por namespace PID (rootless). Matar o PID 1 do namespace
 # (o unshare, via --kill-child) mata TODA a árvore, incluindo netos que façam
 # setsid/duplo-fork — coisa que o os.killpg sozinho não garante.
+# P0-B.1: `--net` é acrescentado por omissão (rede negada); o opt-in explícito
+# por servidor omite-o. `--` é acrescentado no start, depois das flags.
 _UNSHARE = None
 if shutil.which("unshare"):
-    _UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--"]
+    _UNSHARE = ["unshare", "--user", "--map-root-user", "--mount", "--pid",
+                "--fork", "--kill-child"]
+
+# P0-B.1: o netns sozinho não basta. Sem mount namespace, um servidor MCP
+# alcançava /run/user/$UID/systemd/private (systemd --user) e conseguia lançar
+# uma unit fora do netns = rede do host. O wrapper (corre DENTRO do unshare)
+# monta tmpfs sobre /run e sobre os diretórios de socket conhecidos de /tmp.
+# NÃO mascara /tmp inteiro: fixtures e scratch legítimos continuam legíveis.
+_MOUNT_MASK = (
+    "mount -t tmpfs none /run 2>/dev/null || exit 71\n"
+    "for d in /tmp/.X11-unix /tmp/.ICE-unix /tmp/.XIM-unix /tmp/.font-unix; do\n"
+    "  [ -d \"$d\" ] || continue\n"
+    "  mount -t tmpfs none \"$d\" 2>/dev/null || exit 72\n"
+    "done\n"
+    "command -v setpriv >/dev/null 2>&1 || exit 73\n"
+    "exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \"$@\"\n"
+)
+
+
+def _probe_rede_negada() -> tuple[bool, str]:
+    """Sonda REAL do netns: arranca o MESMO `unshare` com `--net` e verifica no
+    kernel que não há rotas (e que a tabela de interfaces só tem loopback down).
+    Não envia pacotes para fora. Devolve (ok, motivo)."""
+    if _UNSHARE is None:
+        return False, "unshare indisponível"
+    codigo = (
+        "import sys\n"
+        "try:\n"
+        "    linhas = open('/proc/net/route').read().splitlines()[1:]\n"
+        "    rotas = [l for l in linhas if l.strip()]\n"
+        "except OSError:\n"
+        "    sys.exit(4)\n"
+        "if rotas:\n"
+        "    sys.exit(3)\n"
+        "try:\n"
+        "    linhas = open('/proc/net/dev').read().splitlines()[2:]\n"
+        "    nomes = [l.split(':', 1)[0].strip() for l in linhas if ':' in l]\n"
+        "except OSError:\n"
+        "    sys.exit(5)\n"
+        "if any(n != 'lo' for n in nomes):\n"
+        "    sys.exit(5)\n"
+        "print('LUNA_NETNS_DENIED')\n"
+        "sys.exit(0)\n")
+    try:
+        r = subprocess.run(_UNSHARE + ["--net", "--", "python3", "-c", codigo],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"sonda netns não arrancou: {type(e).__name__}"
+    if r.returncode == 0 and "LUNA_NETNS_DENIED" in (r.stdout or ""):
+        return True, "netns sem rotas e sem interfaces externas"
+    return False, f"sonda netns falhou (rc={r.returncode}); rede pode não estar negada"
 
 
 class McpError(RuntimeError):
@@ -48,6 +100,7 @@ class McpProcessDied(McpError):
 class StdioClient:
     def __init__(self, argv: list[str], *, env: dict, cwd: Optional[str] = None,
                  stderr_cb: Optional[Callable[[str], None]] = None, isolate: bool = False,
+                 network: bool = False,
                  startup_timeout: float = 10.0, init_timeout: float = 30.0,
                  request_timeout: float = 60.0, shutdown_timeout: float = 5.0):
         if not argv:
@@ -56,8 +109,15 @@ class StdioClient:
         # P0-B: `isolate=True` é uma exigência, não uma preferência. Se o
         # mecanismo não existe ou falha no arranque, `start()` recusa (fail-
         # closed); nunca há spawn silencioso no host. `isolate=False` continua
-        # a ser o opt-out explícito do operador (AI_MCP_ISOLATE=0).
+        # a ser o opt-out explícito do operador (AI_MCP_ISOLATE=0), mas o
+        # McpManager de produção recusa-o (P0-B.1).
         self.isolate = bool(isolate)
+        # P0-B.1: rede do servidor. False = --net (netns sem rotas); True =
+        # excepção explícita autorizada por servidor no overlay. Este valor
+        # NUNCA vem de argumentos de tools, requests MCP ou conteúdo.
+        self.network = bool(network)
+        self.isolation = ("unshare-net" if self.isolate and not self.network
+                          else "unshare-hostnet" if self.isolate else "host")
         self.isolated = False                  # ficou mesmo isolado?
         self.env = dict(env)
         self.cwd = cwd
@@ -92,7 +152,18 @@ class StdioClient:
         if self.isolate and _UNSHARE is None:
             raise McpProcessDied(
                 "isolamento MCP pedido mas `unshare` indisponível (fail-closed)")
-        argv = (_UNSHARE + self.argv) if self.isolate else self.argv
+        if self.isolate and not self.network:
+            ok, motivo = _probe_rede_negada()
+            if not ok:
+                raise McpProcessDied(f"isolamento de rede MCP não demonstrado: {motivo}")
+        if self.isolate:
+            flags = list(_UNSHARE)
+            if not self.network:
+                flags.append("--net")
+            argv = flags + ["--", "/bin/sh", "-c", _MOUNT_MASK, "luna-mcp-mount",
+                            *self.argv]
+        else:
+            argv = self.argv
         try:
             self.proc = self._spawn(argv)
         except (OSError, ValueError) as e:
