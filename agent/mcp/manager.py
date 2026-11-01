@@ -17,7 +17,7 @@ from ..contracts import RiskLevel
 from .client import McpError, McpProcessDied, McpTimeout, StdioClient
 from .egress import EgressError, EgressProxy, parse_egress
 from .registry import McpRegistry, McpServerSpec, classify_tool_risk
-from .workspace import WorkspaceError, WorkspaceSandbox
+from .workspace import WorkspaceError, WorkspaceSandbox, gc_workspaces
 
 class NormalizedTool:
     """Representação normalizada de uma tool (local OU MCP) para o agente."""
@@ -48,6 +48,9 @@ class McpManager:
         self._clients: dict[str, StdioClient] = {}
         self._egress: dict[str, EgressProxy] = {}
         self._workspaces: dict[str, WorkspaceSandbox] = {}
+        self._gc_removed = gc_workspaces(limit=20)
+        if self._gc_removed and self.log:
+            self._emit("mcp.workspace_gc", removed=self._gc_removed[:20])
 
     def _emit(self, event: str, **f):
         if self.log:

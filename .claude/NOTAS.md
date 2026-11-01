@@ -5542,3 +5542,15 @@ Base `3e2ce0e` (P1-A.1 audit). Relatório: `docs/consolidation/P1-A2-filesystem-
 **Testes:** `tests/test_p1ab_sandbox.py` (35), 118 direcionados verdes; full-1 8113 passed/31 skipped/3473 subtests exit 0; full-2 8117 passed, única falha live Ollama. Evidência `P1-A2-evidence.json` (396 ficheiros + hashes logs/XML).
 
 **Residual:** write-back só no fecho limpo (sem journal); conflitos não fazem merge; hardlinks internos legítimos recusados; TOCTOU de symlink no sync por path/resolve (não openat2); sparse expande; Git/Serena/Docling live não validados; sem seccomp/cgroups/revogação (P1-C/D).
+
+## 2026-10-31: P1-A.3 — write-back TOCTOU-safe + GC (branch `p1-a3/writeback-gc`, não merged)
+
+Base `7980da3` (P1-A.2). Relatório: `docs/consolidation/P1-A3-writeback-gc.md`.
+
+**Write-back:** `agent/mcp/safefs.py` com openat2 (`RESOLVE_BENEATH|NO_SYMLINKS`) e fallback dirfd/O_NOFOLLOW; parent/root FDs; `atomic_update`/`atomic_delete` com hash, st_nlink, temp O_EXCL, fsync, replace/unlink relativos ao dirfd. `WorkspaceSandbox.sync` usa estes; symlink/hardlink/parent swap => conflito.
+
+**GC:** marker `.luna-workspace.json` + `.luna-workspace.lock` (`flock`); `gc_workspaces()` valida prefixo/marker/uid/lock, não segue symlinks, remove órfãos com lock livre, preserva ativos, idempotente/concorrente; `McpManager` corre GC(20).
+
+**Testes:** `tests/test_p1a3_writeback_gc.py` (14), 132 direcionados; full-1 8131 green; full-2 8131 + única live Ollama. Evidência `P1-A3-evidence.json` (398 ficheiros + hashes logs/XML).
+
+**Residual:** `RENAME_EXCHANGE`/race hash-replace não fechado (janela de substituição externa); write-back só no fecho limpo; GC requiere flock fiável; Git/Serena/Docling live não testados; P1-C/P1-D.

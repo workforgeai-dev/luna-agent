@@ -14,13 +14,18 @@ limpo; crash/timeout descartam a cópia.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import json
 import os
 import shutil
 import stat
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import safefs
 
 
 class WorkspaceError(RuntimeError):
@@ -30,6 +35,86 @@ class WorkspaceError(RuntimeError):
 MAX_FILES = 20000
 MAX_BYTES = 512 * 1024 * 1024
 MAX_DEPTH = 64
+MARKER = ".luna-workspace.json"
+LOCK = ".luna-workspace.lock"
+PREFIX = "luna-mcp-ws-"
+
+
+def _chmod_nofollow(path: str) -> None:
+    try:
+        os.chmod(path, 0o700, follow_symlinks=False)
+    except (OSError, NotImplementedError):
+        try:
+            os.lchmod(path, 0o700)
+        except (AttributeError, OSError):
+            pass
+
+
+def _force_rmtree(root: Path) -> None:
+    _chmod_nofollow(str(root))
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            _chmod_nofollow(os.path.join(dirpath, name))
+        _chmod_nofollow(dirpath)
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def _read_marker(root: Path) -> dict | None:
+    p = root / MARKER
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as f:
+            d = json.loads(f.read(4096))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(d, dict) or d.get("tool") != PREFIX or d.get("version") != 1:
+        return None
+    if not isinstance(d.get("nonce"), str) or not isinstance(d.get("pid"), int):
+        return None
+    return d
+
+
+def gc_workspaces(limit: int = 100, *, tempdir: Path | None = None) -> list[str]:
+    """Recolhe workspaces abandonados. Só remove se marker válido + lock
+    exclusivo adquirível; nunca segue symlinks, nunca remove dirs de outro uid,
+    nunca remove activos (lock held). Devolve nomes removidos."""
+    base = Path(tempdir or tempfile.gettempdir())
+    removed: list[str] = []
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return removed
+    for e in entries:
+        if len(removed) >= limit:
+            break
+        if not e.name.startswith(PREFIX):
+            continue
+        try:
+            if not e.is_dir(follow_symlinks=False):
+                continue
+            st = e.stat(follow_symlinks=False)
+            if st.st_uid != os.getuid():
+                continue
+            root = Path(e.path)
+            if _read_marker(root) is None:
+                continue
+            lock_path = root / LOCK
+            lfd = os.open(lock_path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            continue
+        try:
+            try:
+                fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue                     # workspace activo
+            # lock adquirido: owner não está vivo; revalidar marker/uid
+            if _read_marker(root) is None:
+                continue
+            _force_rmtree(root)
+            removed.append(e.name)
+        finally:
+            os.close(lfd)
+    return removed
 
 
 def _sha(p: Path) -> str:
@@ -57,6 +142,8 @@ class WorkspaceSandbox:
     skipped: list[str] = field(default_factory=list)
     symlinks: dict[str, str] = field(default_factory=dict)
     conflicts: list[str] = field(default_factory=list)
+    lock_fd: int = -1
+    src_fd: int = -1
 
     @classmethod
     def create(cls, source: Path, mode: str = "rw", *,
@@ -70,10 +157,21 @@ class WorkspaceSandbox:
         home = Path.home().resolve()
         if source == Path("/") or source == home or source in home.parents:
             raise WorkspaceError("workspace /, HOME ou ascendente de HOME recusado")
-        root = Path(tempfile.mkdtemp(prefix="luna-mcp-ws-"))
+        root = Path(tempfile.mkdtemp(prefix=PREFIX))
         os.chmod(root, 0o700)
         ws = cls(source=source, mode=mode, root=root)
         try:
+            # lock primeiro: GC nunca remove um workspace com lock activo
+            ws.lock_fd = os.open(root / LOCK,
+                                 os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                 0o600)
+            fcntl.flock(ws.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            marker = {"tool": PREFIX, "version": 1, "pid": os.getpid(),
+                      "started": time.time(), "nonce": os.urandom(16).hex(),
+                      "mode": mode, "source": str(source)}
+            with open(root / MARKER, "x", encoding="utf-8") as f:
+                json.dump(marker, f)
+            ws.src_fd = safefs.open_root(source)
             ws._copy(max_files, max_bytes, max_depth)
         except Exception:
             ws.close(sync=False)
@@ -147,11 +245,13 @@ class WorkspaceSandbox:
         return t
 
     def sync(self) -> list[str]:
-        """Write-back selectivo RW. Devolve conflitos; nunca sobrescreve
-        alterações externas. Só ficheiros regulares; symlinks novos são conflito."""
+        """Write-back selectivo RW via directory FDs/openat2. Nunca segue
+        symlinks nem escreve fora da raiz; hardlinks/symlinks => conflito."""
         if self.mode != "rw":
             return ["workspace ro não tem write-back"]
         self.conflicts = []
+        if self.src_fd < 0:
+            return ["workspace source fd fechado"]
         present: set[str] = set()
         for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
             d = Path(dirpath)
@@ -172,57 +272,28 @@ class WorkspaceSandbox:
                 if self.baseline.get(rel) == h:
                     continue
                 try:
-                    target = self._target(rel)
-                    if not _under(target.parent, self.source):
-                        raise WorkspaceError("pai fora do workspace")
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    if not _under(target.parent, self.source):
-                        raise WorkspaceError("pai mudou para fora do workspace")
-                    cur = None
-                    if target.exists() or target.is_symlink():
-                        if target.is_symlink() or not target.is_file():
-                            raise WorkspaceError("alvo não é ficheiro regular")
-                        if target.lstat().st_nlink > 1:
-                            raise WorkspaceError("alvo ganhou hardlink externo")
-                        cur = _sha(target)
-                    if rel in self.baseline:
-                        if cur != self.baseline[rel]:
-                            self.conflicts.append(f"conflito externo: {rel}")
-                            continue
-                    elif target.exists():
-                        self.conflicts.append(f"novo ficheiro já existe: {rel}")
-                        continue
-                    fd, tmp = tempfile.mkstemp(prefix=".luna-sync-", dir=str(target.parent))
+                    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
                     try:
-                        with os.fdopen(fd, "wb") as out, p.open("rb") as inp:
-                            shutil.copyfileobj(inp, out)
-                        os.chmod(tmp, stat.S_IMODE(st.st_mode) & 0o777)
-                        os.replace(tmp, target)
+                        with os.fdopen(fd, "rb") as f:
+                            data = f.read()
                     finally:
-                        if os.path.exists(tmp):
-                            os.unlink(tmp)
-                except (OSError, WorkspaceError) as e:
+                        pass
+                    safefs.atomic_update(self.src_fd, rel, data,
+                                         stat.S_IMODE(st.st_mode), self.baseline.get(rel))
+                except safefs.Conflict as e:
+                    self.conflicts.append(str(e))
+                except (OSError, safefs.SafeFSError) as e:
                     self.conflicts.append(f"{rel}: {type(e).__name__}")
         for rel in set(self.baseline) - present:
+            copy_path = self.root / rel
+            if copy_path.exists() or copy_path.is_symlink():
+                self.conflicts.append(f"tipo substituiu ficheiro na cópia: {rel}")
+                continue
             try:
-                copy_path = self.root / rel
-                if copy_path.exists() or copy_path.is_symlink():
-                    self.conflicts.append(f"tipo substituiu ficheiro na cópia: {rel}")
-                    continue
-                target = self._target(rel)
-                if not target.exists() and not target.is_symlink():
-                    continue
-                if target.is_symlink() or not target.is_file():
-                    self.conflicts.append(f"remoção de alvo não regular: {rel}")
-                    continue
-                if target.lstat().st_nlink > 1:
-                    self.conflicts.append(f"alvo com hardlink na remoção: {rel}")
-                    continue
-                if _sha(target) != self.baseline[rel]:
-                    self.conflicts.append(f"conflito externo na remoção: {rel}")
-                    continue
-                target.unlink()
-            except (OSError, WorkspaceError) as e:
+                safefs.atomic_delete(self.src_fd, rel, self.baseline[rel])
+            except safefs.Conflict as e:
+                self.conflicts.append(str(e))
+            except (OSError, safefs.SafeFSError) as e:
                 self.conflicts.append(f"{rel}: {type(e).__name__}")
         return list(self.conflicts)
 
@@ -233,21 +304,17 @@ class WorkspaceSandbox:
                 conflicts = self.sync()
             except Exception as e:  # noqa: BLE001 - cleanup deve continuar
                 conflicts = [f"sync falhou: {type(e).__name__}"]
-        def _force_rmtree(root: Path) -> None:
+        _force_rmtree(self.root)
+        if self.src_fd >= 0:
             try:
-                os.chmod(root, 0o700)
+                os.close(self.src_fd)
             except OSError:
                 pass
-            for dirpath, dirnames, filenames in os.walk(root):
-                for name in dirnames + filenames:
-                    try:
-                        os.chmod(os.path.join(dirpath, name), 0o700)
-                    except OSError:
-                        pass
-                try:
-                    os.chmod(dirpath, 0o700)
-                except OSError:
-                    pass
-            shutil.rmtree(root, ignore_errors=True)
-        _force_rmtree(self.root)
+            self.src_fd = -1
+        if self.lock_fd >= 0:
+            try:
+                os.close(self.lock_fd)
+            except OSError:
+                pass
+            self.lock_fd = -1
         return conflicts
