@@ -5589,3 +5589,13 @@ Base `e5fdc5a` (P1-A.3.2). Doc `docs/consolidation/P1-A3.3-bounded-gc.md`.
 **Testes:** 19 novos P1-A3.3, 26 P1-A3, 35 P1-A2, 162 direcionados; full-1 8162 passed + falha live Ollama (`messages==[]`, reproduzida na base 1,26 s); full-2 8163 passed/31 skipped/3473 subtests exit 0. `WorkspaceSandbox.gc_result` expõe o resultado.
 
 **Residual:** exclusividade universal não resolvida; TOCTOU de unlink só afeta marker; idade por mtime; `read_error` continua noutros dirs mas marca incompleto; P1-B/C/D.
+
+## 2026-11-01: P1-B.1a — Host header / autoridade validada (branch `p1-b1a/host-authority`, não merged)
+
+Base `d2ef426`. Doc `docs/consolidation/P1-B1a-host-authority.md`.
+
+**Causa:** proxy validava `urlsplit(target).hostname` mas reenviava `lines[1:]` com o `Host` original; virtual host podia divergir.
+
+**Contrato:** HTTP absolute-form; URL é fonte única; Host obrigatório/único; canonicalização lowercase/trailing dot/IDNA/IPv4/IPv6/porta efectiva; Host divergente ou ambíguo => 403; Host reescrito para autoridade canónica; allowlist/DNS usam o host canónico; origin-form rejeitado; CONNECT inalterado. Teste antigo P1-B com Host sem porta não-default foi corrigido (era autoridade diferente).
+
+**Testes:** 14 novos P1-B.1a, 35 P1-A/P1-B, 43 rede/isolamento; 92 relevantes verdes; full-1 8176 passed + 1 falha live Ollama reproduzida na base (1,26 s); full-2 8177 passed/31 skipped/3473 subtests exit 0. Limitação: IPv6/IDNA usam stub de `_resolve`; `_ip_ok` recusa ::1 mesmo allow_private.

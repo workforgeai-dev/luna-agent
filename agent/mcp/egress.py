@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 _MAX_HEADER = 64 * 1024
 _HOST_RX = re.compile(r"^(?:\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+_HEADER_NAME_RX = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 
 class EgressError(RuntimeError):
@@ -103,6 +104,105 @@ def _split_host_port(target: str, default_port: int) -> tuple[str, int]:
         host, p = target.rsplit(":", 1)
         return host, int(p)
     return target, default_port
+
+
+def _canonical_host(value: str) -> str:
+    """Normaliza um hostname/IP para comparar URL e Host de forma exacta."""
+    if not isinstance(value, str):
+        raise ValueError("host não textual")
+    h = value.strip()
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    if not h or any(ch.isspace() for ch in h) or "\x00" in h:
+        raise ValueError("host vazio ou com espaços")
+    h = h.lower()
+    if h.endswith("."):
+        h = h[:-1]
+    if not h or h.endswith("."):
+        raise ValueError("host com pontos finais ambíguos")
+    try:
+        return str(ipaddress.ip_address(h))
+    except ValueError:
+        pass
+    try:
+        h = h.encode("idna").decode("ascii").lower()
+    except UnicodeError as e:
+        raise ValueError("host IDNA inválido") from e
+    if not h or "*" in h or ".." in h or not _HOST_RX.fullmatch(h):
+        raise ValueError("host inválido")
+    return h
+
+
+def _parse_port(value: str) -> int:
+    if not value or not value.isdigit():
+        raise ValueError("porta inválida")
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise ValueError("porta fora do intervalo")
+    return port
+
+
+def _parse_host_header(value: str, default_port: int) -> tuple[str, int]:
+    """Interpreta Host de forma estrita; sem IPv6 sem brackets ou listas."""
+    v = value.strip()
+    if not v or "," in v or any(ch.isspace() for ch in v):
+        raise ValueError("Host ambíguo")
+    if v.startswith("["):
+        end = v.find("]")
+        if end < 0:
+            raise ValueError("IPv6 sem fecho")
+        host = v[1:end]
+        rest = v[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                raise ValueError("resto de authority inválido")
+            port = _parse_port(rest[1:])
+        else:
+            port = default_port
+    elif v.count(":") == 1:
+        host, p = v.rsplit(":", 1)
+        port = _parse_port(p)
+    elif ":" in v:
+        raise ValueError("IPv6 Host sem brackets")
+    else:
+        host, port = v, default_port
+    return _canonical_host(host), port
+
+
+def _authority(host: str, port: int, scheme: str) -> str:
+    default = 443 if scheme == "https" else 80
+    h = f"[{host}]" if ":" in host else host
+    return h if port == default else f"{h}:{port}"
+
+
+def _parse_headers(lines: list[bytes]) -> tuple[bytes, list[bytes]]:
+    """Separa o Host único dos restantes headers; rejeita ambiguidade."""
+    host: bytes | None = None
+    rest: list[bytes] = []
+    for raw in lines:
+        if not raw or raw[:1] in (b" ", b"\t"):
+            raise ValueError("linha de header inválida")
+        name_b, sep, value_b = raw.partition(b":")
+        if not sep:
+            raise ValueError("header sem dois pontos")
+        try:
+            name = name_b.decode("ascii")
+        except UnicodeDecodeError as e:
+            raise ValueError("nome de header não ASCII") from e
+        if not _HEADER_NAME_RX.fullmatch(name):
+            raise ValueError("nome de header inválido")
+        value = value_b.strip(b" \t")
+        if any(c < 0x20 for c in value):
+            raise ValueError("valor de header com controlo")
+        if name.lower() == "host":
+            if host is not None:
+                raise ValueError("Host duplicado")
+            host = value
+        else:
+            rest.append(raw)
+    if host is None:
+        raise ValueError("Host ausente")
+    return host, rest
 
 
 class EgressProxy:
@@ -254,23 +354,52 @@ class EgressProxy:
                 conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 self._relay(conn, up)
                 return
-            # HTTP absolute-form
-            u = urlsplit(target)
-            if u.scheme not in ("http", "https") or not u.hostname:
-                self._deny(conn, "", 0, "método/URL não suportado"); return
-            host = u.hostname
-            port = u.port or (443 if u.scheme == "https" else 80)
+            # HTTP absolute-form: a autoridade do URL é a única fonte de
+            # autorização; o Host do cliente tem de coincidir semanticamente.
+            try:
+                u = urlsplit(target)
+                if u.scheme not in ("http", "https") or not u.hostname:
+                    raise ValueError("URL não suportado")
+                if u.username is not None or u.password is not None or u.fragment:
+                    raise ValueError("userinfo/fragmento não suportado")
+                host = _canonical_host(u.hostname)
+                port = u.port or (443 if u.scheme == "https" else 80)
+                default_port = 443 if u.scheme == "https" else 80
+                if not 1 <= port <= 65535:
+                    raise ValueError("porta inválida")
+                host_value, headers = _parse_headers(lines[1:])
+                h_host, h_port = _parse_host_header(
+                    host_value.decode("latin1"), default_port)
+                if (h_host, h_port) != (host, port):
+                    raise ValueError("Host divergente do URL")
+                path = u.path or "/"
+                if not path.startswith("/"):
+                    raise ValueError("request-target inválido")
+                if u.query:
+                    path += "?" + u.query
+                if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path):
+                    raise ValueError("request-target com controlo")
+                authority = _authority(host, port, u.scheme)
+            except ValueError:
+                self._deny(conn, "", 0, "authority/URL inválido"); return
             if not self.policy.allows(host, port):
                 self._deny(conn, host, port, "host/porta fora da allowlist"); return
+            # Construir antes de abrir a ligação: se o pedido não for
+            # serializável em HTTP/1.1, não se cria um socket de destino.
+            try:
+                out = f"{method} {path} HTTP/1.1\r\nHost: {authority}\r\n".encode("latin1")
+                if headers:
+                    out += b"\r\n".join(headers) + b"\r\n"
+                out += b"\r\n" + rest
+            except UnicodeEncodeError:
+                self._deny(conn, "", 0, "request-target não representável"); return
             try:
                 infos = self._resolve(host, port)
                 up = self._connect(infos)
             except (OSError, EgressError) as e:
                 self._deny(conn, host, port, str(e)); return
-            path = u.path or "/"
-            if u.query:
-                path += "?" + u.query
-            out = f"{method} {path} HTTP/1.1\r\n".encode("latin1") + b"\r\n".join(lines[1:]) + b"\r\n\r\n" + rest
+            # Reescrever Host com a autoridade canónica, mesmo quando já era
+            # equivalente; headers hop-by-hop não são reescritos nesta fase.
             try:
                 up.sendall(out)
             except OSError:

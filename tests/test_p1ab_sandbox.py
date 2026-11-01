@@ -286,7 +286,7 @@ def test_proxy_allowlist_e_bloqueio_de_private_metadata(tmp_path):
         import subprocess
         code = f'''import socket
 s=socket.socket(socket.AF_UNIX); s.connect({str(path)!r})
-s.sendall(b"GET http://localhost:{port}/ HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+s.sendall(b"GET http://localhost:{port}/ HTTP/1.1\\r\\nHost: localhost:{port}\\r\\n\\r\\n")
 print(s.recv(4096).decode())'''
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         assert "200" in r.stdout
