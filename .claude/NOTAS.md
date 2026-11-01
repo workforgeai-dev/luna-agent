@@ -5532,3 +5532,13 @@ Base `5a24639` (P0-B.1). Relatório: `docs/consolidation/P1-A-P1-B-2026-10-30.md
 **P1-B:** servidor sempre em `--unshare-net`; `network=true` usa relay TCP→Unix socket + proxy HTTP/CONNECT no host com allowlist hosts/portas, DNS resolvido/validado no proxy, private/loopback/link-local/metadata recusados, sem fallback. `network=true` sem egress ou proxy indisponível recusa. Ledger `mcp.egress_*`.
 
 **Testes:** `tests/test_p1ab_sandbox.py` (20), 103 testes direcionados verdes; full-3 8103 passed/31 skipped/3473 subtests, exit 0. Residual: hardlinks no workspace, TLS não inspecionado, UDP/QUIC bloqueados mas sem teste QUIC real, `uvx` exige mounts, P1-C seccomp/cgroups, P1-D revogação.
+
+## 2026-10-31: P1-A.2 — workspace sem inodes partilhados (branch `p1-a2/inode-isolation`, não merged)
+
+Base `3e2ce0e` (P1-A.1 audit). Relatório: `docs/consolidation/P1-A2-filesystem-isolation.md`.
+
+**Correção:** `WorkspaceSandbox` copia o workspace para diretório privado antes do bwrap; recusa `st_nlink>1` na admissão; copia só ficheiros regulares para inodes novos; symlinks internos reescritos, externos omitidos; FIFO/socket/device omitidos; limites 20k ficheiros/512MiB/64 níveis. RO read-only; RW escreve na cópia e faz write-back no fecho limpo com hashes/conflitos; erro/timeout/crash descartam (`_drop(sync=False)`); cleanup força permissões; health e respawn limpam cópias.
+
+**Testes:** `tests/test_p1ab_sandbox.py` (35), 118 direcionados verdes; full-1 8113 passed/31 skipped/3473 subtests exit 0; full-2 8117 passed, única falha live Ollama. Evidência `P1-A2-evidence.json` (396 ficheiros + hashes logs/XML).
+
+**Residual:** write-back só no fecho limpo (sem journal); conflitos não fazem merge; hardlinks internos legítimos recusados; TOCTOU de symlink no sync por path/resolve (não openat2); sparse expande; Git/Serena/Docling live não validados; sem seccomp/cgroups/revogação (P1-C/D).

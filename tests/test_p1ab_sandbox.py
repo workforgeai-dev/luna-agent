@@ -165,7 +165,8 @@ def test_workspace_rw_e_read_only_sao_explicitos(tmp_path):
         assert _invoke(mgr, "read", {"path": "/workspace/a.txt"})[1] == "a"
         assert _invoke(mgr, "write", {"path": "/workspace/b.txt", "text": "b"}, False)[0]
         assert _invoke(mgr, "write", {"path": "/home/luna/priv.txt", "text": "h"}, False)[0]
-        assert (ws / "b.txt").read_text() == "b"
+        assert (mgr._workspaces["p1"].root / "b.txt").read_text() == "b"
+        assert not (ws / "b.txt").exists()
         assert "ERR" in _invoke(mgr, "write", {"path": "/etc/x", "text": "x"}, False)[1]
     finally:
         mgr.shutdown_all()
@@ -196,7 +197,7 @@ def test_symlink_e_traversal_nao_escapam(tmp_path):
     ws = tmp_path / "ws"; ws.mkdir()
     (ws / "ok").write_text("ok")
     (ws / "link_secret").symlink_to("/etc/shadow")
-    (ws / "link_ok").symlink_to("/workspace/ok")
+    (ws / "link_ok").symlink_to(str(ws / "ok"))
     reg = _reg(tmp_path)
     mgr = _mgr(tmp_path, ws, reg)
     try:
@@ -495,3 +496,196 @@ def test_mounts_rejeitam_dest_sistema_e_source_symlink_root(tmp_path):
     link = tmp_path / "rootlink"; link.symlink_to("/")
     with pytest.raises(SandboxError):
         parse_mounts([{"source": str(link), "dest": "/d", "mode": "ro"}])
+
+
+# ---------------------------------------------------------------------------
+# P1-A.2: workspace isolado, hardlinks e write-back
+# ---------------------------------------------------------------------------
+
+def _workspace_fixture(tmp_path, mode="rw"):
+    ws = tmp_path / "ws"; ws.mkdir()
+    (ws / "a.txt").write_text("original")
+    reg = _reg(tmp_path, workspace_mode=mode)
+    return ws, _mgr(tmp_path, ws, reg)
+
+
+def test_hardlink_preexistente_recusa_workspace(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    priv = tmp_path / "priv"; priv.mkdir()
+    canary = priv / "canary"; canary.write_text("HARDLINK-EXTERNO")
+    os.link(canary, ws / "hard")
+    reg = _reg(tmp_path)
+    mgr = _mgr(tmp_path, ws, reg)
+    ok, out, err = _invoke(mgr, "read", {"path": "/workspace/hard"})
+    assert not ok and "workspace" in err.lower()
+    assert canary.read_text() == "HARDLINK-EXTERNO"
+    assert "p1" not in mgr._workspaces
+    mgr.shutdown_all()
+
+
+def test_hardlink_tardio_nao_entra_na_copia(tmp_path):
+    ws, mgr = _workspace_fixture(tmp_path)
+    try:
+        ok, out, err = _invoke(mgr, "read", {"path": "/workspace/late"})
+        assert "ERR" in out
+        canary = tmp_path / "priv"; canary.mkdir(); c = canary / "c"; c.write_text("LATE-SECRET")
+        os.link(c, ws / "late")
+        ok, out, err = _invoke(mgr, "read", {"path": "/workspace/late"})
+        assert "ERR" in out
+    finally:
+        mgr.shutdown_all()
+
+
+def test_rw_escreve_na_copia_e_sincroniza_no_fecho(tmp_path):
+    ws, mgr = _workspace_fixture(tmp_path, "rw")
+    try:
+        ok, _, err = _invoke(mgr, "write", {"path": "/workspace/b.txt", "text": "novo"}, False)
+        assert ok, err
+        assert (mgr._workspaces["p1"].root / "b.txt").read_text() == "novo"
+        assert not (ws / "b.txt").exists()
+        mgr._drop("p1", sync=True)
+        assert (ws / "b.txt").read_text() == "novo"
+    finally:
+        mgr.shutdown_all()
+
+
+def test_conflito_externo_nao_e_sobrescrito(tmp_path):
+    ws, mgr = _workspace_fixture(tmp_path, "rw")
+    log = EventLog(tmp_path / "logs", "t-conflict")
+    mgr.log = log
+    try:
+        _invoke(mgr, "read", {"path": "/workspace/a.txt"})   # força cópia
+        (ws / "a.txt").write_text("EXTERNO")
+        ok, _, err = _invoke(mgr, "write", {"path": "/workspace/a.txt", "text": "SERVIDOR"}, False)
+        assert ok, err
+        mgr._drop("p1", sync=True)
+        assert (ws / "a.txt").read_text() == "EXTERNO"
+        assert any(e.get("event") == "mcp.workspace_conflict" for e in log.read())
+    finally:
+        mgr.shutdown_all()
+
+
+def test_crash_sem_writeback_descarta_copia(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a.txt").write_text("original")
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "b.txt").write_text("nao-persistir")
+    sandbox.close(sync=False)
+    assert not (ws / "b.txt").exists()
+    assert not sandbox.root.exists()
+
+
+def test_fifo_e_socket_nao_sao_copiados(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a")
+    os.mkfifo(ws / "fifo")
+    s = socket.socket(socket.AF_UNIX); s.bind(str(ws / "sock"))
+    try:
+        from agent.mcp.workspace import WorkspaceSandbox
+        sandbox = WorkspaceSandbox.create(ws, "rw")
+        try:
+            names = {p.name for p in sandbox.root.iterdir()}
+            assert "a" in names and "fifo" not in names and "sock" not in names
+        finally:
+            sandbox.close(sync=False)
+    finally:
+        s.close()
+
+
+def test_limites_de_ficheiros_falham_fechado(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a"); (ws / "b").write_text("b")
+    from agent.mcp.workspace import WorkspaceError, WorkspaceSandbox
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(ws, "rw", max_files=1)
+
+
+def test_sync_rejeita_symlink_novo_na_copia(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a")
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "evil").symlink_to("/etc/shadow")
+    conflicts = sandbox.sync()
+    assert conflicts and any("symlink" in c for c in conflicts)
+    assert not (ws / "evil").exists()
+    sandbox.close(sync=False)
+
+
+def test_duas_copias_conflito_nao_perde_dados(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("base")
+    from agent.mcp.workspace import WorkspaceSandbox
+    a = WorkspaceSandbox.create(ws, "rw")
+    b = WorkspaceSandbox.create(ws, "rw")
+    (a.root / "a").write_text("A")
+    (b.root / "a").write_text("B")
+    assert a.sync() == []
+    assert (ws / "a").read_text() == "A"
+    assert b.sync()
+    assert (ws / "a").read_text() == "A"
+    a.close(sync=False); b.close(sync=False)
+
+
+def test_writeback_recusa_se_original_ganhou_hardlink(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("base")
+    priv = tmp_path / "priv"; priv.mkdir(); outside = priv / "ext"
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("servidor")
+    # hardlink externo para o inode original de ws/a
+    os.link(ws / "a", outside)
+    conflicts = sandbox.sync()
+    assert conflicts
+    assert outside.read_text() == "base"
+    sandbox.close(sync=False)
+
+
+def test_drop_sem_sync_descarta_alteracoes(tmp_path):
+    ws, mgr = _workspace_fixture(tmp_path, "rw")
+    try:
+        _invoke(mgr, "write", {"path": "/workspace/x", "text": "x"}, False)
+        mgr._drop("p1")              # default: descarta
+        assert not (ws / "x").exists()
+    finally:
+        mgr.shutdown_all()
+
+
+def test_symlink_no_lugar_do_baseline_nao_apaga_original(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("original")
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").unlink()
+    (sandbox.root / "a").symlink_to("/etc/shadow")
+    conflicts = sandbox.sync()
+    assert conflicts
+    assert (ws / "a").read_text() == "original"
+    sandbox.close(sync=False)
+
+
+def test_health_com_hardlink_nao_rebenta(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a")
+    priv = tmp_path / "priv"; priv.mkdir(); c = priv / "c"; c.write_text("c")
+    os.link(c, ws / "h")
+    reg = _reg(tmp_path)
+    mgr = _mgr(tmp_path, ws, reg)
+    info = mgr.health("p1")
+    assert info["reachable"] is False and "workspace" in info["error"].lower()
+    mgr.shutdown_all()
+
+
+def test_cleanup_recupera_root_sem_permissao(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a")
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    os.chmod(sandbox.root, 0o500)
+    root = sandbox.root
+    sandbox.close(sync=False)
+    assert not root.exists()
+
+
+def test_copia_tem_inode_e_nlink_independentes(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "a").write_text("a")
+    from agent.mcp.workspace import WorkspaceSandbox
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    try:
+        a = os.stat(ws / "a"); b = os.stat(sandbox.root / "a")
+        assert a.st_ino != b.st_ino and b.st_nlink == 1
+    finally:
+        sandbox.close(sync=False)
