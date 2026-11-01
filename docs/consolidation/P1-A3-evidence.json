@@ -3,8 +3,8 @@
   "date": "2026-10-31",
   "base_commit": "7980da352eb5481b2fcb48d06299c46c32cfd3e9",
   "branch": "p1-a3/writeback-gc",
-  "head": "7980da352eb5481b2fcb48d06299c46c32cfd3e9",
-  "tree": "726a6f7e48de08a352e7ad47359d1c01792c8cb0",
+  "head": "c5e750e727724efa6b686ef0530bf97a268371a9",
+  "tree": "166c698908b54754cebeb2614a01fd7a60483292",
   "status_porcelain": [
     " M agent/mcp/manager.py",
     " M agent/mcp/workspace.py",
@@ -450,6 +450,16 @@
   "notes": [
     "Manifesto inclui agent, tests, mcp, bin (.py/.json/.sh).",
     "full-1 verde antes da correção de fds; full-2 final com única falha live de Ollama.",
-    "Revisão independente encontrou fuga de FDs em _parent; corrigida e coberta por teste de volume; não houve segunda revisão completa."
-  ]
+    "Revisão independente encontrou fuga de FDs em _parent; corrigida e coberta por teste de volume; não houve segunda revisão completa.",
+    "head=c5e750e, commit de código da árvore testada em full-2; tree ligada ao commit."
+  ],
+  "head_at_test": "7980da352eb5481b2fcb48d06299c46c32cfd3e9",
+  "status_at_test": [
+    " M agent/mcp/manager.py",
+    " M agent/mcp/workspace.py",
+    "?? agent/mcp/safefs.py",
+    "?? docs/consolidation/P1-A3-writeback-gc.md",
+    "?? tests/test_p1a3_writeback_gc.py"
+  ],
+  "status_after_commit": []
 }
