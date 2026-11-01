@@ -3,16 +3,9 @@
   "date": "2026-10-31",
   "base_commit": "d1dbd22ecb275c031d3261a0fd0d99982e33b6d1",
   "branch": "p1-a32/exclusivity-gc",
-  "head": "d1dbd22ecb275c031d3261a0fd0d99982e33b6d1",
-  "tree": "810e1f8eafd165337b73d326c7fa93771c3e33ed",
-  "status_porcelain": [
-    " M .claude/NOTAS.md",
-    " M agent/mcp/safefs.py",
-    " M agent/mcp/workspace.py",
-    " M tests/test_p1a3_writeback_gc.py",
-    "?? .serena/",
-    "?? docs/consolidation/P1-A3.2-exclusivity-gc.md"
-  ],
+  "head": "42e17cd278d98f7b5a91d3fd90fa31c6f48ec980",
+  "tree": "369bacb730764457d74c6210ba14e58eeec9c4dc",
+  "status_porcelain": [],
   "python_version": "3.14.8 (main, Oct 13 2026, 10:43:33) [GCC 16.2.1 20260810]",
   "runs": {
     "full-1": {
@@ -434,6 +427,9 @@
   },
   "notes": [
     "Manifesto agent/tests/mcp/bin.",
-    "Exclusividade não garantida contra escritores arbitrários; GC conservador de markers."
-  ]
+    "full-1 executado sobre o codigo/testes finais (docs alterados depois nao afetam a suite).",
+    "Exclusividade nao garantida contra escritores arbitrarios; GC conservador de markers."
+  ],
+  "tested_head": "86be20fbd745a70da06bc7e0b37ddf68cfa67fcb",
+  "tested_tree": "0dc20719e7cab495f90ee61d0cf54b6e7c97362b"
 }
