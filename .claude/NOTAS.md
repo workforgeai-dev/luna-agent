@@ -5577,3 +5577,15 @@ Base `d1dbd22` (P1-A.3.1). Relatório: `docs/consolidation/P1-A3.2-exclusivity-g
 
 **Residual:** FD pós-hash; sem exclusividade; `.luna-*` conflito retido; GC TOCTOU de unlink por nome (marker apenas); full-1 árvore final; P1-B/C/D.
 - `full-2` 8143 passed + 1 falha live Ollama (`test_real_user_task_runs_through_full_team_pipeline`, `messages==[]`); reproduzida na base P1-A.3.1 (1,24 s), classificada ambiental/pré-existente; não excluída.
+
+## 2026-11-01: P1-A.3.3 — GC bounded execution e retenção (branch `p1-a33/bounded-gc`, não merged)
+
+Base `e5fdc5a` (P1-A.3.2). Doc `docs/consolidation/P1-A3.3-bounded-gc.md`.
+
+**Contrato:** `gc_artifacts` com deadline monotónico (`max_seconds=5s`), `max_entries=10000`, `max_dirs=1000`, `max_depth=32`, `limit=100` remoções, cancelamento e `GCResult` (`complete`, `reason`, `examined`, `dirs_visited`, `removed`, `retained`, `refused`, `findings`, `duration`). Limites produzem `complete=False`; `unexamined`/`unexamined_count` distinguem execução incompleta.
+
+**Retenção:** conflict_recoverable, active_or_recent, orphan_marker, unmarked_data, invalid_marker, unknown_age, unexpected_directory, symlink/special/invalid_identity, replaced/stat_error/unlink_error. Só markers órfãos antigos sem temp são removidos; temp/conflito nunca; sem quarentena automática; recuperação manual documentada.
+
+**Testes:** 19 novos P1-A3.3, 26 P1-A3, 35 P1-A2, 162 direcionados; full-1 8162 passed + falha live Ollama (`messages==[]`, reproduzida na base 1,26 s); full-2 8163 passed/31 skipped/3473 subtests exit 0. `WorkspaceSandbox.gc_result` expõe o resultado.
+
+**Residual:** exclusividade universal não resolvida; TOCTOU de unlink só afeta marker; idade por mtime; `read_error` continua noutros dirs mas marca incompleto; P1-B/C/D.

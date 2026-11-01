@@ -16,6 +16,7 @@ import os
 import secrets
 import stat
 import time
+from dataclasses import dataclass, field
 
 _SYS_OPENAT2 = 437
 _RENAME_NOREPLACE = 1
@@ -331,80 +332,298 @@ def open_root(path) -> int:
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
 
 
-def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100):
-    """GC conservador de markers .luna-artifact-*.json.
+@dataclass
+class GCResult:
+    """Resultado auditável de uma execução de GC.
 
-    Só remove um marker quando: é regular, owner atual, marker válido, o
-    `temp` referido NÃO existe e o marker é mais antigo que min_age. Nunca
-    remove `.luna-sync-*`/`.luna-delete-*` (dados potencialmente recuperáveis)
-    sem marker, nem segue symlinks.
-    Devolve (removidos, retidos_com_motivo).
+    `complete=False` significa que a travessia foi interrompida por deadline,
+    cancelamento ou limite; nunca deve ser apresentada como GC completo.
+    O objecto é iterável como `(removed, retained)` por compatibilidade.
+    """
+
+    complete: bool = True
+    reason: str | None = None
+    examined: int = 0
+    dirs_visited: int = 0
+    removed: list[str] = field(default_factory=list)
+    retained: list[str] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)
+    findings: list[dict] = field(default_factory=list)
+    duration: float = 0.0
+    deadline_seconds: float | None = None
+
+    @property
+    def removed_count(self) -> int:
+        return len(self.removed)
+
+    @property
+    def retained_count(self) -> int:
+        return len(self.retained)
+
+    @property
+    def refused_count(self) -> int:
+        return len(self.refused)
+
+    @property
+    def unexamined(self) -> bool:
+        return not self.complete
+
+    @property
+    def unexamined_count(self) -> int | None:
+        if self.complete:
+            return 0
+        return None
+
+    def __iter__(self):
+        yield self.removed
+        yield self.retained
+
+
+def _gc_cancelled(cancel) -> bool:
+    if cancel is None:
+        return False
+    if hasattr(cancel, "is_set"):
+        return bool(cancel.is_set())
+    try:
+        return bool(cancel())
+    except TypeError:
+        return False
+
+
+def _gc_stop(result: GCResult, reason: str) -> None:
+    if result.complete:
+        result.complete = False
+        result.reason = reason
+
+
+def _gc_retain(result: GCResult, path: str, state: str, reason: str,
+               *, refused: bool = False) -> None:
+    name = os.path.basename(path)
+    result.retained.append(f"{name}: {reason}")
+    if refused:
+        result.refused.append(f"{name}: {reason}")
+    result.findings.append({"path": path, "state": state, "action": "retain",
+                            "reason": reason})
+
+
+def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
+                 max_seconds: float | None = 5.0, max_entries: int = 10000,
+                 max_dirs: int = 1000, max_depth: int = 32,
+                 cancel=None, clock=time.monotonic) -> GCResult:
+    """GC conservador e limitado de markers `.luna-artifact-*.json`.
+
+    Contrato:
+    - deadline monotónico (`clock`) configurável em `max_seconds`;
+    - limites de entradas examinadas, directórios visitados, profundidade e
+      remoções;
+    - qualquer limite ou cancelamento produz `complete=False` e um `reason`;
+    - nunca remove `.luna-sync-*`/`.luna-delete-*` (dados recuperáveis), nunca
+      segue symlinks e nunca remove markers inválidos/activos/recentes.
+
+    Só remove um marker válido, regular, owner actual, `nlink=1`, cujo `temp`
+    referido não existe e cuja idade >= `min_age`. Dados de conflito ficam
+    sempre retidos. Devolve `GCResult` (iterável como removed, retained).
     """
     root = os.path.abspath(str(root))
-    removed: list[str] = []
-    retained: list[str] = []
-    now = time.time()
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        # não descer em symlinks
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
-        if len(removed) >= limit:
+    result = GCResult(deadline_seconds=max_seconds)
+    start = clock()
+    halt = False
+
+    def limits_hit() -> bool:
+        nonlocal halt
+        if _gc_cancelled(cancel):
+            _gc_stop(result, "cancelled")
+            halt = True
+            return True
+        if max_seconds is not None and clock() - start >= max_seconds:
+            _gc_stop(result, "deadline")
+            halt = True
+            return True
+        if max_entries <= 0 or result.examined >= max_entries:
+            _gc_stop(result, "max_entries")
+            halt = True
+            return True
+        if max_dirs <= 0 or result.dirs_visited >= max_dirs:
+            _gc_stop(result, "max_dirs")
+            halt = True
+            return True
+        return False
+
+    if not os.path.isdir(root):
+        _gc_stop(result, "not_directory")
+        result.duration = clock() - start
+        return result
+    if limits_hit():
+        result.duration = clock() - start
+        return result
+
+    stack: list[tuple[str, int]] = [(root, 0)]
+    now_wall = time.time()
+    while stack and not halt:
+        dirpath, depth = stack.pop()
+        if limits_hit():
             break
         try:
-            dfd = os.open(dirpath, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            dfd = os.open(dirpath, os.O_RDONLY | os.O_DIRECTORY |
+                          os.O_NOFOLLOW | os.O_CLOEXEC)
         except OSError:
+            _gc_stop(result, "read_error")
             continue
+        result.dirs_visited += 1
+        entries: list[tuple[str, bool, bool, bool]] = []
         try:
-            for name in filenames:
-                if len(removed) >= limit:
-                    break
-                if not name.startswith(ARTIFACT_PREFIX) or not name.endswith(".json"):
-                    continue
-                try:
-                    st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
-                except OSError:
-                    continue
-                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid():
-                    retained.append(f"{name}: tipo/owner/nlink")
-                    continue
-                try:
-                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
-                    with os.fdopen(fd, "rb") as f:
-                        d = json.loads(f.read(4096))
-                except (OSError, ValueError, UnicodeDecodeError):
-                    retained.append(f"{name}: marker inválido")
-                    continue
-                if (not isinstance(d, dict) or d.get("tool") != ARTIFACT_TOOL
-                        or d.get("version") != ARTIFACT_VERSION
-                        or d.get("kind") not in ("sync", "delete")):
-                    retained.append(f"{name}: identidade inválida")
-                    continue
-                temp = d.get("temp")
-                if not isinstance(temp, str) or os.path.basename(temp) != temp:
-                    retained.append(f"{name}: temp inválido")
-                    continue
-                if not (temp.startswith(SYNC_PREFIX) or temp.startswith(DELETE_PREFIX)):
-                    retained.append(f"{name}: temp de tipo desconhecido")
-                    continue
-                try:
-                    os.stat(temp, dir_fd=dfd, follow_symlinks=False)
-                    retained.append(f"{name}: dados recuperáveis presentes")
-                    continue
-                except FileNotFoundError:
-                    pass
-                except OSError:
-                    retained.append(f"{name}: stat do temp falhou")
-                    continue
-                age = now - st.st_mtime
-                if age < min_age:
-                    retained.append(f"{name}: recente")
-                    continue
-                try:
-                    os.unlink(name, dir_fd=dfd)
-                    removed.append(os.path.join(dirpath, name))
-                except FileNotFoundError:
-                    pass
-                except OSError:
-                    retained.append(f"{name}: unlink falhou")
-        finally:
+            with os.scandir(dfd) as it:
+                for e in it:
+                    if limits_hit():
+                        break
+                    result.examined += 1
+                    try:
+                        is_dir = e.is_dir(follow_symlinks=False)
+                        is_link = e.is_symlink()
+                        is_file = e.is_file(follow_symlinks=False)
+                    except OSError:
+                        is_dir = is_link = is_file = False
+                    entries.append((e.name, is_dir, is_link, is_file))
+                    if result.examined >= max_entries:
+                        _gc_stop(result, "max_entries")
+                        halt = True
+                        break
+        except OSError:
+            _gc_stop(result, "read_error")
+        if halt:
             os.close(dfd)
-    return removed, retained
+            break
+        entries.sort(key=lambda x: x[0])
+        subdirs: list[tuple[str, int]] = []
+        for name, is_dir, is_link, is_file in entries:
+            if limits_hit():
+                break
+            path = os.path.join(dirpath, name)
+            if is_dir:
+                if (name.startswith(ARTIFACT_PREFIX)
+                        or name.startswith(SYNC_PREFIX)
+                        or name.startswith(DELETE_PREFIX)):
+                    _gc_retain(result, path, "unexpected_directory",
+                               "directório inesperado", refused=True)
+                    continue
+                if is_link:
+                    _gc_retain(result, path, "symlink", "symlink não seguido",
+                               refused=True)
+                    continue
+                if depth + 1 > max_depth:
+                    _gc_stop(result, "max_depth")
+                    halt = True
+                    break
+                subdirs.append((path, depth + 1))
+                continue
+            if is_link:
+                if name.startswith(ARTIFACT_PREFIX) or name.startswith(SYNC_PREFIX) \
+                        or name.startswith(DELETE_PREFIX):
+                    _gc_retain(result, path, "symlink", "symlink não seguido",
+                               refused=True)
+                continue
+            if not is_file:
+                if name.startswith(ARTIFACT_PREFIX) or name.startswith(SYNC_PREFIX) \
+                        or name.startswith(DELETE_PREFIX):
+                    _gc_retain(result, path, "special_file",
+                               "ficheiro especial", refused=True)
+                continue
+            if name.startswith(SYNC_PREFIX) or name.startswith(DELETE_PREFIX):
+                _gc_retain(result, path, "unmarked_data",
+                           "dados sem marker", refused=True)
+                continue
+            if not (name.startswith(ARTIFACT_PREFIX) and name.endswith(".json")):
+                continue
+            try:
+                st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            except OSError:
+                _gc_retain(result, path, "stat_error", "stat falhou",
+                           refused=True)
+                continue
+            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
+                    or st.st_uid != os.getuid()):
+                _gc_retain(result, path, "invalid_identity",
+                           "tipo/owner/nlink", refused=True)
+                continue
+            try:
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             dir_fd=dfd)
+                with os.fdopen(fd, "rb") as f:
+                    marker_data = json.loads(f.read(4096))
+            except (OSError, ValueError, UnicodeDecodeError):
+                _gc_retain(result, path, "invalid_marker", "marker inválido",
+                           refused=True)
+                continue
+            if (not isinstance(marker_data, dict)
+                    or marker_data.get("tool") != ARTIFACT_TOOL
+                    or marker_data.get("version") != ARTIFACT_VERSION
+                    or marker_data.get("kind") not in ("sync", "delete")):
+                _gc_retain(result, path, "invalid_marker",
+                           "identidade inválida", refused=True)
+                continue
+            temp = marker_data.get("temp")
+            if not isinstance(temp, str) or os.path.basename(temp) != temp:
+                _gc_retain(result, path, "invalid_marker", "temp inválido",
+                           refused=True)
+                continue
+            if not (temp.startswith(SYNC_PREFIX) or temp.startswith(DELETE_PREFIX)):
+                _gc_retain(result, path, "invalid_marker",
+                           "temp de tipo desconhecido", refused=True)
+                continue
+            try:
+                os.stat(temp, dir_fd=dfd, follow_symlinks=False)
+                _gc_retain(result, path, "conflict_recoverable",
+                           "dados recuperáveis presentes", refused=True)
+                continue
+            except FileNotFoundError:
+                pass
+            except OSError:
+                _gc_retain(result, path, "stat_error", "stat do temp falhou",
+                           refused=True)
+                continue
+            age = now_wall - st.st_mtime
+            if age < 0 or st.st_mtime > now_wall + 60:
+                _gc_retain(result, path, "unknown_age",
+                           "idade desconhecida", refused=True)
+                continue
+            if age < min_age:
+                _gc_retain(result, path, "active_or_recent", "recente",
+                           refused=True)
+                continue
+            if len(result.removed) >= limit:
+                _gc_stop(result, "max_removals")
+                halt = True
+                break
+            # revalidar identidade imediatamente antes do unlink; se o
+            # pathname foi substituído, não remover a nova entrada.
+            try:
+                st2 = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            except OSError:
+                _gc_retain(result, path, "replaced", "pathname mudou",
+                           refused=True)
+                continue
+            ident = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns,
+                     st.st_nlink, st.st_uid)
+            ident2 = (st2.st_dev, st2.st_ino, st2.st_size, st2.st_mtime_ns,
+                      st2.st_nlink, st2.st_uid)
+            if ident != ident2:
+                _gc_retain(result, path, "replaced", "pathname mudou",
+                           refused=True)
+                continue
+            try:
+                os.unlink(name, dir_fd=dfd)
+                result.removed.append(path)
+                result.findings.append({"path": path, "state": "orphan_marker",
+                                        "action": "remove",
+                                        "reason": "marker sem dados e antigo"})
+            except FileNotFoundError:
+                pass
+            except OSError:
+                _gc_retain(result, path, "unlink_error", "unlink falhou",
+                           refused=True)
+        os.close(dfd)
+        if not halt:
+            for item in reversed(subdirs):
+                stack.append(item)
+    result.duration = clock() - start
+    return result

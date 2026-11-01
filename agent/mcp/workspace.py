@@ -146,6 +146,7 @@ class WorkspaceSandbox:
     conflicts: list[str] = field(default_factory=list)
     lock_fd: int = -1
     src_fd: int = -1
+    gc_result: safefs.GCResult | None = None
 
     @classmethod
     def create(cls, source: Path, mode: str = "rw", *,
@@ -160,13 +161,14 @@ class WorkspaceSandbox:
         if source == Path("/") or source == home or source in home.parents:
             raise WorkspaceError("workspace /, HOME ou ascendente de HOME recusado")
         # GC conservador de markers de conflitos antigos do source
+        gc_result = None
         try:
-            safefs.gc_artifacts(source, limit=100)
+            gc_result = safefs.gc_artifacts(source, limit=100)
         except Exception:  # noqa: BLE001 - GC nunca impede o arranque
             pass
         root = Path(tempfile.mkdtemp(prefix=PREFIX))
         os.chmod(root, 0o700)
-        ws = cls(source=source, mode=mode, root=root)
+        ws = cls(source=source, mode=mode, root=root, gc_result=gc_result)
         try:
             # lock primeiro: GC nunca remove um workspace com lock activo
             ws.lock_fd = os.open(root / LOCK,
