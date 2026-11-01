@@ -159,6 +159,11 @@ class WorkspaceSandbox:
         home = Path.home().resolve()
         if source == Path("/") or source == home or source in home.parents:
             raise WorkspaceError("workspace /, HOME ou ascendente de HOME recusado")
+        # GC conservador de markers de conflitos antigos do source
+        try:
+            safefs.gc_artifacts(source, limit=100)
+        except Exception:  # noqa: BLE001 - GC nunca impede o arranque
+            pass
         root = Path(tempfile.mkdtemp(prefix=PREFIX))
         os.chmod(root, 0o700)
         ws = cls(source=source, mode=mode, root=root)

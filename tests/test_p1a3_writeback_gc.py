@@ -6,6 +6,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -286,4 +287,91 @@ def test_conflito_preserva_artefacto_em_vez_de_apagar(tmp_path, monkeypatch):
     assert sandbox.sync()
     leftovers = list(ws.glob(".luna-sync-*"))
     assert leftovers, "dados de conflito deviam ser preservados"
+    sandbox.close(sync=False)
+
+
+def _artifact(d: Path, nonce: str, temp: str, *, age=0, valid=True):
+    marker = d / f".luna-artifact-{nonce}.json"
+    payload = (json.dumps({"tool": "luna-mcp-artifact", "version": 1,
+                           "kind": "sync", "temp": temp, "target": "a",
+                           "created": 1})
+               if valid else "{invalido")
+    marker.write_text(payload)
+    if age:
+        old = time.time() - age
+        os.utime(marker, (old, old))
+    return marker
+
+
+def test_gc_artefacto_valido_antigo_sem_temp_e_removido(tmp_path):
+    m = _artifact(tmp_path, "a" * 16, ".luna-sync-x", age=31 * 86400)
+    removed, retained = safefs.gc_artifacts(tmp_path, min_age=30 * 86400)
+    assert m.name in [Path(x).name for x in removed]
+    assert not m.exists()
+
+
+def test_gc_artefacto_com_temp_e_retido(tmp_path):
+    (tmp_path / ".luna-sync-x").write_text("dados")
+    m = _artifact(tmp_path, "b" * 16, ".luna-sync-x", age=31 * 86400)
+    removed, retained = safefs.gc_artifacts(tmp_path, min_age=0)
+    assert m.exists() and not removed
+    assert any("recuperáveis" in r for r in retained)
+
+
+def test_gc_artefacto_recente_invalido_symlink_e_hardlink_retidos(tmp_path):
+    recent = _artifact(tmp_path, "c" * 16, ".luna-sync-x")
+    invalid = _artifact(tmp_path, "d" * 16, ".luna-sync-x", valid=False)
+    target = tmp_path / "target"; target.write_text("x")
+    link = tmp_path / (".luna-artifact-" + "e" * 16 + ".json"); link.symlink_to(target)
+    hard = _artifact(tmp_path, "f" * 16, ".luna-sync-x")
+    os.link(hard, tmp_path / "hardcopy")
+    removed, retained = safefs.gc_artifacts(tmp_path, min_age=3600)
+    assert recent.exists() and invalid.exists() and link.exists() and hard.exists()
+    assert not removed
+
+
+def test_gc_nao_remove_nomes_parecidos_sem_marker(tmp_path):
+    (tmp_path / ".luna-sync-arbitrario").write_text("dados")
+    (tmp_path / ".luna-delete-arbitrario").write_text("dados")
+    d = tmp_path / ".luna-artifact-fake.json"; d.mkdir()
+    removed, retained = safefs.gc_artifacts(tmp_path, min_age=0)
+    assert not removed
+    assert (tmp_path / ".luna-sync-arbitrario").exists()
+    assert d.exists()
+
+
+def test_gc_concorrente_de_markers(tmp_path):
+    ms = [_artifact(tmp_path, f"{i:016x}", ".luna-sync-x", age=31 * 86400) for i in range(8)]
+    out = []
+    def run():
+        out.append(safefs.gc_artifacts(tmp_path, min_age=0))
+    ts = [threading.Thread(target=run) for _ in range(4)]
+    for t in ts: t.start()
+    for t in ts: t.join()
+    assert all(not m.exists() for m in ms)
+    assert len(out) == 4
+
+
+def test_conflito_cria_marker_e_gc_so_remove_apos_temp_sair(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("SERVIDOR")
+    real = safefs._renameat2
+    state = {"done": False}
+    def hook(src_fd, src, dst_fd, dst, flags):
+        r = real(src_fd, src, dst_fd, dst, flags)
+        if flags == safefs._RENAME_EXCHANGE and not state["done"]:
+            state["done"] = True
+            (ws / "a").write_text("EXTERNO")
+        return r
+    monkeypatch.setattr(safefs, "_renameat2", hook)
+    assert sandbox.sync()
+    markers = list(ws.glob(".luna-artifact-*.json"))
+    temps = list(ws.glob(".luna-sync-*"))
+    assert markers and temps
+    removed, retained = safefs.gc_artifacts(ws, min_age=0)
+    assert markers[0].exists() and not removed
+    temps[0].unlink()
+    removed, _ = safefs.gc_artifacts(ws, min_age=0)
+    assert not markers[0].exists()
     sandbox.close(sync=False)

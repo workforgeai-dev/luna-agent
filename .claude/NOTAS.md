@@ -5564,3 +5564,15 @@ Base `b0ff42e` (P1-A.3). Relatório: `docs/consolidation/P1-A3.1-writeback-atomi
 **Testes:** `test_p1a3_writeback_gc.py` (20), `test_p1ab_sandbox.py` (35), 138 direcionados; full-1 8136 e full-2 8138 passed/31 skipped/3473 subtests, ambos exit 0; full-2 árvore final. Evidência `P1-A3.1-evidence.json` (398 ficheiros + hashes logs/XML).
 
 **Residual:** FD pós-hash; temp/trash `.luna-*` no source sem GC; write-back só fecho limpo; flock/renameat2 dependências; Git/Serena/Docling live não testados; P1-B/C/D.
+
+## 2026-10-31: P1-A.3.2 — GC de artefactos e limite de exclusividade (branch `p1-a32/exclusivity-gc`, não merged)
+
+Base `d1dbd22` (P1-A.3.1). Relatório: `docs/consolidation/P1-A3.2-exclusivity-gc.md`.
+
+**Exclusividade:** não demonstrada contra escritores arbitrários; `flock` é advisory e não bloqueia FDs já abertos. Matriz documentada; sem lock de ficheiro nem promessa de CAS.
+
+**GC:** markers `.luna-artifact-<nonce>.json` com `{tool,version,kind,temp,target,created,pid}`; `gc_artifacts` só remove marker regular/owner/nlink1, temp ausente e idade>=30d; preserva temp/conflito, symlink/hardlink/inválido/sem marker; RO também corre GC mas nunca remove dados. Conflito pós-exchange preserva marker+temp; sucesso remove ambos.
+
+**Testes:** `test_p1a3_writeback_gc.py` (26), P1-A2 (35), 144 direcionados; full-1 8144 passed/31 skipped/3473 subtests exit 0. Evidência P1-A3.2.
+
+**Residual:** FD pós-hash; sem exclusividade; `.luna-*` conflito retido; GC TOCTOU de unlink por nome (marker apenas); full-1 árvore final; P1-B/C/D.

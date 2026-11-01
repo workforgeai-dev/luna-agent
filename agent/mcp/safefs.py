@@ -11,14 +11,21 @@ from __future__ import annotations
 import ctypes
 import errno
 import hashlib
+import json
 import os
 import secrets
 import stat
+import time
 
 _SYS_OPENAT2 = 437
 _RENAME_NOREPLACE = 1
 _RENAME_EXCHANGE = 2
 _AT_FDCWD = -100
+ARTIFACT_TOOL = "luna-mcp-artifact"
+ARTIFACT_VERSION = 1
+ARTIFACT_PREFIX = ".luna-artifact-"
+SYNC_PREFIX = ".luna-sync-"
+DELETE_PREFIX = ".luna-delete-"
 _RESOLVE_NO_SYMLINKS = 0x04
 _RESOLVE_BENEATH = 0x08
 
@@ -167,6 +174,21 @@ def hash_at(root_fd: int, rel: str) -> str:
         os.close(parent)
 
 
+def _write_marker(parent: int, name: str, *, kind: str, temp: str, rel: str) -> None:
+    data = json.dumps({
+        "tool": ARTIFACT_TOOL, "version": ARTIFACT_VERSION, "kind": kind,
+        "temp": temp, "target": rel, "created": time.time(), "pid": os.getpid(),
+    }, ensure_ascii=True).encode()
+    _write_temp(parent, name, data, 0o600)
+
+
+def _unlink_quiet(parent: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=parent)
+    except FileNotFoundError:
+        pass
+
+
 def _write_temp(parent: int, name: str, data: bytes, mode: int) -> None:
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                  0o600, dir_fd=parent)
@@ -196,10 +218,13 @@ def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
     do inode antigo. Escritores não cooperativos por FD antigo podem perder
     uma escrita depois do unlink; essa limitação é documentada."""
     parent, name = _parent(root_fd, rel, create=True)
-    tmp = f".luna-sync-{secrets.token_hex(8)}"
+    nonce = secrets.token_hex(8)
+    tmp = f"{SYNC_PREFIX}{nonce}"
+    marker = f"{ARTIFACT_PREFIX}{nonce}.json"
     exchanged = False
     preserve = False
     try:
+        _write_marker(parent, marker, kind="sync", temp=tmp, rel=rel)
         _write_temp(parent, tmp, data, mode)
         try:
             st = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -215,6 +240,7 @@ def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
             except FileExistsError:
                 raise Conflict(f"novo ficheiro já existe: {rel}")
             os.fsync(parent)
+            _unlink_quiet(parent, marker)
             return
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             raise Conflict(f"alvo não é ficheiro regular: {rel}")
@@ -243,6 +269,7 @@ def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
                 preserve = True
                 raise Conflict(f"escrita externa após exchange: {rel}")
             os.unlink(tmp, dir_fd=parent)
+            _unlink_quiet(parent, marker)
             exchanged = False
             os.fsync(parent)
         except Exception:
@@ -250,10 +277,8 @@ def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
             raise
     except Exception:
         if not exchanged and not preserve:
-            try:
-                os.unlink(tmp, dir_fd=parent)
-            except FileNotFoundError:
-                pass
+            _unlink_quiet(parent, tmp)
+            _unlink_quiet(parent, marker)
         raise
     finally:
         os.close(parent)
@@ -263,11 +288,16 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
     """Remove com rename para trash + verificação; repõe se o inode antigo
     já não corresponde ao baseline."""
     parent, name = _parent(root_fd, rel, create=False)
-    trash = f".luna-delete-{secrets.token_hex(8)}"
+    nonce = secrets.token_hex(8)
+    trash = f"{DELETE_PREFIX}{nonce}"
+    marker = f"{ARTIFACT_PREFIX}{nonce}.json"
+    moved = False
     try:
+        _write_marker(parent, marker, kind="delete", temp=trash, rel=rel)
         try:
             st = os.stat(name, dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
+            _unlink_quiet(parent, marker)
             return
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             raise Conflict(f"alvo não regular na remoção: {rel}")
@@ -276,10 +306,12 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
         if _hash_name(parent, name) != baseline_hash:
             raise Conflict(f"conflito externo na remoção: {rel}")
         _renameat2(parent, name, parent, trash, _RENAME_NOREPLACE)
+        moved = True
         try:
             if _hash_name(parent, trash) != baseline_hash:
                 raise Conflict(f"conteúdo mudou após rename: {rel}")
             os.unlink(trash, dir_fd=parent)
+            _unlink_quiet(parent, marker)
             os.fsync(parent)
         except Exception:
             try:
@@ -287,9 +319,92 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
             except Exception:
                 pass                      # preserva trash, não apaga externo
             raise
+    except Exception:
+        if not moved:
+            _unlink_quiet(parent, marker)
+        raise
     finally:
         os.close(parent)
 
 
 def open_root(path) -> int:
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+
+def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100):
+    """GC conservador de markers .luna-artifact-*.json.
+
+    Só remove um marker quando: é regular, owner atual, marker válido, o
+    `temp` referido NÃO existe e o marker é mais antigo que min_age. Nunca
+    remove `.luna-sync-*`/`.luna-delete-*` (dados potencialmente recuperáveis)
+    sem marker, nem segue symlinks.
+    Devolve (removidos, retidos_com_motivo).
+    """
+    root = os.path.abspath(str(root))
+    removed: list[str] = []
+    retained: list[str] = []
+    now = time.time()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        # não descer em symlinks
+        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        if len(removed) >= limit:
+            break
+        try:
+            dfd = os.open(dirpath, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            continue
+        try:
+            for name in filenames:
+                if len(removed) >= limit:
+                    break
+                if not name.startswith(ARTIFACT_PREFIX) or not name.endswith(".json"):
+                    continue
+                try:
+                    st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+                except OSError:
+                    continue
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid():
+                    retained.append(f"{name}: tipo/owner/nlink")
+                    continue
+                try:
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+                    with os.fdopen(fd, "rb") as f:
+                        d = json.loads(f.read(4096))
+                except (OSError, ValueError, UnicodeDecodeError):
+                    retained.append(f"{name}: marker inválido")
+                    continue
+                if (not isinstance(d, dict) or d.get("tool") != ARTIFACT_TOOL
+                        or d.get("version") != ARTIFACT_VERSION
+                        or d.get("kind") not in ("sync", "delete")):
+                    retained.append(f"{name}: identidade inválida")
+                    continue
+                temp = d.get("temp")
+                if not isinstance(temp, str) or os.path.basename(temp) != temp:
+                    retained.append(f"{name}: temp inválido")
+                    continue
+                if not (temp.startswith(SYNC_PREFIX) or temp.startswith(DELETE_PREFIX)):
+                    retained.append(f"{name}: temp de tipo desconhecido")
+                    continue
+                try:
+                    os.stat(temp, dir_fd=dfd, follow_symlinks=False)
+                    retained.append(f"{name}: dados recuperáveis presentes")
+                    continue
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    retained.append(f"{name}: stat do temp falhou")
+                    continue
+                age = now - st.st_mtime
+                if age < min_age:
+                    retained.append(f"{name}: recente")
+                    continue
+                try:
+                    os.unlink(name, dir_fd=dfd)
+                    removed.append(os.path.join(dirpath, name))
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    retained.append(f"{name}: unlink falhou")
+        finally:
+            os.close(dfd)
+    return removed, retained
