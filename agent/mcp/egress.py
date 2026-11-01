@@ -19,6 +19,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 _MAX_HEADER = 64 * 1024
+_MAX_HEADER_LINE = 8 * 1024
+_MAX_HEADERS = 100
+_MAX_CHUNKS = 10000
+_HOP_BY_HOP = frozenset({
+    "connection", "proxy-connection", "keep-alive", "te", "trailer",
+    "transfer-encoding", "upgrade",
+})
 _HOST_RX = re.compile(r"^(?:\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
 _HEADER_NAME_RX = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
@@ -175,12 +182,34 @@ def _authority(host: str, port: int, scheme: str) -> str:
     return h if port == default else f"{h}:{port}"
 
 
-def _parse_headers(lines: list[bytes]) -> tuple[bytes, list[bytes]]:
-    """Separa o Host único dos restantes headers; rejeita ambiguidade."""
+def _read_head(conn: socket.socket, max_header: int = _MAX_HEADER) -> tuple[bytes, bytes]:
+    buf = b""
+    while True:
+        chunk = conn.recv(4096)
+        if not chunk:
+            raise ValueError("ligação fechada antes dos headers")
+        buf += chunk
+        idx = buf.find(b"\r\n\r\n")
+        if idx >= 0:
+            head, rest = buf[:idx], buf[idx + 4:]
+            if len(head) > max_header:
+                raise ValueError("headers demasiado grandes")
+            return head, rest
+        if len(buf) > max_header:
+            raise ValueError("headers demasiado grandes")
+
+
+def _parse_headers(lines: list[bytes], *,
+                   max_headers: int = _MAX_HEADERS,
+                   max_line: int = _MAX_HEADER_LINE) -> tuple[bytes, list[tuple[str, bytes, bytes]]]:
+    """Valida headers estritos; devolve Host e headers não-Host duplicados."""
+    if len(lines) > max_headers:
+        raise ValueError("demasiados headers")
     host: bytes | None = None
-    rest: list[bytes] = []
+    out: list[tuple[str, bytes, bytes]] = []
+    seen: set[str] = set()
     for raw in lines:
-        if not raw or raw[:1] in (b" ", b"\t"):
+        if not raw or len(raw) > max_line or raw[:1] in (b" ", b"\t"):
             raise ValueError("linha de header inválida")
         name_b, sep, value_b = raw.partition(b":")
         if not sep:
@@ -191,27 +220,141 @@ def _parse_headers(lines: list[bytes]) -> tuple[bytes, list[bytes]]:
             raise ValueError("nome de header não ASCII") from e
         if not _HEADER_NAME_RX.fullmatch(name):
             raise ValueError("nome de header inválido")
+        lower = name.lower()
+        if lower in seen:
+            raise ValueError("header duplicado")
+        seen.add(lower)
         value = value_b.strip(b" \t")
-        if any(c < 0x20 for c in value):
+        if any(c < 0x20 or c == 0x7f for c in value):
             raise ValueError("valor de header com controlo")
-        if name.lower() == "host":
-            if host is not None:
-                raise ValueError("Host duplicado")
+        if lower == "host":
             host = value
         else:
-            rest.append(raw)
+            out.append((lower, raw, value))
     if host is None:
         raise ValueError("Host ausente")
-    return host, rest
+    return host, out
+
+
+def _parse_content_length(value: bytes, max_body: int) -> int:
+    v = value.strip(b" \t")
+    if not v or any(c < 0x30 or c > 0x39 for c in v):
+        raise ValueError("Content-Length inválido")
+    try:
+        n = int(v)
+    except ValueError as e:
+        raise ValueError("Content-Length inválido") from e
+    if n > max_body:
+        raise ValueError("Content-Length acima do limite")
+    return n
+
+
+def _read_exact(conn: socket.socket, buf: bytes, n: int) -> tuple[bytes, bytes]:
+    while len(buf) < n:
+        chunk = conn.recv(max(65536, n - len(buf)))
+        if not chunk:
+            raise ValueError("corpo incompleto")
+        buf += chunk
+    return buf[:n], buf[n:]
+
+
+def _read_line(conn: socket.socket, buf: bytes, *, max_line: int = _MAX_HEADER_LINE) -> tuple[bytes, bytes]:
+    while b"\r\n" not in buf:
+        if len(buf) > max_line:
+            raise ValueError("linha de chunk demasiado longa")
+        chunk = conn.recv(4096)
+        if not chunk:
+            raise ValueError("chunk incompleto")
+        buf += chunk
+    line, rest = buf.split(b"\r\n", 1)
+    if len(line) > max_line:
+        raise ValueError("linha de chunk demasiado longa")
+    return line, rest
+
+
+def _read_chunked(conn: socket.socket, buf: bytes, max_body: int) -> tuple[bytes, bytes]:
+    body = bytearray()
+    for _ in range(_MAX_CHUNKS + 1):
+        line, buf = _read_line(conn, buf)
+        if not line or not re.fullmatch(rb"[0-9A-Fa-f]+", line):
+            raise ValueError("tamanho de chunk inválido")
+        size = int(line, 16)
+        if size > max_body - len(body):
+            raise ValueError("corpo acima do limite")
+        if size:
+            data, buf = _read_exact(conn, buf, size + 2)
+            if data[-2:] != b"\r\n":
+                raise ValueError("chunk sem CRLF")
+            body += data[:-2]
+            continue
+        # strict subset: trailers não são suportados; exigir o CRLF final
+        trailer, buf = _read_line(conn, buf)
+        if trailer:
+            raise ValueError("trailers não suportados")
+        return bytes(body), buf
+    raise ValueError("demasiados chunks")
+
+
+def _parse_body(headers: list[tuple[str, bytes, bytes]], conn: socket.socket,
+                rest: bytes, max_body: int) -> tuple[str, bytes, bytes]:
+    cl = [v for name, _raw, v in headers if name == "content-length"]
+    te = [v for name, _raw, v in headers if name == "transfer-encoding"]
+    if te:
+        if len(te) != 1 or te[0].strip(b" \t").lower() != b"chunked":
+            raise ValueError("Transfer-Encoding não suportado")
+        if cl:
+            raise ValueError("Content-Length e Transfer-Encoding simultâneos")
+        body, rest = _read_chunked(conn, rest, max_body)
+        framing = "chunked"
+    elif cl:
+        if len(cl) != 1:
+            raise ValueError("Content-Length duplicado")
+        n = _parse_content_length(cl[0], max_body)
+        body, rest = _read_exact(conn, rest, n)
+        framing = "length"
+    else:
+        body, framing = b"", "none"
+    if rest:
+        raise ValueError("bytes excedentes após o corpo")
+    return framing, body, rest
+
+
+def _connection_tokens(headers: list[tuple[str, bytes, bytes]]) -> set[str]:
+    tokens: set[str] = set()
+    for lower, _raw, value in headers:
+        if lower != "connection":
+            continue
+        for item in value.split(b","):
+            token = item.strip().lower()
+            if not token or not _HEADER_NAME_RX.fullmatch(token.decode("ascii")):
+                raise ValueError("Connection inválido")
+            name = token.decode("ascii")
+            if name in ("host", "content-length", "transfer-encoding",
+                        "connection"):
+                raise ValueError("Connection nomeia header protegido")
+            tokens.add(name)
+    return tokens
+
+
 
 
 class EgressProxy:
     def __init__(self, policy: EgressPolicy, *, server_id: str = "", log=None,
-                 connect_timeout: float = 5.0, max_conns: int = 64):
+                 connect_timeout: float = 5.0, max_conns: int = 64,
+                 max_body: int = 8 * 1024 * 1024,
+                 max_header: int = _MAX_HEADER,
+                 max_headers: int = _MAX_HEADERS,
+                 max_header_line: int = _MAX_HEADER_LINE,
+                 request_timeout: float = 30.0):
         self.policy = policy
         self.server_id = server_id
         self.log = log
         self.connect_timeout = connect_timeout
+        self.max_body = max_body
+        self.max_header = max_header
+        self.max_headers = max_headers
+        self.max_header_line = max_header_line
+        self.request_timeout = request_timeout
         self._slots = threading.BoundedSemaphore(max_conns)
         self._dir: Path | None = None
         self._sock: socket.socket | None = None
@@ -325,24 +468,19 @@ class EgressProxy:
         raise EgressError(f"connect falhou: {type(last).__name__ if last else 'sem endereço'}")
 
     def _handle(self, conn: socket.socket) -> None:
-        conn.settimeout(30)
+        conn.settimeout(self.request_timeout)
         try:
-            buf = b""
-            while b"\r\n\r\n" not in buf:
-                chunk = conn.recv(4096)
-                if not chunk:
-                    conn.close(); return
-                buf += chunk
-                if len(buf) > _MAX_HEADER:
-                    conn.close(); return
-            head, rest = buf.split(b"\r\n\r\n", 1)
+            head, rest = _read_head(conn, self.max_header)
             lines = head.split(b"\r\n")
-            parts = lines[0].decode("latin1").split()
-            if len(parts) < 2:
+            if any(b"\r" in line or b"\n" in line for line in lines):
+                raise ValueError("CR/LF isolado nos headers")
+            loose = lines[0].decode("latin1").split()
+            if len(loose) < 2:
                 self._deny(conn, "", 0, "pedido inválido"); return
-            method, target = parts[0].upper(), parts[1]
-            if method == "CONNECT":
-                host, port = _split_host_port(target, 443)
+            method_loose, target_loose = loose[0].upper(), loose[1]
+            if method_loose == "CONNECT":
+                # CONNECT mantém o comportamento anterior; não é alvo desta fase.
+                host, port = _split_host_port(target_loose, 443)
                 if not self.policy.allows(host, port):
                     self._deny(conn, host, port, "host/porta fora da allowlist"); return
                 try:
@@ -354,43 +492,70 @@ class EgressProxy:
                 conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 self._relay(conn, up)
                 return
-            # HTTP absolute-form: a autoridade do URL é a única fonte de
-            # autorização; o Host do cliente tem de coincidir semanticamente.
+
+            # HTTP absolute-form estrito: uma única interpretação.
+            if len(lines[0]) > _MAX_HEADER_LINE or b"\t" in lines[0]:
+                raise ValueError("request-line inválida")
+            parts = lines[0].split(b" ")
+            if len(parts) != 3 or parts[2] != b"HTTP/1.1":
+                raise ValueError("request-line/versão não suportada")
+            method_b, target_b, _version = parts
             try:
-                u = urlsplit(target)
-                if u.scheme not in ("http", "https") or not u.hostname:
-                    raise ValueError("URL não suportado")
-                if u.username is not None or u.password is not None or u.fragment:
-                    raise ValueError("userinfo/fragmento não suportado")
-                host = _canonical_host(u.hostname)
-                port = u.port or (443 if u.scheme == "https" else 80)
-                default_port = 443 if u.scheme == "https" else 80
-                if not 1 <= port <= 65535:
-                    raise ValueError("porta inválida")
-                host_value, headers = _parse_headers(lines[1:])
-                h_host, h_port = _parse_host_header(
-                    host_value.decode("latin1"), default_port)
-                if (h_host, h_port) != (host, port):
-                    raise ValueError("Host divergente do URL")
-                path = u.path or "/"
-                if not path.startswith("/"):
-                    raise ValueError("request-target inválido")
-                if u.query:
-                    path += "?" + u.query
-                if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path):
-                    raise ValueError("request-target com controlo")
-                authority = _authority(host, port, u.scheme)
-            except ValueError:
-                self._deny(conn, "", 0, "authority/URL inválido"); return
+                method = method_b.decode("ascii").upper()
+                target = target_b.decode("latin1")
+            except UnicodeDecodeError as e:
+                raise ValueError("request-line não ASCII") from e
+            if not _HEADER_NAME_RX.fullmatch(method):
+                raise ValueError("método inválido")
+
+            u = urlsplit(target)
+            if u.scheme not in ("http", "https") or not u.hostname:
+                raise ValueError("URL não suportado")
+            if u.username is not None or u.password is not None or u.fragment:
+                raise ValueError("userinfo/fragmento não suportado")
+            host = _canonical_host(u.hostname)
+            port = u.port or (443 if u.scheme == "https" else 80)
+            default_port = 443 if u.scheme == "https" else 80
+            if not 1 <= port <= 65535:
+                raise ValueError("porta inválida")
+            host_value, headers = _parse_headers(
+                lines[1:], max_headers=self.max_headers,
+                max_line=self.max_header_line)
+            h_host, h_port = _parse_host_header(
+                host_value.decode("latin1"), default_port)
+            if (h_host, h_port) != (host, port):
+                raise ValueError("Host divergente do URL")
+            path = u.path or "/"
+            if not path.startswith("/"):
+                raise ValueError("request-target inválido")
+            if u.query:
+                path += "?" + u.query
+            if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path):
+                raise ValueError("request-target com controlo")
+            authority = _authority(host, port, u.scheme)
+
             if not self.policy.allows(host, port):
                 self._deny(conn, host, port, "host/porta fora da allowlist"); return
-            # Construir antes de abrir a ligação: se o pedido não for
-            # serializável em HTTP/1.1, não se cria um socket de destino.
+            connection_tokens = _connection_tokens(headers)
+            if any(name == "expect" for name, _raw, _value in headers):
+                raise ValueError("Expect não suportado")
+            framing, body, _rest = _parse_body(headers, conn, rest, self.max_body)
+
+            forwarded: list[bytes] = []
+            for name, raw, _value in headers:
+                if name in _HOP_BY_HOP or name in connection_tokens:
+                    continue
+                if name == "content-length":
+                    continue
+                forwarded.append(raw)
             try:
-                out = f"{method} {path} HTTP/1.1\r\nHost: {authority}\r\n".encode("latin1")
-                if headers:
-                    out += b"\r\n".join(headers) + b"\r\n"
-                out += b"\r\n" + rest
+                out = f"{method} {path} HTTP/1.1\r\nHost: {authority}\r\n" \
+                      f"Connection: close\r\n".encode("latin1")
+                if framing != "none":
+                    out += f"Content-Length: {len(body)}\r\n".encode("ascii")
+                for raw in forwarded:
+                    out += raw + b"\r\n"
+                out += b"\r\n" + body
             except UnicodeEncodeError:
                 self._deny(conn, "", 0, "request-target não representável"); return
             try:
@@ -398,19 +563,34 @@ class EgressProxy:
                 up = self._connect(infos)
             except (OSError, EgressError) as e:
                 self._deny(conn, host, port, str(e)); return
-            # Reescrever Host com a autoridade canónica, mesmo quando já era
-            # equivalente; headers hop-by-hop não são reescritos nesta fase.
             try:
                 up.sendall(out)
             except OSError:
                 up.close(); self._deny(conn, host, port, "envio falhou"); return
             self._emit("mcp.egress_allowed", host=host, port=port, method=method)
-            self._relay(conn, up)
+            self._relay_response(conn, up)
         except (OSError, ValueError) as e:
             self._deny(conn, "", 0, f"erro de protocolo: {type(e).__name__}")
         finally:
             try:
                 conn.close()
+            except OSError:
+                pass
+
+    def _relay_response(self, client: socket.socket, up: socket.socket) -> None:
+        """Encaminha a resposta e fecha; não aceita um segundo pedido."""
+        try:
+            up.settimeout(30)
+            while True:
+                data = up.recv(65536)
+                if not data:
+                    break
+                client.sendall(data)
+        except OSError:
+            pass
+        finally:
+            try:
+                up.close()
             except OSError:
                 pass
 

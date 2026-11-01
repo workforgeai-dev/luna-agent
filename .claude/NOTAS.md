@@ -5599,3 +5599,11 @@ Base `d2ef426`. Doc `docs/consolidation/P1-B1a-host-authority.md`.
 **Contrato:** HTTP absolute-form; URL é fonte única; Host obrigatório/único; canonicalização lowercase/trailing dot/IDNA/IPv4/IPv6/porta efectiva; Host divergente ou ambíguo => 403; Host reescrito para autoridade canónica; allowlist/DNS usam o host canónico; origin-form rejeitado; CONNECT inalterado. Teste antigo P1-B com Host sem porta não-default foi corrigido (era autoridade diferente).
 
 **Testes:** 14 novos P1-B.1a, 35 P1-A/P1-B, 43 rede/isolamento; 92 relevantes verdes; full-1 8176 passed + 1 falha live Ollama reproduzida na base (1,26 s); full-2 8177 passed/31 skipped/3473 subtests exit 0. Limitação: IPv6/IDNA usam stub de `_resolve`; `_ip_ok` recusa ::1 mesmo allow_private.
+
+## 2026-11-01: P1-B.1b — HTTP/1.1 framing e smuggling (branch `p1-b1b/http-framing`, não merged)
+
+Base `d384a8b`. Doc `docs/consolidation/P1-B1b-http-framing.md`.
+
+**Causa:** o proxy reenviava `rest` após o header e headers originais; não parseava CL/TE nem hop-by-hop. **Contrato:** HTTP/1.1 absolute-form, um pedido por ligação; request-line estrita; headers sem duplicados/obs-fold/controlos; CL único e TE único `chunked`; CL+TE rejeitado; chunked desfeito para CL; corpo exacto; extras/pipelining rejeitados; `Connection: close`; hop-by-hop e tokens `Connection` removidos; Host P1-B.1a canónico; CONNECT inalterado. Limites: 8 MiB body, 8 KiB/linha, 100 headers, 64 KiB total, timeout 30 s.
+
+**Testes:** 26 P1-B.1b (23 falham na base); 14 P1-B.1a; 35 P1-A/P1-B; 43 rede/isolamento; 118 relevantes verdes; full-1 e full-2 8203 passed/31 skipped/3473 subtests exit 0 (713,58 s / 683,26 s); live Ollama passou em ambas, sem assumir resolução. Residual: respostas não parseadas, CONNECT/TLS, chunk extensions/trailers/HTTP1.0/Expect rejeitados, sem streaming.

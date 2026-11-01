@@ -76,7 +76,9 @@ def _raw(url, host=None, extra=b"", method=b"GET"):
     lines = [method + b" " + url.encode("latin1") + b" HTTP/1.1"]
     if host is not None:
         lines.append(b"Host: " + host.encode("latin1"))
-    return b"\r\n".join(lines + [extra]) + b"\r\n\r\n"
+    if extra:
+        lines.append(extra)
+    return b"\r\n".join(lines) + b"\r\n\r\n"
 
 
 def test_host_divergente_nao_selecciona_virtual_host():
