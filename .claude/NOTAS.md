@@ -5554,3 +5554,13 @@ Base `7980da3` (P1-A.2). Relatório: `docs/consolidation/P1-A3-writeback-gc.md`.
 **Testes:** `tests/test_p1a3_writeback_gc.py` (14), 132 direcionados; full-1 8131 green; full-2 8131 + única live Ollama. Evidência `P1-A3-evidence.json` (398 ficheiros + hashes logs/XML).
 
 **Residual:** `RENAME_EXCHANGE`/race hash-replace não fechado (janela de substituição externa); write-back só no fecho limpo; GC requiere flock fiável; Git/Serena/Docling live não testados; P1-C/P1-D.
+
+## 2026-10-31: P1-A.3.1 — atomicidade do write-back (branch `p1-a31/writeback-atomic`, não merged)
+
+Base `b0ff42e` (P1-A.3). Relatório: `docs/consolidation/P1-A3.1-writeback-atomicity.md`.
+
+**Contrato:** CAS universal contra escritores arbitrários não é possível em POSIX. `atomic_update` usa renameat2(EXCHANGE)+hash do inode antigo+rollback+hash do target; conflitos pós-exchange preservam `.luna-sync-*` e nunca apagam dados. `atomic_delete` usa rename para `.luna-delete-*`+hash+restore. Sem `renameat2` => fail-closed. Limitação formal: escritor por FD ao inode antigo após o hash do tmp não é detetável (inode órfão). Escritores não cooperativos não são bloqueados por lock.
+
+**Testes:** `test_p1a3_writeback_gc.py` (20), `test_p1ab_sandbox.py` (35), 138 direcionados; full-1 8136 e full-2 8138 passed/31 skipped/3473 subtests, ambos exit 0; full-2 árvore final. Evidência `P1-A3.1-evidence.json` (398 ficheiros + hashes logs/XML).
+
+**Residual:** FD pós-hash; temp/trash `.luna-*` no source sem GC; write-back só fecho limpo; flock/renameat2 dependências; Git/Serena/Docling live não testados; P1-B/C/D.

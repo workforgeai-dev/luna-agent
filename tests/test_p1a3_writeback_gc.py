@@ -77,10 +77,9 @@ def test_writeback_falha_atomica_nao_altera_original(tmp_path, monkeypatch):
     ws = _source(tmp_path)
     sandbox = WorkspaceSandbox.create(ws, "rw")
     (sandbox.root / "a").write_text("novo")
-    real = os.replace
     def boom(*a, **k):
         raise OSError("falha simulada")
-    monkeypatch.setattr(safefs.os, "replace", boom)
+    monkeypatch.setattr(safefs, "_renameat2", boom)
     assert sandbox.sync()
     assert (ws / "a").read_text() == "base"
     # o temporário não pode ficar no source
@@ -182,4 +181,109 @@ def test_sync_muitos_ficheiros_nao_vaza_fds(tmp_path):
     after = len(os.listdir("/proc/self/fd"))
     assert not conflicts
     assert after - before < 10, (before, after, conflicts)
+    sandbox.close(sync=False)
+
+
+def test_race_externa_antes_do_exchange_nao_e_perdida(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("SERVIDOR")
+    real = safefs._renameat2
+    state = {"done": False}
+    def hook(src_fd, src, dst_fd, dst, flags):
+        if flags == safefs._RENAME_EXCHANGE and not state["done"]:
+            state["done"] = True
+            (ws / "a").write_text("EXTERNO-ANTES")
+        return real(src_fd, src, dst_fd, dst, flags)
+    monkeypatch.setattr(safefs, "_renameat2", hook)
+    conflicts = sandbox.sync()
+    assert conflicts
+    assert (ws / "a").read_text() == "EXTERNO-ANTES"
+    sandbox.close(sync=False)
+
+
+def test_race_externa_depois_do_exchange_nao_e_perdida(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("SERVIDOR")
+    real = safefs._renameat2
+    state = {"done": False}
+    def hook(src_fd, src, dst_fd, dst, flags):
+        r = real(src_fd, src, dst_fd, dst, flags)
+        if flags == safefs._RENAME_EXCHANGE and not state["done"]:
+            state["done"] = True
+            (ws / "a").write_text("EXTERNO-DEPOIS")
+        return r
+    monkeypatch.setattr(safefs, "_renameat2", hook)
+    conflicts = sandbox.sync()
+    assert conflicts
+    assert (ws / "a").read_text() == "EXTERNO-DEPOIS"
+    sandbox.close(sync=False)
+
+
+def test_sem_renameat2_falha_fechado(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("SERVIDOR")
+    monkeypatch.setattr(safefs, "renameat2_supported", lambda: False)
+    conflicts = sandbox.sync()
+    assert conflicts
+    assert (ws / "a").read_text() == "base"
+    sandbox.close(sync=False)
+
+
+def test_delete_race_por_fd_do_inode_antigo_preserva_externo(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    old = os.open(ws / "a", os.O_RDWR)
+    (sandbox.root / "a").unlink()
+    real = safefs._renameat2
+    state = {"done": False}
+    def hook(src_fd, src, dst_fd, dst, flags):
+        r = real(src_fd, src, dst_fd, dst, flags)
+        if flags == safefs._RENAME_NOREPLACE and not state["done"]:
+            state["done"] = True
+            os.write(old, b"FD-EXTERNO")
+        return r
+    monkeypatch.setattr(safefs, "_renameat2", hook)
+    try:
+        conflicts = sandbox.sync()
+    finally:
+        os.close(old)
+    assert conflicts
+    sandbox.close(sync=False)
+
+
+def test_nome_nao_utf8_no_sync(tmp_path):
+    ws = _source(tmp_path)
+    raw = os.fsencode(ws / "caf") + b"\xe9.txt"
+    fd = os.open(raw, os.O_WRONLY | os.O_CREAT, 0o600)
+    os.write(fd, b"original"); os.close(fd)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    # localizar a cópia pelo nome com surrogate
+    import glob
+    cand = [p for p in sandbox.root.iterdir() if "caf" in p.name]
+    assert cand
+    os.unlink(cand[0]); open(cand[0], "wb").write(b"novo")
+    assert sandbox.sync() == []
+    fd = os.open(raw, os.O_RDONLY); assert os.read(fd, 100) == b"novo"; os.close(fd)
+    sandbox.close(sync=False)
+
+
+def test_conflito_preserva_artefacto_em_vez_de_apagar(tmp_path, monkeypatch):
+    ws = _source(tmp_path)
+    sandbox = WorkspaceSandbox.create(ws, "rw")
+    (sandbox.root / "a").write_text("SERVIDOR")
+    real = safefs._renameat2
+    state = {"done": False}
+    def hook(src_fd, src, dst_fd, dst, flags):
+        r = real(src_fd, src, dst_fd, dst, flags)
+        if flags == safefs._RENAME_EXCHANGE and not state["done"]:
+            state["done"] = True
+            (ws / "a").write_text("EXTERNO")
+        return r
+    monkeypatch.setattr(safefs, "_renameat2", hook)
+    assert sandbox.sync()
+    leftovers = list(ws.glob(".luna-sync-*"))
+    assert leftovers, "dados de conflito deviam ser preservados"
     sandbox.close(sync=False)

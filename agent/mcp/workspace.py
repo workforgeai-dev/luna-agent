@@ -107,6 +107,8 @@ def gc_workspaces(limit: int = 100, *, tempdir: Path | None = None) -> list[str]
                 fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 continue                     # workspace activo
+            except OSError:
+                continue                     # flock indisponível/não suportado
             # lock adquirido: owner não está vivo; revalidar marker/uid
             if _read_marker(root) is None:
                 continue
