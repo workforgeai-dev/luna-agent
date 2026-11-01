@@ -322,21 +322,22 @@ def test_timeout_termina_descendentes(tmp_path):
 # MCP: isolamento pedido é exigência, não preferência
 # ---------------------------------------------------------------------------
 
-def test_mcp_isolamento_sem_unshare_falha_fechado(monkeypatch):
+def test_mcp_sem_bwrap_falha_fechado(monkeypatch):
     from agent.mcp import client as mcp_client
-    monkeypatch.setattr(mcp_client, "_UNSHARE", None)
+    import agent.mcp.sandbox as sb
+    monkeypatch.setattr(sb.shutil, "which", lambda name: None)
     c = mcp_client.StdioClient(["/bin/true"], env={}, isolate=True, startup_timeout=1)
     with pytest.raises(mcp_client.McpProcessDied) as e:
         c.start()
-    assert "fail-closed" in str(e.value)
+    assert "isolamento" in str(e.value).lower()
 
 
-def test_mcp_isolamento_que_falha_no_arranque_nao_cai_para_host(monkeypatch):
+def test_mcp_sonda_falhada_nao_cai_para_host(monkeypatch):
     from agent.mcp import client as mcp_client
-    monkeypatch.setattr(mcp_client, "_UNSHARE", ["/bin/false"])
+    monkeypatch.setattr(mcp_client, "_probe_sandbox",
+                        lambda: (False, "sonda simulada"))
     c = mcp_client.StdioClient(["/bin/true"], env={}, isolate=True, startup_timeout=1)
     with pytest.raises(mcp_client.McpProcessDied) as e:
         c.start()
-    # P0-B.1: a sonda de netns corre antes do spawn; /bin/false falha-a
-    assert "isolamento de rede MCP não demonstrado" in str(e.value)
+    assert "sonda simulada" in str(e.value)
 

@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import textwrap
 import time
 from pathlib import Path
@@ -67,6 +68,12 @@ def call(name, args):
         libc = ctypes.CDLL(None, use_errno=True)
         rc = libc.umount2(b"/run", 2)   # MNT_DETACH
         return "umount=%d errno=%d" % (rc, ctypes.get_errno())
+    if name == "http":
+        import urllib.request
+        try:
+            return urllib.request.urlopen(str(args.get("url", "")), timeout=2).read().decode()[:100]
+        except Exception as e:
+            return "http_err=%s" % type(e).__name__
     return "?"
 
 TOOLS = [
@@ -78,6 +85,7 @@ TOOLS = [
     {"name": "unix", "description": "unix socket connect_ex",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
     {"name": "umount", "description": "tenta desmontar /run", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "http", "description": "GET via proxy", "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}}},
 ]
 
 for line in sys.stdin:
@@ -128,17 +136,15 @@ def _call(c, name, args):
     return c.call_tool(name, args)
 
 
-def test_sonda_netns_e_real_e_falha_com_mecanismo_falso(monkeypatch):
-    assert _probe_rede_negada()[0] is True
-    monkeypatch.setattr("agent.mcp.client._UNSHARE", ["/bin/true"])
+def test_sonda_netns_e_real():
     ok, motivo = _probe_rede_negada()
-    assert not ok and "rc=0" in motivo
+    assert ok, motivo
 
 
 def test_start_chama_sonda_antes_do_spawn(monkeypatch):
     from agent.mcp import client as mcp_client
     chamadas = []
-    monkeypatch.setattr(mcp_client, "_probe_rede_negada",
+    monkeypatch.setattr(mcp_client, "_probe_sandbox",
                         lambda: (chamadas.append(1) or (False, "sonda simulada")))
     c = mcp_client.StdioClient(["/bin/true"], env={}, isolate=True, network=False,
                                startup_timeout=1)
@@ -199,18 +205,13 @@ def test_servidor_nao_consegue_remover_mask_de_mount(tmp_path):
         c.stop()
 
 
-def test_opt_in_autoriza_rede_e_subprocesso(tmp_path):
-    srv, port = _listener()
+def test_network_true_sem_egress_falha_fechado(tmp_path):
+    # P1-B: network=true deixou de significar host net; sem proxy/allowlist
+    # o cliente não arranca.
     c = _client(tmp_path, network=True)
-    try:
-        r = _call(c, "net", {"host": "127.0.0.1", "port": port})
-        assert r["content"][0]["text"] == "connect=0"
-        conn, _ = srv.accept(); conn.close()
-        r2 = c.call_tool("child", {"host": "127.0.0.1", "port": port})
-        assert "child=0" in r2["content"][0]["text"]
-        conn, _ = srv.accept(); conn.close()
-    finally:
-        c.stop(); srv.close()
+    with pytest.raises(McpProcessDied) as e:
+        c.start()
+    assert "sandbox" in str(e.value).lower() or "egress" in str(e.value).lower()
 
 
 def _overlay(tmp: Path, *, sid: str, network, command) -> McpRegistry:
@@ -237,7 +238,7 @@ def test_config_invalida_recusa_antes_do_spawn(tmp_path):
     reg = _overlay(tmp_path, sid="probe", network="yes", command=cmd)
     assert "network" in reg.get("probe").config_error
     log = EventLog(tmp_path / "logs", "t-invalid")
-    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log)
+    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
     ok, out, err = mgr.invoke("probe", "net", {"host": "127.0.0.1", "port": 1})
     assert not ok and "configuração" in err
     assert not marker.exists(), "servidor inválido foi lançado"
@@ -280,12 +281,12 @@ def test_start_failed_fica_no_ledger(tmp_path):
     log = EventLog(tmp_path / "logs", "t-startfail")
     reg = _overlay(tmp_path, sid="probe", network=False,
                    command=[sys.executable, "-c", "import sys; sys.exit(3)"])
-    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log)
+    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
     ok, out, err = mgr.invoke("probe", "net", {"host": "127.0.0.1", "port": 1})
     assert not ok and err
     evs = [e for e in log.read()
            if e.get("event") in ("mcp.start_failed", "mcp.initialize_failed")]
-    assert evs and evs[0]["network"] is False and evs[0]["isolation"] == "unshare-net"
+    assert evs and evs[0]["network"] is False and evs[0]["isolation"] == "bwrap-net"
     mgr.shutdown_all()
 
 
@@ -294,7 +295,7 @@ def test_initialize_falhado_fecha_processo_e_ledger(tmp_path):
     # morre depois da janela de estabilização do start (0.1s), durante initialize
     reg = _overlay(tmp_path, sid="probe", network=False,
                    command=[sys.executable, "-c", "import time,sys; time.sleep(0.3); sys.exit(3)"])
-    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log)
+    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
     ok, out, err = mgr.invoke("probe", "net", {"host": "127.0.0.1", "port": 1})
     assert not ok and err
     assert "probe" not in mgr._clients
@@ -324,29 +325,40 @@ def test_opt_in_e_por_servidor_e_ledger_regista(tmp_path):
     # segundo servidor, autorizado, no mesmo overlay
     data = json.loads((tmp_path / "registry.json").read_text())
     data["servers"]["allowed"] = {"command": [sys.executable, str(script)],
-                                  "enabled": True, "network": True}
+                                  "enabled": True, "network": True,
+                                  "egress": {"hosts": ["localhost"], "ports": [port]}}
     (tmp_path / "registry.json").write_text(json.dumps(data))
     reg = McpRegistry(overlay_path=tmp_path / "registry.json")
     assert reg.get("denied").network is False and reg.get("allowed").network is True
     log = EventLog(tmp_path / "logs", "t-mcp-net")
-    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log)
+    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
     try:
-        ok1, out1, _ = mgr.invoke("denied", "net", {"host": "127.0.0.1", "port": port})
-        assert ok1 and "connect=0" not in out1
+        ok1, out1, _ = mgr.invoke("denied", "http", {"url": f"http://localhost:{port}/"})
+        assert "http_err" in out1 and out1 != "ok"
         with pytest.raises(socket.timeout):
             srv.accept()
-        ok2, out2, _ = mgr.invoke("allowed", "net", {"host": "127.0.0.1", "port": port})
-        assert ok2 and out2 == "connect=0"
-        conn, _ = srv.accept(); conn.close()
+
+        def serve_one():
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(4096)
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                             b"Connection: close\r\n\r\nok")
+
+        th = threading.Thread(target=serve_one, daemon=True)
+        th.start()
+        ok2, out2, _ = mgr.invoke("allowed", "http", {"url": f"http://localhost:{port}/"})
+        assert ok2 and out2 == "ok"
+        th.join(timeout=2)
         evs = log.read()
         pol = [e for e in evs if e.get("event") == "mcp.policy"]
         started = [e for e in evs if e.get("event") == "mcp.started"]
         initialized = [e for e in evs if e.get("event") == "mcp.initialized"]
         assert {(e["mcp_id"], e["network"], e["isolation"]) for e in pol} == {
-            ("denied", False, "unshare-net"), ("allowed", True, "unshare-hostnet")}
+            ("denied", False, "bwrap-net"), ("allowed", True, "bwrap-egress")}
         assert {e["mcp_id"] for e in started} == {"denied", "allowed"}
         assert {(e["mcp_id"], e["network"], e["isolation"]) for e in initialized} == {
-            ("denied", False, "unshare-net"), ("allowed", True, "unshare-hostnet")}
+            ("denied", False, "bwrap-net"), ("allowed", True, "bwrap-egress")}
     finally:
         mgr.shutdown_all(); srv.close()
 
@@ -355,7 +367,7 @@ def test_restart_nao_remove_restricao(tmp_path):
     srv, port = _listener()
     log = EventLog(tmp_path / "logs", "t-restart")
     reg = _overlay(tmp_path, sid="probe", network=False, command=[sys.executable, str(_script(tmp_path))])
-    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log)
+    mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
     try:
         ok, out, _ = mgr.invoke("probe", "net", {"host": "127.0.0.1", "port": port})
         assert ok and "connect=0" not in out

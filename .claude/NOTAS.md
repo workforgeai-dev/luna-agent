@@ -5522,3 +5522,13 @@ Base `8b7ed24` (fecho P0-B). Relatório: `docs/consolidation/P0-B.1-2026-10-29.m
 **Testes:** `tests/test_p0b1_mcp_network.py` (18), `test_mcp.py` (28), E2E da equipa (1). Suite completa em `/tmp/p0b1-evidence/`.
 
 **Residual:** opt-in dá rede host inteira (sem allowlist/proxy); `unshare` não isola mount/FS; sem seccomp/cgroup por servidor; `StdioClient(isolate=False)` é low-level e o manager recusa.
+
+## 2026-10-30: P1-A/P1-B — root mínima bwrap + egress proxy (branch `p1-ab/filesystem-egress-20261030`, não merged)
+
+Base `5a24639` (P0-B.1). Relatório: `docs/consolidation/P1-A-P1-B-2026-10-30.md`; threat model `P1-A-P1-B-threat-model.md`.
+
+**P1-A:** bwrap com root mínima (runtime ro, /etc mínimo, /proc/dev/tmp/run privados, HOME tmpfs, workspace explícito ro/rw, mounts explícitos). Sem `ro-bind / /`; root `--remount-ro /`; auto-bind só command[0]/`~/ai/mcp/servers` e denylist de credenciais; `HOME`/`/` recusados como workspace. Sem caps, sem fallback.
+
+**P1-B:** servidor sempre em `--unshare-net`; `network=true` usa relay TCP→Unix socket + proxy HTTP/CONNECT no host com allowlist hosts/portas, DNS resolvido/validado no proxy, private/loopback/link-local/metadata recusados, sem fallback. `network=true` sem egress ou proxy indisponível recusa. Ledger `mcp.egress_*`.
+
+**Testes:** `tests/test_p1ab_sandbox.py` (20), 103 testes direcionados verdes; full-3 8103 passed/31 skipped/3473 subtests, exit 0. Residual: hardlinks no workspace, TLS não inspecionado, UDP/QUIC bloqueados mas sem teste QUIC real, `uvx` exige mounts, P1-C seccomp/cgroups, P1-D revogação.

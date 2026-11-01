@@ -22,6 +22,9 @@ from typing import Optional
 
 from ..contracts import RiskLevel
 
+from .egress import EgressError, parse_egress
+from .sandbox import SandboxError, parse_mounts
+
 # ---------------------------------------------------------------------------
 # Perfis de risco de SERVIDOR (o servidor inteiro), distinto do risco por-tool
 # ---------------------------------------------------------------------------
@@ -65,6 +68,12 @@ class McpServerSpec:
     # pode pôr True; configs descobertas (OpenCode/Claude) nunca o fazem. A
     # autorização é por servidor e não é inferida de tools/argumentos.
     network: bool = False
+    # P1-A: mounts explícitos {source,dest,mode}; a root é mínima e o resto
+    # não existe dentro do sandbox.
+    mounts: list = field(default_factory=list)
+    workspace_mode: str = "rw"               # ro | rw
+    # P1-B: allowlist de egress por servidor {hosts:[...], ports:[...]}.
+    egress: dict = field(default_factory=dict)
     # configuração inválida/ambígua: o servidor NÃO arranca (fail-closed)
     config_error: str = ""
     owner: str = "unknown"                    # opencode | claude | ai
@@ -76,7 +85,9 @@ class McpServerSpec:
                 "argc": len(self.command), "transport": self.transport, "scope": self.scope,
                 "risk_profile": self.risk_profile, "enabled": self.enabled, "owner": self.owner,
                 "source": self.source, "env_names": list(self.env_names),
-                "network": self.network, "config_error": self.config_error}
+                "network": self.network, "config_error": self.config_error,
+                "mounts": list(self.mounts), "workspace_mode": self.workspace_mode,
+                "egress": dict(self.egress)}
 
     def build_env(self) -> dict:
         """ALLOWLIST verdadeira (não blocklist heurístico):
@@ -248,6 +259,22 @@ class McpRegistry:
                     _erro("network deve ser booleano (true/false)")
             if base.network and base.risk_profile == TRUSTED_LOCAL:
                 _erro("risk_profile TRUSTED_LOCAL é incompatível com network=true")
+            if "workspace_mode" in meta:
+                if meta["workspace_mode"] in ("ro", "rw"):
+                    base.workspace_mode = meta["workspace_mode"]
+                else:
+                    _erro("workspace_mode deve ser ro ou rw")
+            try:
+                parse_mounts(meta.get("mounts"))
+                base.mounts = list(meta.get("mounts") or [])
+            except (SandboxError, ValueError) as e:
+                _erro(f"mounts inválidos: {e}")
+            raw_eg = meta.get("egress") or {}
+            try:
+                parse_egress(raw_eg, network=base.network)
+                base.egress = dict(raw_eg) if isinstance(raw_eg, dict) else {}
+            except (EgressError, ValueError) as e:
+                _erro(f"egress inválido: {e}")
             if meta.get("env_names"):
                 if isinstance(meta["env_names"], list) and all(isinstance(x, str) for x in meta["env_names"]):
                     base.env_names = list(meta["env_names"])
