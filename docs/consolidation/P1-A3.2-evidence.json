@@ -5,8 +5,8 @@
   "tested_head": "86be20fbd745a70da06bc7e0b37ddf68cfa67fcb",
   "tested_tree": "0dc20719e7cab495f90ee61d0cf54b6e7c97362b",
   "branch": "p1-a32/exclusivity-gc",
-  "head": "359b5ed5da3164d4f90010fb7d6f288afc8e5591",
-  "tree": "3c7ee77ffbc3f0079e208c942f0867f9c3205f0d",
+  "head": "aa42892a1e4ad3cc5dc5dcd7205ebd4ca28a426a",
+  "tree": "7984ab190fb61ccc492804340e142a4c1b48caf0",
   "status_porcelain": [],
   "python_version": "3.14.8 (main, Oct 13 2026, 10:43:33) [GCC 16.2.1 20260810]",
   "runs": {
@@ -41,6 +41,15 @@
         "full-2.xml": "ba726852f7ff104e6c17fd8f478757e1e058159e3d2f168530a54279ca6a34d4",
         "full-2.rc": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
       }
+    }
+  },
+  "base_repro": {
+    "command": "pytest tests/test_team.py::TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline (worktree base P1-A.3.1)",
+    "returncode": 1,
+    "summary": "1 failed in 1.24s",
+    "sha256": {
+      "base-repro.log": "fc82a71c14a8ed732e2446f1562e2667da2ea71322db2c47efd484a03df162b1",
+      "base-repro.rc": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
     }
   },
   "source_sha256": {
@@ -444,7 +453,7 @@
     "bin/_surface.sh": "9c84c19f1a41005e4e8157918a7a5b43bfaf16e5672e66929289373e96a27fa9"
   },
   "classification": {
-    "full-2_failure": "live Ollama pre-existente; mesmo teste falha na worktree base P1-A.3.1 com o mesmo AssertionError (messages==[]) em 1.3s; nao e regressao P1-A.3.2",
+    "full-2_failure": "live Ollama pre-existente; o mesmo teste falha na worktree base P1-A.3.1 com o mesmo AssertionError (messages==[]) em 1.24s; nao e regressao P1-A.3.2",
     "excluded": false
   },
   "notes": [
