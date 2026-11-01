@@ -3,7 +3,7 @@
   "date": "2026-10-30",
   "base_commit": "5a24639939907d70037840ad62e6d15c737bc8aa",
   "branch": "p1-ab/filesystem-egress-20261030",
-  "head": "5a24639939907d70037840ad62e6d15c737bc8aa",
+  "head": "0a2bfebb84550f29b71f7e61d9c32ad44d2c574a",
   "status_porcelain": [
     " M .claude/NOTAS.md",
     " M agent/mcp/client.py",
@@ -426,6 +426,25 @@
   },
   "notes": [
     "full-3 é a execução autoritativa final; head ligado no commit de evidência.",
-    "Residual: hardlinks no workspace, TLS não inspecionado, UDP/QUIC sem teste QUIC real, uvx exige mounts, P1-C seccomp/cgroups, P1-D revogação."
-  ]
+    "Residual: hardlinks no workspace, TLS não inspecionado, UDP/QUIC sem teste QUIC real, uvx exige mounts, P1-C seccomp/cgroups, P1-D revogação.",
+    "head=0a2bfe, commit que fixa a árvore testada em full-3; head_at_test=5a24639+dirty. source_sha256 388/388."
+  ],
+  "head_at_test": "5a24639939907d70037840ad62e6d15c737bc8aa",
+  "status_at_test": [
+    " M .claude/NOTAS.md",
+    " M agent/mcp/client.py",
+    " M agent/mcp/manager.py",
+    " M agent/mcp/registry.py",
+    " M agent/mcp_cli.py",
+    " M tests/test_mcp.py",
+    " M tests/test_p0b1_mcp_network.py",
+    " M tests/test_p0b_isolation.py",
+    "?? agent/mcp/egress.py",
+    "?? agent/mcp/sandbox.py",
+    "?? docs/consolidation/P1-A-P1-B-2026-10-30.md",
+    "?? docs/consolidation/P1-A-P1-B-evidence.json",
+    "?? docs/consolidation/P1-A-P1-B-threat-model.md",
+    "?? tests/test_p1ab_sandbox.py"
+  ],
+  "status_after_commit": []
 }
