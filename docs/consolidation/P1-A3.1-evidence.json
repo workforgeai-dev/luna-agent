@@ -3,8 +3,8 @@
   "date": "2026-10-31",
   "base_commit": "b0ff42e5bd2294457142c82d5134810eb8d66530",
   "branch": "p1-a31/writeback-atomic",
-  "head": "b0ff42e5bd2294457142c82d5134810eb8d66530",
-  "tree": "12abdf4328395a0da94990edbfb61c6cdf347272",
+  "head": "290cc6680e92b3d6dd023dcc85cd9e087c8b9b58",
+  "tree": "2356f8d902132df4b2098c05e9e4680a1057dc8a",
   "status_porcelain": [
     " M agent/mcp/safefs.py",
     " M agent/mcp/workspace.py",
@@ -449,6 +449,15 @@
   "notes": [
     "Manifesto agent/tests/mcp/bin (.py/.json/.sh).",
     "full-1 e full-2 ambos exit 0; full-2 é a árvore final.",
-    "Revisão final sem bloqueios; ressalvas documentadas sobre janela FD pós-hash."
-  ]
+    "Revisão final sem bloqueios; ressalvas documentadas sobre janela FD pós-hash.",
+    "head=290cc66, commit de código testado em full-2; tree ligada ao commit."
+  ],
+  "head_at_test": "b0ff42e5bd2294457142c82d5134810eb8d66530",
+  "status_at_test": [
+    " M agent/mcp/safefs.py",
+    " M agent/mcp/workspace.py",
+    " M tests/test_p1a3_writeback_gc.py",
+    "?? docs/consolidation/P1-A3.1-writeback-atomicity.md"
+  ],
+  "status_after_commit": []
 }
