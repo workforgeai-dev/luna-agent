@@ -5576,4 +5576,4 @@ Base `d1dbd22` (P1-A.3.1). Relatório: `docs/consolidation/P1-A3.2-exclusivity-g
 **Testes:** `test_p1a3_writeback_gc.py` (26), P1-A2 (35), 144 direcionados; full-1 8144 passed/31 skipped/3473 subtests exit 0. Evidência P1-A3.2.
 
 **Residual:** FD pós-hash; sem exclusividade; `.luna-*` conflito retido; GC TOCTOU de unlink por nome (marker apenas); full-1 árvore final; P1-B/C/D.
-- `full-2` 8143 passed + 1 falha live Ollama (`test_real_user_task_runs_through_full_team_pipeline`, `messages==[]`); reproduzida na base P1-A.3.1, classificada ambiental/pré-existente; não excluída.
+- `full-2` 8143 passed + 1 falha live Ollama (`test_real_user_task_runs_through_full_team_pipeline`, `messages==[]`); reproduzida na base P1-A.3.1 (1,24 s), classificada ambiental/pré-existente; não excluída.
