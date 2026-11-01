@@ -457,6 +457,5 @@
     "?? agent/mcp/workspace.py",
     "?? docs/consolidation/P1-A2-filesystem-isolation.md"
   ],
-  "status_after_commit": [],
-  "evidence_head": "8c855315c70b8846f6caa8b466cad65649590c8a"
+  "status_after_commit": []
 }
