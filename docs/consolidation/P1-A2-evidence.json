@@ -4,7 +4,7 @@
   "base_commit": "3e2ce0ef1353ccbb1aa37885d01c0b8ae0f3749f",
   "branch": "p1-a2/inode-isolation",
   "head": "b3c3965821f42080c12637a612df7a2b03fb36a8",
-  "tree": "2939eca57f8c9c8862d0bf346105d63540e2386d",
+  "tree": "dbcaf3e593e8e004abef03947d48314e6ab0ce56",
   "status_porcelain": [
     " M agent/mcp/manager.py",
     " M tests/test_p1ab_sandbox.py",
@@ -447,7 +447,8 @@
   "notes": [
     "Manifesto inclui agent, tests, mcp e bin (.py/.json/.sh); não inclui archive/experiments/benchmarks.",
     "full-1 verde antes das últimas correções; full-2 final com única falha live de Ollama.",
-    "head=b3c3965, commit que fixa a árvore testada em full-2; manifesto 396 ficheiros + hashes full-1/full-2."
+    "head=b3c3965, commit que fixa a árvore testada em full-2; manifesto 396 ficheiros + hashes full-1/full-2.",
+    "tree corrigido para a árvore do commit de código b3c3965; evidence_head é o commit deste JSON (só docs)."
   ],
   "head_at_test": "3e2ce0ef1353ccbb1aa37885d01c0b8ae0f3749f",
   "status_at_test": [
@@ -456,5 +457,6 @@
     "?? agent/mcp/workspace.py",
     "?? docs/consolidation/P1-A2-filesystem-isolation.md"
   ],
-  "status_after_commit": []
+  "status_after_commit": [],
+  "evidence_head": "8c855315c70b8846f6caa8b466cad65649590c8a"
 }
