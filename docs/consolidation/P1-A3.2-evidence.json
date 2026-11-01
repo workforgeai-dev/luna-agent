@@ -2,9 +2,11 @@
   "phase": "P1-A.3.2",
   "date": "2026-10-31",
   "base_commit": "d1dbd22ecb275c031d3261a0fd0d99982e33b6d1",
+  "tested_head": "86be20fbd745a70da06bc7e0b37ddf68cfa67fcb",
+  "tested_tree": "0dc20719e7cab495f90ee61d0cf54b6e7c97362b",
   "branch": "p1-a32/exclusivity-gc",
-  "head": "42e17cd278d98f7b5a91d3fd90fa31c6f48ec980",
-  "tree": "369bacb730764457d74c6210ba14e58eeec9c4dc",
+  "head": "359b5ed5da3164d4f90010fb7d6f288afc8e5591",
+  "tree": "3c7ee77ffbc3f0079e208c942f0867f9c3205f0d",
   "status_porcelain": [],
   "python_version": "3.14.8 (main, Oct 13 2026, 10:43:33) [GCC 16.2.1 20260810]",
   "runs": {
@@ -22,6 +24,22 @@
         "full-1.log": "82abad52fdbffba3b780f00ccea771e906e04d996f57db221f5ace4e21981f6a",
         "full-1.xml": "287e921cee339b6262a455587457ddc0eafe17d0309332f50b0f02dfd3c5db63",
         "full-1.rc": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      }
+    },
+    "full-2": {
+      "returncode": 1,
+      "summary": "1 failed, 8143 passed, 31 skipped, 5 warnings, 3473 subtests passed in 600.81s (0:10:00)",
+      "junit": {
+        "tests": 11648,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 31,
+        "time": 600.759
+      },
+      "sha256": {
+        "full-2.log": "549b4e5b612b579fcb7e75e908b0bb79ef8bef3b87e7b4da1c847ca57e13c388",
+        "full-2.xml": "ba726852f7ff104e6c17fd8f478757e1e058159e3d2f168530a54279ca6a34d4",
+        "full-2.rc": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
       }
     }
   },
@@ -425,11 +443,13 @@
     "bin/_repl.sh": "0acea70fcae0c82e2b13d4a8ad48baebc1b5736de1c580278c8e1d389dc8b10f",
     "bin/_surface.sh": "9c84c19f1a41005e4e8157918a7a5b43bfaf16e5672e66929289373e96a27fa9"
   },
+  "classification": {
+    "full-2_failure": "live Ollama pre-existente; mesmo teste falha na worktree base P1-A.3.1 com o mesmo AssertionError (messages==[]) em 1.3s; nao e regressao P1-A.3.2",
+    "excluded": false
+  },
   "notes": [
     "Manifesto agent/tests/mcp/bin.",
-    "full-1 executado sobre o codigo/testes finais (docs alterados depois nao afetam a suite).",
+    "full-1/full-2 sobre o codigo/testes finais; docs e evidencia alterados depois nao afetam a suite.",
     "Exclusividade nao garantida contra escritores arbitrarios; GC conservador de markers."
-  ],
-  "tested_head": "86be20fbd745a70da06bc7e0b37ddf68cfa67fcb",
-  "tested_tree": "0dc20719e7cab495f90ee61d0cf54b6e7c97362b"
+  ]
 }
