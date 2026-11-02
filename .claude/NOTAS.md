@@ -5457,3 +5457,21 @@ A docstring declara agora que «completa» é relativa às construções reconhe
 **Validação r4k:** `tests/test_sqli_qa.py` com 171 testes (`Ronda4Revisao7`/`8` falhavam antes); mutações **352/352** numa só corrida sobre 3bc0e5c (`resultados-r4k/`; as semânticas mortas por testes de tempo, 21/157/238/308, reconfirmadas sem eles em `semantica-1.txt`); 193/208/240 e 272/273/288 passaram a ser cobertas também pelas guardas novas e ganharam teste isolado; a 273 revelou que `_app_guardada` apanhava a desestruturação (corrigido); suite completa **7684 passed, 31 skipped, 0 falhas** (duas metades, rc=0 cada, 285 s + 248 s, `python3`, sem concorrência); p1 igual nas 24 combinações.
 
 **Por fechar:** verifier e sec-review do delta r4j/r4k (`git diff d8c960a..3bc0e5c -- agent/sqli_qa.py`); se a sec-review voltar a ser bloqueada, documentar e não declarar aprovada.
+
+## Missão 3 — fiabilidade operacional (2026-11-02)
+
+- **Qdrant**: o container local `luna-qdrant` estava parado há 12 dias; recuperado e
+  provado com `podman restart` (contagens idênticas: `ai_memory` 594, `ai_skills` 16464,
+  `kb_hybrid` 25703, `m35_skills` 64) e com uma coleção de teste isolada (criar/ler/remover).
+  Arranque automático preparado em `services/systemd/luna-qdrant.container` (Quadlet), **não
+  ativado**.
+- **Ollama**: a lentidão da missão 1 era pressão de memória (dois modelos grandes residentes),
+  não GPU nem quantização. Com um modelo de cada vez: 8B frio 7,7 s / 44 tok/s; 35B-a3b frio
+  16,0 s / 74 tok/s; quente TTFT 0,03-0,07 s.
+- **Multiagente**: duas tarefas `--team` reais concluídas com prova de conteúdo no disco; dois
+  controlos negativos terminam em `INCOMPLETE`, incluindo budget esgotado. Nenhum falso sucesso.
+- **Fallback**: lógica coberta por 70 testes; `NO_FALLBACK_AVAILABLE` verificado em execução
+  real. Troca real para SECONDARY continua BLOCKED (nenhum instalado). Contrato em
+  `docs/finalization/model-fallback-contract.md`.
+- **Pendente e inalterado**: sec-review do delta r4j/r4k (declarada incompleta no r4k) e os
+  dois testes de tempo do `test_sqli_qa.py` sob governor `powersave`.

@@ -118,3 +118,42 @@ Impacto: mais consumo/calor na máquina inteira; reversível. Com o CPU a ~4,5 G
 testes de tempo ficam dentro do limite (o caso mede ~4,5 s a 1,9 GHz; o autor registou 2,5 s
 no mesmo teste a plena velocidade). Sem esta alteração, a suite fica em B por um item
 ambiental, não por defeito de código.
+
+---
+
+# Missão 3 — fiabilidade operacional (2026-11-02)
+
+## Objetivos
+
+| Objetivo | Estado |
+|---|---|
+| Fallback PRIMARY→SECONDARY (lógica) | VERIFIED por 70 testes determinísticos |
+| Fallback real com SECONDARY instalado | **BLOCKED** (nenhum SECONDARY GENERAL instalado) |
+| Execução multiagente `--team` | **VERIFIED** (2 tarefas reais, artefactos verificados no disco) |
+| Controlos negativos (sem falso sucesso) | VERIFIED (2 tarefas → INCOMPLETE) |
+| Persistência do Qdrant | **VERIFIED** (restart controlado; contagens idênticas; coleção de teste CRUD) |
+| Arranque automático do Qdrant | PREPARADO, não ativado (requer autorização) |
+| Benchmarks | VERIFIED (frio/quente, TTFT, 128/256 tokens, VRAM) |
+| Estados do verificador | VERIFIED (30 testes; positivo e negativo reais) |
+| Perfil de energia / testes SQLi | BLOCKED (requer autorização; experiência documentada) |
+
+## Evidência-chave
+
+- `--team` tarefa `8c1a8b90e500`: 4 papéis, `list_dir`+`write_file`+`read_file`,
+  `COMPLETED`, `PASS (conteúdo verificado)`, `equipa.txt` 14 B sha256 `65f8683b…`.
+- `--team` tarefa `841c60b1a459`: dois `write_file`, duas provas `has_text`,
+  `alfa.txt`/`beta.txt` 6 B cada.
+- Negativos: ficheiro inexistente → `INCOMPLETE`; `--budget steps=1` → `INCOMPLETE (FAIL)`
+  com "2/4 critérios verificados".
+- Qdrant: `podman restart` → health em 2 s; `ai_memory` 594, `ai_skills` 16 464,
+  `kb_hybrid` 25 703, `m35_skills` 64 antes e depois; coleção de teste criada/lida/removida.
+- Benchmarks (1 modelo residente): `qwen3-vl:8b` frio 7,73 s (TTFT 4,84 s, 44 tok/s),
+  quente TTFT 0,03 s; `qwen3.6:35b-a3b` frio 16,01 s (TTFT 12,81 s, 74 tok/s),
+  quente 3,25 s / 80,5 tok/s.
+
+## Correção de terminologia
+
+O código não tem os estados `VERIFIED`/`PARTIALLY_VERIFIED`. Tem `TaskState`
+(`COMPLETED`, `INCOMPLETE`, `FAILED`, `CANCELLED`) e `ValidationVerdict`
+(`PASS`, `EXECUTED`, `PARTIAL`, `FAIL`). `COMPLETED` **não** implica conteúdo provado; é a
+`proof_note` que o diz ("existência verificada; conteúdo não verificado").

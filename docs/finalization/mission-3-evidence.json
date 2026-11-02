@@ -1,0 +1,195 @@
+{
+ "mission": "LUNA mission 3 — operational reliability, model fallback, multi-agent validation",
+ "date": "2026-11-02",
+ "base_commit": "34f181f",
+ "objectives": {
+  "fallback_primary_secondary": {
+   "status": "PARTIALLY VERIFIED",
+   "logic_tests": {
+    "command": "pytest tests/test_l4_4_fallback.py tests/test_l4_2_placement.py tests/test_model_failure_fallback.py",
+    "result": "70 passed, 8 subtests",
+    "kind": "deterministic (placement/LLM de teste)"
+   },
+   "real_primary_available": {
+    "status": "VERIFIED",
+    "evidence": "4 execucoes reais com MODEL qwen3.6:35b-a3b"
+   },
+   "real_all_unavailable": {
+    "status": "VERIFIED",
+    "evidence": "NO_FALLBACK_AVAILABLE com lista de rejeicoes (2026-11-02)"
+   },
+   "real_secondary_failover": {
+    "status": "BLOCKED",
+    "reason": "nenhum SECONDARY GENERAL instalado (gpt-oss:20b e qwen3:4b ausentes; qwen3.8:27b RETIRED)"
+   }
+  },
+  "multi_agent": {
+   "status": "VERIFIED",
+   "runs": [
+    {
+     "task": "8c1a8b90e500",
+     "mode": "--team",
+     "strategy": "SPECIALIST_TEAM",
+     "roles": 4,
+     "steps": [
+      "list_dir",
+      "write_file",
+      "read_file"
+     ],
+     "result": "COMPLETED",
+     "validation": "PASS (conteudo verificado)",
+     "checks": [
+      "passos sem falha",
+      "entregavel:equipa.txt",
+      "conteudo:equipa.txt#has_text:equipa_ok_2026"
+     ],
+     "artifact": {
+      "path": "state/finalization-smoke/equipa.txt",
+      "bytes": 14,
+      "sha256": "65f8683bea27ecf8e395f2a1efbc32401a2c868e5b782f9beca3b4bb4bdc28ef"
+     },
+     "budget_s": 18
+    },
+    {
+     "task": "841c60b1a459",
+     "mode": "--team",
+     "strategy": "SPECIALIST_TEAM",
+     "steps": [
+      "write_file",
+      "write_file"
+     ],
+     "result": "COMPLETED",
+     "validation": "PASS (conteudo verificado)",
+     "checks": [
+      "conteudo:alfa.txt#has_text:alfa_1",
+      "conteudo:beta.txt#has_text:beta_2"
+     ],
+     "artifacts": [
+      {
+       "path": "state/finalization-smoke/alfa.txt",
+       "bytes": 6,
+       "sha256": "e27961e697e5451417d022af682b99c1d8aa55390ec188f2a5a03df7a71488e0"
+      },
+      {
+       "path": "state/finalization-smoke/beta.txt",
+       "bytes": 6,
+       "sha256": "c0b47971ac9ed51110574bdcd6b87948569f510f34a675e2511244b473f2e9f1"
+      }
+     ]
+    }
+   ],
+   "negative_controls": [
+    {
+     "task": "ed7b62598610",
+     "scenario": "leitura de ficheiro inexistente",
+     "result": "INCOMPLETE",
+     "detail": "passo falhou; nenhum conteudo inventado"
+    },
+    {
+     "task": "b86842865c1d",
+     "scenario": "budget steps=1 numa tarefa de 2 passos",
+     "result": "INCOMPLETE (validacao FAIL)",
+     "detail": "2/4 criterios verificados; dois.txt ausente"
+    }
+   ]
+  },
+  "qdrant_persistence": {
+   "status": "VERIFIED",
+   "restart": "podman restart luna-qdrant",
+   "health_after_s": 2,
+   "counts_before_after": {
+    "ai_memory": [
+     594,
+     594
+    ],
+    "ai_skills": [
+     16464,
+     16464
+    ],
+    "kb_hybrid": [
+     25703,
+     25703
+    ],
+    "m35_skills": [
+     64,
+     64
+    ]
+   },
+   "probe_collection": {
+    "name": "finalization_m3_probe",
+    "create": true,
+    "upsert": true,
+    "scroll_points": 1,
+    "delete": true,
+    "absent_after": true
+   },
+   "autostart": {
+    "status": "PREPARED, NOT ACTIVATED",
+    "file": "services/systemd/luna-qdrant.container",
+    "activation_requires_authorization": true
+   }
+  },
+  "benchmarks": {
+   "status": "VERIFIED",
+   "note": "um modelo residente medido de cada vez; os dois modelos em VRAM ao mesmo tempo reproduzem a pressao de memoria da missao 1",
+   "results": [
+    {
+     "model": "qwen3-vl:8b",
+     "tokens": 128,
+     "cold_total_s": 7.73,
+     "cold_ttft_s": 4.84,
+     "load_s": 4.76,
+     "tok_per_s": 44.3,
+     "warm_ttft_s": 0.03,
+     "warm_tok_per_s": 44.0,
+     "vram_gb": 10.3
+    },
+    {
+     "model": "qwen3.6:35b-a3b",
+     "tokens": 256,
+     "cold_total_s": 16.01,
+     "cold_ttft_s": 12.81,
+     "load_s": 12.63,
+     "tok_per_s": 74.0,
+     "warm_total_s": 3.25,
+     "warm_ttft_s": 0.07,
+     "warm_tok_per_s": 80.5,
+     "vram_gb": 22.1
+    }
+   ]
+  },
+  "verifier_states": {
+   "status": "VERIFIED",
+   "note": "nao existem os estados VERIFIED/PARTIALLY_VERIFIED; existem TaskState (COMPLETED, INCOMPLETE, FAILED, CANCELLED) e ValidationVerdict (PASS, EXECUTED, PARTIAL, FAIL)",
+   "tests": {
+    "command": "pytest tests/test_closeout_false_completed.py tests/test_confirmacao_verificacao.py",
+    "result": "30 passed, 4 subtests"
+   },
+   "real_positive": "COMPLETED + PASS (conteudo verificado) em 3 tarefas",
+   "real_negative": "INCOMPLETE (validacao FAIL) com o criterio ausente nomeado"
+  }
+ },
+ "files_changed": [
+  "services/systemd/luna-qdrant.container (novo, preparado e nao ativado)",
+  "services/systemd/README.md (novo)",
+  "docs/finalization/model-fallback-contract.md (novo)",
+  "docs/finalization/mission-3-evidence.json (este ficheiro)",
+  "docs/finalization/mission-3-report.md (novo)",
+  "docs/finalization/10h-progress.md (atualizado)",
+  ".claude/NOTAS.md (atualizado)"
+ ],
+ "system_actions": [
+  "podman start luna-qdrant",
+  "podman restart luna-qdrant"
+ ],
+ "not_executed_no_authorization": [
+  "powerprofilesctl set performance",
+  "ollama pull qwen3:4b",
+  "systemctl --user enable luna-qdrant.service"
+ ],
+ "full_suite": {
+  "command": "python -m pytest -q",
+  "result": "7714 passed, 0 skipped, 3471 subtests, 1 failed (test_sqli_qa::Ronda4Revisao6, tempo) in 562.53s",
+  "variance_note": "o mesmo commit deu 2, 1 ou 0 falhas de tempo em execucoes diferentes; so os testes de tempo variam"
+ }
+}
