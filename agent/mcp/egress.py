@@ -10,6 +10,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import selectors
 import socket
 import tempfile
 import threading
@@ -89,7 +90,7 @@ _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1:
 
 
 def _ip_ok(ip, allow_private: bool) -> bool:
-    if ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved:
+    if ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         return False
     if any(ip in n for n in _NAT64 if ip.version == 6):
         return False
@@ -98,8 +99,11 @@ def _ip_ok(ip, allow_private: bool) -> bool:
         return False
     if ip.is_global:
         return True
+    # allow_private é apenas para testes; não alarga a política de produção.
     if allow_private and (ip.is_private or ip.is_loopback):
         return True
+    if ip.is_reserved:
+        return False
     return False
 
 
@@ -111,6 +115,28 @@ def _split_host_port(target: str, default_port: int) -> tuple[str, int]:
         host, p = target.rsplit(":", 1)
         return host, int(p)
     return target, default_port
+
+
+def _parse_connect_authority(target: str) -> tuple[str, int]:
+    """CONNECT exige host:porta explícito; IPv6 exige brackets."""
+    if not target or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+                         for ch in target) or "@" in target:
+        raise ValueError("authority CONNECT inválida")
+    if target.startswith("["):
+        end = target.find("]")
+        if end < 0:
+            raise ValueError("IPv6 CONNECT sem fecho")
+        host_raw = target[1:end]
+        rest = target[end + 1:]
+        if not rest.startswith(":"):
+            raise ValueError("porta CONNECT obrigatória")
+        port = _parse_port(rest[1:])
+    else:
+        if target.count(":") != 1:
+            raise ValueError("CONNECT exige host:porta")
+        host_raw, p = target.rsplit(":", 1)
+        port = _parse_port(p)
+    return _canonical_host(host_raw), port
 
 
 def _canonical_host(value: str) -> str:
@@ -435,7 +461,10 @@ class EgressProxy:
                  max_headers: int = _MAX_HEADERS,
                  max_header_line: int = _MAX_HEADER_LINE,
                  request_timeout: float = 30.0,
-                 response_timeout: float = 30.0):
+                 response_timeout: float = 30.0,
+                 tunnel_max_seconds: float = 300.0,
+                 tunnel_idle_timeout: float = 30.0,
+                 tunnel_max_bytes: int = 64 * 1024 * 1024):
         self.policy = policy
         self.server_id = server_id
         self.log = log
@@ -446,6 +475,11 @@ class EgressProxy:
         self.max_header_line = max_header_line
         self.request_timeout = request_timeout
         self.response_timeout = response_timeout
+        self.tunnel_max_seconds = tunnel_max_seconds
+        self.tunnel_idle_timeout = tunnel_idle_timeout
+        self.tunnel_max_bytes = tunnel_max_bytes
+        self._active: set[socket.socket] = set()
+        self._active_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(max_conns)
         self._dir: Path | None = None
         self._sock: socket.socket | None = None
@@ -483,6 +517,17 @@ class EgressProxy:
                 self._sock.close()
             except OSError:
                 pass
+        with self._active_lock:
+            active = list(self._active)
+        for s in active:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                s.close()
+            except OSError:
+                pass
         if self._thread is not None:
             self._thread.join(timeout=2)
         if self._dir is not None:
@@ -508,10 +553,20 @@ class EgressProxy:
                 continue
             threading.Thread(target=self._handle_guarded, args=(conn,), daemon=True).start()
 
+    def _track(self, s: socket.socket) -> None:
+        with self._active_lock:
+            self._active.add(s)
+
+    def _untrack(self, s: socket.socket) -> None:
+        with self._active_lock:
+            self._active.discard(s)
+
     def _handle_guarded(self, conn: socket.socket) -> None:
+        self._track(conn)
         try:
             self._handle(conn)
         finally:
+            self._untrack(conn)
             self._slots.release()
 
     def _deny(self, conn, host: str, port: int, reason: str) -> None:
@@ -551,11 +606,20 @@ class EgressProxy:
 
     def _connect(self, infos: list[tuple]) -> socket.socket:
         last: Optional[Exception] = None
-        for _fam, _st, _proto, sa in infos:
+        for fam, st, proto, sa in infos:
+            sock = None
             try:
-                return socket.create_connection(sa, timeout=self.connect_timeout)
+                sock = socket.socket(fam, st, proto)
+                sock.settimeout(self.connect_timeout)
+                sock.connect(sa)
+                return sock
             except OSError as e:
                 last = e
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
         raise EgressError(f"connect falhou: {type(last).__name__ if last else 'sem endereço'}")
 
     def _handle(self, conn: socket.socket) -> None:
@@ -565,13 +629,28 @@ class EgressProxy:
             lines = head.split(b"\r\n")
             if any(b"\r" in line or b"\n" in line for line in lines):
                 raise ValueError("CR/LF isolado nos headers")
-            loose = lines[0].decode("latin1").split()
-            if len(loose) < 2:
-                self._deny(conn, "", 0, "pedido inválido"); return
-            method_loose, target_loose = loose[0].upper(), loose[1]
-            if method_loose == "CONNECT":
-                # CONNECT mantém o comportamento anterior; não é alvo desta fase.
-                host, port = _split_host_port(target_loose, 443)
+            if len(lines[0]) > _MAX_HEADER_LINE or b"\t" in lines[0]:
+                raise ValueError("request-line inválida")
+            head_parts = lines[0].split(b" ")
+            if len(head_parts) != 3:
+                raise ValueError("request-line com campos inválidos")
+            head_method, head_target, head_version = head_parts
+            if head_method.upper() == b"CONNECT":
+                if head_version not in (b"HTTP/1.1", b"HTTP/1.0"):
+                    raise ValueError("versão CONNECT não suportada")
+                target = head_target.decode("latin1")
+                host, port = _parse_connect_authority(target)
+                host_value, headers = _parse_headers(
+                    lines[1:], max_headers=self.max_headers,
+                    max_line=self.max_header_line, require_host=False)
+                if host_value is not None:
+                    h_host, h_port = _parse_host_header(
+                        host_value.decode("latin1"), 443)
+                    if (h_host, h_port) != (host, port):
+                        raise ValueError("Host CONNECT divergente")
+                for name, _raw, _value in headers:
+                    if name in ("content-length", "transfer-encoding", "expect"):
+                        raise ValueError("CONNECT com framing/corpo")
                 if not self.policy.allows(host, port):
                     self._deny(conn, host, port, "host/porta fora da allowlist"); return
                 try:
@@ -579,9 +658,13 @@ class EgressProxy:
                     up = self._connect(infos)
                 except (OSError, EgressError) as e:
                     self._deny(conn, host, port, str(e)); return
-                self._emit("mcp.egress_allowed", host=host, port=port, method="CONNECT")
-                conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                self._relay(conn, up)
+                self._emit("mcp.egress_allowed", host=host, port=port,
+                           method="CONNECT")
+                try:
+                    conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                except OSError:
+                    up.close(); return
+                self._relay_tunnel(conn, up, rest)
                 return
 
             # HTTP absolute-form estrito: uma única interpretação.
@@ -671,6 +754,7 @@ class EgressProxy:
     def _relay_response(self, client: socket.socket, up: socket.socket,
                         method: str) -> None:
         """Valida/reconstroi uma resposta; não encaminha bytes cegamente."""
+        self._track(up)
         try:
             up.settimeout(self.response_timeout)
             version, code, reason, headers, rest = _read_response_head(
@@ -698,10 +782,148 @@ class EgressProxy:
                 # cima dos bytes parciais; apenas fechar.
                 self._emit("mcp.egress_response_client_gone")
         finally:
+            self._untrack(up)
             try:
                 up.close()
             except OSError:
                 pass
+
+    def _relay_tunnel(self, client: socket.socket, up: socket.socket,
+                      initial: bytes = b"") -> None:
+        """Relay opaco selectors, com half-close, idle/total/byte limits."""
+        to_up = bytearray(initial)
+        to_client = bytearray()
+        read_client = True
+        read_up = True
+        client_eof = False
+        up_eof = False
+        client_shut = False
+        up_shut = False
+        total = len(initial)
+        start = last = time.monotonic()
+        self._track(up)
+        for s in (client, up):
+            try:
+                s.setblocking(False)
+            except OSError:
+                pass
+        sel = selectors.DefaultSelector()
+        try:
+            sel.register(client, selectors.EVENT_READ, "client")
+            sel.register(up, selectors.EVENT_READ, "up")
+            while True:
+                now = time.monotonic()
+                if self._stop.is_set():
+                    return
+                buffered = len(to_up) + len(to_client)
+                if total > self.tunnel_max_bytes or buffered > self.tunnel_max_bytes \
+                        or total + buffered > self.tunnel_max_bytes:
+                    return
+                if now - start >= self.tunnel_max_seconds:
+                    return
+                if now - last >= self.tunnel_idle_timeout:
+                    return
+                if client_eof and up_eof and not to_up and not to_client:
+                    return
+                # actualizar máscaras
+                cmask = (selectors.EVENT_READ if read_client else 0) | \
+                        (selectors.EVENT_WRITE if to_up else 0)
+                umask = (selectors.EVENT_READ if read_up else 0) | \
+                        (selectors.EVENT_WRITE if to_client else 0)
+                if cmask:
+                    sel.modify(client, cmask, "client")
+                elif client in [k.fileobj for k in sel.get_map().values()]:
+                    sel.unregister(client)
+                if umask:
+                    sel.modify(up, umask, "up")
+                elif up in [k.fileobj for k in sel.get_map().values()]:
+                    sel.unregister(up)
+                timeout = min(0.5, max(0.0, self.tunnel_idle_timeout -
+                                       (now - last)),
+                              max(0.0, self.tunnel_max_seconds - (now - start)))
+                events = sel.select(timeout)
+                for key, mask in events:
+                    if key.data == "client":
+                        if mask & selectors.EVENT_READ and read_client:
+                            try:
+                                data = client.recv(65536)
+                            except BlockingIOError:
+                                data = None
+                            except OSError:
+                                return
+                            if data:
+                                room = self.tunnel_max_bytes - total - len(to_up) - len(to_client)
+                                if len(data) > max(0, room):
+                                    return
+                                to_up.extend(data)
+                                last = time.monotonic()
+                            elif data is not None:
+                                client_eof = True
+                                read_client = False
+                        if mask & selectors.EVENT_WRITE and to_up:
+                            try:
+                                n = up.send(to_up)
+                            except BlockingIOError:
+                                n = 0
+                            except OSError:
+                                return
+                            if n:
+                                del to_up[:n]
+                                total += n
+                                last = time.monotonic()
+                    else:
+                        if mask & selectors.EVENT_READ and read_up:
+                            try:
+                                data = up.recv(65536)
+                            except BlockingIOError:
+                                data = None
+                            except OSError:
+                                return
+                            if data:
+                                room = self.tunnel_max_bytes - total - len(to_up) - len(to_client)
+                                if len(data) > max(0, room):
+                                    return
+                                to_client.extend(data)
+                                last = time.monotonic()
+                            elif data is not None:
+                                up_eof = True
+                                read_up = False
+                        if mask & selectors.EVENT_WRITE and to_client:
+                            try:
+                                n = client.send(to_client)
+                            except BlockingIOError:
+                                n = 0
+                            except OSError:
+                                return
+                            if n:
+                                del to_client[:n]
+                                total += n
+                                last = time.monotonic()
+                if client_eof and not to_up and not up_shut:
+                    try:
+                        up.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                    up_shut = True
+                if up_eof and not to_client and not client_shut:
+                    try:
+                        client.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                    client_shut = True
+        except (OSError, ValueError):
+            return
+        finally:
+            try:
+                sel.close()
+            except OSError:
+                pass
+            self._untrack(up)
+            for s in (client, up):
+                try:
+                    s.close()
+                except OSError:
+                    pass
 
     @staticmethod
     def _relay(a: socket.socket, b: socket.socket) -> None:
