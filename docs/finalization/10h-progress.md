@@ -58,3 +58,63 @@ Atualizado: 2026-11-02
 
 - Com o perfil `performance` e Qdrant ativo, repetir o fluxo real de ponta a ponta e os dois
   testes de tempo. Sem isso, a validação fica em B.
+
+---
+
+# Missão 2 — validação operacional (2026-11-02, continuação)
+
+## Bloqueios resolvidos
+
+1. **Ollama — causa medida.** Com 52 GB livres e sem modelos residentes: `qwen3-vl:8b` carrega
+   em 4,5 s e gera a 46 tok/s; `qwen3.6:35b-a3b` carrega em 11,6 s e gera a 91 tok/s, ambos
+   100% em VRAM (`size_vram == size`). As medições anteriores (33 s e 265 s para 8 tokens)
+   foram **pressão de memória/evicção** entre dois modelos grandes residentes ao mesmo tempo,
+   não o modelo nem a GPU. Repetido com descarga entre modelos: estável.
+2. **Qdrant recuperado.** Container local `luna-qdrant` estava `Exited (143)` há 12 dias.
+   Volume `luna-qdrant` intacto; `podman start luna-qdrant` → health OK.
+   Coleções: `ai_memory` (590 pontos), `kb_hybrid` (25 703), `ai_skills`, `m35_skills`.
+   Serviços `luna-rag-sparse` (8092) e `luna-rag-rerank` (8091) ativos.
+3. **Memória/RAG provados por execução** (não só health check): `MemoryStore.add` →
+   `search` devolveu o chunk → `forget` → 0 resultados.
+
+## Fluxo real ponta a ponta
+
+Duas tarefas reais, modelo `qwen3.6:35b-a3b`, sem mocks:
+
+| Tarefa | Resultado |
+|---|---|
+| escrever `resposta.txt` com `LUNA_OK` e ler | `COMPLETED`; `write_file` + `read_file`; validação por **existência** (`conteúdo não verificado`, honesto) |
+| escrever `prova.txt` com o conteúdo `LUNA_OK_42` | `COMPLETED`; `✓ conteudo:prova.txt#has_text:luna_ok_42 [content]`; **PASS (conteúdo verificado)** |
+
+A segunda forma ("com o conteúdo X") é a que o parser de obrigações reconhece; "texto exato X"
+não produz regra decidível e o sistema diz isso explicitamente em vez de fingir prova.
+
+## PRIMARY/SECONDARY
+
+- PRIMARY GENERAL `qwen3.6:35b-a3b` (22 GB, instalado).
+- SECONDARY `gpt-oss:20b` (14 GB) e `qwen3:4b` (3 GB): **não instalados**.
+- `qwen3.8:27b` RETIRED (instalado, 22 tok/s).
+- `NO_FALLBACK_AVAILABLE` mantém-se explícito e seguro.
+- Recomendação (requer autorização): instalar `qwen3:4b` como fallback leve.
+
+## Suite final (Missão 2)
+
+```
+2 failed, 7713 passed, 3471 subtests passed in 723.95s (0:12:03)
+```
+
+- **0 skipped** (antes: 31). Os testes de RAG/memória que dependiam do Qdrant passaram a
+  correr: +31 testes reais.
+- As 2 falhas são as mesmas de tempo em `tests/test_sqli_qa.py`
+  (`test_custo_por_profundidade`: 4,47 s vs 4; `test_chamadas_a_funcao_local_lineares`),
+  reproduzidas também no commit base e condicionadas pelo governor `powersave`.
+
+## Recomendação que exige autorização (não executada)
+
+```
+powerprofilesctl set performance        # ou: cpupower frequency-set -g performance
+```
+Impacto: mais consumo/calor na máquina inteira; reversível. Com o CPU a ~4,5 GHz os dois
+testes de tempo ficam dentro do limite (o caso mede ~4,5 s a 1,9 GHz; o autor registou 2,5 s
+no mesmo teste a plena velocidade). Sem esta alteração, a suite fica em B por um item
+ambiental, não por defeito de código.
