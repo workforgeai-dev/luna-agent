@@ -436,8 +436,15 @@ class _Analise:
         self._fdono: dict[int, ast.AST | None] = {id(arvore): None}
         self._com_funcoes: set[int] = set()
         # um só percurso da árvore, reutilizado (revisão final r4: ~12 percursos)
-        self.nos = list(ast.walk(arvore))
-        for n in self.nos:
+        # Um único percurso BFS (a mesma ordem de ast.walk) constrói a lista de nós e os
+        # mapas de pai/escopo numa só visita: `list(ast.walk())` seguido de outro
+        # `iter_child_nodes` por nó visitava a árvore duas vezes (custo real em ficheiros
+        # de 256 KB com centenas de milhares de nós).
+        self.nos: list[ast.AST] = [arvore]
+        i = 0
+        while i < len(self.nos):
+            n = self.nos[i]
+            i += 1
             d = n if isinstance(n, (*_FUNCOES, ast.Lambda, ast.ClassDef)) else self._dono[id(n)]
             fd = n if isinstance(n, _FUNCOES) else self._fdono[id(n)]
             if isinstance(n, (*_FUNCOES, ast.Lambda)):
@@ -449,6 +456,7 @@ class _Analise:
                 self.pai[id(c)] = n
                 self._dono[id(c)] = d
                 self._fdono[id(c)] = fd
+                self.nos.append(c)
         self.modulo = _Escopo(arvore, set(), "<módulo>")
         self._escopos: dict[int, _Escopo] = {}
         self._lig_cache: dict[int, dict] = {}
@@ -476,8 +484,9 @@ class _Analise:
         # uma subclasse de Request ligada por `request_class` cai em `pedido_mediado`)
         # nomes ligados em QUALQUER escopo (revisão r2 2026-10-17: `print = db.run`
         # numa função, `def f(name, print)`, `import run as ValueError` local)
-        self.ligados_algures = _ligados(arvore)
-        self.docstrings = _docstrings(arvore)
+        # reutiliza a lista já percorrida: duas caminhadas completas a menos
+        self.ligados_algures = _ligados(self.nos)
+        self.docstrings = _docstrings(self.nos)
         self._inerte_memo: dict[int, bool] = {}
         instancia = all(
             self._primeiro_de_metodo(b) for x in ("self", "cls") for b in self.ligados_algures.get(x, []))
@@ -1685,10 +1694,10 @@ def _segmento(linhas: list[str], n) -> str:
     return "\n".join([primeira, *linhas[a + 1:b], ultima])
 
 
-def _ligados(arvore) -> dict[str, list]:
+def _ligados(nos) -> dict[str, list]:
     """Todo o nome ligado em algum escopo do ficheiro → os nós que o ligam."""
     out: dict[str, list] = {}
-    for n in ast.walk(arvore):
+    for n in nos:
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             out.setdefault(n.id, []).append(n)
         elif isinstance(n, ast.arg):
@@ -1734,9 +1743,9 @@ def _sem_subscritos(e):
     return e
 
 
-def _docstrings(arvore) -> set[int]:
+def _docstrings(nos) -> set[int]:
     out = set()
-    for n in ast.walk(arvore):
+    for n in nos:
         if isinstance(n, (ast.Module, *_FUNCOES, ast.ClassDef)) and n.body:
             p = n.body[0]
             if isinstance(p, ast.Expr) and isinstance(p.value, ast.Constant) and isinstance(p.value.value, str):
