@@ -201,7 +201,9 @@ def _read_head(conn: socket.socket, max_header: int = _MAX_HEADER) -> tuple[byte
 
 def _parse_headers(lines: list[bytes], *,
                    max_headers: int = _MAX_HEADERS,
-                   max_line: int = _MAX_HEADER_LINE) -> tuple[bytes, list[tuple[str, bytes, bytes]]]:
+                   max_line: int = _MAX_HEADER_LINE,
+                   require_host: bool = True,
+                   allow_duplicates: frozenset[str] = frozenset()) -> tuple[bytes | None, list[tuple[str, bytes, bytes]]]:
     """Valida headers estritos; devolve Host e headers não-Host duplicados."""
     if len(lines) > max_headers:
         raise ValueError("demasiados headers")
@@ -221,7 +223,7 @@ def _parse_headers(lines: list[bytes], *,
         if not _HEADER_NAME_RX.fullmatch(name):
             raise ValueError("nome de header inválido")
         lower = name.lower()
-        if lower in seen:
+        if lower in seen and lower not in allow_duplicates:
             raise ValueError("header duplicado")
         seen.add(lower)
         value = value_b.strip(b" \t")
@@ -231,7 +233,7 @@ def _parse_headers(lines: list[bytes], *,
             host = value
         else:
             out.append((lower, raw, value))
-    if host is None:
+    if host is None and require_host:
         raise ValueError("Host ausente")
     return host, out
 
@@ -338,6 +340,93 @@ def _connection_tokens(headers: list[tuple[str, bytes, bytes]]) -> set[str]:
 
 
 
+def _read_response_head(up: socket.socket, *, max_header: int = _MAX_HEADER,
+                        max_headers: int = _MAX_HEADERS,
+                        max_line: int = _MAX_HEADER_LINE):
+    head, rest = _read_head(up, max_header)
+    lines = head.split(b"\r\n")
+    if not lines or any(b"\r" in line or b"\n" in line for line in lines):
+        raise ValueError("CR/LF na resposta")
+    if len(lines[0]) > max_line or b"\t" in lines[0]:
+        raise ValueError("status-line inválida")
+    parts = lines[0].split(b" ", 2)
+    if len(parts) not in (2, 3):
+        raise ValueError("status-line inválida")
+    version = parts[0]
+    if version not in (b"HTTP/1.0", b"HTTP/1.1"):
+        raise ValueError("versão de resposta não suportada")
+    code_b = parts[1]
+    if len(code_b) != 3 or not code_b.isdigit():
+        raise ValueError("status-code inválido")
+    code = int(code_b)
+    if not 100 <= code <= 599:
+        raise ValueError("status-code fora do intervalo")
+    reason = parts[2] if len(parts) == 3 else b""
+    if any(c < 0x20 or c == 0x7f for c in reason):
+        raise ValueError("reason phrase inválida")
+    _host, headers = _parse_headers(
+        lines[1:], max_headers=max_headers, max_line=max_line,
+        require_host=False, allow_duplicates=frozenset({"set-cookie"}))
+    return version, code, reason, headers, rest
+
+
+def _read_response_body(code: int, method: str,
+                        headers: list[tuple[str, bytes, bytes]],
+                        up: socket.socket, rest: bytes,
+                        max_body: int) -> tuple[bytes, str]:
+    if 100 <= code < 200:
+        raise ValueError("respostas 1xx não suportadas")
+    no_body = method == "HEAD" or code in (204, 304)
+    if no_body:
+        if rest:
+            raise ValueError("corpo numa resposta sem corpo")
+        return b"", "none"
+    cl = [v for name, _raw, v in headers if name == "content-length"]
+    te = [v for name, _raw, v in headers if name == "transfer-encoding"]
+    if te:
+        if len(te) != 1 or te[0].strip(b" \t").lower() != b"chunked":
+            raise ValueError("Transfer-Encoding de resposta inválido")
+        if cl:
+            raise ValueError("CL e TE simultâneos na resposta")
+        body, rest = _read_chunked(up, rest, max_body)
+        framing = "chunked"
+    elif cl:
+        if len(cl) != 1:
+            raise ValueError("Content-Length de resposta duplicado")
+        n = _parse_content_length(cl[0], max_body)
+        body, rest = _read_exact(up, rest, n)
+        framing = "length"
+    else:
+        raise ValueError("resposta sem framing")
+    if rest:
+        raise ValueError("bytes excedentes após resposta")
+    return body, framing
+
+
+def _response_out(version: bytes, code: int, reason: bytes,
+                  headers: list[tuple[str, bytes, bytes]], body: bytes,
+                  framing: str) -> bytes:
+    connection_tokens = _connection_tokens(headers)
+    forwarded: list[bytes] = []
+    for name, raw, _value in headers:
+        if name in _HOP_BY_HOP or name in connection_tokens:
+            continue
+        if name in ("content-length", "transfer-encoding", "host"):
+            continue
+        forwarded.append(raw)
+    if any(name == "expect" for name, _raw, _value in headers):
+        raise ValueError("Expect na resposta não suportado")
+    reason_part = (b" " + reason) if reason else b""
+    out = version + b" " + f"{code:03d}".encode() + reason_part + b"\r\n" \
+          b"Connection: close\r\n"
+    if framing != "none":
+        out += f"Content-Length: {len(body)}\r\n".encode("ascii")
+    for raw in forwarded:
+        out += raw + b"\r\n"
+    out += b"\r\n" + body
+    return out
+
+
 class EgressProxy:
     def __init__(self, policy: EgressPolicy, *, server_id: str = "", log=None,
                  connect_timeout: float = 5.0, max_conns: int = 64,
@@ -345,7 +434,8 @@ class EgressProxy:
                  max_header: int = _MAX_HEADER,
                  max_headers: int = _MAX_HEADERS,
                  max_header_line: int = _MAX_HEADER_LINE,
-                 request_timeout: float = 30.0):
+                 request_timeout: float = 30.0,
+                 response_timeout: float = 30.0):
         self.policy = policy
         self.server_id = server_id
         self.log = log
@@ -355,6 +445,7 @@ class EgressProxy:
         self.max_headers = max_headers
         self.max_header_line = max_header_line
         self.request_timeout = request_timeout
+        self.response_timeout = response_timeout
         self._slots = threading.BoundedSemaphore(max_conns)
         self._dir: Path | None = None
         self._sock: socket.socket | None = None
@@ -568,7 +659,7 @@ class EgressProxy:
             except OSError:
                 up.close(); self._deny(conn, host, port, "envio falhou"); return
             self._emit("mcp.egress_allowed", host=host, port=port, method=method)
-            self._relay_response(conn, up)
+            self._relay_response(conn, up, method)
         except (OSError, ValueError) as e:
             self._deny(conn, "", 0, f"erro de protocolo: {type(e).__name__}")
         finally:
@@ -577,17 +668,35 @@ class EgressProxy:
             except OSError:
                 pass
 
-    def _relay_response(self, client: socket.socket, up: socket.socket) -> None:
-        """Encaminha a resposta e fecha; não aceita um segundo pedido."""
+    def _relay_response(self, client: socket.socket, up: socket.socket,
+                        method: str) -> None:
+        """Valida/reconstroi uma resposta; não encaminha bytes cegamente."""
         try:
-            up.settimeout(30)
-            while True:
-                data = up.recv(65536)
-                if not data:
-                    break
-                client.sendall(data)
-        except OSError:
-            pass
+            up.settimeout(self.response_timeout)
+            version, code, reason, headers, rest = _read_response_head(
+                up, max_header=self.max_header, max_headers=self.max_headers,
+                max_line=self.max_header_line)
+            body, framing = _read_response_body(
+                code, method, headers, up, rest, self.max_body)
+            out = _response_out(version, code, reason, headers, body, framing)
+        except (OSError, ValueError) as e:
+            self._emit("mcp.egress_response_rejected",
+                       reason=f"{type(e).__name__}: {e}")
+            try:
+                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n"
+                               b"Content-Length: 0\r\n"
+                               b"Connection: close\r\n\r\n")
+            except OSError:
+                pass
+        else:
+            try:
+                client.sendall(out)
+                self._emit("mcp.egress_response", status=code,
+                           body_bytes=len(body))
+            except OSError:
+                # Se o cliente caiu a meio do envio, NÃO escrever um 502 por
+                # cima dos bytes parciais; apenas fechar.
+                self._emit("mcp.egress_response_client_gone")
         finally:
             try:
                 up.close()
