@@ -1886,12 +1886,20 @@ class AgentRuntime:
                 # loopback PROVADO (curl/wget com URL literal desta máquina)
                 # recebe rede; tudo o resto corre em netns próprio.
                 tctx.network = network_para_passo(spec, args, decision.risk)
+                from . import runtime_exec as _rex
+                _lease = _rex.issue_lease(
+                    task_id=task.id, tool=tool_name,
+                    network=("loopback" if tctx.network else "none"),
+                    privileged=bool(tctx.network), ttl=300)
+                tctx.lease_id = _lease
+                tctx.tool_name = tool_name
                 try:
                     ok, out, err = spec.run(args, tctx)
                 except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
                 finally:
                     tctx.network = False
+                    _rex.revoke_lease(_lease)
                 step.finished_at = time.time()
                 step.ok = ok
                 # segredos nunca persistem em step.output/step.error/event log/task.errors,

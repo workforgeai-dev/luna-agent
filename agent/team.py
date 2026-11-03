@@ -600,12 +600,20 @@ class TeamCoordinator:
                     # snapshot, nunca são apagados por este.
                     self.rt.store.save(task)
                 tctx.network = network_para_passo(spec, args, decision.risk)
+                from . import runtime_exec as _rex
+                _lease = _rex.issue_lease(
+                    task_id=task.id, tool=tool_name,
+                    network=("loopback" if tctx.network else "none"),
+                    privileged=bool(tctx.network), ttl=300)
+                tctx.lease_id = _lease
+                tctx.tool_name = tool_name
                 try:
                     ok, out, err = spec.run(args, tctx)
                 except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
                 finally:
                     tctx.network = False
+                    _rex.revoke_lease(_lease)
                 with self._lock:
                     step.finished_at = time.time()
                     step.ok = ok
@@ -1307,12 +1315,20 @@ class TeamCoordinator:
                         task.steps.append(step)
                         rt.store.save(task)
                     tctx.network = network_para_passo(spec, args, decision.risk)
+                    from . import runtime_exec as _rex
+                    _lease = _rex.issue_lease(
+                        task_id=task.id, tool=tool_name,
+                        network=("loopback" if tctx.network else "none"),
+                        privileged=bool(tctx.network), ttl=300)
+                    tctx.lease_id = _lease
+                    tctx.tool_name = tool_name
                     try:
                         ok, out, err = spec.run(args, tctx)
                     except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba a subtarefa
                         ok, out, err = False, "", f"{type(e).__name__}: {e}"
                     finally:
                         tctx.network = False
+                        _rex.revoke_lease(_lease)
                     with self._lock:
                         step.finished_at = time.time()
                         step.ok = ok

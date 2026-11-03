@@ -14,10 +14,12 @@ Design:
     execução duplicada e nenhum Popen directo no host.
   - Estado = o próprio ficheiro JSON da task (zero segunda fonte de verdade);
     progress = nº de passos DONE/max_steps; logs = event log existente.
-  - Cancel usa o sinal cooperativo do TaskManager (cancel entre passos) QUANDO
-    o worker está vivo; se já morreu (crash/kill -9/timeout), cancel resolve
-    directamente para FAILED(worker_lost) — missão M7, ver
-    JobManager._resolve_if_worker_lost.
+  - O worker corre sob um supervisor HOST (agent/job_supervisor.py) que
+    detém o lock `PID:starttime:supervisor`; o PID é do host, não do PID
+    namespace do bwrap. Cancel usa sinal cooperativo e, para locks
+    supervisionados, termina o supervisor/worker e confirma a ausência.
+    Se o worker já morreu (crash/kill -9/timeout), cancel resolve para
+    FAILED(worker_lost) — missão M7, ver _resolve_if_worker_lost.
   - Confirmações de policy: em job desanexado não há TTY -> ConfirmationDeferred
     -> task fica WAITING_CONFIRMATION e sobrevive (mecanismo existente);
     `ai job approve <id>` retoma com --yes (aprovada explicitamente pelo dono).
@@ -36,7 +38,10 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -76,6 +81,13 @@ def _proc_start_identity(pid: int) -> Optional[str]:
         return None
 
 
+def _lock_is_supervised(lock: Path) -> bool:
+    try:
+        return lock.read_text().strip().endswith(":supervisor")
+    except OSError:
+        return False
+
+
 def _read_lock(lock: Path) -> tuple[int, Optional[str]]:
     """Lê `PID` ou `PID:starttime` (locks antigos, pré-M7, só têm PID)."""
     try:
@@ -83,6 +95,7 @@ def _read_lock(lock: Path) -> tuple[int, Optional[str]]:
     except OSError:
         return 0, None
     pid_s, _, identity = raw.partition(":")
+    identity = identity.removesuffix(":supervisor")
     try:
         return int(pid_s or "0"), (identity or None)
     except ValueError:
@@ -96,6 +109,13 @@ def _worker_alive(pid: int, identity: Optional[str]) -> bool:
     falso-vivo só atrasa a recuperação (degradação segura)."""
     if pid <= 0:
         return False
+    # P1-C P0: um lock de um worker de Phase 1 podia conter o PID 2 do PID
+    # namespace (kthreadd no host, uid 0). Nunca é um worker nosso.
+    try:
+        if Path(f"/proc/{pid}").stat().st_uid != os.getuid():
+            return False
+    except OSError:
+        pass
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -104,6 +124,14 @@ def _worker_alive(pid: int, identity: Optional[str]) -> bool:
         return True                           # existe mas não é nosso: trata como vivo
     if identity is None:
         return True                           # lock sem identidade (antigo/sem /proc): só PID, como antes
+    # Um zombie já não executa; sem isto, um supervisor morto mas ainda não
+    # reaped mantinha o lock e o cancelamento ficava 5 s à espera.
+    try:
+        estado = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        if estado == "Z":
+            return False
+    except (OSError, IndexError):
+        pass
     now = _proc_start_identity(pid)
     if now is None:
         return True                           # não conseguimos confirmar: não arriscar reclamar
@@ -114,6 +142,34 @@ def _rollback_inflight(step) -> bool:
     rb = (step.transaction or {}).get("rollback")
     from .simulation import ROLLBACK_RUNNING
     return isinstance(rb, dict) and rb.get("status") == ROLLBACK_RUNNING
+
+
+class JobSpawnError(RuntimeError):
+    """O supervisor/worker não chegou a arrancar."""
+
+
+def _write_worker_lock(lock: Path, pid: int, *, supervised: bool = False) -> bool:
+    """Grava PID HOST + starttime; nunca o PID de um PID namespace."""
+    identity = _proc_start_identity(pid) or ""
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        old_pid, old_identity = _read_lock(lock)
+        if _worker_alive(old_pid, old_identity):
+            return False
+        try:
+            lock.unlink()
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except (OSError, FileExistsError):
+            return False
+    except OSError:
+        return False
+    try:
+        suffix = ":supervisor" if supervised else ""
+        os.write(fd, f"{pid}:{identity}{suffix}".encode())
+    finally:
+        os.close(fd)
+    return True
 
 
 def _acquire_worker_lock(lock: Path) -> bool:
@@ -176,15 +232,28 @@ class JobManager:
                                       "forced_cap": forced_cap,
                                       "team_mode": 1 if team_mode else 0,
                                       "team_force": 1 if team_force else 0})
-        self._spawn_worker(task.id)
+        if self._spawn_worker(task.id) is False:
+            task = self.tm.get(task.id) or task
+            task.record_error("infrastructure", "job worker não iniciou")
+            task.status = TaskState.FAILED
+            task.finished_at = task.updated_at = time.time()
+            self.tm.store.save(task)
+            EventLog(self.config.logs_dir, task.id).emit(
+                "job.spawn_failed", reason="job worker não iniciou")
+            return task
         EventLog(self.config.logs_dir, task.id).emit(
             "job.submitted", job_id=task.id, surface=surface, forced_cap=forced_cap,
             team_mode=1 if team_mode else 0, team_force=1 if team_force else 0)
         return task
 
-    def _spawn_worker(self, task_id: str, env_extra: Optional[dict] = None) -> None:
-        """Desanexa o worker (setsid): sobrevive ao fecho da CLI do chat."""
-        self._spawn_worker_env(task_id, env_extra or {})
+    def _spawn_worker(self, task_id: str, env_extra: Optional[dict] = None) -> bool:
+        """Lança o supervisor host; devolve False se não arrancou."""
+        try:
+            return self._spawn_worker_env(task_id, env_extra or {})
+        except JobSpawnError as e:
+            EventLog(self.config.logs_dir, task_id).emit(
+                "job.spawn_failed", reason=str(e)[:300])
+            return False
 
     # -- lifecycle / recuperação (missão M7) --------------------------------
     def _resolve_if_worker_lost(self, task: Task) -> Task:
@@ -322,6 +391,40 @@ class JobManager:
         return self.tm.events(job_id)[-tail:]
 
     # -- controlo ------------------------------------------------------------
+    def _terminate_worker(self, task_id: str, wait: float = 5.0) -> bool:
+        """Termina o supervisor/worker pelo PID HOST e confirma a ausência.
+
+        Só locks marcados `:supervisor` são terminados à força. Um worker
+        antigo/cooperativo mantém o contrato M7 (cancel() só grava o sinal).
+        """
+        lock = self.config.tasks_dir / f"{task_id}.worker"
+        if not _lock_is_supervised(lock):
+            return True
+        pid, identity = _read_lock(lock) if lock.is_file() else (0, None)
+        if pid <= 0 or not _worker_alive(pid, identity):
+            return True
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if not _worker_alive(pid, identity):
+                lock.unlink(missing_ok=True)
+                return True
+            time.sleep(0.1)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if not _worker_alive(pid, identity):
+                lock.unlink(missing_ok=True)
+                return True
+            time.sleep(0.1)
+        return False
+
     def cancel(self, job_id: str) -> Optional[Task]:
         t = self.tm.get(job_id)
         if t is None:
@@ -329,7 +432,22 @@ class JobManager:
         t = self._resolve_if_worker_lost(t)
         if t.status.terminal:
             return t                          # worker_lost já resolveu; não é um CANCELLED
-        return self.tm.cancel(job_id)
+        lock = self.config.tasks_dir / f"{job_id}.worker"
+        if not _lock_is_supervised(lock):
+            return self.tm.cancel(job_id)
+        self.tm.cancel(job_id)
+        ok = self._terminate_worker(job_id)
+        t = self.tm.get(job_id)
+        if t is not None and not t.status.terminal and ok:
+            t.status = TaskState.CANCELLED
+            t.finished_at = t.updated_at = time.time()
+            self.tm.store.save(t)
+            EventLog(self.config.logs_dir, job_id).emit(
+                "job.cancelled", termination="confirmed")
+        elif t is not None:
+            EventLog(self.config.logs_dir, job_id).emit(
+                "job.cancel_unconfirmed", reason="processo ainda vivo")
+        return self.tm.get(job_id)
 
     def pause(self, job_id: str) -> Optional[Task]:
         return self.tm.pause(job_id)
@@ -360,33 +478,76 @@ class JobManager:
         if t.status != TaskState.WAITING_CONFIRMATION:
             return t
         env_extra = {"AI_JOB_APPROVE": "1"}
-        self._spawn_worker_env(job_id, env_extra)
+        self._spawn_worker(job_id, env_extra)
         return t
 
-    def _spawn_worker_env(self, task_id: str, env_extra: dict) -> None:
+    def _spawn_worker_env(self, task_id: str, env_extra: dict) -> bool:
+        from . import tools
+        if not tools._sandbox_disponivel():
+            raise JobSpawnError(
+                f"isolamento indisponível: {tools._SANDBOX_PROBE_REASON}")
         env = dict(os.environ)
-        env.pop("AI_JOB_APPROVE", None)        # só vai quando for explicitamente pedido
+        env.pop("AI_JOB_APPROVE", None)        # só vai quando explicitamente pedido
         env.setdefault("AI_STATE", str(self.config.state_root))
         env["PYTHONPATH"] = str(self.config.state_root.parent) + os.pathsep + env.get("PYTHONPATH", "")
         env.update(env_extra)
-        # job desanexado cede ao trabalho interactivo na fila do governor
         env["AI_GOV_PRIORITY"] = "background"
-        # P1-C Fase 1: o worker deixa de ser um Popen directo no host. É código
-        # de controlo do LUNA (não uma task arbitrária), mas continua isolado
-        # por bwrap e com root ro; o estado e o workspace são os únicos roots rw.
-        from . import runtime_exec
-        task = self.tm.get(task_id) if getattr(self, "tm", None) else None
-        cwd = Path(getattr(task, "working_directory", "") or
-                   self.config.state_root).resolve()
+        # O supervisor é host, mas não precisa de credenciais do agente; o
+        # mesmo filtro de ambiente das sectools remove segredos por nome.
+        env = tools._sandbox_env(env, minimal=False)
+        # O supervisor é um processo de controlo no HOST. É ele que detém o
+        # lock/identidade; o worker bwrap corre depois, sem rede e com o
+        # supervisor como pai (`--die-with-parent`).
         state = Path(self.config.state_root).resolve()
-        if not cwd.is_dir():
-            cwd = state
-        runtime_exec.execute(runtime_exec.ExecutionRequest(
-            argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
-            cwd=cwd, env=env, env_is_complete=True,
-            network="trusted_worker", mode="worker",
-            writable_roots=(state,), timeout=0, detached=True,
-            purpose="job-worker", task_id=task_id, tool="jobs"))
+        lock = self.config.tasks_dir / f"{task_id}.worker"
+        if lock.is_file():
+            old_pid, old_identity = _read_lock(lock)
+            if _worker_alive(old_pid, old_identity):
+                raise JobSpawnError("já existe supervisor/worker vivo para este job")
+        env["LUNA_JOB_SUPERVISOR"] = "1"
+        env["LUNA_JOB_LOCK"] = str(lock)
+        log_path = self.config.logs_dir / f"{task_id}.supervisor.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(log_path, "ab") as logf:
+                p = subprocess.Popen(
+                    [sys.executable, "-m", "agent.job_supervisor", task_id],
+                    env=env, stdin=subprocess.DEVNULL,
+                    stdout=logf, stderr=logf,
+                    close_fds=True, start_new_session=True)
+        except OSError:
+            return False
+        if not _write_worker_lock(lock, p.pid, supervised=True):
+            try:
+                os.kill(p.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            return False
+
+        def _reaper():
+            # Se o supervisor morrer antes de entrar no seu finally (import
+            # partido, OOM, sinal), o lock não pode ficar a fingir worker vivo.
+            try:
+                p.wait()
+            except Exception:
+                return
+            try:
+                if lock.is_file() and _read_lock(lock)[0] == p.pid:
+                    lock.unlink(missing_ok=True)
+                    task = self.tm.get(task_id)
+                    if task is not None and not task.status.terminal:
+                        task.record_error("infrastructure",
+                                          "supervisor terminou sem worker activo")
+                        task.status = TaskState.FAILED
+                        task.finished_at = task.updated_at = time.time()
+                        self.tm.store.save(task)
+                        EventLog(self.config.logs_dir, task_id).emit(
+                            "job.supervisor_exited", pid=p.pid)
+            except Exception:
+                pass
+
+        threading.Thread(target=_reaper, daemon=True).start()
+        return True
 
     # -- worker ---------------------------------------------------------------
     def run_worker(self, task_id: str) -> int:
@@ -401,8 +562,9 @@ class JobManager:
         if task.status.terminal:
             return 0
 
+        supervised = os.environ.get("LUNA_JOB_SUPERVISOR") == "1"
         lock = self.config.tasks_dir / f"{task_id}.worker"
-        if not _acquire_worker_lock(lock):
+        if not supervised and not _acquire_worker_lock(lock):
             log.emit("job.worker_skipped", reason="já existe worker vivo para este job")
             return 0
 
@@ -441,7 +603,8 @@ class JobManager:
         # PAUSED e WAITING_CONFIRMATION entram ambos pelo resume() do TaskManager:
         # é lá que o sinal de pausa é limpo e o fingerprint da confirmação revalidado.
         retomado = task.status in (TaskState.PAUSED, TaskState.WAITING_CONFIRMATION)
-        log.emit("job.worker_started", pid=os.getpid(), resumed=retomado)
+        log.emit("job.worker_started", pid=os.getpid(), resumed=retomado,
+                 supervisor=supervised)
         try:
             if retomado:
                 task = self.tm.resume(task_id, confirm=confirm,
@@ -470,7 +633,8 @@ class JobManager:
             log.emit("job.worker_failed", error=str(e)[:300])
             return 1
         finally:
-            lock.unlink(missing_ok=True)
+            if not supervised:
+                lock.unlink(missing_ok=True)
         log.emit("job.worker_finished", status=task.status.value)
         return 0 if task.status in (TaskState.COMPLETED, TaskState.WAITING_CONFIRMATION,
                                     TaskState.PAUSED) else 1

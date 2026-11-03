@@ -337,13 +337,17 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
     # ficheiros/processos e o ambiente filtrado continuam obrigatórios em
     # ambas; sem sandbox verificado não há execução (fail-closed).
     ws = ctx.working_directory.resolve()
+    if _precisa_de_rede(defn):
+        return False, "", (
+            "egress recusado: sectool de rede exige o proxy/allowlist P1-B; "
+            "P1-C P0 mantém rede negada por omissão")
     from . import runtime_exec
     limite = min(ctx.timeout, defn.timeout)
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=(binpath, *argv), cwd=ws, timeout=limite,
         protected=tuple(ctx.protected),
-        network=("sectool" if _precisa_de_rede(defn) else "none"),
-        mode="sectool", tool=defn.name, purpose=f"sectool:{defn.name}"))
+        network="none", mode="sectool", tool=defn.name,
+        lease_id=ctx.lease_id, purpose=f"sectool:{defn.name}"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":

@@ -42,7 +42,7 @@ def _require_bin(name: str) -> str:
 
 
 def _exec_media(argv: list[str], ctx: ToolContext, timeout: int,
-               tool: str) -> "object":
+               tool: str, *, read_only: bool = False) -> "object":
     """Executa uma ferramenta de media no executor central (P1-C Fase 1).
 
     Sem sandbox verificado, a chamada é recusada antes de qualquer spawn. Não
@@ -52,7 +52,9 @@ def _exec_media(argv: list[str], ctx: ToolContext, timeout: int,
 
     return runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=tuple(argv), cwd=ctx.working_directory.resolve(),
-        timeout=timeout, tool=tool, purpose=f"media:{tool}"))
+        protected=tuple(ctx.protected), timeout=timeout,
+        tool=(ctx.tool_name or tool), read_only_workspace=read_only,
+        lease_id=ctx.lease_id, purpose=f"media:{tool}"))
 
 
 def _exec_err(res, label: str) -> str:
@@ -97,7 +99,7 @@ def _probe_json(p: Path, ctx: ToolContext) -> tuple[bool, dict, str]:
         return False, {}, str(e)
     r = _exec_media([ffprobe, "-v", "error", "-print_format", "json",
                      "-show_format", "-show_streams", str(p)],
-                    ctx, min(ctx.timeout, 60), "ffprobe")
+                    ctx, min(ctx.timeout, 60), "ffprobe", read_only=True)
     if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, {}, _exec_err(r, "ffprobe")[:400]
     if r.state == "TIMEOUT":
@@ -138,7 +140,7 @@ def _media_probe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     ffprobe = _require_bin("ffprobe")
     r = _exec_media([ffprobe, "-v", "error", "-print_format", "json",
                      "-show_format", "-show_streams", str(p)],
-                    ctx, ctx.timeout, "ffprobe")
+                    ctx, ctx.timeout, "ffprobe", read_only=True)
     if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", _exec_err(r, "ffprobe")[:400]
     if r.state == "TIMEOUT":
@@ -366,7 +368,7 @@ def _media_transcribe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         "                  'duration': round(info.duration,2), 'segments': out}, ensure_ascii=False))\n"
     )
     r = _exec_media([str(py), "-c", code, str(src), model],
-                    ctx, ctx.timeout, "faster-whisper")
+                    ctx, ctx.timeout, "faster-whisper", read_only=True)
     if r.state == "TIMEOUT":
         return False, "", f"transcrição timeout ({ctx.timeout}s) — ficheiros longos devem ir à fila de jobs"
     if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
@@ -453,7 +455,7 @@ def _media_frames(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     ffprobe, ffmpeg = _require_bin("ffprobe"), _require_bin("ffmpeg")
     r = _exec_media([ffprobe, "-v", "error", "-show_entries", "format=duration",
                      "-of", "csv=p=0", str(src)],
-                    ctx, min(ctx.timeout, 60), "ffprobe")
+                    ctx, min(ctx.timeout, 60), "ffprobe", read_only=True)
     if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", _exec_err(r, "ffprobe")[:400]
     if r.state == "TIMEOUT":
@@ -582,7 +584,7 @@ OCR_LANG_RE = re.compile(r"^[a-z]{3}(\+[a-z]{3})*$")
 
 def _tesseract_langs(binpath: str, ctx: ToolContext) -> set[str]:
     r = _exec_media([binpath, "--list-langs"], ctx, min(30, ctx.timeout),
-                    "tesseract")
+                    "tesseract", read_only=True)
     if r.state != "OK":
         return set()
     return {l.strip() for l in r.stdout.splitlines()[1:] if l.strip()}
@@ -625,7 +627,7 @@ def _image_ocr(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
                            f"(instaladas: {', '.join(sorted(instaladas)) or 'nenhuma'}). "
                            "Em Arch: pacman -S tesseract-data-" + em_falta[0])
     r = _exec_media([tess, str(p), "stdout", "-l", lang, "tsv"],
-                    ctx, ctx.timeout, "tesseract")
+                    ctx, ctx.timeout, "tesseract", read_only=True)
     if r.state == "TIMEOUT":
         return False, "", f"timeout de OCR ({ctx.timeout}s)"
     if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):

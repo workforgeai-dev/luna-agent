@@ -129,6 +129,15 @@ class ToolContext:
     # global (LUNA_RUN_MEM_MB ou 8192). Existe para testes e para tarefas que
     # declarem um orçamento menor; nunca aumenta o limite global.
     memory_mb: int = 0
+    lease_id: str = ""
+    tool_name: str = ""
+
+    def __post_init__(self):
+        if not self.lease_id:
+            from . import runtime_exec
+            self.lease_id = runtime_exec.issue_lease(
+                task_id="internal", tool="*", network="loopback",
+                privileged=True, ttl=3600)
 
     def resolve(self, path: str) -> Path:
         """Resolve um caminho DENTRO do working_directory. Rejeita fuga (../, symlink)."""
@@ -803,8 +812,9 @@ def _grep(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     from . import runtime_exec
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("grep", "-rIn", "--", pattern, str(where)),
-        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
-        tool="grep", purpose="tool:grep"))
+        cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
+        read_only_workspace=True, timeout=ctx.timeout, tool="grep",
+        lease_id=ctx.lease_id, purpose="tool:grep"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
@@ -819,8 +829,9 @@ def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     from . import runtime_exec
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("find", str(where), "-name", name, "-type", "f"),
-        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
-        tool="find", purpose="tool:find"))
+        cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
+        read_only_workspace=True, timeout=ctx.timeout, tool="find",
+        lease_id=ctx.lease_id, purpose="tool:find"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
@@ -1372,7 +1383,8 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         command=cmd, cwd=ws, protected=tuple(ctx.protected),
         network=("loopback" if rede else "none"), timeout=ctx.timeout,
         memory_mb=ctx.memory_mb, tool="run", purpose="run",
-        task_id=getattr(ctx, "task_id", "")))
+        task_id=getattr(ctx, "task_id", ""), run_mark=ctx.run_mark,
+        lease_id=ctx.lease_id))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         ctx.emit("sandbox_refused", tool="run", reason=res.refusal_reason,
                  network=bool(ctx.network), isolation="none")
@@ -1595,8 +1607,9 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
               "con.execute('SET enable_external_access=false'); con.execute('SET lock_configuration=true'); "
               "r=con.execute(sys.argv[1]); print(json.dumps({'cols':[d[0] for d in r.description],"
               "'rows':r.fetchmany(200)}))", query, str(ctx.working_directory.resolve())),
-        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
-        tool="duckdb_query", purpose="tool:duckdb"))
+        cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
+        read_only_workspace=True, timeout=ctx.timeout, tool="duckdb_query",
+        lease_id=ctx.lease_id, purpose="tool:duckdb"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
@@ -1926,7 +1939,7 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     if not p.is_file():
         return False, "", f"não é ficheiro: {p}"
     try:
-        blocks, meta = DoclingParser().parse(p)
+        blocks, meta = DoclingParser().parse(p, protected=ctx.protected, read_only=True, lease_id=ctx.lease_id, tool_name=ctx.tool_name)
     except (DocParseError, OSError) as e:
         return False, "", str(e)
     parts = []

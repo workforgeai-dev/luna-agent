@@ -92,7 +92,8 @@ def test_scan_subprocess_fora_do_executor():
     # o launcher/CLI é plano de controlo, não execução de task; strings de
     # code_behavior_qa não são chamadas.
     permitidos = {"runtime_exec.py", "tools.py", "client.py", "sandbox.py",
-                  "launcher.py", "launcher_cli.py", "code_behavior_qa.py"}
+                  "launcher.py", "launcher_cli.py", "code_behavior_qa.py",
+                  "jobs.py", "job_supervisor.py"}
     raiz = Path(__file__).resolve().parents[1] / "agent"
     maus = []
     for p in raiz.rglob("*.py"):
@@ -114,25 +115,34 @@ def test_docling_recusa_sem_sandbox(no_sandbox, tmp_path):
         DoclingParser(timeout=5).parse(p)
 
 
-def test_jobs_spawn_usa_executor(monkeypatch, tmp_path):
-    from agent import jobs, runtime_exec
+def test_jobs_spawn_usa_supervisor_host(monkeypatch, tmp_path):
+    from agent import jobs
 
-    chamadas = []
+    captured = {}
 
-    def fake_execute(req):
-        chamadas.append(req)
-        return runtime_exec.ExecutionResult(state="STARTED", pid=1234)
+    class FakeProc:
+        pid = 4321
 
-    # evitar tocar em Git/config real: a função só precisa de config suficiente
+    def fake_popen(cmd, **kw):
+        captured["cmd"] = cmd
+        captured["env"] = kw.get("env", {})
+        return FakeProc()
+
+    tasks = tmp_path / "state" / "tasks"
+    tasks.mkdir(parents=True)
     cfg = type("Cfg", (), {
-        "state_root": tmp_path,
-        "logs_dir": tmp_path,
-        "tasks_dir": tmp_path,
+        "state_root": tmp_path / "state",
+        "logs_dir": tmp_path / "state" / "logs",
+        "tasks_dir": tasks,
     })()
     jm = jobs.JobManager.__new__(jobs.JobManager)
     jm.config = cfg
-    monkeypatch.setattr(runtime_exec, "execute", fake_execute)
-    jm._spawn_worker_env("t1", {})
-    assert chamadas
-    assert chamadas[0].purpose == "job-worker"
-    assert chamadas[0].detached is True
+    monkeypatch.setattr(jobs.subprocess, "Popen", fake_popen)
+    # host PID 4321 não é inspeccionável em /proc; o lock é escrito com ele
+    monkeypatch.setattr(jobs, "_proc_start_identity", lambda pid: "1")
+    monkeypatch.setattr(jobs, "_worker_alive", lambda pid, ident: False)
+    assert jm._spawn_worker_env("t1", {}) is True
+    assert captured["cmd"][-1] == "t1"
+    assert "agent.job_supervisor" in captured["cmd"]
+    assert captured["env"]["LUNA_JOB_SUPERVISOR"] == "1"
+    assert (tasks / "t1.worker").read_text().startswith("4321:")

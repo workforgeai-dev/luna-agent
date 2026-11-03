@@ -192,17 +192,23 @@ class TestExecutionBehaviour(unittest.TestCase):
         return d
 
     def test_ok_path_returns_stdout(self):
-        d = self._register_fake("net_scan", "faketool")
-        ok, out, err = self._run("net_scan", {"target": "10.0.0.1"})
+        d = self._register_fake("malware_scan", "faketool")
+        ok, out, err = self._run("malware_scan", {"path": "10.0.0.1"})
         self.assertTrue(ok, err)
         self.assertIn("stdout da ferramenta fake", out)
         self.assertIn("10.0.0.1", out)
 
+    def test_network_sectool_refused_by_default(self):
+        self._register_fake("net_scan", "faketool")
+        ok, out, err = self._run("net_scan", {"target": "10.0.0.1"})
+        self.assertFalse(ok)
+        self.assertIn("egress recusado", err)
+
     def test_unexpected_exit_is_failure_with_stderr(self):
-        d = self._register_fake("net_scan", "faketool")
+        d = self._register_fake("malware_scan", "faketool")
         env = {**os.environ, "FAKE_EXIT": "2"}
         with mock.patch.dict(os.environ, env, clear=False):
-            ok, out, err = self._run("net_scan", {"target": "10.0.0.1"})
+            ok, out, err = self._run("malware_scan", {"path": "10.0.0.1"})
         self.assertFalse(ok)
         self.assertIn("linha de stderr", err)
 
@@ -216,8 +222,8 @@ class TestExecutionBehaviour(unittest.TestCase):
         self.assertIn("AMEAÇAS DETECTADAS", out)
 
     def test_timeout_reported(self):
-        self._register_fake("net_scan", "slowtool")
-        ok, out, err = self._run("net_scan", {"target": "10.0.0.1"}, timeout=1)
+        self._register_fake("malware_scan", "slowtool")
+        ok, out, err = self._run("malware_scan", {"path": "10.0.0.1"}, timeout=1)
         self.assertFalse(ok)
         self.assertIn("timeout", err)
 
@@ -228,10 +234,10 @@ class TestExecutionBehaviour(unittest.TestCase):
         self.assertIn("não instalado", err)
 
     def test_missing_required_arg(self):
-        d = self._register_fake("net_scan", "faketool")
-        ok, out, err = self._run("net_scan", {})
+        d = self._register_fake("malware_scan", "faketool")
+        ok, out, err = self._run("malware_scan", {})
         self.assertFalse(ok)
-        self.assertIn("target", err)
+        self.assertIn("path", err)
 
     def test_workspace_escape_blocked(self):
         # capture fora do workspace -> ToolError -> falha com mensagem clara
@@ -241,15 +247,15 @@ class TestExecutionBehaviour(unittest.TestCase):
         self.assertIn("fora do projeto", err)
 
     def test_structured_emit(self):
-        self._register_fake("net_scan", "faketool")
+        self._register_fake("malware_scan", "faketool")
         ctx = _ctx(self.wd)
         from agent.sectools import _run_sectool
         with mock.patch("agent.sectools._which", _fake_which_factory(self.bin_dir)):
-            _run_sectool(self.definitions["net_scan"], {"target": "h"}, ctx)
+            _run_sectool(self.definitions["malware_scan"], {"path": "h"}, ctx)
         emitted = ctx.take_structured()
         self.assertEqual(len(emitted), 1)
         self.assertEqual(emitted[0]["kind"], "sectool")
-        self.assertEqual(emitted[0]["capability"], "RECON")
+        self.assertEqual(emitted[0]["capability"], "MALWARE_ANALYSIS")
 
     def test_gobuster_invalid_mode(self):
         self._register_fake("dir_bruteforce", "faketool")
@@ -260,8 +266,8 @@ class TestExecutionBehaviour(unittest.TestCase):
         self.assertIn("mode inválido", err)
 
     def test_extra_free_flags_accepted(self):
-        self._register_fake("net_scan", "faketool")
-        ok, out, err = self._run("net_scan", {"target": "h", "extra": ["-sV", "-p", "1-100"]})
+        self._register_fake("malware_scan", "faketool")
+        ok, out, err = self._run("malware_scan", {"path": "h", "extra": ["-sV", "-p", "1-100"]})
         self.assertTrue(ok, err)
         self.assertIn("-sV", out)
 

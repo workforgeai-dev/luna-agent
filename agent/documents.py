@@ -59,12 +59,12 @@ class DoclingParser:
     def __init__(self, timeout: float = 300.0):
         self.timeout = timeout
 
-    def parse(self, path: Path) -> tuple[list[Block], dict]:
+    def parse(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="") -> tuple[list[Block], dict]:
         ext = path.suffix.lower()
         if ext in _TEXT_EXT:
             return self._parse_text(path)
         if ext in _DOCLING_EXT:
-            return self._parse_docling(path)
+            return self._parse_docling(path, protected=protected, read_only=read_only, lease_id=lease_id, tool_name=tool_name)
         raise DocParseError(f"formato não suportado: {ext}")
 
     def _parse_text(self, path: Path) -> tuple[list[Block], dict]:
@@ -82,7 +82,7 @@ class DoclingParser:
                 blocks.append(Block(text=para, kind="text", section=section))
         return blocks or [Block(text=raw.strip())], {"title": path.stem}
 
-    def _parse_docling(self, path: Path) -> tuple[list[Block], dict]:
+    def _parse_docling(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="") -> tuple[list[Block], dict]:
         # P1-C Fase 1: nada de `uvx` (que pode descarregar código) durante uma
         # task. Usa o binário docling já instalado, dentro do executor; sem
         # binário ou sem sandbox, recusa explicitamente.
@@ -97,8 +97,12 @@ class DoclingParser:
             r = runtime_exec.execute(runtime_exec.ExecutionRequest(
                 argv=(binpath, "convert", str(path), "--to", "json",
                       "--output", td),
-                cwd=path.parent.resolve(), timeout=self.timeout,
-                tool="docling", purpose="docling"))
+                cwd=path.parent.resolve(), protected=tuple(protected),
+                read_only_workspace=read_only,
+                writable_roots=(Path(td),) if read_only else (),
+                env={"TMPDIR": td} if read_only else {},
+                lease_id=lease_id, timeout=self.timeout,
+                tool=(tool_name or "docling"), purpose="docling"))
             if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
                 raise DocParseError(f"docling recusado: {r.refusal_reason}")
             out = Path(td) / (path.stem + ".json")

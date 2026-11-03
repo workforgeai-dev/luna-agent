@@ -5,27 +5,110 @@ Reutiliza a fronteira já provada do P0-B (`tools._confine`, bwrap, env
 allowlist, RLIMIT) e acrescenta um contrato explícito para que media,
 docling e jobs não voltem a chamar `subprocess` directamente.
 
-Não é uma segunda autoridade: quem chama já validou policy/scope. O executor
-só aceita a execução se o isolamento estiver verificado; caso contrário devolve
-`SANDBOX_REFUSED` e não arranca processo nenhum.
+Não é uma segunda autoridade: a policy/scope decide e emite uma
+`ExecutionLease` opaca para perfis privilegiados (rede/worker/sectool). O
+executor verifica a lease e o isolamento antes de qualquer preparação; sem
+lease válida ou sem bwrap devolve `SANDBOX_REFUSED` e não arranca processo.
 """
 from __future__ import annotations
 
 import os
+import secrets
 import shlex
 import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
-_ALLOWED_NETWORK = frozenset({"none", "loopback", "trusted_worker", "sectool"})
+_ALLOWED_NETWORK = frozenset({"none", "loopback"})
 _FORBIDDEN_WRITE_ROOTS = (Path("/"), Path("/etc"), Path("/proc"), Path("/sys"),
                           Path("/dev"), Path("/run"), Path("/home"))
+
+
+@dataclass(frozen=True)
+class ExecutionLease:
+    """Autorização opaca, emitida pelo controlador central.
+
+    Não é uma segunda policy: é a prova de que a decisão já foi tomada. O
+    registry é process-local; um caller externo não constrói um lease válido.
+    """
+    lease_id: str
+    task_id: str
+    tool: str
+    network: str          # "none" | "loopback"
+    privileged: bool
+    expires_at: float
+    args_hash: str = ""
+    workspace: str = ""
+    revoked: bool = False
+    used: bool = False
+
+
+_LEASES: dict[str, ExecutionLease] = {}
+_LEASES_LOCK = threading.Lock()
+
+
+def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
+                privileged: bool = False, ttl: float = 300.0,
+                args_hash: str = "", workspace: str = "") -> str:
+    if network not in _ALLOWED_NETWORK:
+        raise ValueError(f"network inválido para lease: {network!r}")
+    token = secrets.token_urlsafe(24)
+    lease = ExecutionLease(
+        lease_id=token, task_id=task_id or "*", tool=tool or "*",
+        network=network, privileged=bool(privileged),
+        expires_at=time.monotonic() + max(1.0, ttl),
+        args_hash=args_hash, workspace=workspace)
+    with _LEASES_LOCK:
+        _LEASES[token] = lease
+    return token
+
+
+def revoke_lease(lease_id: str) -> None:
+    with _LEASES_LOCK:
+        old = _LEASES.get(lease_id)
+        if old is not None:
+            _LEASES[lease_id] = ExecutionLease(
+                **{**old.__dict__, "revoked": True})
+
+
+def _verify_lease(req: "ExecutionRequest") -> str:
+    privileged = req.network != "none" or req.mode in ("worker", "sectool")
+    if not privileged:
+        return ""
+    if not req.lease_id:
+        return "lease de execução ausente"
+    with _LEASES_LOCK:
+        lease = _LEASES.get(req.lease_id)
+    if lease is None:
+        return "lease de execução inválida"
+    if lease.revoked:
+        return "lease revogada"
+    if lease.expires_at < time.monotonic():
+        return "lease expirada"
+    # A lease pode ser mais restritiva do que o pedido? Não: o pedido não
+    # pode exceder a lease. Uma lease loopback serve um pedido sem rede
+    # (não há elevação); o inverso é recusado.
+    rank = {"none": 0, "loopback": 1}
+    if rank.get(lease.network, 99) < rank.get(req.network, 99):
+        return "lease com perfil de rede diferente"
+    if not lease.privileged:
+        return "lease não autoriza perfil privilegiado"
+    if lease.task_id not in ("*", req.task_id) if req.task_id else False:
+        return "lease de outra task"
+    if lease.tool not in ("*", req.tool) if req.tool else False:
+        return "lease de outra tool"
+    if lease.workspace and lease.workspace != str(Path(req.cwd).resolve()):
+        return "lease de outro workspace"
+    if lease.args_hash and lease.args_hash != req.args_hash:
+        return "lease com argumentos diferentes"
+    return ""
 
 
 @dataclass(frozen=True)
@@ -45,6 +128,7 @@ class ExecutionRequest:
     network: str = "none"
     protected: tuple[Path, ...] = ()
     writable_roots: tuple[Path, ...] = ()
+    read_only_workspace: bool = False
     timeout: int = 120
     memory_mb: int = 0
     mode: str = "minimal"          # "minimal" | "worker"
@@ -52,6 +136,9 @@ class ExecutionRequest:
     purpose: str = ""
     task_id: str = ""
     tool: str = ""
+    run_mark: str = ""          # prefixo lógico (task id) para recuperação P0-B
+    lease_id: str = ""           # emitido pela autoridade central
+    args_hash: str = ""
 
 
 @dataclass
@@ -90,10 +177,6 @@ def _validate(req: ExecutionRequest) -> str:
         return "command inválido"
     if req.network not in _ALLOWED_NETWORK:
         return f"network inválido: {req.network!r}"
-    if req.network == "trusted_worker" and req.mode != "worker":
-        return "network=trusted_worker exige mode=worker"
-    if req.network == "sectool" and req.mode != "sectool":
-        return "network=sectool exige mode=sectool"
     if req.mode not in ("minimal", "worker", "sectool"):
         return f"mode inválido: {req.mode!r}"
     cwd = Path(req.cwd)
@@ -121,18 +204,22 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
     if not tools._sandbox_disponivel():
         return None, (f"isolamento indisponível ({tools._SANDBOX_PROBE_REASON}); "
                       f"execução recusada (fail-closed)")
-    cwd = Path(req.cwd)
-    protected = tuple(Path(p) for p in req.protected)
-    writable = tuple(Path(p) for p in req.writable_roots)
+    cwd = Path(req.cwd).resolve()
+    protected = tuple(Path(p).resolve() for p in req.protected)
+    writable = tuple(Path(p).resolve() for p in req.writable_roots)
+    if tools._is_protected(cwd, protected):
+        return None, f"cwd dentro de estado protegido: {cwd}"
+    for r in writable:
+        if tools._is_protected(r, protected):
+            return None, f"writable_root dentro de estado protegido: {r}"
     # Sem writable_roots extra, reutiliza a fronteira P0-B já provada.
-    if not writable:
+    if not writable and not req.read_only_workspace:
         return tools._confine(cmd, cwd, protected,
-                              network=req.network in ("loopback", "trusted_worker",
-                                                      "sectool"))
+                              network=req.network == "loopback")
     exe = shutil.which("bwrap")
     if not exe:
         return None, "bwrap indisponível; execução recusada (fail-closed)"
-    network = req.network in ("loopback", "trusted_worker", "sectool")
+    network = req.network == "loopback"
     flags = tools._bwrap_base(exe, network=network)
     if req.detached:
         # O worker de jobs tem de sobreviver ao processo que o lança; o
@@ -144,7 +231,8 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
     # Root é ro; só os roots explicitamente autorizados são rw. O cwd é sempre
     # rw para a ferramenta poder escrever no workspace.
     mounted = set()
-    for root in writable + (cwd,):
+    roots = writable + (() if req.read_only_workspace else (cwd,))
+    for root in roots:
         if root in mounted:
             continue
         mounted.add(root)
@@ -167,6 +255,11 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
         return ExecutionResult(state="INVALID", refusal_reason=invalid,
                                network=req.network, started_at=started,
                                ended_at=time.monotonic())
+    lease_err = _verify_lease(req)
+    if lease_err:
+        return ExecutionResult(state="SANDBOX_REFUSED", refusal_reason=lease_err,
+                               network=req.network, started_at=started,
+                               ended_at=time.monotonic())
     cmd = req.command or shlex.join(req.argv)
     sbox, recusa = _sandbox(req, cmd)
     if recusa or sbox is None:
@@ -177,7 +270,9 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
     from . import tools
 
     cwd = Path(req.cwd)
-    marker = f"luna-exec/{uuid.uuid4().hex}"
+    logical = (req.run_mark or req.task_id).strip()
+    marker = (f"{logical}/{uuid.uuid4().hex}" if logical
+              else f"luna-exec/{uuid.uuid4().hex}")
     timeout = req.timeout if req.timeout > 0 else 86400
     limites = tools._limites_do_passo(timeout, req.memory_mb)
     base = (dict(req.env) if req.env_is_complete
@@ -190,7 +285,7 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
     env["LUNA_RUN"] = marker
     env.setdefault("PATH", os.defpath)
     if req.mode != "worker":
-        env["TMPDIR"] = str(cwd)
+        env.setdefault("TMPDIR", str(cwd))
     preexec = tools._preexec_run(
         limites["nproc"], timeout=timeout,
         mem_bytes=limites["mem_bytes"],
