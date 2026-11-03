@@ -46,6 +46,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import cgroup_supervisor as cg
 from .checkpoint import CheckpointRejected
 from .config import AgentConfig
 from .contracts import StepStatus, Task, TaskState
@@ -83,30 +84,29 @@ def _proc_start_identity(pid: int) -> Optional[str]:
 
 def _lock_is_supervised(lock: Path) -> bool:
     try:
-        return lock.read_text().strip().endswith(":supervisor")
+        return ":supervisor" in lock.read_text()
     except OSError:
         return False
 
 
+def _read_unit(lock: Path) -> str:
+    return _parse_lock(lock)[2]
+
+
 def _read_lock(lock: Path) -> tuple[int, Optional[str]]:
-    """Lê `PID` ou `PID:starttime` (locks antigos, pré-M7, só têm PID)."""
-    try:
-        raw = lock.read_text().strip()
-    except OSError:
-        return 0, None
-    pid_s, _, identity = raw.partition(":")
-    identity = identity.removesuffix(":supervisor")
-    try:
-        return int(pid_s or "0"), (identity or None)
-    except ValueError:
-        return 0, None
+    pid, identity, _ = _parse_lock(lock)
+    return pid, identity
 
 
-def _worker_alive(pid: int, identity: Optional[str]) -> bool:
+def _worker_alive(pid: int, identity: Optional[str], *, unit: str = "") -> bool:
     """Fail-safe SEMPRE para o lado de 'vivo': qualquer incerteza (sem
     permissão para sondar, sem /proc, identidade não confirmável) nunca conclui
     morto — um falso-morto duplicaria a execução do job (missão M7 §17); um
     falso-vivo só atrasa a recuperação (degradação segura)."""
+    if unit:
+        if cg.active(unit):
+            return True
+        return False
     if pid <= 0:
         return False
     # P1-C P0: um lock de um worker de Phase 1 podia conter o PID 2 do PID
@@ -148,14 +148,31 @@ class JobSpawnError(RuntimeError):
     """O supervisor/worker não chegou a arrancar."""
 
 
-def _write_worker_lock(lock: Path, pid: int, *, supervised: bool = False) -> bool:
+def _parse_lock(lock: Path) -> tuple[int, Optional[str], str]:
+    """(pid, starttime, unit). Formato novo: pid:starttime:supervisor:<unit>."""
+    try:
+        raw = lock.read_text().strip()
+    except OSError:
+        return 0, None, ""
+    parts = raw.split(":")
+    try:
+        pid = int(parts[0] or "0")
+    except (ValueError, IndexError):
+        return 0, None, ""
+    identity = parts[1] if len(parts) > 1 and parts[1] else None
+    unit = parts[3] if len(parts) > 3 and parts[2] == "supervisor" else ""
+    return pid, identity, unit
+
+
+def _write_worker_lock(lock: Path, pid: int, *, supervised: bool = False,
+                       unit: str = "") -> bool:
     """Grava PID HOST + starttime; nunca o PID de um PID namespace."""
     identity = _proc_start_identity(pid) or ""
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        old_pid, old_identity = _read_lock(lock)
-        if _worker_alive(old_pid, old_identity):
+        old_pid, old_identity, old_unit = _parse_lock(lock)
+        if _worker_alive(old_pid, old_identity, unit=old_unit):
             return False
         try:
             lock.unlink()
@@ -165,7 +182,7 @@ def _write_worker_lock(lock: Path, pid: int, *, supervised: bool = False) -> boo
     except OSError:
         return False
     try:
-        suffix = ":supervisor" if supervised else ""
+        suffix = ":supervisor" + (f":{unit}" if unit else "") if supervised else ""
         os.write(fd, f"{pid}:{identity}{suffix}".encode())
     finally:
         os.close(fd)
@@ -182,7 +199,8 @@ def _acquire_worker_lock(lock: Path) -> bool:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         pid, identity = _read_lock(lock)
-        if _worker_alive(pid, identity):
+        unit = _read_unit(lock)
+        if _worker_alive(pid, identity, unit=unit):
             return False                      # worker vivo: não duplicar
         try:
             lock.unlink()
@@ -271,7 +289,10 @@ class JobManager:
         if not lock.is_file():
             return task
         pid, identity = _read_lock(lock)
-        if _worker_alive(pid, identity):
+        unit = _read_unit(lock)
+        alive = (_worker_alive(pid, identity, unit=unit) if unit
+                 else _worker_alive(pid, identity))
+        if alive:
             return task
         # C3: a morte do worker só é inferida sob o .run.lock e sobre uma releitura.
         # Lock ocupado = há um executor vivo (ex.: `ai --resume` manual): o estado
@@ -400,6 +421,12 @@ class JobManager:
         lock = self.config.tasks_dir / f"{task_id}.worker"
         if not _lock_is_supervised(lock):
             return True
+        unit = _read_unit(lock)
+        if unit:
+            ok, _ = cg.kill(unit)
+            if ok:
+                lock.unlink(missing_ok=True)
+            return ok
         pid, identity = _read_lock(lock) if lock.is_file() else (0, None)
         if pid <= 0 or not _worker_alive(pid, identity):
             return True
@@ -505,22 +532,22 @@ class JobManager:
                 raise JobSpawnError("já existe supervisor/worker vivo para este job")
         env["LUNA_JOB_SUPERVISOR"] = "1"
         env["LUNA_JOB_LOCK"] = str(lock)
+        cg_ok, cg_why = cg.available()
+        if not cg_ok:
+            return False
+        unit = cg.unit_for(task_id)
+        env["LUNA_JOB_UNIT"] = unit
         log_path = self.config.logs_dir / f"{task_id}.supervisor.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with open(log_path, "ab") as logf:
-                p = subprocess.Popen(
-                    [sys.executable, "-m", "agent.job_supervisor", task_id],
-                    env=env, stdin=subprocess.DEVNULL,
-                    stdout=logf, stderr=logf,
-                    close_fds=True, start_new_session=True)
-        except OSError:
+            p = cg.start_supervisor(
+                [sys.executable, "-m", "agent.job_supervisor", task_id, unit],
+                unit=unit, env=env, cwd=Path(self.config.state_root.parent),
+                log_path=log_path)
+        except cg.CgroupError:
             return False
-        if not _write_worker_lock(lock, p.pid, supervised=True):
-            try:
-                os.kill(p.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+        if not _write_worker_lock(lock, p.pid, supervised=True, unit=unit):
+            cg.kill(unit)
             return False
 
         def _reaper():
@@ -531,6 +558,9 @@ class JobManager:
             except Exception:
                 return
             try:
+                unit = _read_unit(lock) if lock.is_file() else ""
+                if unit and cg.active(unit):
+                    return
                 if lock.is_file() and _read_lock(lock)[0] == p.pid:
                     lock.unlink(missing_ok=True)
                     task = self.tm.get(task_id)

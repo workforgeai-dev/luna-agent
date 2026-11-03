@@ -10,7 +10,9 @@ import pytest
 from agent import runtime_exec
 from agent.config import AgentConfig
 from agent.contracts import TaskState
-from agent.jobs import JobManager, _read_lock, _worker_alive, _proc_start_identity
+from agent.jobs import (JobManager, _read_lock, _read_unit, _worker_alive,
+                        _proc_start_identity)
+from agent import cgroup_supervisor as cg
 from agent.taskmanager import TaskManager
 
 
@@ -75,8 +77,13 @@ def test_job_supervisor_uses_host_pid_and_cleans_lock(tmp_path, monkeypatch):
     lock = cfg.tasks_dir / f"{task.id}.worker"
     assert lock.is_file()
     pid, identity = _read_lock(lock)
+    unit = _read_unit(lock)
     assert pid > 1
-    assert _worker_alive(pid, identity)
+    assert unit.startswith("luna-job-")
+    assert _worker_alive(pid, identity, unit=unit)
+    assert cg.active(unit)
+    assert cg.control_group(unit) is not None
+    assert cg.limits(unit).get("memory.max") == "8589934592"
     deadline = time.time() + 60
     while lock.exists() and time.time() < deadline:
         time.sleep(0.1)

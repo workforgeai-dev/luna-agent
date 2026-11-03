@@ -93,7 +93,7 @@ def test_scan_subprocess_fora_do_executor():
     # code_behavior_qa não são chamadas.
     permitidos = {"runtime_exec.py", "tools.py", "client.py", "sandbox.py",
                   "launcher.py", "launcher_cli.py", "code_behavior_qa.py",
-                  "jobs.py", "job_supervisor.py"}
+                  "jobs.py", "job_supervisor.py", "cgroup_supervisor.py"}
     raiz = Path(__file__).resolve().parents[1] / "agent"
     maus = []
     for p in raiz.rglob("*.py"):
@@ -123,9 +123,10 @@ def test_jobs_spawn_usa_supervisor_host(monkeypatch, tmp_path):
     class FakeProc:
         pid = 4321
 
-    def fake_popen(cmd, **kw):
-        captured["cmd"] = cmd
-        captured["env"] = kw.get("env", {})
+    def fake_start(argv, *, unit, env, cwd, log_path):
+        captured["argv"] = argv
+        captured["unit"] = unit
+        captured["env"] = env
         return FakeProc()
 
     tasks = tmp_path / "state" / "tasks"
@@ -137,12 +138,13 @@ def test_jobs_spawn_usa_supervisor_host(monkeypatch, tmp_path):
     })()
     jm = jobs.JobManager.__new__(jobs.JobManager)
     jm.config = cfg
-    monkeypatch.setattr(jobs.subprocess, "Popen", fake_popen)
-    # host PID 4321 não é inspeccionável em /proc; o lock é escrito com ele
+    monkeypatch.setattr(jobs.cg, "available", lambda: (True, "teste"))
+    monkeypatch.setattr(jobs.cg, "unit_for", lambda tid: "luna-job-t1.scope")
+    monkeypatch.setattr(jobs.cg, "start_supervisor", fake_start)
     monkeypatch.setattr(jobs, "_proc_start_identity", lambda pid: "1")
-    monkeypatch.setattr(jobs, "_worker_alive", lambda pid, ident: False)
+    monkeypatch.setattr(jobs, "_worker_alive", lambda pid, ident, **kw: False)
     assert jm._spawn_worker_env("t1", {}) is True
-    assert captured["cmd"][-1] == "t1"
-    assert "agent.job_supervisor" in captured["cmd"]
+    assert captured["argv"][-2:] == ["t1", "luna-job-t1.scope"]
+    assert "agent.job_supervisor" in captured["argv"]
     assert captured["env"]["LUNA_JOB_SUPERVISOR"] == "1"
-    assert (tasks / "t1.worker").read_text().startswith("4321:")
+    assert (tasks / "t1.worker").read_text().startswith("4321:1:supervisor:luna-job-t1.scope")

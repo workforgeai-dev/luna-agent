@@ -19,7 +19,8 @@ from pathlib import Path
 
 from . import runtime_exec
 from .config import AgentConfig
-from .jobs import (_proc_start_identity, _read_lock, _worker_alive)
+from . import cgroup_supervisor as cg
+from .jobs import _read_lock, _read_unit
 
 
 class SupervisorCancelled(Exception):
@@ -40,31 +41,39 @@ def _on_term(signum, frame):
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if len(args) != 1:
-        print("uso: python -m agent.job_supervisor <task_id>", file=sys.stderr)
+    if len(args) not in (1, 2):
+        print("uso: python -m agent.job_supervisor <task_id> [unit]", file=sys.stderr)
         return 2
     task_id = args[0]
+    unit = args[1] if len(args) == 2 else os.environ.get("LUNA_JOB_UNIT", "")
     config = AgentConfig().ensure()
     lock = config.tasks_dir / f"{task_id}.worker"
     pid = os.getpid()
-    if not lock.is_file():
-        _log(config, task_id, "job.supervisor_failed", reason="lock ausente")
-        return 1
-    # O JobManager escreve o lock imediatamente após o Popen; o supervisor
-    # pode acordar primeiro. Espera curta pelo lock que lhe pertence.
-    identity = _proc_start_identity(pid) or None
-    for _ in range(40):
-        lock_pid, lock_identity = _read_lock(lock)
-        if lock_pid == pid and lock_identity == identity:
+    # O JobManager escreve o lock depois de o scope ficar activo; o
+    # supervisor pode acordar primeiro. Espera curta pela unit certa.
+    for _ in range(100):
+        if lock.is_file() and _read_unit(lock) == (unit or ""):
             break
-        if lock_pid and lock_pid != pid and _worker_alive(lock_pid, lock_identity):
-            _log(config, task_id, "job.supervisor_failed",
-                 reason="outro supervisor detém o lock", lock_pid=lock_pid)
-            return 1
         time.sleep(0.05)
     else:
+        _log(config, task_id, "job.supervisor_failed", reason="lock ausente")
+        return 1
+    # O lock é escrito com o PID do cliente systemd-run e a unit do scope.
+    # A identidade autoritativa é a unit/cgroup, não o PID interno.
+    if unit:
+        if not cg.active(unit) or cg.control_group(unit) is None:
+            _log(config, task_id, "job.supervisor_failed",
+                 reason="scope inactivo ou não verificável", unit=unit)
+            return 1
+        lock_unit = _read_unit(lock)
+        if lock_unit != unit:
+            _log(config, task_id, "job.supervisor_failed",
+                 reason="lock não aponta para este scope", unit=unit,
+                 lock_unit=lock_unit)
+            return 1
+    else:
         _log(config, task_id, "job.supervisor_failed",
-             reason="lock do supervisor não apareceu", pid=pid)
+             reason="sem unit/cgroup; supervisor recusado")
         return 1
 
     signal.signal(signal.SIGTERM, _on_term)
