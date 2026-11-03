@@ -94,10 +94,12 @@ execução; o resultado está na sessão.
   validação + nextgen + jobs + documents): **331 passed, 11 skipped**,
   173,05 s.
 - P0/P1/SQLi: **375 passed, 279 subtests**, 188,04 s.
-- Suite completa (primeira execução): **8253 passed, 3 failed, 31 skipped,
-  3473 subtests**, 2335,43 s, exit 1.
+- Suite completa (1.ª execução, com carga alta): **8253 passed, 3 failed,
+  31 skipped, 3473 subtests**, 2335,43 s, exit 1.
+- Suite completa (2.ª execução, após a correcção de `localhost`): **8257
+  passed, 31 skipped, 5 warnings, 3473 subtests**, 779,36 s, exit 0.
 
-Falhas da suite completa:
+Falhas da primeira suite:
 
 1. `test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares`:
    tempo 5,19 s > 4 s. Reproduzida na branch de consolidação sem alterações
@@ -110,6 +112,11 @@ Falhas da suite completa:
    falhou porque `curl localhost` era recusado; corrigido o tratamento explícito
    de `localhost` e o teste isolado passa.
 
+A segunda suite completa, já com a correcção e sem a carga de 470% do
+`llama-server`, passou integralmente: **8257 passed, 31 skipped, 3473
+subtests**, exit 0. As duas falhas restantes da primeira execução eram
+ambientais (tempo SQLi e LLM real intermitente), não regressões de código.
+
 Comandos usados: `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest ... -q -p no:cacheprovider`.
 Versões: Python 3.14.9, pytest 9.2.0.
 
@@ -120,9 +127,11 @@ Versões: Python 3.14.9, pytest 9.2.0.
 | Commit | `8298561e429c1ecc4d4304e7890f7e7a189065cc` |
 | Tree | `079500b2bd7b904c5d39052b7598ee0cb406f74b` |
 | Suite completa (1.ª) | `7ae943d89b3a81cab6af0b598df8827ef73a50de0a0a7607ad4ac3c7a1d3fbf3` |
+| Suite completa (2.ª, verde) | `4407309be0ae4c3f5926213d3f127f95ec4f8157f8538d44a9e07bd357a3704e` |
 | Targeted 331 passed | `36e1840920500f46e6a0735bebfb583025d2f36b345e4765ee9c081c70406162` |
 
-Logs em `/tmp/opencode/m55-full-1.txt` e `/tmp/opencode/m55-targeted.txt`.
+Logs em `/tmp/opencode/m55-full-1.txt`, `/tmp/opencode/m55-full-2.txt` e
+`/tmp/opencode/m55-targeted.txt`.
 
 Evidência manual adicional:
 
