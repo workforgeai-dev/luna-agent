@@ -1214,9 +1214,9 @@ def _sandbox_disponivel() -> bool:
         _SANDBOX_PROBE_REASON = "bubblewrap (bwrap) não encontrado"
         return False
     ok, motivo = _probe_isolation(exe)
-    if "timeout" in motivo:
-        # lentidão momentânea (carga) não pode desligar o bwrap para o resto do
-        # processo: sem cache, o próximo run volta a sondar (sec-review 2026-10-08)
+    if "timeout" in motivo or "probe não arrancou" in motivo:
+        # Falha transitória (carga, Popen mockado num teste, OSError de
+        # arranque) não pode desligar o bwrap para o resto do processo.
         _SANDBOX_PROBE_REASON = motivo
         return False
     _SANDBOX_PROBE = ok

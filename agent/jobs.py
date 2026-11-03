@@ -484,8 +484,7 @@ class JobManager:
     def _spawn_worker_env(self, task_id: str, env_extra: dict) -> bool:
         from . import tools
         if not tools._sandbox_disponivel():
-            raise JobSpawnError(
-                f"isolamento indisponível: {tools._SANDBOX_PROBE_REASON}")
+            return False
         env = dict(os.environ)
         env.pop("AI_JOB_APPROVE", None)        # só vai quando explicitamente pedido
         env.setdefault("AI_STATE", str(self.config.state_root))

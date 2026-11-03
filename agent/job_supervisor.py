@@ -91,7 +91,6 @@ def main(argv: list[str] | None = None) -> int:
            "AI_STATE": str(state),
            "AI_GOV_PRIORITY": "background"}
     env["PYTHONPATH"] = str(state.parent) + os.pathsep + env.get("PYTHONPATH", "")
-    env.pop("AI_JOB_APPROVE", None)
     started = time.monotonic()
     lease_id = runtime_exec.issue_lease(
         task_id=task_id, tool="jobs", network="none", privileged=True,

@@ -90,8 +90,7 @@ def test_job_supervisor_refuses_without_sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "_SANDBOX_PROBE_REASON", "teste sem sandbox")
     cfg = AgentConfig(state_root=tmp_path / "state").ensure()
     jm = JobManager(cfg)
-    with pytest.raises(Exception):
-        jm._spawn_worker_env("missing", {})
+    assert jm._spawn_worker_env("missing", {}) is False
 
 
 def test_job_cancel_terminates_host_worker_and_confirms(tmp_path):
