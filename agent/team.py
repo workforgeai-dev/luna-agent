@@ -35,7 +35,7 @@ from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
 from .planner import next_action, validate_action
-from .tools import ToolContext, network_para_passo
+from .tools import ToolContext, network_para_passo, egress_para_passo
 from .validation import validate
 from .verification import request_asserts
 
@@ -600,13 +600,18 @@ class TeamCoordinator:
                     # snapshot, nunca são apagados por este.
                     self.rt.store.save(task)
                 tctx.network = network_para_passo(spec, args, decision.risk)
+                _eg = egress_para_passo(spec, args, decision.risk)
+                if _eg:
+                    tctx.egress_hosts, tctx.egress_ports, tctx.allow_loopback = _eg
                 from . import runtime_exec as _rex
                 _ahash = _rex.args_hash(args)
                 _lease = _rex.issue_lease(
                     task_id=task.id, tool=tool_name,
-                    network=("loopback" if tctx.network else "none"),
-                    privileged=bool(tctx.network), ttl=300, max_uses=64,
-                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
+                    network=("proxy" if _eg else ("loopback" if tctx.network else "none")),
+                    privileged=bool(_eg or tctx.network), ttl=300, max_uses=64,
+                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()),
+                    egress_hosts=tctx.egress_hosts, egress_ports=tctx.egress_ports,
+                    allow_loopback=tctx.allow_loopback)
                 tctx.lease_id = _lease
                 tctx.args_hash = _ahash
                 tctx.tool_name = tool_name
@@ -1327,13 +1332,18 @@ class TeamCoordinator:
                         task.steps.append(step)
                         rt.store.save(task)
                     tctx.network = network_para_passo(spec, args, decision.risk)
+                    _eg = egress_para_passo(spec, args, decision.risk)
+                    if _eg:
+                        tctx.egress_hosts, tctx.egress_ports, tctx.allow_loopback = _eg
                     from . import runtime_exec as _rex
                     _ahash = _rex.args_hash(args)
                     _lease = _rex.issue_lease(
                         task_id=task.id, tool=tool_name,
-                        network=("loopback" if tctx.network else "none"),
-                        privileged=bool(tctx.network), ttl=300, max_uses=64,
-                        args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
+                        network=("proxy" if _eg else ("loopback" if tctx.network else "none")),
+                        privileged=bool(_eg or tctx.network), ttl=300, max_uses=64,
+                        args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()),
+                        egress_hosts=tctx.egress_hosts, egress_ports=tctx.egress_ports,
+                        allow_loopback=tctx.allow_loopback)
                     tctx.lease_id = _lease
                     tctx.args_hash = _ahash
                     tctx.tool_name = tool_name

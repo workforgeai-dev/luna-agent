@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
-_ALLOWED_NETWORK = frozenset({"none", "loopback"})
+_ALLOWED_NETWORK = frozenset({"none", "loopback", "proxy"})
 _FORBIDDEN_WRITE_ROOTS = (Path("/"), Path("/etc"), Path("/proc"), Path("/sys"),
                           Path("/dev"), Path("/run"), Path("/home"))
 
@@ -49,6 +49,9 @@ class ExecutionLease:
     expires_at: float
     args_hash: str = ""
     workspace: str = ""
+    egress_hosts: tuple[str, ...] = ()
+    egress_ports: tuple[int, ...] = ()
+    allow_loopback: bool = False
     revoked: bool = False
     used: bool = False
     uses_left: int = 1
@@ -68,6 +71,9 @@ _TEST_LEASE_MODE = False
 def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
                 privileged: bool = False, ttl: float = 300.0,
                 args_hash: str = "", workspace: str = "",
+                egress_hosts: tuple[str, ...] = (),
+                egress_ports: tuple[int, ...] = (),
+                allow_loopback: bool = False,
                 max_uses: int = 1) -> str:
     if network not in _ALLOWED_NETWORK:
         raise ValueError(f"network inválido para lease: {network!r}")
@@ -77,6 +83,8 @@ def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
         network=network, privileged=bool(privileged),
         expires_at=time.monotonic() + max(1.0, ttl),
         args_hash=args_hash, workspace=workspace,
+        egress_hosts=tuple(egress_hosts), egress_ports=tuple(egress_ports),
+        allow_loopback=bool(allow_loopback),
         uses_left=max(1, int(max_uses)))
     with _LEASES_LOCK:
         _LEASES[token] = lease
@@ -160,7 +168,7 @@ def consume_current_lease(*, tool: Optional[str] = None,
             return "lease expirada"
         if lease.uses_left <= 0:
             return "lease reutilizada"
-        rank = {"none": 0, "loopback": 1}
+        rank = {"none": 0, "loopback": 1, "proxy": 2}
         if rank.get(lease.network, 99) < rank.get(network, 99):
             return "lease com perfil de rede diferente"
         if network != "none" and not lease.privileged:
@@ -231,7 +239,14 @@ def _verify_lease(req: "ExecutionRequest") -> str:
     # A lease pode ser mais restritiva do que o pedido? Não: o pedido não
     # pode exceder a lease. Uma lease loopback serve um pedido sem rede
     # (não há elevação); o inverso é recusado.
-    rank = {"none": 0, "loopback": 1}
+    rank = {"none": 0, "loopback": 1, "proxy": 2}
+    if req.network == "proxy":
+        if lease.network != "proxy":
+            return "lease sem perfil proxy"
+        if tuple(lease.egress_hosts) != tuple(req.egress_hosts) or                 tuple(lease.egress_ports) != tuple(req.egress_ports):
+            return "lease com allowlist de egress diferente"
+        if req.allow_loopback and not lease.allow_loopback:
+            return "lease sem loopback autorizado"
     if rank.get(lease.network, 99) < rank.get(req.network, 99):
         return "lease com perfil de rede diferente"
     if (req.network != "none" or req.mode in ("worker", "sectool")) and not lease.privileged:
@@ -273,6 +288,7 @@ class ExecutionRequest:
     network: str = "none"
     protected: tuple[Path, ...] = ()
     writable_roots: tuple[Path, ...] = ()
+    readonly_roots: tuple[Path, ...] = ()
     read_only_workspace: bool = False
     timeout: int = 120
     memory_mb: int = 0
@@ -285,6 +301,9 @@ class ExecutionRequest:
     lease_id: str = ""           # emitido pela autoridade central
     args_hash: str = ""
     workspace: str = ""
+    egress_hosts: tuple[str, ...] = ()
+    egress_ports: tuple[int, ...] = ()
+    allow_loopback: bool = False
 
 
 @dataclass
@@ -323,6 +342,9 @@ def _validate(req: ExecutionRequest) -> str:
         return "command inválido"
     if req.network not in _ALLOWED_NETWORK:
         return f"network inválido: {req.network!r}"
+    if req.network == "proxy":
+        if not req.argv or not req.egress_hosts or not req.egress_ports:
+            return "network=proxy exige argv e allowlist hosts/ports"
     if req.mode not in ("minimal", "worker", "sectool"):
         return f"mode inválido: {req.mode!r}"
     cwd = Path(req.cwd)
@@ -393,6 +415,93 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
     return flags, ""
 
 
+
+def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
+    """Executa argv dentro de bwrap com o relay P1-B e proxy allowlist."""
+    from . import tools
+    from .mcp.egress import EgressPolicy, EgressProxy
+    from .mcp.sandbox import Mount, build_argv, env_for_sandbox
+
+    proxy = None
+    try:
+        policy = EgressPolicy(tuple(req.egress_hosts), tuple(req.egress_ports),
+                              allow_loopback=bool(req.allow_loopback))
+        proxy = EgressProxy(policy, server_id=req.tool or "exec")
+        sock = proxy.start()
+        mounts = tuple(Mount(Path(r).resolve(), str(Path(r).resolve()), "rw")
+                       for r in req.writable_roots) + tuple(
+            Mount(Path(r).resolve(), str(Path(r).resolve()), "ro")
+            for r in req.readonly_roots)
+        try:
+            sbox = build_argv(
+                list(req.argv), cwd=Path(req.cwd).resolve(),
+                workspace_mode=("ro" if req.read_only_workspace else "rw"),
+                mounts=mounts, egress_socket=sock, network=True)
+        except Exception as e:  # noqa: BLE001
+            proxy.stop()
+            return ExecutionResult(state="SANDBOX_REFUSED",
+                                   refusal_reason=f"proxy sandbox: {e}",
+                                   network=req.network, started_at=started,
+                                   ended_at=time.monotonic())
+        base = (dict(req.env) if req.env_is_complete
+                else {**os.environ, **dict(req.env)})
+        base.update(env_for_sandbox(True, True))
+        base["LUNA_MCP_ARGV"] = json.dumps(list(req.argv))
+        env = tools._sandbox_env(base, minimal=False)
+        env.setdefault("PATH", os.defpath)
+        timeout = req.timeout if req.timeout > 0 else 86400
+        limites = tools._limites_do_passo(timeout, req.memory_mb)
+        marker = f"{(req.run_mark or req.task_id).strip() or 'luna-exec'}/{uuid.uuid4().hex}"
+        env["LUNA_RUN"] = marker
+        preexec = tools._preexec_run(
+            limites["nproc"], timeout=timeout,
+            mem_bytes=limites["mem_bytes"],
+            fsize_bytes=limites["fsize_bytes"],
+            cpu_seconds=limites["cpu_seconds"], pdeathsig=True)
+        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+            p = subprocess.Popen(
+                sbox, cwd=str(Path(req.cwd).resolve()), env=env,
+                stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr,
+                close_fds=True, preexec_fn=preexec, start_new_session=True)
+            limite = time.monotonic() + timeout
+            timed_out = False
+            try:
+                while True:
+                    restante = max(0.0, limite - time.monotonic())
+                    try:
+                        p.wait(timeout=min(0.2, restante))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= limite:
+                            timed_out = True
+                            break
+            finally:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                tools._mata_marcados(marker)
+                try:
+                    p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
+            out = _tail(fout, 8000)
+            err = _tail(ferr, 4000)
+        state = "TIMEOUT" if timed_out else ("OK" if p.returncode == 0 else "EXIT_NONZERO")
+        return ExecutionResult(
+            state=state, exit_code=p.returncode, stdout=out, stderr=err,
+            isolation="bwrap-egress", network=req.network,
+            started_at=started, ended_at=time.monotonic())
+    except Exception as e:  # noqa: BLE001
+        return ExecutionResult(state="SPAWN_ERROR",
+                               refusal_reason=f"{type(e).__name__}: {e}",
+                               network=req.network, started_at=started,
+                               ended_at=time.monotonic())
+    finally:
+        if proxy is not None:
+            proxy.stop()
+
+
 def execute(req: ExecutionRequest) -> ExecutionResult:
     """Executa uma spec validada; recusa sem sandbox antes de qualquer spawn."""
     started = time.monotonic()
@@ -406,6 +515,8 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
         return ExecutionResult(state="SANDBOX_REFUSED", refusal_reason=lease_err,
                                network=req.network, started_at=started,
                                ended_at=time.monotonic())
+    if req.network == "proxy":
+        return _run_proxy(req, started)
     cmd = req.command or shlex.join(req.argv)
     sbox, recusa = _sandbox(req, cmd)
     if recusa or sbox is None:

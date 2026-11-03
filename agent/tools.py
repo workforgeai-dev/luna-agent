@@ -133,6 +133,9 @@ class ToolContext:
     tool_name: str = ""
     args_hash: str = ""
     task_id: str = ""
+    egress_hosts: tuple[str, ...] = ()
+    egress_ports: tuple[int, ...] = ()
+    allow_loopback: bool = False
 
     def __post_init__(self):
         # A lease de produção é atribuída pelo runtime/team ANTES de a tool
@@ -380,6 +383,38 @@ def _loopback_explicito(cmd: str) -> bool:
                 if not _e_loopback_literal(d):
                     return False
     return True
+
+
+_HTTP_EGRESS_TOOLS = frozenset({
+    "web_probe", "web_tech", "web_nikto", "wpscan_site", "sqli_test",
+    "dir_bruteforce", "ffuf_fuzz", "ferox_scan", "vuln_scan",
+})
+
+
+def egress_para_passo(spec, args: dict, risco: RiskLevel) -> tuple[tuple[str, ...], tuple[int, ...], bool] | None:
+    """Allowlist P1-B para sectools HTTP capazes de usar HTTP(S)_PROXY.
+
+    Ferramentas raw/DNS (nmap, masscan, etc.) devolvem None e continuam
+    recusadas: o P1-B não é um proxy transparente.
+    """
+    if getattr(spec, "name", "") not in _HTTP_EGRESS_TOOLS or risco != RiskLevel.EXTERNAL:
+        return None
+    raw = str((args or {}).get("url") or (args or {}).get("target") or "").strip()
+    try:
+        u = urlsplit(raw if "://" in raw else "http://" + raw)
+    except ValueError:
+        return None
+    if u.scheme.lower() not in ("http", "https") or not u.hostname:
+        return None
+    host = u.hostname.lower().rstrip(".")
+    if not host or host.startswith("*") or ".." in host:
+        return None
+    try:
+        port = u.port or (443 if u.scheme.lower() == "https" else 80)
+    except ValueError:
+        return None
+    loop = host in ("localhost", "127.0.0.1", "::1")
+    return (host,), (port,), loop
 
 
 def network_para_passo(spec, args: dict, risco: RiskLevel) -> bool:

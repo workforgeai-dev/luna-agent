@@ -40,6 +40,7 @@ class EgressPolicy:
     hosts: tuple[str, ...]
     ports: tuple[int, ...]
     allow_private: bool = False       # SÓ testes; nunca vem do overlay
+    allow_loopback: bool = False      # excepção local explícita (jobs/sectools)
 
     def allows(self, host: str, port: int) -> bool:
         h = host.lower().rstrip(".")
@@ -89,7 +90,7 @@ def parse_egress(raw, *, network: bool) -> EgressPolicy:
 _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
 
 
-def _ip_ok(ip, allow_private: bool) -> bool:
+def _ip_ok(ip, allow_private: bool, allow_loopback: bool = False) -> bool:
     if ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         return False
     if any(ip in n for n in _NAT64 if ip.version == 6):
@@ -100,6 +101,8 @@ def _ip_ok(ip, allow_private: bool) -> bool:
     if ip.is_global:
         return True
     # allow_private é apenas para testes; não alarga a política de produção.
+    if allow_loopback and ip.is_loopback:
+        return True
     if allow_private and (ip.is_private or ip.is_loopback):
         return True
     if ip.is_reserved:
@@ -594,7 +597,7 @@ class EgressProxy:
             except ValueError:
                 denied.append(sa[0])
                 continue
-            if not _ip_ok(ip, self.policy.allow_private):
+            if not _ip_ok(ip, self.policy.allow_private, self.policy.allow_loopback):
                 denied.append(str(ip))
                 continue
             out.append((fam, st, proto, sa))

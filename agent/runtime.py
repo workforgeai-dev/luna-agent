@@ -30,7 +30,7 @@ from .logging import EventLog
 from .persistence import TaskStore
 from .planner import make_plan, next_action, validate_action
 from .policy import PolicyEngine, PolicyResult
-from .tools import ToolContext, ToolError, build_registry, effective_risk, network_para_passo
+from .tools import ToolContext, ToolError, build_registry, effective_risk, network_para_passo, egress_para_passo
 from .validation import validate
 
 
@@ -1887,13 +1887,18 @@ class AgentRuntime:
                 # loopback PROVADO (curl/wget com URL literal desta máquina)
                 # recebe rede; tudo o resto corre em netns próprio.
                 tctx.network = network_para_passo(spec, args, decision.risk)
+                _eg = egress_para_passo(spec, args, decision.risk)
+                if _eg:
+                    tctx.egress_hosts, tctx.egress_ports, tctx.allow_loopback = _eg
                 from . import runtime_exec as _rex
                 _ahash = _rex.args_hash(args)
                 _lease = _rex.issue_lease(
                     task_id=task.id, tool=tool_name,
-                    network=("loopback" if tctx.network else "none"),
-                    privileged=bool(tctx.network), ttl=300, max_uses=64,
-                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
+                    network=("proxy" if _eg else ("loopback" if tctx.network else "none")),
+                    privileged=bool(_eg or tctx.network), ttl=300, max_uses=64,
+                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()),
+                    egress_hosts=tctx.egress_hosts, egress_ports=tctx.egress_ports,
+                    allow_loopback=tctx.allow_loopback)
                 tctx.lease_id = _lease
                 tctx.args_hash = _ahash
                 tctx.tool_name = tool_name

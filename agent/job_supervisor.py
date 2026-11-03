@@ -15,6 +15,7 @@ import os
 import signal
 import sys
 import time
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from . import runtime_exec
@@ -100,16 +101,38 @@ def main(argv: list[str] | None = None) -> int:
            "AI_STATE": str(state),
            "AI_GOV_PRIORITY": "background"}
     env["PYTHONPATH"] = str(state.parent) + os.pathsep + env.get("PYTHONPATH", "")
+    # Egress P1-B: o worker só recebe o endpoint do LLM. Endpoint local exige
+    # allow_loopback explícito; endpoint externo exige allow_external. Sem isso,
+    # o worker continua network=none.
+    egress_hosts: tuple[str, ...] = ()
+    egress_ports: tuple[int, ...] = ()
+    allow_loopback = False
+    try:
+        u = urlsplit(config.llm_endpoint)
+        host = (u.hostname or "").lower().rstrip(".")
+        port = u.port or (443 if (u.scheme or "http").lower() == "https" else 80)
+        loop = host in ("localhost", "127.0.0.1", "::1")
+        if host and (loop or config.allow_external):
+            egress_hosts, egress_ports = (host,), (port,)
+            allow_loopback = loop
+    except (ValueError, TypeError):
+        pass
+    network = "proxy" if egress_hosts else "none"
     started = time.monotonic()
     lease_id = runtime_exec.issue_lease(
-        task_id=task_id, tool="jobs", network="none", privileged=True,
-        ttl=7 * 24 * 3600, max_uses=64)
+        task_id=task_id, tool="jobs", network=network, privileged=True,
+        ttl=7 * 24 * 3600, max_uses=64,
+        egress_hosts=egress_hosts, egress_ports=egress_ports,
+        allow_loopback=allow_loopback)
     try:
         res = runtime_exec.execute(runtime_exec.ExecutionRequest(
             argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
             cwd=cwd, env=env, env_is_complete=True,
-            network="none", mode="worker",
-            writable_roots=(state,), timeout=7 * 24 * 3600,
+            network=network, mode="worker",
+            writable_roots=(state,), readonly_roots=(state.parent,),
+            egress_hosts=egress_hosts, egress_ports=egress_ports,
+            allow_loopback=allow_loopback,
+            timeout=7 * 24 * 3600,
             task_id=task_id, tool="jobs", purpose="job-worker",
             lease_id=lease_id))
         if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR",
