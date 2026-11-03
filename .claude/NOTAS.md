@@ -5677,3 +5677,15 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Limites:** P1-C Fases 2-10 não implementadas; jobs/sectools mantêm excepções de rede
   explícitas (worker/capability), TLS/UDP/raw, quotas por tarefa e cgroup.kill continuam
   em aberto; P1-C.1 não aplicado.
+
+## Missão 5.7 — P0 remediation do RuntimeExecutor e Jobs (2026-11-03)
+
+- **Base:** `9edfde9`; branch `p1-c/phase1-remediation`; worktree isolada; HEAD de código `ca49801`.
+- **A1/A2:** supervisor host `agent/job_supervisor.py`; lock `<task>.worker` com PID/starttime HOST + sufixo `:supervisor`; worker bwrap sob `--die-with-parent`, sem rede, com reaper e cancelamento confirmado. PID do namespace deixou de ser identidade. Workers desanexados sem supervisor recusados.
+- **A3:** `ExecutionRequest.run_mark`/`task_id` volta a produzir `LUNA_RUN=<task>/<uuid>`; resume volta a encontrar órfãos; teste de prefixo.
+- **A4:** `sectool`/`trusted_worker` deixaram de conceder netns host. Sectools de rede recusadas; jobs sem rede; loopback explícito mantém-se limitado ao `run` já provado.
+- **A5:** `ExecutionLease` process-local com task/tool/rede/prazo/revogação; perfis privilegiados exigem lease; a emissão é feita por runtime/team/supervisor. Execução local não privilegiada ainda não exige lease explícita (limitação).
+- **A6/A7:** `protected` propagado a media/grep/find/duckdb/docling; `read_only_workspace` monta o workspace ro, com `TMPDIR` writable apenas para docling.
+- **A9/A10:** cancelamento de supervisor confirmado por morte do PID; recusas do executor propagadas; `_spawn_worker_env` devolve False e submit marca FAILED.
+- **Testes:** novos `tests/test_p1c_remediation.py` (8); targeted 225 passed/11 skipped; suite completa final **8266 passed, 31 skipped, 3473 subtests, exit 0** (736,58 s, log `/tmp/opencode/m57-full-5.txt`, SHA-256 `8841fc7a...`). Duas falhas temporais SQLi da 5.6 não reapareceram nesta corrida.
+- **Limites:** A2 sem cgroup; A5 parcial; A8 (`/sys`, seccomp, cgroups) e Fases 2-10 abertos; jobs sem rede não alcançam LLM externo; P1-C.1 não aplicado.
