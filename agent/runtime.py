@@ -1408,7 +1408,8 @@ class AgentRuntime:
         from . import hierarchy as hier
         from .verification import request_asserts
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
-                           run_mark=task.id, afirmacao=request_asserts(task.request))
+                           run_mark=task.id, afirmacao=request_asserts(task.request),
+                           task_id=task.id)
         # M36.3a: fechar primeiro qualquer passo em voo deixado por um crash —
         # a reconstrução abaixo tem de ver um estado sem RUNNING.
         self._reconcile_inflight(task, tctx, log)
@@ -1887,14 +1888,18 @@ class AgentRuntime:
                 # recebe rede; tudo o resto corre em netns próprio.
                 tctx.network = network_para_passo(spec, args, decision.risk)
                 from . import runtime_exec as _rex
+                _ahash = _rex.args_hash(args)
                 _lease = _rex.issue_lease(
                     task_id=task.id, tool=tool_name,
                     network=("loopback" if tctx.network else "none"),
-                    privileged=bool(tctx.network), ttl=300)
+                    privileged=bool(tctx.network), ttl=300, max_uses=64,
+                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
                 tctx.lease_id = _lease
+                tctx.args_hash = _ahash
                 tctx.tool_name = tool_name
                 try:
-                    ok, out, err = spec.run(args, tctx)
+                    with _rex.lease_context(_lease):
+                        ok, out, err = spec.run(args, tctx)
                 except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
                 finally:
@@ -3014,7 +3019,14 @@ class AgentRuntime:
             update_phase(task, "VALIDATING")
         log.emit("validation.started")
         self.progress("validating")
-        v = validate(task, Path(task.working_directory).resolve())
+        from . import runtime_exec as _rex
+        _lease = _rex.issue_lease(task_id=task.id, tool="validation",
+                                  network="none", privileged=False, ttl=300, max_uses=64)
+        try:
+            with _rex.lease_context(_lease):
+                v = validate(task, Path(task.working_directory).resolve())
+        finally:
+            _rex.revoke_lease(_lease)
         task.validation = v.to_dict()
         from . import verification as verif
         task.validation["response_ref"] = verif.response_ref(task)
@@ -3219,7 +3231,14 @@ class AgentRuntime:
         previous = (task.validation or {}).get("checks", [])
         self._execute(task, log)              # continua no mesmo orçamento de passos
         if len(task.steps) > n0 or task.result != r0:
-            v2 = validate(task, Path(task.working_directory).resolve())
+            from . import runtime_exec as _rex
+            _lease = _rex.issue_lease(task_id=task.id, tool="validation",
+                                      network="none", privileged=False, ttl=300, max_uses=64)
+            try:
+                with _rex.lease_context(_lease):
+                    v2 = validate(task, Path(task.working_directory).resolve())
+            finally:
+                _rex.revoke_lease(_lease)
             checks2 = v2.to_dict()["checks"]
             # Só uma nova observação decidível do MESMO check substitui uma
             # refutação. Omissão ou ok=None não apagam o que já foi refutado.

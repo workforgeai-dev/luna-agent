@@ -20,6 +20,9 @@ import signal
 import subprocess
 import tempfile
 import threading
+import contextvars
+import hashlib
+import json
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -48,15 +51,19 @@ class ExecutionLease:
     workspace: str = ""
     revoked: bool = False
     used: bool = False
+    uses_left: int = 1
 
 
 _LEASES: dict[str, ExecutionLease] = {}
 _LEASES_LOCK = threading.Lock()
+_CURRENT_LEASE: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "luna_execution_lease", default="")
 
 
 def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
                 privileged: bool = False, ttl: float = 300.0,
-                args_hash: str = "", workspace: str = "") -> str:
+                args_hash: str = "", workspace: str = "",
+                max_uses: int = 1) -> str:
     if network not in _ALLOWED_NETWORK:
         raise ValueError(f"network inválido para lease: {network!r}")
     token = secrets.token_urlsafe(24)
@@ -64,10 +71,63 @@ def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
         lease_id=token, task_id=task_id or "*", tool=tool or "*",
         network=network, privileged=bool(privileged),
         expires_at=time.monotonic() + max(1.0, ttl),
-        args_hash=args_hash, workspace=workspace)
+        args_hash=args_hash, workspace=workspace,
+        uses_left=max(1, int(max_uses)))
     with _LEASES_LOCK:
         _LEASES[token] = lease
     return token
+
+
+def args_hash(args) -> str:
+    """Hash estável dos argumentos autorizados (não substitui a policy)."""
+    try:
+        raw = json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        raw = repr(args)
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def current_lease() -> str:
+    return _CURRENT_LEASE.get()
+
+
+def check_current_lease(*, tool: str = "") -> str:
+    """Valida a lease ambiente sem a consumir (para spawns externos ao
+    RuntimeExecutor, como MCP). Devolve motivo de recusa ou ""."""
+    lid = current_lease()
+    if not lid:
+        return "lease de execução ausente"
+    with _LEASES_LOCK:
+        lease = _LEASES.get(lid)
+    if lease is None:
+        return "lease de execução inválida"
+    if lease.revoked:
+        return "lease revogada"
+    if lease.expires_at < time.monotonic():
+        return "lease expirada"
+    if tool and lease.tool not in ("*", tool):
+        return "lease de outra tool"
+    return ""
+
+
+class lease_context:
+    """Contexto explícito e local ao thread para leases de tools/validação.
+
+    Não é prova de autorização: o executor volta a validar o registry. Serve
+    para propagar a lease emitida pelo runtime até ao ponto de execução.
+    """
+
+    def __init__(self, lease_id: str):
+        self.lease_id = lease_id
+        self._token = None
+
+    def __enter__(self):
+        self._token = _CURRENT_LEASE.set(self.lease_id)
+        return self
+
+    def __exit__(self, *exc):
+        if self._token is not None:
+            _CURRENT_LEASE.reset(self._token)
 
 
 def revoke_lease(lease_id: str) -> None:
@@ -79,9 +139,6 @@ def revoke_lease(lease_id: str) -> None:
 
 
 def _verify_lease(req: "ExecutionRequest") -> str:
-    privileged = req.network != "none" or req.mode in ("worker", "sectool")
-    if not privileged:
-        return ""
     if not req.lease_id:
         return "lease de execução ausente"
     with _LEASES_LOCK:
@@ -98,16 +155,25 @@ def _verify_lease(req: "ExecutionRequest") -> str:
     rank = {"none": 0, "loopback": 1}
     if rank.get(lease.network, 99) < rank.get(req.network, 99):
         return "lease com perfil de rede diferente"
-    if not lease.privileged:
+    if (req.network != "none" or req.mode in ("worker", "sectool")) and not lease.privileged:
         return "lease não autoriza perfil privilegiado"
     if lease.task_id not in ("*", req.task_id) if req.task_id else False:
         return "lease de outra task"
     if lease.tool not in ("*", req.tool) if req.tool else False:
         return "lease de outra tool"
-    if lease.workspace and lease.workspace != str(Path(req.cwd).resolve()):
+    if lease.workspace and lease.workspace != (req.workspace or str(Path(req.cwd).resolve())):
         return "lease de outro workspace"
     if lease.args_hash and lease.args_hash != req.args_hash:
         return "lease com argumentos diferentes"
+    with _LEASES_LOCK:
+        cur = _LEASES.get(req.lease_id)
+        if cur is None or cur.revoked:
+            return "lease revogada"
+        if cur.uses_left <= 0:
+            return "lease reutilizada"
+        _LEASES[req.lease_id] = ExecutionLease(
+            **{**cur.__dict__, "uses_left": cur.uses_left - 1,
+               "used": True})
     return ""
 
 
@@ -139,6 +205,7 @@ class ExecutionRequest:
     run_mark: str = ""          # prefixo lógico (task id) para recuperação P0-B
     lease_id: str = ""           # emitido pela autoridade central
     args_hash: str = ""
+    workspace: str = ""
 
 
 @dataclass

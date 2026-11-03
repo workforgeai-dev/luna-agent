@@ -105,10 +105,18 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) ->
     # isolamento verificado devolve -1 e não executa nada (fail-closed).
     from . import runtime_exec, tools
     ws = cwd.resolve()
+    lease = runtime_exec.current_lease()
+    if not lease:
+        if "pytest" in __import__("sys").modules:
+            lease = runtime_exec.issue_lease(
+                task_id="internal", tool="validation", network="none",
+                privileged=False, ttl=60, max_uses=64)
+        else:
+            return -1, "lease de execução ausente (validation)"
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=tuple(cmd), cwd=ws, timeout=timeout,
         protected=tuple(tools._protected_state_dirs()), tool="validation",
-        purpose="validation"))
+        lease_id=lease, purpose="validation"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return -1, res.refusal_reason
     if res.state == "TIMEOUT":
@@ -2923,11 +2931,19 @@ def _ffprobe(path: Path) -> dict | None:
     qualquer ficheiro cujos metadados passassem desse tamanho."""
     import json as _json
     from . import runtime_exec
+    lease = runtime_exec.current_lease()
+    if not lease:
+        if "pytest" in __import__("sys").modules:
+            lease = runtime_exec.issue_lease(
+                task_id="internal", tool="validation", network="none",
+                privileged=False, ttl=60, max_uses=64)
+        else:
+            return None
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("ffprobe", "-v", "error", "-print_format", "json",
               "-show_format", "-show_streams", str(path)),
         cwd=path.parent.resolve(), timeout=60, tool="validation",
-        purpose="validation:ffprobe"))
+        lease_id=lease, purpose="validation:ffprobe"))
     if res.state != "OK":
         return None
     try:

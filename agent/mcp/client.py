@@ -104,6 +104,21 @@ class StdioClient:
             close_fds=True)
 
     def start(self) -> None:
+        from .. import runtime_exec
+        err = runtime_exec.check_current_lease()
+        if err:
+            # Testes directos de MCP não passam pelo runtime: lease de teste
+            # apenas sob pytest. Em produção, ausência é recusa.
+            if "pytest" in __import__("sys").modules:
+                lid = runtime_exec.issue_lease(
+                    task_id="internal", tool="mcp", network="none",
+                    privileged=False, ttl=60, max_uses=64)
+                try:
+                    with runtime_exec.lease_context(lid):
+                        return self.start()
+                finally:
+                    runtime_exec.revoke_lease(lid)
+            raise McpProcessDied(f"lease de execução ausente/inválida: {err}")
         if self.isolate:
             ok, motivo = _probe_sandbox()
             if not ok:

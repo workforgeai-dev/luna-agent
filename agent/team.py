@@ -429,7 +429,7 @@ class TeamCoordinator:
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
             tctx = ToolContext(wd, self.rt.config.tool_timeout, run_mark=task.id,
-                               afirmacao=request_asserts(task.request))
+                               afirmacao=request_asserts(task.request), task_id=task.id)
             from . import simulation as sim
             # M37.3: policy e confirmação só sob `self._lock` (uma confirmação de
             # cada vez), NUNCA sob o lock do alvo: um humano a decidir não segura
@@ -601,14 +601,18 @@ class TeamCoordinator:
                     self.rt.store.save(task)
                 tctx.network = network_para_passo(spec, args, decision.risk)
                 from . import runtime_exec as _rex
+                _ahash = _rex.args_hash(args)
                 _lease = _rex.issue_lease(
                     task_id=task.id, tool=tool_name,
                     network=("loopback" if tctx.network else "none"),
-                    privileged=bool(tctx.network), ttl=300)
+                    privileged=bool(tctx.network), ttl=300, max_uses=64,
+                    args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
                 tctx.lease_id = _lease
+                tctx.args_hash = _ahash
                 tctx.tool_name = tool_name
                 try:
-                    ok, out, err = spec.run(args, tctx)
+                    with _rex.lease_context(_lease):
+                        ok, out, err = spec.run(args, tctx)
                 except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
                 finally:
@@ -865,7 +869,14 @@ class TeamCoordinator:
         # preferência determinística > verificação de fonte > modelo independente
         # (missão M8): validate() JÁ é a matriz de verificação existente — reusada,
         # não reimplementada.
-        v = validate(task, Path(task.working_directory).resolve())
+        from . import runtime_exec as _rex
+        _lease = _rex.issue_lease(task_id=task.id, tool="validation",
+                                  network="none", privileged=False, ttl=300, max_uses=64)
+        try:
+            with _rex.lease_context(_lease):
+                v = validate(task, Path(task.working_directory).resolve())
+        finally:
+            _rex.revoke_lease(_lease)
         team["verification"] = v.to_dict()
         self._publish(task, AgentMessage(
             role="VERIFIER", message_type="VALIDATION",
@@ -1316,14 +1327,18 @@ class TeamCoordinator:
                         rt.store.save(task)
                     tctx.network = network_para_passo(spec, args, decision.risk)
                     from . import runtime_exec as _rex
+                    _ahash = _rex.args_hash(args)
                     _lease = _rex.issue_lease(
                         task_id=task.id, tool=tool_name,
                         network=("loopback" if tctx.network else "none"),
-                        privileged=bool(tctx.network), ttl=300)
+                        privileged=bool(tctx.network), ttl=300, max_uses=64,
+                        args_hash=_ahash, workspace=str(Path(tctx.working_directory).resolve()))
                     tctx.lease_id = _lease
+                    tctx.args_hash = _ahash
                     tctx.tool_name = tool_name
                     try:
-                        ok, out, err = spec.run(args, tctx)
+                        with _rex.lease_context(_lease):
+                            ok, out, err = spec.run(args, tctx)
                     except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba a subtarefa
                         ok, out, err = False, "", f"{type(e).__name__}: {e}"
                     finally:

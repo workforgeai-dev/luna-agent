@@ -54,7 +54,9 @@ def _exec_media(argv: list[str], ctx: ToolContext, timeout: int,
         argv=tuple(argv), cwd=ctx.working_directory.resolve(),
         protected=tuple(ctx.protected), timeout=timeout,
         tool=(ctx.tool_name or tool), read_only_workspace=read_only,
-        lease_id=ctx.lease_id, purpose=f"media:{tool}"))
+        lease_id=ctx.lease_id, args_hash=ctx.args_hash,
+        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()),
+        purpose=f"media:{tool}"))
 
 
 def _exec_err(res, label: str) -> str:

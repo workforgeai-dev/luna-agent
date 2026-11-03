@@ -34,11 +34,16 @@ def test_lease_expiry_and_revocation(tmp_path):
     assert runtime_exec.execute(req).state == "SANDBOX_REFUSED"
 
 
+def _lease(task="t", tool="audit", network="none"):
+    return runtime_exec.issue_lease(task_id=task, tool=tool, network=network,
+                                    privileged=(network != "none"), ttl=60)
+
+
 def test_read_only_blocks_workspace_write(tmp_path):
     canary = tmp_path / "canary"
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("sh", "-c", f"touch {canary}"), cwd=tmp_path,
-        read_only_workspace=True, tool="audit"))
+        read_only_workspace=True, tool="audit", lease_id=_lease()))
     assert res.exit_code != 0
     assert not canary.exists()
 
@@ -49,7 +54,7 @@ def test_protected_state_mount_is_ro(tmp_path):
     canary = state / "canary"
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("sh", "-c", f"touch {canary}"), cwd=tmp_path,
-        protected=(state,), tool="audit"))
+        protected=(state,), tool="audit", lease_id=_lease()))
     assert res.exit_code != 0
     assert not canary.exists()
 
@@ -57,7 +62,7 @@ def test_protected_state_mount_is_ro(tmp_path):
 def test_run_mark_preserves_task_identity(tmp_path):
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         command="printf '%s' \"$LUNA_RUN\"", cwd=tmp_path,
-        run_mark="task-abcd", tool="run"))
+        run_mark="task-abcd", tool="run", lease_id=_lease(tool="run")))
     assert res.state == "OK"
     assert res.stdout.startswith("task-abcd/")
 

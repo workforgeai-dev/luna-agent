@@ -13,6 +13,12 @@ import pytest
 
 from agent import tools
 from agent.tools import ToolContext
+from agent import runtime_exec
+
+
+def _lease(task="t", tool="run"):
+    return runtime_exec.issue_lease(task_id=task, tool=tool, network="none",
+                                    privileged=False, ttl=60)
 
 
 @pytest.fixture()
@@ -30,6 +36,7 @@ def test_executor_recusa_sem_sandbox_e_nao_executa(no_sandbox, tmp_path):
         cwd=tmp_path,
         purpose="test",
         tool="run",
+        lease_id=_lease(tool="run"),
     )
     res = runtime_exec.execute(req)
     assert res.state == "SANDBOX_REFUSED"
@@ -42,7 +49,7 @@ def test_executor_executa_argv_isolado(tmp_path):
 
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=("/bin/sh", "-c", "echo ok; pwd"), cwd=tmp_path, timeout=20,
-        tool="run"))
+        tool="run", lease_id=_lease()))
     assert res.state == "OK", res.refusal_reason
     assert "ok" in res.stdout
     assert str(tmp_path.resolve()) in res.stdout

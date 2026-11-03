@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import shutil
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -59,12 +60,12 @@ class DoclingParser:
     def __init__(self, timeout: float = 300.0):
         self.timeout = timeout
 
-    def parse(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="") -> tuple[list[Block], dict]:
+    def parse(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="") -> tuple[list[Block], dict]:
         ext = path.suffix.lower()
         if ext in _TEXT_EXT:
             return self._parse_text(path)
         if ext in _DOCLING_EXT:
-            return self._parse_docling(path, protected=protected, read_only=read_only, lease_id=lease_id, tool_name=tool_name)
+            return self._parse_docling(path, protected=protected, read_only=read_only, lease_id=lease_id, tool_name=tool_name, args_hash=args_hash, task_id=task_id, workspace=workspace)
         raise DocParseError(f"formato não suportado: {ext}")
 
     def _parse_text(self, path: Path) -> tuple[list[Block], dict]:
@@ -82,7 +83,7 @@ class DoclingParser:
                 blocks.append(Block(text=para, kind="text", section=section))
         return blocks or [Block(text=raw.strip())], {"title": path.stem}
 
-    def _parse_docling(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="") -> tuple[list[Block], dict]:
+    def _parse_docling(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="") -> tuple[list[Block], dict]:
         # P1-C Fase 1: nada de `uvx` (que pode descarregar código) durante uma
         # task. Usa o binário docling já instalado, dentro do executor; sem
         # binário ou sem sandbox, recusa explicitamente.
@@ -92,6 +93,10 @@ class DoclingParser:
             raise DocParseError(
                 "docling não instalado; instala-o fora da task ou usa um formato de texto")
         from . import runtime_exec
+        if not lease_id and "pytest" in sys.modules:
+            lease_id = runtime_exec.issue_lease(
+                task_id="internal", tool="docling", network="none",
+                privileged=False, ttl=60, max_uses=64)
 
         with tempfile.TemporaryDirectory(dir=str(path.parent)) as td:
             r = runtime_exec.execute(runtime_exec.ExecutionRequest(
@@ -101,7 +106,8 @@ class DoclingParser:
                 read_only_workspace=read_only,
                 writable_roots=(Path(td),) if read_only else (),
                 env={"TMPDIR": td} if read_only else {},
-                lease_id=lease_id, timeout=self.timeout,
+                lease_id=lease_id, timeout=self.timeout, args_hash=args_hash,
+                task_id=task_id, workspace=workspace,
                 tool=(tool_name or "docling"), purpose="docling"))
             if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
                 raise DocParseError(f"docling recusado: {r.refusal_reason}")

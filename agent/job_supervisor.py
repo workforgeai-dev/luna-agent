@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     lease_id = runtime_exec.issue_lease(
         task_id=task_id, tool="jobs", network="none", privileged=True,
-        ttl=7 * 24 * 3600)
+        ttl=7 * 24 * 3600, max_uses=64)
     try:
         res = runtime_exec.execute(runtime_exec.ExecutionRequest(
             argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),

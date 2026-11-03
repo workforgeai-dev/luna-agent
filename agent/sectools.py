@@ -347,7 +347,9 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
         argv=(binpath, *argv), cwd=ws, timeout=limite,
         protected=tuple(ctx.protected),
         network="none", mode="sectool", tool=defn.name,
-        lease_id=ctx.lease_id, purpose=f"sectool:{defn.name}"))
+        lease_id=ctx.lease_id, args_hash=ctx.args_hash,
+        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()),
+        purpose=f"sectool:{defn.name}"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
