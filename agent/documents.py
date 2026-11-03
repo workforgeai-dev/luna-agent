@@ -1,12 +1,13 @@
 """Ingestão e pesquisa de documentos. SEPARADO de Memory e de RAG.
 
-Pipeline: FILE -> type detection -> Docling (subprocesso, para pdf/docx/pptx/xlsx/html)
--> blocos estruturados (texto+página+tabelas) -> chunk -> metadata -> embedding
-(bge-m3 local) -> índice Qdrant `ai_documents` (scoped) -> rerank na pesquisa.
+Pipeline: FILE -> type detection -> Docling (binário instalado, via executor
+central, para pdf/docx/pptx/xlsx/html) -> blocos estruturados (texto+página+
+tabelas) -> chunk -> metadata -> embedding (bge-m3 local) -> índice Qdrant
+`ai_documents` (scoped) -> rerank na pesquisa.
 
 Estados atómicos: DISCOVERED -> PARSING -> PARSED -> INDEXING -> READY | FAILED.
 Nunca deixa meio-documento READY nem chunks órfãos. Dedup por hash de conteúdo.
-Um documento NÃO vira memória automaticamente. stdlib-only (Docling via uvx).
+Um documento NÃO vira memória automaticamente. Sem `uvx`/downloads na task.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import hashlib
 import json
 import mimetypes
 import os
-import subprocess
+import shutil
 import tempfile
 import time
 from dataclasses import dataclass
@@ -82,16 +83,28 @@ class DoclingParser:
         return blocks or [Block(text=raw.strip())], {"title": path.stem}
 
     def _parse_docling(self, path: Path) -> tuple[list[Block], dict]:
-        with tempfile.TemporaryDirectory() as td:
-            argv = ["uvx", "--from", "docling", "docling", "convert", str(path),
-                    "--to", "json", "--output", td]
-            try:
-                r = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout)
-            except (subprocess.TimeoutExpired, OSError) as e:
-                raise DocParseError(f"docling falhou: {e}")
+        # P1-C Fase 1: nada de `uvx` (que pode descarregar código) durante uma
+        # task. Usa o binário docling já instalado, dentro do executor; sem
+        # binário ou sem sandbox, recusa explicitamente.
+        binpath = shutil.which("docling") or str(
+            Path.home() / ".local/share/uv/tools/docling/bin/docling")
+        if not Path(binpath).is_file():
+            raise DocParseError(
+                "docling não instalado; instala-o fora da task ou usa um formato de texto")
+        from . import runtime_exec
+
+        with tempfile.TemporaryDirectory(dir=str(path.parent)) as td:
+            r = runtime_exec.execute(runtime_exec.ExecutionRequest(
+                argv=(binpath, "convert", str(path), "--to", "json",
+                      "--output", td),
+                cwd=path.parent.resolve(), timeout=self.timeout,
+                tool="docling", purpose="docling"))
+            if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+                raise DocParseError(f"docling recusado: {r.refusal_reason}")
             out = Path(td) / (path.stem + ".json")
-            if r.returncode != 0 or not out.is_file():
-                raise DocParseError(f"docling rc={r.returncode}: {(r.stderr or '')[-300:]}")
+            if r.state == "TIMEOUT" or r.exit_code != 0 or not out.is_file():
+                raise DocParseError(
+                    f"docling rc={r.exit_code}: {(r.stderr or '')[-300:]}")
             try:
                 d = json.loads(out.read_text())
             except (json.JSONDecodeError, OSError) as e:

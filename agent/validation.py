@@ -28,7 +28,6 @@ import os
 import re
 import shlex
 import stat
-import subprocess
 import sys
 import tempfile
 import unicodedata
@@ -104,28 +103,19 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) ->
     # compatibilidade, mas já não é o único caminho seguro: a validação nunca
     # precisa de egress, e o netns é parte da fronteira por omissão. Sem
     # isolamento verificado devolve -1 e não executa nada (fail-closed).
-    from . import tools
+    from . import runtime_exec, tools
     ws = cwd.resolve()
-    sbox, recusa = tools._confine(shlex.join(cmd), ws,
-                                  tools._protected_state_dirs(), network=False)
-    if recusa:
-        return -1, recusa
-    limites = tools._limites_do_passo(timeout)
-    try:
-        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
-            r = subprocess.run(sbox, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                               stdout=fout, stderr=ferr, timeout=timeout,
-                               close_fds=True,
-                               preexec_fn=tools._preexec_run(
-                                   limites["nproc"], timeout=timeout,
-                                   mem_bytes=limites["mem_bytes"],
-                                   fsize_bytes=limites["fsize_bytes"],
-                                   cpu_seconds=limites["cpu_seconds"]),
-                               env=tools._sandbox_env({**os.environ, "TMPDIR": str(ws)}))
-            texto = tools._cauda_do_ficheiro(fout, 2000) + tools._cauda_do_ficheiro(ferr, 2000)
-            return r.returncode, texto
-    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        return -1, str(e)
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=tuple(cmd), cwd=ws, timeout=timeout,
+        protected=tuple(tools._protected_state_dirs()), tool="validation",
+        purpose="validation"))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return -1, res.refusal_reason
+    if res.state == "TIMEOUT":
+        return -1, "timeout"
+    texto = (res.stdout[-2000:] if res.stdout else "") + \
+            (res.stderr[-2000:] if res.stderr else "")
+    return res.exit_code if res.exit_code is not None else -1, texto
 
 
 # C4b: RECUPERAÇÃO DETERMINÍSTICA. Um passo falhado só conta como corrigido por
@@ -2932,16 +2922,16 @@ def _ffprobe(path: Path) -> dict | None:
     caracteres (bom para logs, fatal para JSON) e isso marcava como 'não decodifica'
     qualquer ficheiro cujos metadados passassem desse tamanho."""
     import json as _json
-    try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json",
-                            "-show_format", "-show_streams", str(path)],
-                           capture_output=True, text=True, timeout=60)
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    from . import runtime_exec
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("ffprobe", "-v", "error", "-print_format", "json",
+              "-show_format", "-show_streams", str(path)),
+        cwd=path.parent.resolve(), timeout=60, tool="validation",
+        purpose="validation:ffprobe"))
+    if res.state != "OK":
         return None
-    if r.returncode != 0:
-        return None
     try:
-        return _json.loads(r.stdout)
+        return _json.loads(res.stdout)
     except ValueError:
         return None
 

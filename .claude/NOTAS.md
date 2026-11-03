@@ -5656,3 +5656,23 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Pendente:** F2 (`f_globals`), F3 (`partial` guardado), F4 (custo O(n²) do `_app_guardada`);
   dois testes de tempo sob `powersave` (passaram nesta corrida). Relatório em
   `docs/security/2026-11-03-sqli-r4k-app-guardada-fix.md`.
+
+## Missão 5.5 — P1-C Fase 1: executor central fail-closed (2026-11-03)
+
+- **Base:** merge `9edfde9`; branch `p1-c/phase1-executor-failclosed`; worktree isolada.
+- **Causa raiz:** media (`ffprobe`/`ffmpeg`/whisper/tesseract), docling (`uvx`), jobs
+  (`setsid`/Popen), validação (`ffprobe`) e utilitários (`grep`/`find`/duckdb) criavam
+  subprocessos fora do executor; `run` externo recebia host netns.
+- **Executor:** `agent/runtime_exec.py` (`ExecutionRequest`/`ExecutionResult`); reutiliza
+  `tools._confine`, env allowlist, RLIMIT, bwrap; recusa sem sandbox antes de spawn.
+  Media/docling/validação/sectools/grep/find/duckdb migrados; jobs usam perfil worker
+  isolado (root ro, state/workspace rw, sem PDEATHSIG). `run` externo é recusado; loopback
+  explícito (curl para IP local ou `localhost`, socket Python de teste) mantém-se.
+- **Recusas explícitas:** docling sem binário instalado; sandbox/bwrap ausente; rede
+  externa sem proxy; perfil inválido; subprocesso directo fora dos módulos aprovados.
+- **Testes:** novos `tests/test_runtime_exec.py` (8), RED inicial 6 falhas; targeted 331
+  passed/11 skipped; P0/P1/SQLi 375 passed/279 subtests; suite completa 8253 passed,
+  3 falhas ambientais/flaky (SQLi temporal, live Ollama/team), 31 skipped, 3473 subtests.
+- **Limites:** P1-C Fases 2-10 não implementadas; jobs/sectools mantêm excepções de rede
+  explícitas (worker/capability), TLS/UDP/raw, quotas por tarefa e cgroup.kill continuam
+  em aberto; P1-C.1 não aplicado.

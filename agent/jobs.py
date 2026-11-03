@@ -10,7 +10,8 @@ Design:
   - Um Job é um Task do TaskManager existente (UNA task system, §10) com
     context['job']=1 e execução DEFERIDA. O worker é o MESMO AgentRuntime
     (policy/validação/checkpoints intactos) invocado por um processo desanexado
-    (`ai job _run <task_id>` via setsid) — nenhuma lógica de execução duplicada.
+    (`ai job _run <task_id>` via executor central/bwrap) — nenhuma lógica de
+    execução duplicada e nenhum Popen directo no host.
   - Estado = o próprio ficheiro JSON da task (zero segunda fonte de verdade);
     progress = nº de passos DONE/max_steps; logs = event log existente.
   - Cancel usa o sinal cooperativo do TaskManager (cancel entre passos) QUANDO
@@ -35,7 +36,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -371,18 +371,22 @@ class JobManager:
         env.update(env_extra)
         # job desanexado cede ao trabalho interactivo na fila do governor
         env["AI_GOV_PRIORITY"] = "background"
-        cmd = [sys.executable, "-m", "agent.cli", "job", "_run", task_id]
-        try:
-            if _setsid_available():
-                subprocess.Popen(["setsid"] + cmd, env=env, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                 start_new_session=True)
-            else:
-                subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                 start_new_session=True)
-        except OSError:
-            pass
+        # P1-C Fase 1: o worker deixa de ser um Popen directo no host. É código
+        # de controlo do LUNA (não uma task arbitrária), mas continua isolado
+        # por bwrap e com root ro; o estado e o workspace são os únicos roots rw.
+        from . import runtime_exec
+        task = self.tm.get(task_id) if getattr(self, "tm", None) else None
+        cwd = Path(getattr(task, "working_directory", "") or
+                   self.config.state_root).resolve()
+        state = Path(self.config.state_root).resolve()
+        if not cwd.is_dir():
+            cwd = state
+        runtime_exec.execute(runtime_exec.ExecutionRequest(
+            argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
+            cwd=cwd, env=env, env_is_complete=True,
+            network="trusted_worker", mode="worker",
+            writable_roots=(state,), timeout=0, detached=True,
+            purpose="job-worker", task_id=task_id, tool="jobs"))
 
     # -- worker ---------------------------------------------------------------
     def run_worker(self, task_id: str) -> int:

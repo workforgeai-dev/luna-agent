@@ -9,10 +9,10 @@ componíveis com o registo de tools existente (risco declarado, workspace-confin
 - media_transcribe READ_ONLY  faster-whisper (se instalado; senão erro claro):
                               audio/video -> texto + timestamps (§16).
 
-Sem subprocessos de rede, sem shell: argv directo, caminhos resolvidos pelo
-ToolContext (fuga de workspace bloqueada). Execução de media LONGA (geração
-imagem/vídeo) NÃO vive aqui — vive na fila de jobs (agent/jobs.py) no MEDIA
-WORKER; estas tools são os passos rápidos/interactivos.
+Sem subprocessos directos no host: argv vai pelo executor central (bwrap,
+sem rede, env allowlist), caminhos resolvidos pelo ToolContext. Execução de
+media LONGA (geração imagem/vídeo) NÃO vive aqui — vive na fila de jobs
+(agent/jobs.py) no MEDIA WORKER; estas tools são os passos rápidos/interactivos.
 """
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 from .tools import ToolContext, ToolError, ToolSpec
@@ -40,6 +39,28 @@ def _require_bin(name: str) -> str:
     if not p:
         raise ToolError(f"{name} não instalado no sistema")
     return p
+
+
+def _exec_media(argv: list[str], ctx: ToolContext, timeout: int,
+               tool: str) -> "object":
+    """Executa uma ferramenta de media no executor central (P1-C Fase 1).
+
+    Sem sandbox verificado, a chamada é recusada antes de qualquer spawn. Não
+    há caminho alternativo para o host.
+    """
+    from . import runtime_exec
+
+    return runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=tuple(argv), cwd=ctx.working_directory.resolve(),
+        timeout=timeout, tool=tool, purpose=f"media:{tool}"))
+
+
+def _exec_err(res, label: str) -> str:
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return res.refusal_reason or f"{label}: executor recusou"
+    if res.state == "TIMEOUT":
+        return f"{label} timeout"
+    return (res.stderr or f"{label} falhou").strip()
 
 
 def _rel(ctx: ToolContext, p: Path) -> str:
@@ -74,13 +95,14 @@ def _probe_json(p: Path, ctx: ToolContext) -> tuple[bool, dict, str]:
         ffprobe = _require_bin("ffprobe")
     except ToolError as e:
         return False, {}, str(e)
-    try:
-        r = subprocess.run([ffprobe, "-v", "error", "-print_format", "json",
-                            "-show_format", "-show_streams", str(p)],
-                           capture_output=True, text=True, timeout=min(ctx.timeout, 60))
-    except subprocess.TimeoutExpired:
+    r = _exec_media([ffprobe, "-v", "error", "-print_format", "json",
+                     "-show_format", "-show_streams", str(p)],
+                    ctx, min(ctx.timeout, 60), "ffprobe")
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, {}, _exec_err(r, "ffprobe")[:400]
+    if r.state == "TIMEOUT":
         return False, {}, "ffprobe timeout"
-    if r.returncode != 0:
+    if r.exit_code != 0:
         return False, {}, (r.stderr or "ffprobe falhou").strip()[:200]
     try:
         return True, json.loads(r.stdout), ""
@@ -114,14 +136,14 @@ def _media_probe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     if not p.is_file():
         return False, "", f"não é ficheiro: {p}"
     ffprobe = _require_bin("ffprobe")
-    try:
-        r = subprocess.run(
-            [ffprobe, "-v", "error", "-print_format", "json",
-             "-show_format", "-show_streams", str(p)],
-            capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    r = _exec_media([ffprobe, "-v", "error", "-print_format", "json",
+                     "-show_format", "-show_streams", str(p)],
+                    ctx, ctx.timeout, "ffprobe")
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", _exec_err(r, "ffprobe")[:400]
+    if r.state == "TIMEOUT":
         return False, "", f"ffprobe timeout ({ctx.timeout}s)"
-    if r.returncode != 0:
+    if r.exit_code != 0:
         return False, "", (r.stderr or "ffprobe falhou")[:400]
     try:
         d = json.loads(r.stdout)
@@ -200,12 +222,14 @@ def _media_convert(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     os.close(fd)                                          # ficheiro de outra pessoa
     tmp = Path(tmp_nome)
     cmd += ["-y", str(tmp)]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    r = _exec_media(cmd, ctx, ctx.timeout, "ffmpeg")
+    if r.state == "TIMEOUT":
         tmp.unlink(missing_ok=True)
         return False, "", f"ffmpeg timeout ({ctx.timeout}s) — tarefa longa deve ir à fila de jobs"
-    if r.returncode != 0:
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        tmp.unlink(missing_ok=True)
+        return False, "", _exec_err(r, "ffmpeg")[-500:]
+    if r.exit_code != 0:
         tmp.unlink(missing_ok=True)          # destino intacto
         return False, "", (r.stderr or "ffmpeg falhou")[-500:]
     size = tmp.stat().st_size if tmp.is_file() else 0
@@ -341,12 +365,13 @@ def _media_transcribe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         "                  'language_prob': round(info.language_probability,3),\n"
         "                  'duration': round(info.duration,2), 'segments': out}, ensure_ascii=False))\n"
     )
-    try:
-        r = subprocess.run([str(py), "-c", code, str(src), model],
-                           capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    r = _exec_media([str(py), "-c", code, str(src), model],
+                    ctx, ctx.timeout, "faster-whisper")
+    if r.state == "TIMEOUT":
         return False, "", f"transcrição timeout ({ctx.timeout}s) — ficheiros longos devem ir à fila de jobs"
-    if r.returncode != 0:
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", _exec_err(r, "transcrição")[-400:]
+    if r.exit_code != 0:
         err = (r.stderr or "").strip()
         if "No module named" in err:
             return False, "", "faster-whisper não instalado (pip install faster-whisper no ~/ai/.venv)"
@@ -426,9 +451,13 @@ def _media_frames(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     except ToolError as e:
         return False, "", str(e)
     ffprobe, ffmpeg = _require_bin("ffprobe"), _require_bin("ffmpeg")
-    r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration",
-                        "-of", "csv=p=0", str(src)], capture_output=True, text=True,
-                       timeout=min(ctx.timeout, 60))
+    r = _exec_media([ffprobe, "-v", "error", "-show_entries", "format=duration",
+                     "-of", "csv=p=0", str(src)],
+                    ctx, min(ctx.timeout, 60), "ffprobe")
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", _exec_err(r, "ffprobe")[:400]
+    if r.state == "TIMEOUT":
+        return False, "", "ffprobe timeout"
     try:
         dur = float((r.stdout or "").strip().splitlines()[0])
     except (ValueError, IndexError):
@@ -447,12 +476,14 @@ def _media_frames(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         out = outdir / f"frame_{i + 1:02d}.png"
         if out.exists() and str(args.get("overwrite", "")) not in ("1", "true", "yes"):
             return False, "", f"{out.name} já existe (overwrite=1 para substituir)"
-        rf = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                             "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1",
-                             "-vf", "scale=iw*min(1\\,896/iw):-2", str(out)],
-                            capture_output=True, text=True,
-                            timeout=max(5.0, deadline - time.monotonic()))
-        if rf.returncode != 0 or not out.is_file():
+        restante = max(5.0, deadline - time.monotonic())
+        rf = _exec_media([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                          "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1",
+                          "-vf", "scale=iw*min(1\\,896/iw):-2", str(out)],
+                         ctx, int(restante), "ffmpeg")
+        if rf.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+            return False, "", _exec_err(rf, "ffmpeg")[-300:]
+        if rf.state == "TIMEOUT" or rf.exit_code != 0 or not out.is_file():
             return False, "", (rf.stderr or "ffmpeg falhou a extrair frame")[-300:]
         made.append((t, out))
     rel = outdir.relative_to(ctx.working_directory.resolve())
@@ -549,11 +580,10 @@ def _image_describe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 OCR_LANG_RE = re.compile(r"^[a-z]{3}(\+[a-z]{3})*$")
 
 
-def _tesseract_langs(binpath: str, timeout: int) -> set[str]:
-    try:
-        r = subprocess.run([binpath, "--list-langs"], capture_output=True, text=True,
-                           timeout=min(30, timeout))
-    except (subprocess.TimeoutExpired, OSError):
+def _tesseract_langs(binpath: str, ctx: ToolContext) -> set[str]:
+    r = _exec_media([binpath, "--list-langs"], ctx, min(30, ctx.timeout),
+                    "tesseract")
+    if r.state != "OK":
         return set()
     return {l.strip() for l in r.stdout.splitlines()[1:] if l.strip()}
 
@@ -588,18 +618,19 @@ def _image_ocr(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     lang = str(args.get("lang") or "eng").strip().lower()
     if not OCR_LANG_RE.match(lang):
         return False, "", f"lang inválida: {lang!r} (ex.: 'eng', 'por', 'eng+por')"
-    instaladas = _tesseract_langs(tess, ctx.timeout)
+    instaladas = _tesseract_langs(tess, ctx)
     em_falta = [l for l in lang.split("+") if instaladas and l not in instaladas]
     if em_falta:
         return False, "", (f"tesseract sem os dados de língua {', '.join(em_falta)} "
                            f"(instaladas: {', '.join(sorted(instaladas)) or 'nenhuma'}). "
                            "Em Arch: pacman -S tesseract-data-" + em_falta[0])
-    try:
-        r = subprocess.run([tess, str(p), "stdout", "-l", lang, "tsv"],
-                           capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    r = _exec_media([tess, str(p), "stdout", "-l", lang, "tsv"],
+                    ctx, ctx.timeout, "tesseract")
+    if r.state == "TIMEOUT":
         return False, "", f"timeout de OCR ({ctx.timeout}s)"
-    if r.returncode != 0:
+    if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", _exec_err(r, "tesseract")[:400]
+    if r.exit_code != 0:
         return False, "", f"tesseract falhou: {(r.stderr or '').strip()[:400]}"
     linhas, confs = {}, []
     for row in (r.stdout or "").splitlines()[1:]:

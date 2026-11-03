@@ -23,18 +23,14 @@ Princípios herdados do core (agent/tools.py) e do precedente mediatools:
 """
 from __future__ import annotations
 
-import os
 import shlex
 import shutil
-import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
 from .contracts import RiskLevel
-from .tools import (ToolContext, ToolError, ToolSpec, _cauda_do_ficheiro, _confine,
-                    _limites_do_passo, _preexec_run, _sandbox_env)
+from .tools import ToolContext, ToolError, ToolSpec
 
 # tecto de saída por chamada (mesma ordem de grandeza do _run do core)
 _MAX_OUT = 8000
@@ -341,30 +337,20 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
     # ficheiros/processos e o ambiente filtrado continuam obrigatórios em
     # ambas; sem sandbox verificado não há execução (fail-closed).
     ws = ctx.working_directory.resolve()
-    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected,
-                            network=_precisa_de_rede(defn))
-    if recusa:
-        return False, "", recusa
+    from . import runtime_exec
     limite = min(ctx.timeout, defn.timeout)
-    limites = _limites_do_passo(limite, ctx.memory_mb)
-    try:
-        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
-            r = subprocess.run(sbox, stdout=fout, stderr=ferr,
-                               timeout=limite, cwd=str(ctx.working_directory),
-                               stdin=subprocess.DEVNULL, close_fds=True,
-                               preexec_fn=_preexec_run(
-                                   limites["nproc"], timeout=limite,
-                                   mem_bytes=limites["mem_bytes"],
-                                   fsize_bytes=limites["fsize_bytes"],
-                                   cpu_seconds=limites["cpu_seconds"]),
-                               env=_sandbox_env({**os.environ, "TMPDIR": str(ws)},
-                                                minimal=False))
-            out = _cauda_do_ficheiro(fout, _MAX_OUT + 2000)
-            err = _cauda_do_ficheiro(ferr, 2000)
-    except subprocess.TimeoutExpired:
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=(binpath, *argv), cwd=ws, timeout=limite,
+        protected=tuple(ctx.protected),
+        network=("sectool" if _precisa_de_rede(defn) else "none"),
+        mode="sectool", tool=defn.name, purpose=f"sectool:{defn.name}"))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", res.refusal_reason
+    if res.state == "TIMEOUT":
         return False, "", f"{defn.bin}: timeout ({limite}s)"
-    except OSError as e:
-        return False, "", f"{defn.bin}: {e}"
+    out = (res.stdout or "")[-_MAX_OUT - 2000:]
+    err = (res.stderr or "")[-2000:]
+    r = type("R", (), {"returncode": res.exit_code})()
     ok = r.returncode in defn.exit_ok
     note = defn.exit_note.get(r.returncode, "")
     if note:

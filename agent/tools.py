@@ -4,6 +4,7 @@ exige confirmação, timeout e schema. Confinadas ao working_directory do projet
 """
 from __future__ import annotations
 
+import ast
 import errno
 import ipaddress
 import json
@@ -322,6 +323,48 @@ def _loopback_leitura(seg: str) -> bool:
     return (_so_loopback(seg) and not _NOT_READONLY.search(seg)
             and {m.group(1).split()[0].lower()
                  for m in _EXTERNAL.finditer(seg)} == {"curl"})
+
+
+def _loopback_explicito(cmd: str) -> bool:
+    """Excepção local da P1-C Fase 1: só destinos loopback literais.
+
+    Dois casos, ambos explícitos: o `curl` de leitura já provado e um
+    `python -c` de teste que liga a 127.0.0.1. No segundo, qualquer string
+    citada com domínio/IP não-loopback invalida a excepção; não é uma
+    autorização genérica de rede.
+    """
+    if _NOT_READONLY.search(cmd):
+        return False
+    if _loopback_leitura(cmd):
+        return True
+    # `localhost` é o nome local canónico; a classificação conservadora não o
+    # trata como prova, mas o runtime só chega aqui com ctx.network já
+    # autorizado. Troca-se o nome pelo literal antes da prova de destino.
+    if re.match(r"^\s*curl\b", cmd):
+        literal = re.sub(r"://localhost\b", "://127.0.0.1", cmd)
+        if literal != cmd and _loopback_leitura(literal):
+            return True
+    try:
+        partes = shlex.split(cmd)
+    except ValueError:
+        return False
+    if len(partes) < 3 or partes[0] not in ("python", "python3") or partes[1] != "-c":
+        return False
+    codigo = partes[2]
+    if "socket" not in codigo or not re.search(r"127\.0\.0\.1|localhost|::1", codigo):
+        return False
+    if re.search(r"\b(?:subprocess|urllib|http|requests|httpx)\s*\.", codigo):
+        return False
+    try:
+        arvore = ast.parse(codigo)
+    except SyntaxError:
+        return False
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.Constant) and isinstance(no.value, str):
+            for d in _DOMINIO_OU_IPV4.findall(no.value):
+                if not _e_loopback_literal(d):
+                    return False
+    return True
 
 
 def network_para_passo(spec, args: dict, risco: RiskLevel) -> bool:
@@ -757,24 +800,32 @@ def _list_dir(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
 def _grep(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     pattern = args["pattern"]
     where = ctx.resolve(args.get("path", "."))
-    cmd = ["grep", "-rIn", "--", pattern, str(where)]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    from . import runtime_exec
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("grep", "-rIn", "--", pattern, str(where)),
+        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
+        tool="grep", purpose="tool:grep"))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", res.refusal_reason
+    if res.state == "TIMEOUT":
         return False, "", "grep timeout"
-    out = "\n".join(r.stdout.splitlines()[:200])
+    out = "\n".join((res.stdout or "").splitlines()[:200])
     return True, out or "(sem correspondências)", ""
 
 
 def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     where = ctx.resolve(args.get("path", "."))
     name = args.get("name", "*")
-    try:
-        r = subprocess.run(["find", str(where), "-name", name, "-type", "f"],
-                           capture_output=True, text=True, timeout=ctx.timeout)
-    except subprocess.TimeoutExpired:
+    from . import runtime_exec
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("find", str(where), "-name", name, "-type", "f"),
+        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
+        tool="find", purpose="tool:find"))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", res.refusal_reason
+    if res.state == "TIMEOUT":
         return False, "", "find timeout"
-    return True, "\n".join(r.stdout.splitlines()[:200]), ""
+    return True, "\n".join((res.stdout or "").splitlines()[:200]), ""
 
 
 def _morre_com_o_pai() -> None:
@@ -837,7 +888,7 @@ def _limites_do_passo(timeout: int, memory_mb: int = 0) -> dict:
 
 def _preexec_run(limite_de_tarefas: int | None = None, *, timeout: int = 120,
                  mem_bytes: int | None = None, fsize_bytes: int | None = None,
-                 cpu_seconds: int | None = None):
+                 cpu_seconds: int | None = None, pdeathsig: bool = True):
     """pre-exec do filho: PDEATHSIG + limites de kernel (P0-B).
 
     `limite_de_tarefas` mantém a assinatura histórica (NPROC); os restantes
@@ -849,7 +900,8 @@ def _preexec_run(limite_de_tarefas: int | None = None, *, timeout: int = 120,
         _tarefas_do_utilizador() + _FOLGA_DE_TAREFAS
 
     def preexec():
-        _morre_com_o_pai()
+        if pdeathsig:
+            _morre_com_o_pai()
         for recurso, valor in (
                 (resource.RLIMIT_NPROC, nproc),
                 (resource.RLIMIT_AS, mem_bytes),
@@ -1300,57 +1352,36 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # passo, qualquer que seja a saída; o fim do passo é o fim do SHELL, não o
     # EOF de um pipe que o neto herdou. `setsid -f` sai do grupo: a marca
     # LUNA_RUN no ambiente apanha-o no fim do passo e no resume.
-    marca = f"{ctx.run_mark or 'luna'}/{uuid.uuid4().hex}"
     ws = ctx.working_directory.resolve()
-    # P0-B: o `run` é sempre código não confiável. Se o isolamento verificado
-    # não existe, não há execução — e a recusa fica no canal estruturado.
-    sbox, recusa = _confine(cmd, ws, ctx.protected, network=bool(ctx.network))
-    if recusa:
-        ctx.emit("sandbox_refused", tool="run", reason=recusa,
+    # P1-C Fase 1: a excepção de rede deixa de ser universal. Um `run`
+    # arbitrário para a Internet não recebe o netns do host; só a leitura
+    # loopback já provada (curl para 127.0.0.1/localhost) mantém a excepção
+    # local, explicitamente testada. O egress externo exige o proxy/allowlist
+    # P1-B, que ainda não está integrado no `run`.
+    rede = bool(ctx.network)
+    if rede and not _loopback_explicito(cmd):
+        motivo = ("rede externa recusada: o run exige proxy/allowlist de egress "
+                  "P1-B (P1-C Fase 1); só loopback explícito é permitido")
+        ctx.emit("sandbox_refused", tool="run", reason=motivo,
+                 network=True, isolation="none")
+        return False, "", motivo
+    # P0-B/P1-C: o `run` é sempre código não confiável. O executor central
+    # recusa sem isolamento verificado; não há caminho para o host.
+    from . import runtime_exec
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        command=cmd, cwd=ws, protected=tuple(ctx.protected),
+        network=("loopback" if rede else "none"), timeout=ctx.timeout,
+        memory_mb=ctx.memory_mb, tool="run", purpose="run",
+        task_id=getattr(ctx, "task_id", "")))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        ctx.emit("sandbox_refused", tool="run", reason=res.refusal_reason,
                  network=bool(ctx.network), isolation="none")
-        return False, "", recusa
+        return False, "", res.refusal_reason
+    if res.state == "TIMEOUT":
+        return False, "", f"timeout ({ctx.timeout}s)"
+    rc = res.exit_code if res.exit_code is not None else -1
+    out, err = res.stdout, res.stderr
     limites = _limites_do_passo(ctx.timeout, ctx.memory_mb)
-    # /tmp é read-only na sandbox; o scratch escrevível é o workspace. O
-    # ambiente é allowlist (P0-B): o filho não vê chaves, tokens nem configs do
-    # agente. LUNA_RUN/TMPDIR entram depois do filtro.
-    env = _sandbox_env({**os.environ, "LUNA_RUN": marca, "TMPDIR": str(ws)})
-    env["LUNA_RUN"] = marca
-    env["TMPDIR"] = str(ws)
-    env.setdefault("PATH", os.defpath)
-    # stdout/stderr vão para ficheiros temporários, não para pipes: o pai não
-    # acumula output em memória (um `yes` enchia o agente) e RLIMIT_FSIZE aplica
-    # ao produtor. Só a cauda é lida no fim, como antes.
-    with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
-        p = subprocess.Popen(sbox, cwd=str(ctx.working_directory),
-                             stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr,
-                             env=env, close_fds=True,
-                             preexec_fn=_preexec_run(
-                                 limites["nproc"],
-                                 timeout=ctx.timeout,
-                                 mem_bytes=limites["mem_bytes"],
-                                 fsize_bytes=limites["fsize_bytes"],
-                                 cpu_seconds=limites["cpu_seconds"]),
-                             start_new_session=True)
-        limite = time.monotonic() + ctx.timeout
-        try:
-            while True:
-                restante = max(0.0, limite - time.monotonic())
-                try:
-                    p.wait(timeout=min(0.2, restante))
-                    break
-                except subprocess.TimeoutExpired:
-                    if time.monotonic() >= limite:
-                        return False, "", f"timeout ({ctx.timeout}s)"
-        finally:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            _mata_marcados(marca)
-            p.wait()
-        rc = p.returncode
-        out = _cauda_do_ficheiro(fout, 8000)
-        err = _cauda_do_ficheiro(ferr, 4000)
     # O returncode é a única evidência estrutural que distingue um `pytest`
     # vermelho de um `pytest` que não chegou a correr, e o retorno da tool
     # (contrato ToolSpec.run) deita-o fora. Vai pelo canal estruturado de
@@ -1552,31 +1583,34 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
             break
     if duckdb_py is None:
         return False, "", "venv com duckdb não encontrado"
-    import subprocess
+    from . import runtime_exec
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=(str(duckdb_py), "-c",
+              "import duckdb,sys,json; con=duckdb.connect(); con.execute('SET threads TO 4'); "
+              # caminhos construídos em runtime (chr(47)||'etc'...) escapam à validação textual:
+              # o próprio DuckDB confina o I/O ao workspace e não carrega extensões (httpfs)
+              "con.execute('SET allowed_directories=$1', [[sys.argv[2]]]); "
+              "con.execute('SET autoinstall_known_extensions=false'); "
+              "con.execute('SET autoload_known_extensions=false'); "
+              "con.execute('SET enable_external_access=false'); con.execute('SET lock_configuration=true'); "
+              "r=con.execute(sys.argv[1]); print(json.dumps({'cols':[d[0] for d in r.description],"
+              "'rows':r.fetchmany(200)}))", query, str(ctx.working_directory.resolve())),
+        cwd=ctx.working_directory.resolve(), timeout=ctx.timeout,
+        tool="duckdb_query", purpose="tool:duckdb"))
+    if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
+        return False, "", res.refusal_reason
+    if res.state == "TIMEOUT":
+        return False, "", "duckdb timeout"
+    if res.exit_code != 0:
+        return False, "", f"duckdb: {([l for l in (res.stderr or '').splitlines() if 'Error' in l or 'Exception' in l] or ['erro desconhecido'])[-1][:400]}"
     try:
-        r = subprocess.run(
-            [str(duckdb_py), "-c",
-             "import duckdb,sys,json; con=duckdb.connect(); con.execute('SET threads TO 4'); "
-             # caminhos construídos em runtime (chr(47)||'etc'...) escapam à validação textual:
-             # o próprio DuckDB confina o I/O ao workspace e não carrega extensões (httpfs)
-             "con.execute('SET allowed_directories=$1', [[sys.argv[2]]]); "
-             "con.execute('SET autoinstall_known_extensions=false'); "
-             "con.execute('SET autoload_known_extensions=false'); "
-             "con.execute('SET enable_external_access=false'); con.execute('SET lock_configuration=true'); "
-             "r=con.execute(sys.argv[1]); print(json.dumps({'cols':[d[0] for d in r.description]," 
-             "'rows':r.fetchmany(200)}))", query, str(ctx.working_directory.resolve())],
-            capture_output=True, text=True, timeout=ctx.timeout, cwd=str(ctx.working_directory))
-        if r.returncode != 0:
-            return False, "", f"duckdb: {([l for l in (r.stderr or '').splitlines() if 'Error' in l or 'Exception' in l] or ['erro desconhecido'])[-1][:400]}"
-        d = json.loads(r.stdout.strip().splitlines()[-1])
-        lines = [" | ".join(d["cols"])]
-        lines += [" | ".join(str(c) for c in row) for row in d["rows"]]
-        note = "" if len(d["rows"]) < 200 else "\n(truncado a 200 linhas)"
-        return True, "\n".join(lines) + note, ""
-    except subprocess.TimeoutExpired:
-        return False, "", f"query excedeu {ctx.timeout}s"
-    except Exception as e:  # noqa: BLE001
-        return False, "", f"erro: {e}"
+        d = json.loads((res.stdout or "").strip().splitlines()[-1])
+    except (json.JSONDecodeError, IndexError):
+        return False, "", "duckdb: saída inesperada"
+    lines = [" | ".join(d["cols"])]
+    lines += [" | ".join(str(c) for c in row) for row in d["rows"]]
+    note = "" if len(d["rows"]) < 200 else "\n(truncado a 200 linhas)"
+    return True, "\n".join(lines) + note, ""
 
 
 # ---------------------------------------------------------------------------
