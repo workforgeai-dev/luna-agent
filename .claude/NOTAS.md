@@ -5670,9 +5670,10 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   explícito (curl para IP local ou `localhost`, socket Python de teste) mantém-se.
 - **Recusas explícitas:** docling sem binário instalado; sandbox/bwrap ausente; rede
   externa sem proxy; perfil inválido; subprocesso directo fora dos módulos aprovados.
-- **Testes:** novos `tests/test_runtime_exec.py` (8), RED inicial 6 falhas; targeted 331
-  passed/11 skipped; P0/P1/SQLi 375 passed/279 subtests; suite completa 8253 passed,
-  3 falhas ambientais/flaky (SQLi temporal, live Ollama/team), 31 skipped, 3473 subtests.
+- **Testes:** novos `tests/test_runtime_exec.py` (9), RED inicial 6 falhas; targeted 331
+  passed/11 skipped; P0/P1/SQLi 375 passed/279 subtests; suite completa-1 8253 passed +
+  3 falhas ambientais (SQLi temporal, live Ollama/team), suite completa-2 **8257 passed,
+  31 skipped, 3473 subtests, exit 0** (779,36 s).
 - **Limites:** P1-C Fases 2-10 não implementadas; jobs/sectools mantêm excepções de rede
   explícitas (worker/capability), TLS/UDP/raw, quotas por tarefa e cgroup.kill continuam
   em aberto; P1-C.1 não aplicado.
