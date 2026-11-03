@@ -1,0 +1,17 @@
+file_qa de: /tmp/luna-f5b/wt/agent/file_qa.py
+
+##### compara_txt state=bench-state-compara_txt-85hx38p1 verdict=PASS
+  checks: [('dados:a.txt#diferencas:b.txt', True, 'a.txt [diferencas:b.txt]: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')]
+  lim: []
+
+##### compara_txt state=bench-state-compara_txt-s2vox1gh verdict=PASS
+  checks: [('dados:a.txt#diferencas:b.txt', True, 'a.txt [diferencas:b.txt]: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')]
+  lim: []
+sig: (ob: 'dict', fonte, resposta: 'str') -> 'tuple'
+L1 live                                                      -> (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+L2 live                                                      -> (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+L1 incompleto (2 alteradas, cita 1 + outras idênticas)       -> (None, "a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['TRES']")
+outras idênticas mas cita linha errada                       -> (None, "a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['dois', 'DOIS']")
+resto idêntico, ficheiros iguais                             -> (False, 'a.txt e b.txt: idênticos; resposta afirma diferença')
+EN this/other                                                -> (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
+outra palavra inventada                                      -> (None, "a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['quatro']")

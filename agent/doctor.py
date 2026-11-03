@@ -174,6 +174,18 @@ def run_checks(config, fix: bool = False) -> list[Check]:
     except OSError as e:
         checks.append(Check("ESTADO", FAIL, f"state_root não é gravável: {e}"))
 
+    # --- Isolamento de execução (P0-B) ---------------------------------------
+    try:
+        from . import tools
+        if tools._sandbox_disponivel():
+            checks.append(Check("SANDBOX", OK, tools._sandbox_reason()))
+        else:
+            checks.append(Check("SANDBOX", FAIL,
+                                f"{tools._sandbox_reason()} — run/sectools/validação "
+                                f"recusam execução (fail-closed)"))
+    except Exception as e:  # noqa: BLE001
+        checks.append(Check("SANDBOX", FAIL, f"probe de isolamento indisponível: {e}"))
+
     # --- Tasks/checkpoints corrompidos ---------------------------------------
     corrupt = []
     for d in (config.tasks_dir, config.archive_dir):

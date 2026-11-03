@@ -2,8 +2,9 @@
 
 Classe A: «adiciona uma função FUNC(args) que devolve EXPR» (EXPR aritmética
 fechada sobre os args). A prova corre numa cópia isolada do workspace, dentro
-do sandbox do pytest. Matriz dos 13 cenários da Fase 3; `leak_py` NÃO é
-suportada (fica sem obrigação, documentado)."""
+do sandbox do pytest. Matriz dos 13 cenários da Fase 3. Classe B (`leak_py`,
+Fase 5J) — obrigação `estado_limitado` — é coberta em
+tests/test_fase5j_leak_state.py."""
 import os
 import sys
 import textwrap
@@ -56,7 +57,9 @@ def test_formas_suportadas(pedido, func, expr):
 
 @pytest.mark.parametrize("pedido", [
     # (5) especificação ambígua ou não suportada → sem obrigação
-    "corrige a fuga de memória em cache.py sem mudar o resultado de get()",   # leak_py
+    # (leak_py «corrige a fuga … sem mudar o resultado de get()» passou a ser
+    #  suportada na Fase 5J como obrigação `estado_limitado` — ver
+    #  tests/test_fase5j_leak_state.py)
     "adiciona uma função f(a) a calc.py que devolve os.getcwd()",            # não aritmética
     "adiciona uma função f(a, b) a calc.py que devolve a + c",               # nome livre c
     "adiciona subtract(a, b) a calc.py e multiply(a, b) a calc.py que devolve a - b",  # 2 funções
@@ -79,17 +82,19 @@ def test_requisito_criterio_e_evidencia():
     assert direct_evidence(crit) == ["check:comportamento:calc.py"]
 
 
-def test_prova_comportamental_e_a_autoridade_a_depth_alta():
-    # a depth HIGH o critério exige caminho independente; a prova determinística
-    # em execução isolada (check:comportamento) é essa autoridade. Sem ela o
-    # critério fica aquém de HIGH — "só correu" não é "comportamento provado".
+def test_prova_comportamental_e_a_autoridade_a_depth_alta(tmp_path):
+    # Use the real producer: a historical synthetic check without provenance
+    # can no longer establish authority for the current content.
     from agent import verification as V
     from agent.contracts import Task
-    ev = [V.evidence_from_check({"check": "comportamento:calc.py", "level": "content",
-                                 "ok": True, "detail": ""})]
-    assert ev[0]["method"] == "DETERMINISTIC" and ev[0]["origin"] == "check:comportamento:calc.py"
+    task = Task(request=PEDIDO, working_directory=str(tmp_path))
+    (tmp_path / "calc.py").write_text(CALC)
+    task.context["_behavior_targets"] = val.behavior_targets_snapshot(task, tmp_path)
+    (tmp_path / "calc.py").write_text(CERTO)
+    task.validation = val.validate(task, tmp_path).to_dict()
+    ev = V.gather_evidence(task)
     crit = "comportamento pedido em calc.py verificado por execução isolada"
-    r = V.verify_criterion(Task(request=PEDIDO, working_directory="/tmp"), crit, ev, depth="HIGH")
+    r = V.verify_criterion(task, crit, ev, depth="HIGH")
     assert r["status"] == "VERIFIED", r
 
 

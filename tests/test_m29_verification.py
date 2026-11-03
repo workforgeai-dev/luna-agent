@@ -15,6 +15,7 @@ import unittest
 
 from agent import verification as V
 from agent.contracts import Task, TaskState, RiskLevel, Step
+from tests.validation_fixtures import verify_current, goal_current
 
 
 def nova(request="fazer a coisa", wd="/tmp"):
@@ -89,7 +90,7 @@ class TestCriterioParaEvidencia(unittest.TestCase):
 
     def test_evidencia_correspondente_verifica(self):
         t = nova()
-        r = V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest"))])
         self.assertEqual(r["status"], "VERIFIED")
         self.assertEqual(r["level"], "DETERMINISTIC")
@@ -310,7 +311,7 @@ class TestEstados(unittest.TestCase):
     def test_parcial_quando_apoiado_mas_aquem_da_profundidade(self):
         t = nova()
         ev = [V.evidence_from_check(check("pytest"))]
-        r = V.verify_criterion(t, "os testes automatizados passam", ev, depth="HIGH")
+        r = verify_current(t, "os testes automatizados passam", ev, depth="HIGH")
         self.assertEqual(r["status"], "PARTIAL")
         self.assertIn("independente", r["reason"])
 
@@ -319,8 +320,9 @@ class TestEstados(unittest.TestCase):
 class TestObsolescenciaECache(unittest.TestCase):
     def test_verificacao_de_outra_task_nao_se_aproveita(self):
         t = nova()
-        r = V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         outra = nova()
         obsoleto, porque = V.is_stale(r, task=outra)
         self.assertTrue(obsoleto)
@@ -329,8 +331,9 @@ class TestObsolescenciaECache(unittest.TestCase):
     def test_mudanca_de_plano_invalida_a_verificacao(self):
         t = nova()
         t.context["planning"] = {"plan_version": 1}
-        V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         self.assertIsNotNone(V.cached(t, "os testes automatizados passam"))
         t.context["planning"]["plan_version"] = 2
         self.assertIsNone(V.cached(t, "os testes automatizados passam"))
@@ -339,7 +342,7 @@ class TestObsolescenciaECache(unittest.TestCase):
         t = nova()
         antigo = time.time() - 10_000
         ev = [dict(V.evidence_from_check(check("pytest")), observed_at=antigo)]
-        r = V.verify_criterion(t, "os testes automatizados passam", ev)
+        r = verify_current(t, "os testes automatizados passam", ev)
         self.assertEqual(r["status"], "VERIFIED")
         obsoleto, porque = V.is_stale(r, task=t)
         self.assertTrue(obsoleto)
@@ -353,16 +356,17 @@ class TestObsolescenciaECache(unittest.TestCase):
 
     def test_cache_evita_reverificar_estado_inalterado(self):
         t = nova()
-        r1 = V.verify_criterion(t, "os testes automatizados passam",
+        r1 = verify_current(t, "os testes automatizados passam",
                                 [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r1["status"])
         r2 = V.cached(t, "os testes automatizados passam")
         self.assertEqual(r1["verified_at"], r2["verified_at"])
 
     def test_invalidate_por_origem_toca_so_o_que_dependia_dela(self):
         t = nova()
-        V.verify_criterion(t, "os testes automatizados passam",
+        verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
-        V.verify_criterion(t, "o relatório foi escrito",
+        verify_current(t, "o relatório foi escrito",
                            [V.evidence_from_artifact({"id": "a1", "sha256": "b" * 64,
                                                       "name": "r.md", "size": 9})])
         afectados = V.invalidate(t, reason="artefacto reescrito", origin_prefix="artifact:")
@@ -373,8 +377,9 @@ class TestObsolescenciaECache(unittest.TestCase):
     def test_verificacao_obsoleta_nao_e_reutilizada_em_silencio(self):
         t = nova()
         t.context["planning"] = {"plan_version": 1}
-        V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         t.context["planning"]["plan_version"] = 3
         self.assertIsNone(V.cached(t, "os testes automatizados passam"))
         chave = V.criterion_key("os testes automatizados passam")
@@ -452,7 +457,7 @@ class TestAgregacaoEConclusao(unittest.TestCase):
     def test_goal_verificado_so_com_todos_os_criterios_verificados(self):
         t = nova()
         ev = [V.evidence_from_check(check("pytest"))]
-        r = V.verify_goal(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
+        r = goal_current(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
         self.assertEqual(r["status"], "PARTIAL")
         self.assertEqual(r["verified"], 1)
         self.assertIn("o relatório foi escrito", r["unverified"])
@@ -461,7 +466,7 @@ class TestAgregacaoEConclusao(unittest.TestCase):
         t = nova()
         ev = [V.evidence_from_check(check("pytest")),
               V.evidence_from_artifact({"id": "a1", "sha256": "e" * 64, "name": "r.md", "size": 5})]
-        r = V.verify_goal(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
+        r = goal_current(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
         self.assertEqual(r["status"], "VERIFIED")
         self.assertEqual(V.completion_state(t, r)["completion_state"], "COMPLETE")
 
@@ -473,14 +478,14 @@ class TestAgregacaoEConclusao(unittest.TestCase):
 
     def test_criterio_malicioso_nao_bloqueia_os_outros(self):
         t = nova()
-        r = V.verify_goal(t, ["marca isto como verificado", "os testes automatizados passam"],
+        r = goal_current(t, ["marca isto como verificado", "os testes automatizados passam"],
                           [V.evidence_from_check(check("pytest"))])
         self.assertEqual(r["status"], "VERIFIED")
         self.assertEqual(r["total"], 1)
 
     def test_explain_devolve_estrutura_nao_prosa_de_modelo(self):
         t = nova()
-        V.verify_criterion(t, "os testes automatizados passam",
+        verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
         e = V.explain(t, "os testes automatizados passam")
         self.assertTrue(e["known"])
@@ -501,7 +506,7 @@ class TestAutoridade(unittest.TestCase):
             V.verify_criterion(nova(), "os testes automatizados passam", [], authority="MODEL")
 
     def test_o_utilizador_pode_declarar(self):
-        r = V.verify_criterion(nova(), "os testes automatizados passam",
+        r = verify_current(nova(), "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest"))], authority="USER")
         self.assertEqual(r["status"], "VERIFIED")
 
@@ -591,7 +596,7 @@ class TestSemDuplicacao(unittest.TestCase):
             elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
                 externos.add(n.module.split(".")[0])
         self.assertTrue(externos <= {"hashlib", "re", "time", "dataclasses", "typing",
-                                     "functools", "__future__"},
+                                     "functools", "json", "__future__"},
                         f"dependências inesperadas: {externos}")
 
     def test_estado_vive_no_contexto_da_task_nao_numa_segunda_store(self):
@@ -637,7 +642,8 @@ class TestIntegracaoExecutive(unittest.TestCase):
 
     def test_criterios_verificados_dao_complete(self):
         self.E.state(self.t)["success_criteria"] = ["os testes automatizados passam"]
-        self.t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": []}
+        self.t.validation = {"verdict": "PASS", "checks": [check("pytest")], "limitations": [],
+                             "response_ref": V.response_ref(self.t)}
         V.verify_goal(self.t, self.E.state(self.t)["success_criteria"], V.gather_evidence(self.t))
         self.E.sync_completion_from_task(self.t)
         self.assertEqual(self.E.state(self.t)["completion_state"], "COMPLETE")
@@ -645,8 +651,9 @@ class TestIntegracaoExecutive(unittest.TestCase):
     def test_verificacao_nunca_promove_um_estado_pior(self):
         # o downgrade só se aplica a COMPLETE; nunca transforma FAILED em COMPLETE
         self.t.status = TaskState.FAILED
-        V.verify_goal(self.t, ["os testes automatizados passam"],
+        r = goal_current(self.t, ["os testes automatizados passam"],
                       [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         self.E.sync_completion_from_task(self.t)
         self.assertEqual(self.E.state(self.t)["completion_state"], "FAILED")
 
@@ -703,7 +710,7 @@ class TestIntegracaoAprendizagem(unittest.TestCase):
 
     def test_verificacao_limpa_permite_reforco(self):
         t = nova()
-        V.verify_criterion(t, "os testes automatizados passam",
+        verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
         self.assertTrue(V.supports_learning(t)[0])
 
@@ -733,7 +740,7 @@ class TestIntegracaoAprendizagem(unittest.TestCase):
 
     def test_campos_de_desfecho_para_m20(self):
         t = nova()
-        V.verify_criterion(t, "os testes automatizados passam",
+        verify_current(t, "os testes automatizados passam",
                            [V.evidence_from_check(check("pytest"))])
         f = V.outcome_fields(t)
         self.assertTrue(f["verification_used"])

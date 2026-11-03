@@ -3385,7 +3385,7 @@ def data_value_requested(texto: str, *, forced: str = "") -> bool:
             or bool(directory_count_obligations(texto)) or bool(log_obligations(texto))
             or bool(file_qa_obligations(texto)) or bool(disk_obligations(texto))
             or bool(ports_obligations(texto)) or bool(kernel_obligations(texto))
-            or bool(sqli_obligations(texto)))
+            or bool(sqli_obligations(texto)) or bool(filter_obligations(texto)))
 
 
 def data_obligations(texto: str) -> list[dict]:
@@ -3397,7 +3397,8 @@ def data_obligations(texto: str) -> list[dict]:
     sobre a linha de SQL injection de um ficheiro .py nomeado (`sqli_qa`)."""
     return [*_tabular_obligations(texto), *directory_count_obligations(texto),
             *log_obligations(texto), *file_qa_obligations(texto), *disk_obligations(texto),
-            *ports_obligations(texto), *kernel_obligations(texto), *sqli_obligations(texto)]
+            *ports_obligations(texto), *kernel_obligations(texto), *sqli_obligations(texto),
+            *filter_obligations(texto)]
 
 
 def file_qa_obligations(texto: str) -> list[dict]:
@@ -3423,6 +3424,11 @@ def kernel_obligations(texto: str) -> list[dict]:
 def sqli_obligations(texto: str) -> list[dict]:
     from .sqli_qa import sqli_obligations as _sq
     return _sq(texto)
+
+
+def filter_obligations(texto: str) -> list[dict]:
+    from .filter_qa import filter_obligations as _fi
+    return _fi(texto)
 
 
 # Menção «operação(ões) + coluna», sem exigir a fonte: «a soma da coluna valor
@@ -3512,6 +3518,10 @@ def data_destinations(texto: str) -> list[str]:
     fontes = {o["source"] for o in obrigacoes}
     # os destinos que a obrigação lê ela própria (`kernel_qa`: entre aspas, com espaços)
     out = list(dict.fromkeys(d for o in obrigacoes for d in o.get("destinos") or ()))
+    # uma transformação (filtro) escreve o conjunto filtrado no seu destino: é o
+    # destino do valor pedido, provado por `check:dados:<fonte>#filtro:<coluna>`
+    out += [o["destino"] for o in obrigacoes
+            if o.get("op") == "filtro" and o.get("destino") and o["destino"] not in out]
     for m in _DESTINO_DO_VALOR.finditer(texto or ""):
         dst = m.group("dst")
         if ".." not in dst.split("/") and dst not in fontes and dst not in out:

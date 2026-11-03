@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -118,6 +119,15 @@ class ToolContext:
     # o pedido afirma um facto (verification.request_asserts): o rc=1 de um
     # predicado desmente-o e é falha, não resposta (ver _run)
     afirmacao: bool = False
+    # P0-B: excepção de rede EXPLÍCITA, por passo. O runtime só a liga quando a
+    # policy classificou o comando como EXTERNAL (ou loopback provado) e a
+    # decisão foi autorizada; o `run` nega rede em todos os outros casos. Uma
+    # tool nunca a liga a partir de argumentos do modelo.
+    network: bool = False
+    # P0-B: tecto de memória virtual (MiB) para este passo. 0 = usar o valor
+    # global (LUNA_RUN_MEM_MB ou 8192). Existe para testes e para tarefas que
+    # declarem um orçamento menor; nunca aumenta o limite global.
+    memory_mb: int = 0
 
     def resolve(self, path: str) -> Path:
         """Resolve um caminho DENTRO do working_directory. Rejeita fuga (../, symlink)."""
@@ -312,6 +322,20 @@ def _loopback_leitura(seg: str) -> bool:
     return (_so_loopback(seg) and not _NOT_READONLY.search(seg)
             and {m.group(1).split()[0].lower()
                  for m in _EXTERNAL.finditer(seg)} == {"curl"})
+
+
+def network_para_passo(spec, args: dict, risco: RiskLevel) -> bool:
+    """P0-B: a ÚNICA regra que liga rede a um `run`, partilhada por runtime e
+    equipa. Não lê um argumento `network` do modelo; deriva da classificação da
+    policy: EXTERNAL (já sujeita a confirmação/allow_external) ou leitura
+    loopback provada. Continua a ser um grant por COMANDO: todos os processos
+    dessa string partilham o netns do host. Para apertar mais seria preciso um
+    proxy/allowlist de egress, que não existe."""
+    return bool(
+        getattr(spec, "name", "") == "run"
+        and (risco == RiskLevel.EXTERNAL
+             or (risco == RiskLevel.READ_ONLY
+                 and _so_loopback(str((args or {}).get("command", ""))))))
 # intérpretes/avaliação arbitrária: qualquer "python <ficheiro>"/"bash <ficheiro>"/
 # "eval"/"bash -c" executa código arbitrário sem classificação estática fiável ->
 # risco dinâmico não-fiável -> PRIVILEGED (confirmação). Inclui heredocs (shell
@@ -785,10 +809,59 @@ def _tarefas_do_utilizador() -> int:
     return n
 
 
-def _preexec_run(limite_de_tarefas: int):
+def _mb_da_env(nome: str, omissao: int) -> int:
+    """MiB inteiro positivo de uma variável de ambiente; inválida -> omissão."""
+    try:
+        n = int(os.environ.get(nome, ""))
+    except ValueError:
+        return omissao
+    return n if n > 0 else omissao
+
+
+def _limites_do_passo(timeout: int, memory_mb: int = 0) -> dict:
+    """Limites de kernel aplicados a cada execução não confiável (P0-B).
+
+    O timeout de parede é do pai; estes são impostos pelo kernel ao processo e
+    a todos os descendentes: memória virtual, CPU por processo, tamanho de
+    ficheiro (inclui stdout/stderr redireccionados para ficheiro), processos e
+    core dumps. Nenhum deles depende do comando cooperar."""
+    mem = memory_mb if memory_mb and memory_mb > 0 else _mb_da_env("LUNA_RUN_MEM_MB", 8192)
+    fsize = _mb_da_env("LUNA_RUN_FSIZE_MB", 512)
+    return {
+        "mem_bytes": mem * 1024 * 1024,
+        "fsize_bytes": fsize * 1024 * 1024,
+        "cpu_seconds": max(5, int(timeout) + 5),
+        "nproc": _tarefas_do_utilizador() + _FOLGA_DE_TAREFAS,
+    }
+
+
+def _preexec_run(limite_de_tarefas: int | None = None, *, timeout: int = 120,
+                 mem_bytes: int | None = None, fsize_bytes: int | None = None,
+                 cpu_seconds: int | None = None):
+    """pre-exec do filho: PDEATHSIG + limites de kernel (P0-B).
+
+    `limite_de_tarefas` mantém a assinatura histórica (NPROC); os restantes
+    limites vêm de `_limites_do_passo`. Cada setrlimit é tolerante: um recurso
+    indisponível no kernel não pode impedir a execução já isolada. Os valores
+    pedidos ficam na proveniência do passo; `ulimit` dentro do sandbox é o que
+    prova os valores efetivos."""
+    nproc = limite_de_tarefas if limite_de_tarefas is not None else \
+        _tarefas_do_utilizador() + _FOLGA_DE_TAREFAS
+
     def preexec():
         _morre_com_o_pai()
-        resource.setrlimit(resource.RLIMIT_NPROC, (limite_de_tarefas, limite_de_tarefas))
+        for recurso, valor in (
+                (resource.RLIMIT_NPROC, nproc),
+                (resource.RLIMIT_AS, mem_bytes),
+                (resource.RLIMIT_CPU, cpu_seconds),
+                (resource.RLIMIT_FSIZE, fsize_bytes),
+                (resource.RLIMIT_CORE, 0)):
+            if valor is None:
+                continue
+            try:
+                resource.setrlimit(recurso, (valor, valor))
+            except (OSError, ValueError):
+                pass
     return preexec
 
 
@@ -838,12 +911,20 @@ def _mata_marcados(prefixo: str) -> int:
 #
 # Propriedade herdada por todos os descendentes (mesma mount namespace). Leitura
 # absoluta continua permitida (raiz ro-bind: cat /etc/hosts, cp /abs workspace/).
-# Rede do host preservada (sem --unshare-net): Ollama 127.0.0.1 e sectools
-# funcionam. /tmp é um tmpfs privado: escrita lá não toca o /tmp real.
+# P0-B (2026-10-29): rede NEGADA por omissão (`--unshare-net`); a excepção é
+# explícita, por passo, via `ToolContext.network` (o runtime só a liga para
+# comandos classificados EXTERNAL ou loopback provado, depois da policy) e para
+# as sectools, cuja função É a rede. /tmp continua ro-bind do host (leitura
+# absoluta legítima); a escrita fora do workspace falha no kernel.
 #
-# Fallback seguro: sem bwrap funcional, cai no shell directo e os guards
-# textuais continuam a ser a (mais fraca) fronteira. LUNA_SANDBOX=0 desliga.
+# P0-B: NÃO HÁ FALLBACK PARA O HOST. Sem bwrap funcional e verificado, `_confine`
+# devolve recusa e o `run`/sectools/validação não executam nada. `LUNA_SANDBOX=0`
+# desliga o mecanismo e, por consequência, recusa execução — nunca a promove a
+# shell directa. A garantia é do SO, não dos guards textuais (que continuam como
+# defesa em profundidade).
 _SANDBOX_PROBE: Optional[bool] = None
+_SANDBOX_PROBE_REASON = "probe ainda não executado"
+_SANDBOX_MECHANISM = "bubblewrap"
 
 # Fronteira de LEITURA de credenciais (PHASE A.1 do closeout, 2026-09-30).
 # `_CREDENCIAIS` na policy é um parser lexical sobre a string do comando: um glob
@@ -856,9 +937,20 @@ _SANDBOX_PROBE: Optional[bool] = None
 # EXISTENTES: sob raiz read-only o bwrap não cria o mountpoint de um caminho novo.
 # read_file (sem shell, sem glob) continua coberto pelo gate CONFIRM da policy.
 _CRED_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store",
-              ".config/gh", ".docker")
-_CRED_FILES = (".netrc", ".pgpass", ".git-credentials", ".pypirc")
-_CRED_SYS_FILES = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers")
+              ".config/gh", ".docker", ".codex", ".claude", ".config/gcloud",
+              ".config/hub", ".config/sops", ".config/age", ".config/1password",
+              ".config/op", ".local/share/keyrings")
+_CRED_FILES = (".netrc", ".pgpass", ".git-credentials", ".pypirc", ".npmrc",
+               ".yarnrc", ".cargo/credentials", ".gem/credentials",
+               ".m2/settings.xml", ".gradle/gradle.properties",
+               ".config/pip/pip.conf", ".config/uv/uv.toml",
+               ".bash_history", ".zsh_history", ".python_history",
+               ".lesshst", ".viminfo")
+_CRED_SYS_FILES = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers",
+                   "/etc/security/opasswd")
+# Chaves privadas de host SSH: a raiz é ro-bind, logo legíveis por qualquer
+# processo do sandbox. Não são necessárias a trabalho de projecto.
+_CRED_SYS_GLOBS = ("/etc/ssh/ssh_host_*_key",)
 
 # Ponteiros herdados para sockets de IPC do host. O --tmpfs sobre XDG_RUNTIME_DIR
 # já apaga os sockets em si; isto remove os endereços órfãos do ambiente para que
@@ -866,6 +958,49 @@ _CRED_SYS_FILES = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers")
 _IPC_ENV = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOCK",
             "SSH_AGENT_PID", "GPG_AGENT_INFO", "WAYLAND_DISPLAY", "PULSE_SERVER",
             "PIPEWIRE_REMOTE", "XAUTHORITY", "DISPLAY", "SESSION_MANAGER")
+
+# P0-B: ambiente MÍNIMO para código não confiável. NÃO é uma blacklist de
+# segredos (que falha por omissão): é uma allowlist. Só o necessário para o
+# processo arrancar e encontrar binários; tudo o resto (chaves, tokens, URLs de
+# bases de dados, configuração de agentes) fica de fora. `HOME` fica porque as
+# stores de credenciais são sombreadas no kernel por `_cred_blanks`; `PYTHONPATH`
+# fica porque o código do workspace pode depender dele.
+_ENV_ALLOW = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE",
+    "TZ", "TMPDIR", "PWD", "SHLVL", "PYTHONPATH", "VIRTUAL_ENV", "CONDA_PREFIX",
+})
+# Sectools são ferramentas de rede/segurança explicitamente autorizadas: precisam
+# do ambiente do operador (configs, chaves próprias) mas não das credenciais do
+# agente. Aqui filtra-se por nome de segredo em vez de allowlist, para não
+# quebrar bins que dependem de variáveis legítimas.
+_SECRET_ENV = re.compile(
+    r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|PRIVATE|AUTH|COOKIE|"
+    r"SESSION|(?:^|_)PAT(?:$|_)|KUBECONFIG|DOCKER_CONFIG|DATABASE_URL|"
+    r"REDIS_URL|MONGODB_URI|OPENAI|ANTHROPIC|DEEPSEEK|GEMINI|GROQ|"
+    r"HUGGINGFACE|HF_TOKEN", re.I)
+
+
+def _sandbox_env(base: dict, *, minimal: bool = True) -> dict:
+    """Ambiente do processo isolado (P0-B).
+
+    minimal=True -> allowlist, para código não confiável (`run`, pytest de
+    validação, probe comportamental). minimal=False -> remove IPC do host e
+    variáveis com forma de segredo, preservando o resto para sectools.
+    Em ambos os casos os ponteiros de IPC do host (_IPC_ENV) nunca passam."""
+    out = {}
+    for k, v in base.items():
+        if k in _IPC_ENV:
+            continue
+        if minimal:
+            if k not in _ENV_ALLOW and not k.startswith("LC_"):
+                continue
+        elif _SECRET_ENV.search(k):
+            continue
+        elif k.upper().endswith("_PROXY") and "@" in str(v):
+            # proxy com userinfo = credencial embutida no valor
+            continue
+        out[k] = v
+    return out
 
 # Sob --ro-bind / / o connect() a um socket UNIX NÃO é travado (EROFS só bloqueia
 # regular files). Uma enumeração real do sandbox listou ~98 sockets IPC do host
@@ -884,9 +1019,12 @@ _TMP_SOCK_DIRS = ("/tmp/.X11-unix", "/tmp/.ICE-unix", "/tmp/.XIM-unix",
                   "/tmp/.font-unix")
 
 
-def _sandbox_env(base: dict) -> dict:
-    """Env sem os ponteiros para IPC do host (ver _IPC_ENV)."""
-    return {k: v for k, v in base.items() if k not in _IPC_ENV}
+def _cauda_do_ficheiro(f, limite: int) -> str:
+    """Últimos `limite` bytes de um ficheiro binário, decodificados sem rebentar.
+    Não lê o ficheiro inteiro: o output pode ter atingido RLIMIT_FSIZE."""
+    size = f.seek(0, os.SEEK_END)
+    f.seek(max(0, size - limite))
+    return f.read().decode("utf-8", "replace")
 
 
 def _cred_blanks() -> list[str]:
@@ -904,6 +1042,10 @@ def _cred_blanks() -> list[str]:
     for abs_path in _CRED_SYS_FILES:
         if Path(abs_path).is_file():
             flags += ["--ro-bind", "/dev/null", abs_path]
+    for pat in _CRED_SYS_GLOBS:
+        for p in Path("/").glob(pat.lstrip("/")):
+            if p.is_file():
+                flags += ["--ro-bind", "/dev/null", str(p)]
     # XDG_RUNTIME_DIR (/run/user/$UID): sob --ro-bind / / os sockets de sessão
     # (D-Bus do utilizador, systemd --user, Wayland, PipeWire, Pulse, ssh-agent,
     # gpg-agent, keyring) ficavam connect()-áveis — EROFS só trava regular files,
@@ -922,7 +1064,7 @@ def _cred_blanks() -> list[str]:
     return flags
 
 
-def _bwrap_base(exe: str) -> list[str]:
+def _bwrap_base(exe: str, *, network: bool = False) -> list[str]:
     # raiz inteira read-only (leitura absoluta legítima continua: /etc, /usr,
     # /tmp, cp /abs workspace/), /dev e /proc mínimos. /run (e dirs de socket de
     # /tmp) são depois tapados por tmpfs em _cred_blanks (sockets IPC do host, ver
@@ -931,49 +1073,112 @@ def _bwrap_base(exe: str) -> list[str]:
     # Namespaces: --unshare-user dá o userns; --unshare-pid esconde e isola os
     # processos do host (sem isto, PID ns partilhado = 557 PIDs do host visíveis,
     # `kill`/`/proc/PID/environ` de processos do mesmo uid); --unshare-ipc corta
-    # SysV/POSIX shmem; --new-session tira o tty de controlo (sem isto, TIOCSTI
-    # injecta no terminal do pai). --proc /proc dá um /proc novo ao pid ns.
-    return [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--unshare-user", "--unshare-pid", "--unshare-ipc", "--new-session",
-            "--die-with-parent"]
+    # SysV/POSIX shmem; --unshare-uts esconde o hostname; --new-session tira o
+    # tty de controlo (sem isto, TIOCSTI injecta no terminal do pai). --proc
+    # /proc dá um /proc novo ao pid ns. P0-B: --unshare-net por omissão; a
+    # excepção de rede explícita omite apenas esta flag (ver ToolContext.network).
+    flags = [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+             "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+             "--hostname", "luna-sandbox", "--new-session", "--die-with-parent"]
+    if not network:
+        flags.append("--unshare-net")
+    return flags
+
+
+def _sandbox_reason() -> str:
+    """Motivo observável do estado actual do isolamento (para recusas/proveniência)."""
+    if _SANDBOX_PROBE is True and os.environ.get("LUNA_SANDBOX") != "0":
+        return f"{_SANDBOX_MECHANISM} verificado"
+    if not _sandbox_disponivel():
+        return _SANDBOX_PROBE_REASON
+    return f"{_SANDBOX_MECHANISM} verificado"
+
+
+def _probe_isolation(exe: str) -> tuple[bool, str]:
+    """Verifica o mecanismo REAL, não a presença do binário. Confirma que o
+    processo vê mount/PID/net namespaces distintos do pai e que não consegue
+    escrever em /tmp (raiz read-only). Um bwrap presente mas sem userns falha
+    aqui — e falhar aqui significa recusar execução, nunca cair para o host."""
+    try:
+        hn = os.stat("/proc/self/ns/net").st_ino
+        hm = os.stat("/proc/self/ns/mnt").st_ino
+        hp = os.stat("/proc/self/ns/pid").st_ino
+    except OSError as e:
+        return False, f"probe não conseguiu ler os namespaces: {type(e).__name__}"
+    codigo = (
+        "import os, sys\n"
+        f"h = ({hn}, {hm}, {hp})\n"
+        "n = (os.stat('/proc/self/ns/net').st_ino, "
+        "os.stat('/proc/self/ns/mnt').st_ino, "
+        "os.stat('/proc/self/ns/pid').st_ino)\n"
+        "if n[0] == h[0]: sys.exit(11)\n"
+        "if n[1] == h[1]: sys.exit(12)\n"
+        "if n[2] == h[2]: sys.exit(13)\n"
+        f"p = '/tmp/luna-sandbox-probe-{os.getpid()}'\n"
+        "try:\n"
+        "    open(p, 'w').write('x')\n"
+        "except OSError:\n"
+        "    sys.exit(0)\n"
+        "sys.exit(14)\n")
+    try:
+        r = subprocess.run(_bwrap_base(exe, network=False) + ["python3", "-c", codigo],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10)
+    except subprocess.TimeoutExpired:
+        return False, "probe timeout (10s)"
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"probe não arrancou: {type(e).__name__}"
+    if r.returncode == 0:
+        return True, f"{_SANDBOX_MECHANISM} verificado (mount/pid/net ns + raiz ro)"
+    return False, f"probe falhou: bwrap rc={r.returncode} (userns/rede/ro-bind)"
 
 
 def _sandbox_disponivel() -> bool:
-    """bwrap presente e funcional (userns). Probe único, em cache."""
-    global _SANDBOX_PROBE
+    """bwrap presente e com isolamento VERIFICADO. Probe único, em cache.
+
+    P0-B: `LUNA_SANDBOX=0` já não promove a execução para o host; desliga o
+    mecanismo e obriga a recusa. O resultado negativo é cacheado (o mecanismo
+    não aparece a meio do processo), mas um timeout de probe não é cacheado."""
+    global _SANDBOX_PROBE, _SANDBOX_PROBE_REASON
     if os.environ.get("LUNA_SANDBOX") == "0":
+        _SANDBOX_PROBE_REASON = "LUNA_SANDBOX=0: isolamento desligado"
         return False
     if _SANDBOX_PROBE is not None:
         return _SANDBOX_PROBE
     exe = shutil.which("bwrap")
     if not exe:
         _SANDBOX_PROBE = False
+        _SANDBOX_PROBE_REASON = "bubblewrap (bwrap) não encontrado"
         return False
-    try:
-        r = subprocess.run(_bwrap_base(exe) + ["true"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=10)
-        _SANDBOX_PROBE = (r.returncode == 0)
-    except subprocess.TimeoutExpired:
+    ok, motivo = _probe_isolation(exe)
+    if "timeout" in motivo:
         # lentidão momentânea (carga) não pode desligar o bwrap para o resto do
         # processo: sem cache, o próximo run volta a sondar (sec-review 2026-10-08)
+        _SANDBOX_PROBE_REASON = motivo
         return False
-    except (OSError, subprocess.SubprocessError):
-        _SANDBOX_PROBE = False
-    return _SANDBOX_PROBE
+    _SANDBOX_PROBE = ok
+    _SANDBOX_PROBE_REASON = motivo
+    return ok
 
 
-def _sandbox_argv(cmd: str, ws: Path) -> Optional[list[str]]:
+def _sandbox_argv(cmd: str, ws: Path, *, network: bool = False,
+                  protect: tuple = ()) -> Optional[list[str]]:
     """argv do bwrap que confina a escrita a `ws`, ou None se indisponível."""
     if not _sandbox_disponivel():
         return None
     exe = shutil.which("bwrap")
     ws = str(ws)
-    # --bind ws DEPOIS de --ro-bind/--tmpfs/blanks: torna só o workspace
-    # read-write, mesmo que esteja sob /tmp (o bind sobrepõe o tmpfs para esse
-    # subdir). Os blanks de credenciais vêm antes, sobre a raiz ro-bind.
-    return (_bwrap_base(exe) + _cred_blanks() + ["--bind", ws, ws, "--chdir", ws,
-                                                 "/bin/bash", "-c", cmd])
+    # Ordem dos mounts (do mais geral para o mais específico):
+    #   1. --bind ws: só o workspace é read-write;
+    #   2. protect: ro-bind do filho de ws que contém estado interno;
+    #   3. _cred_blanks: tmpfs//dev/null por cima das credential stores.
+    # O passo 3 DEPOIS do 2 é deliberado: se um protecção ro-bind cobrir um
+    # ancestral de uma store (ex.: HOME dentro do workspace), o blank da
+    # credencial continua a prevalecer e a leitura falha no kernel. O inverso
+    # re-exporia a store (achado do teste P0-B com HOME sob o workspace).
+    return (_bwrap_base(exe, network=network) + ["--bind", ws, ws]
+            + list(protect) + _cred_blanks()
+            + ["--chdir", ws, "/bin/bash", "-c", cmd])
 
 
 def _protect_flags(ws: Path, protected) -> list[str]:
@@ -991,27 +1196,27 @@ def _protect_flags(ws: Path, protected) -> list[str]:
     return [f for t in tops for f in ("--ro-bind", t, t)]
 
 
-def _confine(cmd: str, ws: Path, protected) -> tuple[Optional[list[str]], str]:
+def _confine(cmd: str, ws: Path, protected, *,
+             network: bool = False) -> tuple[Optional[list[str]], str]:
     """(argv bwrap | None, motivo de recusa). Ponto único da fronteira de execução:
-    `run` e as sectools passam por aqui. Sem bwrap e sem estado protegido dentro
-    de ws devolve (None, "") = comportamento de fallback anterior."""
+    `run`, sectools, pytest de validação e probes comportamentais passam por aqui.
+
+    P0-B: NUNCA devolve (None, "") para executar no host. Sem isolamento
+    verificado devolve (None, motivo) e o chamador tem de recusar. `network=True`
+    é a única excepção de rede e tem de ser decidida fora do modelo (runtime ou
+    definição da sectool), nunca a partir de argumentos não confiáveis."""
     if _is_protected(ws, protected):
         return None, f"working_directory dentro de estado protegido: {ws}"
     for q in protected:
         if ws in q.parents and not (ws / q.relative_to(ws).parts[0]).exists():
             # nada para ro-bind: o filho poderia ser criado (e forjado) por dentro
             return None, f"estado protegido ainda inexistente sob {ws}"
-    sbox = _sandbox_argv(cmd, ws)
-    extra = _protect_flags(ws, protected)
-    if sbox is not None:
-        i = sbox.index("--chdir")
-        sbox[i:i] = extra
-        return sbox, ""
-    if extra:
-        # sem bwrap não há fronteira de kernel: ws ancestral de estado protegido
-        # falha fechado em vez de confiar só nos guards textuais
-        return None, "sem sandbox: working_directory contém estado protegido"
-    return None, ""
+    sbox = _sandbox_argv(cmd, ws, network=network,
+                         protect=tuple(_protect_flags(ws, protected)))
+    if sbox is None:
+        return None, (f"isolamento indisponível ({_SANDBOX_PROBE_REASON}); "
+                      f"execução não confiável recusada (fail-closed)")
+    return sbox, ""
 
 
 def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
@@ -1097,57 +1302,67 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # LUNA_RUN no ambiente apanha-o no fim do passo e no resume.
     marca = f"{ctx.run_mark or 'luna'}/{uuid.uuid4().hex}"
     ws = ctx.working_directory.resolve()
-    sbox, recusa = _confine(cmd, ws, ctx.protected)
+    # P0-B: o `run` é sempre código não confiável. Se o isolamento verificado
+    # não existe, não há execução — e a recusa fica no canal estruturado.
+    sbox, recusa = _confine(cmd, ws, ctx.protected, network=bool(ctx.network))
     if recusa:
+        ctx.emit("sandbox_refused", tool="run", reason=recusa,
+                 network=bool(ctx.network), isolation="none")
         return False, "", recusa
-    popen_cmd = sbox if sbox is not None else cmd
-    env = {**os.environ, "LUNA_RUN": marca}
-    if sbox is not None:
-        # /tmp é read-only na sandbox; o scratch escrevível é o workspace
-        env["TMPDIR"] = str(ws)
-        env = _sandbox_env(env)  # tira ponteiros para IPC do host
-    p = subprocess.Popen(popen_cmd, shell=sbox is None, cwd=str(ctx.working_directory),
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         preexec_fn=_preexec_run(_tarefas_do_utilizador() + _FOLGA_DE_TAREFAS),
-                         start_new_session=True, env=env)
-    limite = time.monotonic() + ctx.timeout
-    try:
-        while True:
-            try:
-                stdout, stderr = p.communicate(timeout=min(0.2, max(0.0, limite - time.monotonic())))
-                break
-            except subprocess.TimeoutExpired:
-                if p.poll() is not None:
-                    # o shell acabou: quem ainda segura o pipe é neto, mesmo
-                    # fora do grupo (`setsid`); sem isto o passo nunca acabava
-                    try:
-                        os.killpg(p.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    _mata_marcados(marca)
-                if time.monotonic() >= limite:
-                    return False, "", f"timeout ({ctx.timeout}s)"
-    finally:
+    limites = _limites_do_passo(ctx.timeout, ctx.memory_mb)
+    # /tmp é read-only na sandbox; o scratch escrevível é o workspace. O
+    # ambiente é allowlist (P0-B): o filho não vê chaves, tokens nem configs do
+    # agente. LUNA_RUN/TMPDIR entram depois do filtro.
+    env = _sandbox_env({**os.environ, "LUNA_RUN": marca, "TMPDIR": str(ws)})
+    env["LUNA_RUN"] = marca
+    env["TMPDIR"] = str(ws)
+    env.setdefault("PATH", os.defpath)
+    # stdout/stderr vão para ficheiros temporários, não para pipes: o pai não
+    # acumula output em memória (um `yes` enchia o agente) e RLIMIT_FSIZE aplica
+    # ao produtor. Só a cauda é lida no fim, como antes.
+    with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+        p = subprocess.Popen(sbox, cwd=str(ctx.working_directory),
+                             stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr,
+                             env=env, close_fds=True,
+                             preexec_fn=_preexec_run(
+                                 limites["nproc"],
+                                 timeout=ctx.timeout,
+                                 mem_bytes=limites["mem_bytes"],
+                                 fsize_bytes=limites["fsize_bytes"],
+                                 cpu_seconds=limites["cpu_seconds"]),
+                             start_new_session=True)
+        limite = time.monotonic() + ctx.timeout
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        _mata_marcados(marca)
-        p.wait()
-        p.stdout.close()
-        p.stderr.close()
-    r = subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
+            while True:
+                restante = max(0.0, limite - time.monotonic())
+                try:
+                    p.wait(timeout=min(0.2, restante))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= limite:
+                        return False, "", f"timeout ({ctx.timeout}s)"
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            _mata_marcados(marca)
+            p.wait()
+        rc = p.returncode
+        out = _cauda_do_ficheiro(fout, 8000)
+        err = _cauda_do_ficheiro(ferr, 4000)
     # O returncode é a única evidência estrutural que distingue um `pytest`
     # vermelho de um `pytest` que não chegou a correr, e o retorno da tool
     # (contrato ToolSpec.run) deita-o fora. Vai pelo canal estruturado de
     # M26.1, que já existe e já é drenado pelo runtime. SÓ aqui: os retornos
     # de recusa acima e o TimeoutExpired não executaram processo nenhum, e um
-    # exit_code inventado para eles seria pior do que não o ter.
-    ctx.emit("process_result", returncode=r.returncode, command=cmd)
-    out = (r.stdout or "")[-8000:]
-    err = (r.stderr or "")[-4000:]
-    ok = r.returncode == 0
-    resposta = _resposta_negativa(cmd) if r.returncode == 1 and not err.strip() else None
+    # exit_code inventado para eles seria pior do que não o ter. P0-B: o mesmo
+    # evento leva a proveniência do isolamento e dos limites efetivos.
+    ctx.emit("process_result", returncode=rc, command=cmd,
+             isolation=_SANDBOX_MECHANISM, network=bool(ctx.network),
+             probe=_sandbox_reason(), limits=dict(limites))
+    ok = rc == 0
+    resposta = _resposta_negativa(cmd) if rc == 1 and not err.strip() else None
     if resposta:
         # sob asserção («confirma que a.txt contém banana») o «não» desmente o
         # pedido e continua falha, como na base 13b9699

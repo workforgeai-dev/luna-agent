@@ -21,7 +21,9 @@ chain-of-thought persistence.
 """
 import os
 import signal
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -1697,3 +1699,84 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRedeNoModoEquipa(unittest.TestCase):
+    """P0-B.1: a decisão de rede chega ao executor REAL no modo equipa.
+
+    Um passo local (`python3 -c`) corre sem rede; um passo EXTERNAL
+    (`curl http://localhost:PORT`) recebe a excepção e alcança um servidor TCP
+    real; um argumento `network=true` injectado num passo local NÃO alarga a
+    autorização. O ledger tem de mostrar a mesma decisão que o kernel aplicou.
+    """
+
+    def test_politica_de_rede_chega_ao_executor_e_ao_ledger(self):
+        wd = tempfile.mkdtemp(prefix="luna-team-net-")
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        srv.settimeout(8)
+        port = srv.getsockname()[1]
+        recebidos: list[bytes] = []
+
+        def serve():
+            try:
+                conn, _ = srv.accept()
+                with conn:
+                    recebidos.append(conn.recv(4096))
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                                 b"Connection: close\r\n\r\nok")
+            except OSError:
+                pass
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            rt, cfg, _ = make_team_runtime(wd, confirm_return=True)
+            task = make_task(wd, request="testa a rede local")
+            task.status = TaskState.RUNNING
+            acoes = iter([
+                {"thought": "local sem rede", "tool": "run",
+                 "args": {"command": "python3 -c \"import socket; "
+                                      f"print(socket.socket().connect_ex(('127.0.0.1', {port})))\""}},
+                {"thought": "externo autorizado", "tool": "run",
+                 "args": {"command": f"curl -4 -s http://localhost:{port}/"}},
+                {"thought": "tenta alargar por argumento", "tool": "run",
+                 "args": {"command": "echo local", "network": True}},
+            ])
+
+            def proxima(*a, **k):
+                try:
+                    return next(acoes)
+                except StopIteration:
+                    return {"done": True, "result": "fim"}
+
+            log = EventLog(cfg.logs_dir, task.id)
+            with mock.patch.object(team_mod, "next_action", proxima):
+                TeamCoordinator(rt, log)._run_role(
+                    task, log, role="SPECIALIST", capability="CODING",
+                    focus="f", history=[], budget=4)
+
+            passos = [s for s in task.steps if s.description.startswith("[SPECIALIST]")]
+            self.assertEqual(len(passos), 3, [s.output for s in passos])
+            # local: netns próprio -> connect_ex != 0
+            self.assertTrue(passos[0].ok, passos[0].error)
+            self.assertNotEqual(passos[0].output.strip().splitlines()[-1], "0",
+                                f"passo local alcançou a rede: {passos[0].output!r}")
+            # externo: excepção explícita -> servidor local real respondeu
+            self.assertTrue(passos[1].ok, passos[1].error)
+            self.assertIn("ok", passos[1].output)
+            # argumento `network` não é contrato da tool e não alarga nada
+            self.assertTrue(passos[2].ok, passos[2].error)
+            self.assertIn("local", passos[2].output)
+
+            isolamento = [e for e in log.read() if e.get("event") == "tool.isolation"]
+            self.assertEqual([bool(e.get("network")) for e in isolamento],
+                             [False, True, False], isolamento)
+            self.assertTrue(all(e.get("mechanism") == "bubblewrap" for e in isolamento))
+            self.assertTrue(all("limits" in e for e in isolamento))
+            self.assertEqual(len(recebidos), 1, "só o passo EXTERNAL devia ter chegado ao servidor")
+        finally:
+            srv.close()
+            thread.join(timeout=2)

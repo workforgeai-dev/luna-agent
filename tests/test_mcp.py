@@ -186,9 +186,10 @@ class TestFailureModes(unittest.TestCase):
 
 
     def test_19b_double_fork_contained_with_isolation(self):
-        from agent.mcp.client import _UNSHARE
-        if _UNSHARE is None:
-            self.skipTest("unshare indisponível")
+        from agent.mcp.sandbox import probe
+        ok, _motivo = probe()
+        if not ok:
+            self.skipTest("bwrap indisponível")
         # servidor que faz duplo-fork+setsid: só o namespace PID o contém
         cmd = _script(self.tmp, "df.py", r"""
             pid=os.fork()

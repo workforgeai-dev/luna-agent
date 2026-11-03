@@ -1,0 +1,14 @@
+## ANTES f20038c /tmp/luna-f4/wt
+  None  "A única diferença está na 2ª linha: em a.txt é 'dois' (min" ::  e b.txt: diferem; resposta afirma sobre ['ª'], que não são das linhas alteradas
+  None  "A única linha diferente é a linha 2: em a.txt é 'dois' e e" ::  alterada(s); mas a resposta afirma o que não foi verificado: ['3', 'tres', '3']
+  None  "A linha diferente é a segunda: em a.txt é 'dois' e em b.tx" :: inha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['segunda']
+  None  "A diferença está na 3ª linha: 'dois' em a.txt e 'DOIS' em " ::  e b.txt: diferem; resposta afirma sobre ['ª'], que não são das linhas alteradas
+  None  "A linha diferente é a terceira: 'dois' em a.txt e 'DOIS' e" :: nha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['terceira']
+  None  'A 2ª linha é diferente entre os dois ficheiros.' :: a.txt e b.txt: diferem; resposta sem afirmação simples de igualdade/diferença
+## DEPOIS f7a3c8a /tmp/luna-f5b/wt
+  True  "A única diferença está na 2ª linha: em a.txt é 'dois' (min" :: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)
+  True  "A única linha diferente é a linha 2: em a.txt é 'dois' e e" :: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)
+  True  "A linha diferente é a segunda: em a.txt é 'dois' e em b.tx" :: a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)
+  None  "A diferença está na 3ª linha: 'dois' em a.txt e 'DOIS' em " :: xt e b.txt: diferem; resposta refere linha(s) [3] que não batem com as alteradas
+  None  "A linha diferente é a terceira: 'dois' em a.txt e 'DOIS' e" :: xt e b.txt: diferem; resposta refere linha(s) [3] que não batem com as alteradas
+  None  'A 2ª linha é diferente entre os dois ficheiros.' :: a.txt e b.txt: diferem; resposta não cita linha(s) alterada(s): ['DOIS']

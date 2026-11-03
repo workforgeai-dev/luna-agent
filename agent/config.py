@@ -182,8 +182,9 @@ class AgentConfig:
     mcp_enabled: bool = field(default_factory=lambda: os.environ.get("AI_MCP", "1") != "0")
     mcp_registry_path: str = field(default_factory=lambda: os.environ.get("AI_MCP_REGISTRY", str(Path.home() / "ai" / "mcp" / "registry.json")))
     # isolamento por namespace PID (unshare --pid --kill-child): contém descendentes
-    # que façam setsid/duplo-fork (o killpg sozinho não os apanha). Fallback gracioso
-    # se unshare/userns indisponível. Pode ser desligado p/ servidores que não gostem de userns.
+    # que façam setsid/duplo-fork (o killpg sozinho não os apanha). P0-B.1: o
+    # McpManager exige este isolamento; `AI_MCP_ISOLATE=0` NÃO desliga o
+    # isolamento — faz o manager recusar servidores MCP (fail-closed).
     mcp_isolate: bool = field(default_factory=lambda: os.environ.get("AI_MCP_ISOLATE", "1") != "0")
 
     # --- Ferramentas de segurança do host (missão M-A: bridge capability→tool).

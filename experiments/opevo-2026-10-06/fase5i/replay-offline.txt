@@ -1,0 +1,22 @@
+========================================================================
+A. ops_service — verificação read-only «observado == reportado»
+========================================================================
+  [activo + reporta activo         ] ok=True  status=VERIFIED     observado ACTIVE (saúde do endpoint (LLM state=OK)); reportado ACTIVE -> confere
+  [inactivo + reporta inactivo     ] ok=True  status=VERIFIED     observado INACTIVE (saúde do endpoint (LLM state=FAIL)); reportado INACTIVE -> confere
+  [activo mas reporta inactivo     ] ok=False status=FAILED       observado ACTIVE (saúde do endpoint (LLM state=OK)); reportado INACTIVE -> DIVERGE
+  [resposta ambígua                ] ok=None  status=UNAVAILABLE  observado ACTIVE (saúde do endpoint (LLM state=OK)); a resposta do agente não afirma activo nem inactivo
+  [estado degradado (WARN)         ] ok=None  status=UNAVAILABLE  estado observado não é claramente activo/inactivo (saúde do endpoint (LLM state=WARN))
+  [serviço não resolve             ] ok=None  status=UNAVAILABLE  serviço 'foobar' não resolve para um serviço conhecido do mundo
+
+========================================================================
+B. leak_py — porque preservação de get() sozinha não prova a correcção
+========================================================================
+  [não-fix (preserva get, mantém _CACHE.append)  ] oráculo=FALHA
+  [get alterado (x*3)                            ] oráculo=FALHA
+  [fix correcto (sem _CACHE)                     ] oráculo=PASSA
+  [fix com estado limitado (deque maxlen)        ] oráculo=PASSA
+
+  O não-fix PRESERVA get() mas o oráculo REPROVA (fuga intacta): uma
+  verificação só de preservação aprová-lo-ia. A dimensão «fuga corrigida»
+  exige observar o crescimento do estado do módulo — um modo de relato
+  novo no protocolo de veredicto endurecido do probe (bloqueio concreto).

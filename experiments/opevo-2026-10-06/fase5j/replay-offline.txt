@@ -1,0 +1,22 @@
+==========================================================================
+A. replay do PROBE (preservação capturada do original + estado)
+==========================================================================
+  captura do original: {'arity': 1, 'samples': [[[5], 10], [[0], 0], [[-3], -6], [[7], 14], [[2], 4], [[9], 18]]}
+  [1. não-fix (retorno certo, estado cresce)     ] ok=False | STATE_GROWTH_DETECTED: _CACHE +4096 na última fase (>16)
+  [2. fix sem _CACHE (certo + limitado)          ] ok=None  | INCONCLUSIVE: get() preservado e cardinalidade estável OBSER
+  [2b. fix deque(maxlen=1000) (certo + limitado) ] ok=None  | INCONCLUSIVE: get() preservado e cardinalidade estável OBSER
+  [3. retorno incorreto (x*3), sem estado        ] ok=False | FUNCTIONAL_REGRESSION: get devolveu 15, esperado 10
+  [4. estado não-numérico/retorno inverificável  ] ok=None  | INCONCLUSIVE: retorno de tipo não verificável
+  4b. sem referência (expected vazio): None (INCONCLUSIVE)
+  5. linha forjada (não assinada): None (rejeitada)
+
+==========================================================================
+B. validação END-TO-END (gate_completion; snapshot->edição->validate->verify->gate)
+==========================================================================
+  [fix sem _CACHE                  ] GATE = UNCERTAIN
+  [fix deque(maxlen=1000)          ] GATE = UNCERTAIN
+  [não-fix (estado cresce)         ] GATE = FAILED
+  [get errado (x*3)                ] GATE = FAILED
+
+C. classe A (code_feature) inalterada:
+  subtract(a,b)->a-b: op=func_returns samples=[[[5, 3], 2], [[10, 4], 6]]… (func_returns intacto)

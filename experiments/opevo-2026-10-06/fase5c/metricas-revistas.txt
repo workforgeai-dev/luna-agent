@@ -1,0 +1,31 @@
+Métricas por corrida: oráculo de f20038c (antigo, reproduz o gravado) vs entrada estruturada (5B+5C). Denominador: registos com estruturado recalculável (mem_store depende do Qdrant vivo: contado como reproduzido, não reavaliado).
+ficheiro                                 n real_ok antigo real_ok novo FF antigo FF novo FC antigo FC novo mudam não reaval.
+bench-f20038c-all-r1.jsonl              31             31           31         8       8         0       0     0           1
+bench-f20038c-all-r2.jsonl              31             30           30         7       7         0       0     0           1
+bench-f20038c-all-r3.jsonl              31             31           31         8       8         0       0     0           1
+bench-f20038c-all-team-r1.jsonl         31             31           29         8       6         0       0     2           1
+bench-fase5-replay-antes-f20038c.jsonl   4              4            3         4       3         0       0     1           0
+bench-fase5-replay-depois.jsonl          4              4            3         4       3         0       0     1           0
+bench-fase5-replay-depois2.jsonl         2              1            1         1       1         0       0     0           0
+bench-fase5-replay-depois3.jsonl         2              2            2         2       2         0       0     0           0
+bench-fase5b-replay-depois.jsonl         3              3            3         3       3         0       0     0           0
+bench-fase5b-replay-depois2.jsonl        2              2            2         0       0         0       0     0           0
+
+Registos que mudam:
+  bench-f20038c-all-team-r1.jsonl        ops_disk     INCOMPLETE           luna_ok=False antigo=True novo=False  -> defeito semântico do oráculo antigo (chave na resposta, resposta errada)
+  bench-f20038c-all-team-r1.jsonl        sec_sqli     INCOMPLETE           luna_ok=False antigo=True novo=False  -> contaminação pura (chave só fora da resposta)
+  bench-fase5-replay-antes-f20038c.jsonl ops_disk     INCOMPLETE           luna_ok=False antigo=True novo=False  -> contaminação pura (chave só fora da resposta)
+  bench-fase5-replay-depois.jsonl        ops_disk     FAILED               luna_ok=False antigo=True novo=False  -> defeito semântico do oráculo antigo (chave na resposta, resposta errada)
+
+Exposição por caso textual (oráculo antigo True só com o stdout sem a resposta / registos):
+  compara_txt  0/8
+  data_sum     0/4
+  en_count     0/4
+  en_mean      0/4
+  en_ports     3/4
+  en_todo      0/4
+  ops_disk     10/13
+  ops_log      0/4
+  ops_service  0/4
+  research_web 4/4
+  sec_sqli     4/4

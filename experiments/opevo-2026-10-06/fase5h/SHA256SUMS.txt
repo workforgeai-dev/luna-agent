@@ -1,0 +1,5 @@
+bb9100a28aec67863683e6d3639ba245c6fd238d38a2b325ec3147bb344e0ca7  FASE5H-OPS-SERVICE-2026-10-20.md
+441e28514298299f3ab398dd132aef5c28ad6eef3eda3db01ee0b477ac1e1475  fase5h/replay_offline.py
+f3495ac3d047bd89956ce2e2888167beef59b188a3e51de73f7963944d383a2a  fase5h/replay-offline.txt
+4bbc8cfa859fbdc8977e25c31b3d76cfea3791b2722688a2f94b4a6f0932257c  fase5h/suite-afetada.log
+ade5e6d5faf864b69710567ef722e02d63144580da8077c793249200ffbf2ac6  evidence/bench-fase5h-probe.jsonl

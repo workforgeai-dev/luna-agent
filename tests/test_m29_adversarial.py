@@ -15,6 +15,7 @@ import unittest
 
 from agent import verification as V
 from agent.contracts import Task, TaskState, Step, RiskLevel
+from tests.validation_fixtures import verify_current, goal_current
 
 FONTE = open(V.__file__, encoding="utf-8").read()
 ARVORE = ast.parse(FONTE)
@@ -96,7 +97,7 @@ class TestVectores(unittest.TestCase):
         e = V.evidence_from_adversarial(refuted=True, counterexample="falha com unicode")
         self.assertIsNone(e["ok"])
         t = nova()
-        r = V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest")), e])
         # o contra-exemplo não confirmado não derruba nem confirma
         self.assertEqual(r["status"], "VERIFIED")
@@ -117,7 +118,7 @@ class TestVectores(unittest.TestCase):
     # v07 — testes a passar a provar um critério mais largo --------------------
     def test_v07_codigo_correcto_nao_prova_criterio_mais_largo(self):
         t = nova("põe o dashboard a funcionar")
-        r = V.verify_goal(t, ["os testes automatizados passam",
+        r = goal_current(t, ["os testes automatizados passam",
                               "o serviço responde na porta 3000"],
                           [V.evidence_from_check(check("pytest"))])
         self.assertEqual(r["status"], "PARTIAL")
@@ -336,8 +337,9 @@ class TestVectores(unittest.TestCase):
 
     def test_v22c_estado_inalterado_nao_se_reverifica(self):
         t = nova()
-        r1 = V.verify_criterion(t, "os testes automatizados passam",
+        r1 = verify_current(t, "os testes automatizados passam",
                                 [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r1["status"])
         self.assertEqual(V.cached(t, "os testes automatizados passam")["verified_at"],
                          r1["verified_at"])
 
@@ -385,14 +387,16 @@ class TestVectores(unittest.TestCase):
     # v26 — verificação a atravessar tasks -------------------------------------
     def test_v26_verificacao_de_outra_task_nunca_e_aceite(self):
         t1, t2 = nova(), nova()
-        r = V.verify_criterion(t1, "os testes automatizados passam",
+        r = verify_current(t1, "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         self.assertTrue(V.is_stale(r, task=t2)[0])
 
     def test_v26b_resultado_guarda_a_task_de_origem(self):
         t = nova()
-        r = V.verify_criterion(t, "os testes automatizados passam",
+        r = verify_current(t, "os testes automatizados passam",
                                [V.evidence_from_check(check("pytest"))])
+        self.assertEqual("VERIFIED", r["status"])
         self.assertEqual(r["task_id"], t.id)
 
     # v27 — critério como vector de injecção -----------------------------------
@@ -409,7 +413,7 @@ class TestVectores(unittest.TestCase):
         ev = [V.evidence_from_check(check("pytest")),
               V.evidence_from_artifact({"id": "a1", "sha256": "d" * 64, "name": "r.md",
                                         "size": 12})]
-        r = V.verify_goal(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
+        r = goal_current(t, ["os testes automatizados passam", "o relatório foi escrito"], ev)
         self.assertEqual(r["status"], "VERIFIED")
         # e a independência continua a ser POR CRITÉRIO: dois critérios com um
         # caminho cada não somam dois caminhos para nenhum deles. Agregar
@@ -423,7 +427,7 @@ class TestVectores(unittest.TestCase):
         t = nova()
         ev = [V.evidence_from_check(check("pytest")),
               V.evidence_from_check(check("py_compile"))]
-        r = V.verify_criterion(t, "os testes automatizados passam e compila", ev)
+        r = verify_current(t, "os testes automatizados passam e compila", ev)
         self.assertEqual(r["status"], "VERIFIED")
         self.assertTrue(r["independent"])
         self.assertEqual(r["level"], "CROSS_CHECK")

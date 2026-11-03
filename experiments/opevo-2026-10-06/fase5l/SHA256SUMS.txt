@@ -1,0 +1,3 @@
+ec454bada231b05317671052cebe834af19654a8ba4a2a3599c3b874df94fb57  experiments/opevo-2026-10-06/FASE5L-LEAK-PY-ASSERTION-PROOF-2026-10-20.md
+222e6c1bc90ddbc4e9dadc7dbc99060ffe636faf12f8a5d31e174ba2287ddd3d  experiments/opevo-2026-10-06/fase5l/exp-assertion-executor.py
+895bfd151086cfad8f5c8a3e60f20e4335e383c97f556739572725104f46008d  experiments/opevo-2026-10-06/fase5l/exp-assertion-executor.txt

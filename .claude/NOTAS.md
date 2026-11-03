@@ -1,5 +1,24 @@
 # NOTAS — Luna
 
+## P0-A — consolidação isolada, 2026-10-28
+
+- P0-A fechado na branch `consolidation/p0-a-self-review-20261028`, base `81af60f` mais cópia exata da preservação v2 (`1c6e930`) e correção `4f0e3d3`. Suite completa hermética: 7975 passed, 95 skipped, 3427 subtests; integração na main não executada. Origem intocada; recuperação verificada fora de /tmp. Proveniência e evidência: `docs/consolidation/P0-A-2026-10-28.md`.
+- A nota anterior de preservação descreve a branch de origem e resultados históricos; não é aprovação desta composição. Os XML/scripts históricos em /tmp desapareceram.
+- Invariante: apoio positivo de validação deve corresponder à resposta/observação atual também no cache, gate direto e recuperação; ausência de validação nunca aprova. Refutação continua até reavaliação explícita do mesmo check. Preservar cache de provas independentes do resultado textual.
+- Escopo fechado: não integrar SQLi, alterar Policy/autorizações/sandbox nem iniciar P0-B.
+
+## 2026-10-27 · Preservação estrutural de funções, revisão isolada da Fase 5
+
+- Branch `fix/fase5-preservacao-funcoes-ast`, base exclusiva `81af60f`, sem commit. Relatório: `RELATORIO_PRESERVACAO_FUNCOES_2026-10-27.md`.
+- Snapshot estrutural versionado: funções públicas sync/async e métodos qualificados, AST sem posições/docstrings/comentários; contexto local separado. Snapshot antigo, incompleto ou resolução ambígua retira prova positiva, nunca inventa refutação comportamental.
+- Comparar a cópia que o probe executa, antes da execução; preservar um FALSE independente. Igualdade lexical não prova semântica, efeitos de execução de decoradores/defaults, dependências externas nem resolução dinâmica.
+- O ramo `estado_limitado` mantém o contrato benigno Fase 5L. Esta correção não fornece observação independente de estado em `leak_py`; as notas históricas de classe A não descrevem os avanços posteriores 5J/5L presentes nesta base.
+- Testes só no bwrap sem rede/IPC, raiz só de leitura, área exclusiva `/tmp/luna-preservacao-20261027`. As suites de transcrição requerem modelos ausentes e não pertencem à validação desta correção; não descarregar modelos.
+
+- [2026-10-28] A revisão P0/P1 suplantou a suficiência da implementação de 27/10: estrutura v2 exige inventário por travessia independente, hashes sem aliasing e sequência com marcadores AST impossíveis na origem. Ver aditamento K do relatório, mantendo o histórico.
+- [2026-10-28] Prova comportamental só vale com observação atual identificada, ligada à task/pedido/snapshot e manifesto da cópia; consultar cache/gate também confere proveniência. Checkpoints históricos incompatíveis não são migrados por inferência a partir do código editado.
+- [2026-10-28] Adições só no subconjunto aritmético fechado e com headers inertes; chamadas/imports/reflexão no original retiram prova. Recusa conservadora é ausência de prova, não FAILED. Não alargar sem novos contraexemplos/revisão. Validação final: 736 testes + 213 subtests; sem integração autorizada.
+
 ## 2026-09-23 · M36.2: prova determinística de conteúdo (por committer)
 
 **Dívida fechada.** Requisitos `kind=content` eram detectados e ficavam sempre
@@ -5457,6 +5476,151 @@ A docstring declara agora que «completa» é relativa às construções reconhe
 **Validação r4k:** `tests/test_sqli_qa.py` com 171 testes (`Ronda4Revisao7`/`8` falhavam antes); mutações **352/352** numa só corrida sobre 3bc0e5c (`resultados-r4k/`; as semânticas mortas por testes de tempo, 21/157/238/308, reconfirmadas sem eles em `semantica-1.txt`); 193/208/240 e 272/273/288 passaram a ser cobertas também pelas guardas novas e ganharam teste isolado; a 273 revelou que `_app_guardada` apanhava a desestruturação (corrigido); suite completa **7684 passed, 31 skipped, 0 falhas** (duas metades, rc=0 cada, 285 s + 248 s, `python3`, sem concorrência); p1 igual nas 24 combinações.
 
 **Por fechar:** verifier e sec-review do delta r4j/r4k (`git diff d8c960a..3bc0e5c -- agent/sqli_qa.py`); se a sec-review voltar a ser bloqueada, documentar e não declarar aprovada.
+
+## 2026-10-19: Fase 5B — oráculo de ops_disk e compara_txt (branch `wip/fase5-compara-txt`, não merged)
+
+Relatório: `experiments/opevo-2026-10-06/FASE5B-ORACULO-COMPARA_TXT-2026-10-19.md`; evidência em `fase5b/` e `evidence/bench-fase5b-replay-depois{,2}.jsonl`.
+
+**Invariante do bench:** os oráculos `lambda p, o` recebem o stdout inteiro do CLI, que inclui a limitação de validação da LUNA («disco(/home) = 54% usado…») e o eco das ferramentas. Um `in o` sobre um valor que a LUNA imprime é sempre True. ops_disk corrigido com `_resposta_do_stdout` + `_disk_ok` (603dd96); os outros oráculos ainda têm a mesma exposição (backlog).
+
+**file_qa `diferencas` é lexical:** cada forma de referir uma linha tem de estar prevista. Entraram ordinais («2ª linha», «é a segunda»), listas com citação («linhas 1 ('um') e 3 ('tres')») e moldura «nesta/outras/resto» (f7a3c8a, c5479dc). Semântica None/PASS/FAILED intacta: linha omitida, errada ou conteúdo inventado continuam None; «diferem» em ficheiros iguais continua False. Replay offline só com `LUNA_ROOT=<worktree>`: `bench.py` põe `ROOT` (por omissão `~/ai`) à frente no `sys.path` e um `sys.path.insert` do script é ignorado.
+
+**Resultado:** compara_txt live 2/2 COMPLETED; ops_disk continua INCOMPLETE só pelo C4b (`du` falhado), com disk_qa certo e oráculo novo True. Suite completa em c5479dc: 7728 passed, 31 skipped, 0 failed.
+
+## 2026-10-19: Fase 5C — oráculos do bench isolados do stdout (branch `wip/fase5-oracle-isolation`, sobre a 5B, não merged)
+
+Relatório: `experiments/opevo-2026-10-06/FASE5C-ORACULOS-ISOLADOS-2026-10-19.md`; replay em `fase5c/replay-oraculos.jsonl` (141 registos, hashes em `fase5c/SHA256SUMS.txt`).
+
+**Invariante novo do bench:** `oracle(scratch, o)` recebe `Resposta` = `Task.result` persistido (chat: stdout; Task sem resposta: vazio), nunca o stdout do CLI, que traz as limitações do próprio verificador e o eco dos passos. Contratos que não são sobre o texto lêem a Task por `o.task` (research_web: `pending_confirmation.risk == "EXTERNAL"`). Um oráculo novo que precise do stdout tem de o justificar: `o.stdout` existe só para diagnóstico.
+
+**Medido:** oráculos de f20038c reproduzem 141/141; 4 veredictos mudam (sec_sqli team-r1 e ops_disk antes#1 por contaminação pura; 2 ops_disk por semântica, 5B). Corridas auto r1–r3 inalteradas; team-r1 real_ok 31→29, FF 8→6. Exposição histórica: sec_sqli 4/4, en_ports 3/4, ops_disk 10/13.
+
+**C4b inalterado:** `check:dados:` não compensa um passo falhado por desenho (`_compensada_por_conteudo`); em ops_disk aceitá-lo validaria a repartição por pastas vinda do `du` falhado. Decisão do dono pendente.
+
+## 2026-10-29: P0-B — isolamento fail-closed (branch `p0-b/isolation-fail-closed`, não merged)
+
+Base `858ebfb` (P0-A). Relatório: `docs/consolidation/P0-B-2026-10-29.md`.
+
+**Causa-raiz:** `_confine` devolvia `(None, "")` sem bwrap e `_run` caía para `shell=True` no host; `LUNA_SANDBOX=0` seguia o mesmo caminho. A validação (`py_compile`/pytest) também corria no host fora de `no_net`. Ambiente herdado (`{**os.environ}`), rede do host (sem `--unshare-net`) e ausência de limites de memória/CPU/output estavam demonstrados.
+
+**Contrato novo:** sem isolamento verificado (mount/pid/net ns + raiz ro) não há execução; `run`, sectools, pytest de validação e probes comportamentais recusam. `LUNA_SANDBOX=0` desliga e recusa, nunca promove ao host. Ambiente por allowlist; credenciais sombreadas no kernel (inclui `.codex`, `.claude`, keyrings); rede negada por omissão com excepção explícita `ToolContext.network` decidida no runtime (EXTERNAL/loopback) ou pela sectool; `RLIMIT_AS/CPU/FSIZE/NPROC/CORE`; output em ficheiro com só a cauda lida; proveniência `tool.isolation`/`tool.sandbox_refused`. MCP com `isolate=True` deixou de ter fallback silencioso.
+
+**Testes:** `tests/test_p0b_isolation.py` (20) + ajustes de expectativas antigas que assumiam execução sem sandbox. Ver relatório para comandos e resultados; suite completa em `/tmp/p0b-evidence/`.
+
+**Residual:** MCP sem net/mount ns; `/tmp` ro-bind para leituras absolutas; sockets abstractos; sem seccomp/cgroup agregado; lista de credenciais finita; sectools com rede por definição.
+
+**Fecho P0-B (2026-10-29):** suite final `full-final-3` exit 0 — 8064 passed, 31 skipped, 3473 subtests em 590.07 s. Revisão independente sem bloqueios de segurança; corrigido o grant de rede no modo equipa, reforçado o filtro de segredos das sectools (rede só em capabilities de rede) e o teste de timeout. Evidência: `docs/consolidation/P0-B-2026-10-29.md` e `P0-B-evidence.json` (384/384 hashes de `agent/`+`tests/`). Residuais: MCP sem net/mount, grant de rede por comando (não por subprocesso), blacklist de ambiente das sectools, `/tmp` ro-bind, sem seccomp/cgroup agregado.
+
+## 2026-10-29: P0-B.1 — rede MCP por servidor + E2E do modo equipa (branch `p0-b1/mcp-network-isolation`, não merged)
+
+Base `8b7ed24` (fecho P0-B). Relatório: `docs/consolidation/P0-B.1-2026-10-29.md`.
+
+**Contrato MCP:** `McpServerSpec.network=False` por omissão; `unshare --net` (lo down, sem rotas); opt-in estrito `network: true` só no overlay do operador; configuração inválida põe `config_error` e recusa antes do spawn; sem fallback para host; `AI_MCP_ISOLATE=0` recusado. Sonda real de netns (`/proc/net/route`, `/proc/net/dev`, sentinela) corre antes do servidor. Mount ns (`--mount`) mascara `/run` e sockets conhecidos de `/tmp`; `setpriv --bounding-set=-all` larga todas as caps antes do exec (impede `umount2` do mask). Ledger: `mcp.policy`, `mcp.started`/`initialized` com `network`/`isolation`, `mcp.start_failed`, `mcp.policy_refused`. Reinício reavalia a política; subprocessos herdam o netns.
+
+**Equipa:** `tests/test_team.py::TestRedeNoModoEquipa` prova passo local sem rede, `curl localhost` EXTERNAL com rede, argumento `network=true` ignorado e ledger `[False, True, False]`; servidor TCP local só recebe o passo externo.
+
+**Testes:** `tests/test_p0b1_mcp_network.py` (18), `test_mcp.py` (28), E2E da equipa (1). Suite completa em `/tmp/p0b1-evidence/`.
+
+**Residual:** opt-in dá rede host inteira (sem allowlist/proxy); `unshare` não isola mount/FS; sem seccomp/cgroup por servidor; `StdioClient(isolate=False)` é low-level e o manager recusa.
+
+## 2026-10-30: P1-A/P1-B — root mínima bwrap + egress proxy (branch `p1-ab/filesystem-egress-20261030`, não merged)
+
+Base `5a24639` (P0-B.1). Relatório: `docs/consolidation/P1-A-P1-B-2026-10-30.md`; threat model `P1-A-P1-B-threat-model.md`.
+
+**P1-A:** bwrap com root mínima (runtime ro, /etc mínimo, /proc/dev/tmp/run privados, HOME tmpfs, workspace explícito ro/rw, mounts explícitos). Sem `ro-bind / /`; root `--remount-ro /`; auto-bind só command[0]/`~/ai/mcp/servers` e denylist de credenciais; `HOME`/`/` recusados como workspace. Sem caps, sem fallback.
+
+**P1-B:** servidor sempre em `--unshare-net`; `network=true` usa relay TCP→Unix socket + proxy HTTP/CONNECT no host com allowlist hosts/portas, DNS resolvido/validado no proxy, private/loopback/link-local/metadata recusados, sem fallback. `network=true` sem egress ou proxy indisponível recusa. Ledger `mcp.egress_*`.
+
+**Testes:** `tests/test_p1ab_sandbox.py` (20), 103 testes direcionados verdes; full-3 8103 passed/31 skipped/3473 subtests, exit 0. Residual: hardlinks no workspace, TLS não inspecionado, UDP/QUIC bloqueados mas sem teste QUIC real, `uvx` exige mounts, P1-C seccomp/cgroups, P1-D revogação.
+
+## 2026-10-31: P1-A.2 — workspace sem inodes partilhados (branch `p1-a2/inode-isolation`, não merged)
+
+Base `3e2ce0e` (P1-A.1 audit). Relatório: `docs/consolidation/P1-A2-filesystem-isolation.md`.
+
+**Correção:** `WorkspaceSandbox` copia o workspace para diretório privado antes do bwrap; recusa `st_nlink>1` na admissão; copia só ficheiros regulares para inodes novos; symlinks internos reescritos, externos omitidos; FIFO/socket/device omitidos; limites 20k ficheiros/512MiB/64 níveis. RO read-only; RW escreve na cópia e faz write-back no fecho limpo com hashes/conflitos; erro/timeout/crash descartam (`_drop(sync=False)`); cleanup força permissões; health e respawn limpam cópias.
+
+**Testes:** `tests/test_p1ab_sandbox.py` (35), 118 direcionados verdes; full-1 8113 passed/31 skipped/3473 subtests exit 0; full-2 8117 passed, única falha live Ollama. Evidência `P1-A2-evidence.json` (396 ficheiros + hashes logs/XML).
+
+**Residual:** write-back só no fecho limpo (sem journal); conflitos não fazem merge; hardlinks internos legítimos recusados; TOCTOU de symlink no sync por path/resolve (não openat2); sparse expande; Git/Serena/Docling live não validados; sem seccomp/cgroups/revogação (P1-C/D).
+
+## 2026-10-31: P1-A.3 — write-back TOCTOU-safe + GC (branch `p1-a3/writeback-gc`, não merged)
+
+Base `7980da3` (P1-A.2). Relatório: `docs/consolidation/P1-A3-writeback-gc.md`.
+
+**Write-back:** `agent/mcp/safefs.py` com openat2 (`RESOLVE_BENEATH|NO_SYMLINKS`) e fallback dirfd/O_NOFOLLOW; parent/root FDs; `atomic_update`/`atomic_delete` com hash, st_nlink, temp O_EXCL, fsync, replace/unlink relativos ao dirfd. `WorkspaceSandbox.sync` usa estes; symlink/hardlink/parent swap => conflito.
+
+**GC:** marker `.luna-workspace.json` + `.luna-workspace.lock` (`flock`); `gc_workspaces()` valida prefixo/marker/uid/lock, não segue symlinks, remove órfãos com lock livre, preserva ativos, idempotente/concorrente; `McpManager` corre GC(20).
+
+**Testes:** `tests/test_p1a3_writeback_gc.py` (14), 132 direcionados; full-1 8131 green; full-2 8131 + única live Ollama. Evidência `P1-A3-evidence.json` (398 ficheiros + hashes logs/XML).
+
+**Residual:** `RENAME_EXCHANGE`/race hash-replace não fechado (janela de substituição externa); write-back só no fecho limpo; GC requiere flock fiável; Git/Serena/Docling live não testados; P1-C/P1-D.
+
+## 2026-10-31: P1-A.3.1 — atomicidade do write-back (branch `p1-a31/writeback-atomic`, não merged)
+
+Base `b0ff42e` (P1-A.3). Relatório: `docs/consolidation/P1-A3.1-writeback-atomicity.md`.
+
+**Contrato:** CAS universal contra escritores arbitrários não é possível em POSIX. `atomic_update` usa renameat2(EXCHANGE)+hash do inode antigo+rollback+hash do target; conflitos pós-exchange preservam `.luna-sync-*` e nunca apagam dados. `atomic_delete` usa rename para `.luna-delete-*`+hash+restore. Sem `renameat2` => fail-closed. Limitação formal: escritor por FD ao inode antigo após o hash do tmp não é detetável (inode órfão). Escritores não cooperativos não são bloqueados por lock.
+
+**Testes:** `test_p1a3_writeback_gc.py` (20), `test_p1ab_sandbox.py` (35), 138 direcionados; full-1 8136 e full-2 8138 passed/31 skipped/3473 subtests, ambos exit 0; full-2 árvore final. Evidência `P1-A3.1-evidence.json` (398 ficheiros + hashes logs/XML).
+
+**Residual:** FD pós-hash; temp/trash `.luna-*` no source sem GC; write-back só fecho limpo; flock/renameat2 dependências; Git/Serena/Docling live não testados; P1-B/C/D.
+
+## 2026-10-31: P1-A.3.2 — GC de artefactos e limite de exclusividade (branch `p1-a32/exclusivity-gc`, não merged)
+
+Base `d1dbd22` (P1-A.3.1). Relatório: `docs/consolidation/P1-A3.2-exclusivity-gc.md`.
+
+**Exclusividade:** não demonstrada contra escritores arbitrários; `flock` é advisory e não bloqueia FDs já abertos. Matriz documentada; sem lock de ficheiro nem promessa de CAS.
+
+**GC:** markers `.luna-artifact-<nonce>.json` com `{tool,version,kind,temp,target,created,pid}`; `gc_artifacts` só remove marker regular/owner/nlink1, temp ausente e idade>=30d; preserva temp/conflito, symlink/hardlink/inválido/sem marker; RO também corre GC mas nunca remove dados. Conflito pós-exchange preserva marker+temp; sucesso remove ambos.
+
+**Testes:** `test_p1a3_writeback_gc.py` (26), P1-A2 (35), 144 direcionados; full-1 8144 passed/31 skipped/3473 subtests exit 0. Evidência P1-A3.2.
+
+**Residual:** FD pós-hash; sem exclusividade; `.luna-*` conflito retido; GC TOCTOU de unlink por nome (marker apenas); full-1 árvore final; P1-B/C/D.
+- `full-2` 8143 passed + 1 falha live Ollama (`test_real_user_task_runs_through_full_team_pipeline`, `messages==[]`); reproduzida na base P1-A.3.1 (1,24 s), classificada ambiental/pré-existente; não excluída.
+
+## 2026-11-01: P1-A.3.3 — GC bounded execution e retenção (branch `p1-a33/bounded-gc`, não merged)
+
+Base `e5fdc5a` (P1-A.3.2). Doc `docs/consolidation/P1-A3.3-bounded-gc.md`.
+
+**Contrato:** `gc_artifacts` com deadline monotónico (`max_seconds=5s`), `max_entries=10000`, `max_dirs=1000`, `max_depth=32`, `limit=100` remoções, cancelamento e `GCResult` (`complete`, `reason`, `examined`, `dirs_visited`, `removed`, `retained`, `refused`, `findings`, `duration`). Limites produzem `complete=False`; `unexamined`/`unexamined_count` distinguem execução incompleta.
+
+**Retenção:** conflict_recoverable, active_or_recent, orphan_marker, unmarked_data, invalid_marker, unknown_age, unexpected_directory, symlink/special/invalid_identity, replaced/stat_error/unlink_error. Só markers órfãos antigos sem temp são removidos; temp/conflito nunca; sem quarentena automática; recuperação manual documentada.
+
+**Testes:** 19 novos P1-A3.3, 26 P1-A3, 35 P1-A2, 162 direcionados; full-1 8162 passed + falha live Ollama (`messages==[]`, reproduzida na base 1,26 s); full-2 8163 passed/31 skipped/3473 subtests exit 0. `WorkspaceSandbox.gc_result` expõe o resultado.
+
+**Residual:** exclusividade universal não resolvida; TOCTOU de unlink só afeta marker; idade por mtime; `read_error` continua noutros dirs mas marca incompleto; P1-B/C/D.
+
+## 2026-11-01: P1-B.1a — Host header / autoridade validada (branch `p1-b1a/host-authority`, não merged)
+
+Base `d2ef426`. Doc `docs/consolidation/P1-B1a-host-authority.md`.
+
+**Causa:** proxy validava `urlsplit(target).hostname` mas reenviava `lines[1:]` com o `Host` original; virtual host podia divergir.
+
+**Contrato:** HTTP absolute-form; URL é fonte única; Host obrigatório/único; canonicalização lowercase/trailing dot/IDNA/IPv4/IPv6/porta efectiva; Host divergente ou ambíguo => 403; Host reescrito para autoridade canónica; allowlist/DNS usam o host canónico; origin-form rejeitado; CONNECT inalterado. Teste antigo P1-B com Host sem porta não-default foi corrigido (era autoridade diferente).
+
+**Testes:** 14 novos P1-B.1a, 35 P1-A/P1-B, 43 rede/isolamento; 92 relevantes verdes; full-1 8176 passed + 1 falha live Ollama reproduzida na base (1,26 s); full-2 8177 passed/31 skipped/3473 subtests exit 0. Limitação: IPv6/IDNA usam stub de `_resolve`; `_ip_ok` recusa ::1 mesmo allow_private.
+
+## 2026-11-01: P1-B.1b — HTTP/1.1 framing e smuggling (branch `p1-b1b/http-framing`, não merged)
+
+Base `d384a8b`. Doc `docs/consolidation/P1-B1b-http-framing.md`.
+
+**Causa:** o proxy reenviava `rest` após o header e headers originais; não parseava CL/TE nem hop-by-hop. **Contrato:** HTTP/1.1 absolute-form, um pedido por ligação; request-line estrita; headers sem duplicados/obs-fold/controlos; CL único e TE único `chunked`; CL+TE rejeitado; chunked desfeito para CL; corpo exacto; extras/pipelining rejeitados; `Connection: close`; hop-by-hop e tokens `Connection` removidos; Host P1-B.1a canónico; CONNECT inalterado. Limites: 8 MiB body, 8 KiB/linha, 100 headers, 64 KiB total, timeout 30 s.
+
+**Testes:** 26 P1-B.1b (23 falham na base); 14 P1-B.1a; 35 P1-A/P1-B; 43 rede/isolamento; 118 relevantes verdes; full-1 e full-2 8203 passed/31 skipped/3473 subtests exit 0 (713,58 s / 683,26 s); live Ollama passou em ambas, sem assumir resolução. Residual: respostas não parseadas, CONNECT/TLS, chunk extensions/trailers/HTTP1.0/Expect rejeitados, sem streaming.
+
+## 2026-11-01: P1-B.1c — response framing e smuggling (branch `p1-b1c/response-framing`, não merged)
+
+Base `a30a36b`. Doc `docs/consolidation/P1-B1c-response-framing.md`.
+
+**Causa:** `_relay_response` copiava bytes do upstream sem parsear status/headers/CL/TE; cliente recebia respostas truncadas/extras e hop-by-hop. **Contrato:** buffer + reconstrução; status 1.0/1.1; 1xx/101 502; HEAD/204/304 sem corpo; CL único ou chunked único; CL+TE/duplicados/inválidos/overflow rejeitados; chunked desfeito para CL; extensões/trailers/close-delimited rejeitados; extras/incompletos/timeout 502; hop-by-hop e Connection tokens removidos; Set-Cookie duplicado permitido; `Connection: close`; timeout 30 s, body 8 MiB. **Testes:** 19 novos (15 falham na base), 26 P1-B.1b, 14 P1-B.1a, 35 P1-A/P1-B, 43 P0; 137 relevantes; full-1 8222 passed/31 skipped/3473 subtests exit0 (687,19 s); full-2 8218 passed + 4 falhas ambientais/live/load (31 skipped/3473 subtests, 805,22 s), todas reproduzidas na base ou isoladas; não excluídas. Residual: Set-Cookie única excepção, 1xx/101/TLS/CONNECT, sem streaming.
+
+## 2026-11-02: P1-B.1d — CONNECT, túneis TCP e lifecycle (branch `p1-b1d/connect-tunnels`, não merged)
+
+Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
+
+**Causa:** CONNECT usava `_split_host_port` com porta default, não canonicalizava/validava Host/framing, descartava `rest` antes do 200, usava `create_connection` (risco de re-resolução), relay sem idle/total/byte limits e `stop()` não fechava túneis. **Contrato:** host:porta explícitos, IPv6 com brackets, Host opcional mas coincidente, CL/TE/Expect rejeitados, early bytes preservados, 200 só após connect, DNS uma vez e `connect(sa)` exato, relay selectors opaco com half-close e limites 300 s/30 s/64 MiB, stop/cancel e active sockets. `_ip_ok` loopback IPv6 apenas allow_private (testes). **Testes:** 20 novos (8 falham na base), P1-B.1c 19, B.1b 26, B.1a 14, P1-A/P1-B 35, P0 43; 157 relevantes; full-1 8239 passed + 3 falhas (2 SQLi ambientais + live Ollama), full-2 8240 passed + 2 falhas SQLi; todas reproduzidas na base ou flaky, não excluídas. P1-B integrado PARTIALLY VERIFIED; ver `P1-B-final-security-review.md`.
+
+**P1-B integrado (2026-11-02):** P1-B.1a/b/c/d VERIFIED no subconjunto documentado; P1-B global PARTIALLY VERIFIED. Doc `docs/consolidation/P1-B-final-security-review.md`. Riscos: quotas apenas globais (`max_conns`), resolver DNS confiável, TLS opaco, CONNECT host:porta explícito, sem 1xx/101/close-delimited/multi-valor além de Set-Cookie, sem streaming. Suites full-1/full-2 não integralmente verdes por SQLi temporais e live Ollama reproduzidos na base; nenhum teste P1-B falhou.
 
 ## Missão 3 — fiabilidade operacional (2026-11-02)
 

@@ -42,6 +42,19 @@ AVAILABILITY = ("AVAILABLE", "DEGRADED", "UNAVAILABLE", "UNKNOWN")
 # config.py:53). Único ponto de mapeamento; não inferido de outra forma.
 _MACHINE_SERVICES = {"LAPTOP": ("LLM", "EMBED"), "UM790": ("QDRANT", "SPARSE", "RERANK", "TUNEL")}
 
+# Aliases de AMBIENTE para os serviços acima (Fase 5I): o nome por que um
+# serviço é conhecido no mundo real difere do rótulo interno. O daemon
+# `ollama` É o serviço "LLM" (doctor sonda o seu endpoint `/api/tags`); o
+# modelo `bge-m3` é o serviço "EMBED". Facto de ambiente, não texto do modelo
+# nem excepção a um caso de benchmark; é READ-ONLY (resolve um nome, não
+# autoriza nada — ver `agent/service_state_qa.resolve_service`). Único ponto de
+# mapeamento alias->serviço, pela mesma razão que `_MACHINE_SERVICES` o é.
+SERVICE_ALIASES = {
+    "ollama": "LLM", "ollama-server": "LLM", "llama": "LLM",
+    "bge-m3": "EMBED", "bge": "EMBED", "embeddings": "EMBED",
+    "tunnel": "TUNEL", "túnel": "TUNEL", "tunel": "TUNEL",
+}
+
 
 @dataclass
 class ServiceState:

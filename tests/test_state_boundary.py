@@ -183,15 +183,15 @@ class StateBoundary(unittest.TestCase):
             self.assertFalse((wd / f"{top}_old").exists())
             self.assertEqual(self.content(), ("keep", "keep"))
 
-    # 18 fallback sem bwrap: ancestral recusa, descendente continua a funcionar
-    def test_18_fallback_without_sandbox(self):
+    # 18 P0-B: sem sandbox NÃO há execução, nem no ancestral nem no descendente
+    def test_18_without_sandbox_fail_closed(self):
         os.environ["LUNA_SANDBOX"] = "0"
         try:
-            ok, _, err = self.run_cmd(self.ai, "true")
-            self.assertFalse(ok)
-            self.assertIn("sem sandbox", err)
-            ok, _, err = self.run_cmd(self.p1, "true")
-            self.assertTrue(ok, err)
+            for wd in (self.ai, self.p1):
+                with self.subTest(wd=wd):
+                    ok, _, err = self.run_cmd(wd, "true")
+                    self.assertFalse(ok, "executou sem isolamento")
+                    self.assertRegex(err, r"isolamento indisponível|sem sandbox")
         finally:
             os.environ.pop("LUNA_SANDBOX")
 

@@ -53,6 +53,12 @@ def cmd_inspect(cfg, name) -> int:
     print(f"  scope     : {s.scope}")
     print(f"  risk      : {s.risk_profile}")
     print(f"  enabled   : {GRN('sim') if s.enabled else RED('não')}   path_confined: {s.path_confined}")
+    print(f"  rede      : {YEL('AUTORIZADA (proxy/allowlist)') if s.network else GRN('negada (netns)')}")
+    print(f"  workspace : {s.workspace_mode}   mounts explícitos: {len(s.mounts)}")
+    if s.network:
+        print(f"  egress    : hosts={s.egress.get('hosts', [])} ports={s.egress.get('ports', [])}")
+    if s.config_error:
+        print(f"  config    : {RED(s.config_error)}")
     print(f"  command   : {DIM(' '.join(s.command))}")
     print(f"  env(names): {', '.join(s.env_names) or '—'}")
     if s.tool_overrides:

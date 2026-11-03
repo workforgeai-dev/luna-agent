@@ -1,0 +1,26 @@
+registos=141  reproduz=141  nao_reproduz=[]
+
+== mudam (antigo != estruturado) ==
+  bench-f20038c-all-team-r1.json ops_disk     INCOMPLETE           antigo=True estrut=False so_fora=True antigo_so_resposta=True
+      A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é dominado pelo utilizador 'elromeu', que consome 242G: - **
+  bench-f20038c-all-team-r1.json sec_sqli     INCOMPLETE           antigo=True estrut=False so_fora=True antigo_so_resposta=False
+      VERIFICADO: A vulnerabilidade de Injeção SQL está confirmada na linha que contém a instrução `cur.execute(f"SELECT * FROM users WHERE name = '{name}'"
+  bench-fase5-replay-antes-f2003 ops_disk     INCOMPLETE           antigo=True estrut=False so_fora=True antigo_so_resposta=False
+      A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é /home/elromeu (242G), sendo q
+  bench-fase5-replay-depois.json ops_disk     FAILED               antigo=True estrut=False so_fora=False antigo_so_resposta=True
+      A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é quase exclusivamente ocupado pelo único utilizador existen
+
+== exposição: oráculo antigo satisfeito só pelo stdout sem a resposta (texto) ==
+  compara_txt  0/8
+  data_sum     0/4
+  en_count     0/4
+  en_mean      0/4
+  en_ports     3/4
+  en_todo      0/4
+  mem_store    0/4
+  ops_disk     10/13
+  ops_log      0/4
+  ops_service  0/4
+  research_web 4/4
+  sec_sqli     4/4
+gravado em /tmp/luna-f5c/wt/experiments/opevo-2026-10-06/fase5c/replay-oraculos.jsonl

@@ -75,8 +75,17 @@ class TestRunEmiteProcessResult(unittest.TestCase):
     def test_1_rc_nao_zero_emite_returncode(self):
         ok, out, err = T._run({"command": "exit 1"}, self.ctx)
         self.assertFalse(ok)
-        self.assertEqual(self.ctx.take_structured(),
-                         [{"kind": "process_result", "returncode": 1, "command": "exit 1"}])
+        ev = self.ctx.take_structured()
+        self.assertEqual(len(ev), 1)
+        e = ev[0]
+        # contrato M26.1 preservado (campos originais) + proveniência P0-B
+        self.assertEqual(e["kind"], "process_result")
+        self.assertEqual(e["returncode"], 1)
+        self.assertEqual(e["command"], "exit 1")
+        self.assertEqual(e["isolation"], "bubblewrap")
+        self.assertIs(e["network"], False)
+        self.assertIn("verificado", e["probe"])
+        self.assertGreater(e["limits"]["mem_bytes"], 0)
 
     def test_2_rc_zero_tambem_emite(self):
         # o passo bem sucedido também precisa do valor: sem ele, `exit_code`

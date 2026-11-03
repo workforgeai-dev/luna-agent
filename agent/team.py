@@ -35,7 +35,7 @@ from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
 from .planner import next_action, validate_action
-from .tools import ToolContext
+from .tools import ToolContext, network_para_passo
 from .validation import validate
 from .verification import request_asserts
 
@@ -599,10 +599,13 @@ class TeamCoordinator:
                     # partilhado: os RUNNING dos outros papéis vão no mesmo
                     # snapshot, nunca são apagados por este.
                     self.rt.store.save(task)
+                tctx.network = network_para_passo(spec, args, decision.risk)
                 try:
                     ok, out, err = spec.run(args, tctx)
                 except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba o papel
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                finally:
+                    tctx.network = False
                 with self._lock:
                     step.finished_at = time.time()
                     step.ok = ok
@@ -613,6 +616,14 @@ class TeamCoordinator:
                     for ev in tctx.take_structured():
                         if ev.get("kind") == "process_result":
                             step.exit_code = ev.get("returncode")
+                            log.emit("tool.isolation", n=n, tool=tool_name,
+                                     mechanism=ev.get("isolation"), network=ev.get("network"),
+                                     probe=ev.get("probe"), limits=ev.get("limits"),
+                                     team_role=role)
+                        elif ev.get("kind") == "sandbox_refused":
+                            log.emit("tool.sandbox_refused", n=n, tool=tool_name,
+                                     reason=ev.get("reason"), network=ev.get("network"),
+                                     team_role=role)
                     # M18: uma transação preparada TEM de ser fechada aqui. Sem
                     # isto, `revalidate_before_resume()` via PREPARE sem COMMIT e
                     # declarava obsoleto um passo de equipa que terminou bem.
@@ -1295,10 +1306,13 @@ class TeamCoordinator:
                         step.started_at = time.time()
                         task.steps.append(step)
                         rt.store.save(task)
+                    tctx.network = network_para_passo(spec, args, decision.risk)
                     try:
                         ok, out, err = spec.run(args, tctx)
                     except Exception as e:  # noqa: BLE001 - falha de tool nunca derruba a subtarefa
                         ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                    finally:
+                        tctx.network = False
                     with self._lock:
                         step.finished_at = time.time()
                         step.ok = ok
@@ -1307,6 +1321,14 @@ class TeamCoordinator:
                         for ev in tctx.take_structured():
                             if ev.get("kind") == "process_result":
                                 step.exit_code = ev.get("returncode")
+                                log.emit("tool.isolation", n=n, tool=tool_name,
+                                         mechanism=ev.get("isolation"), network=ev.get("network"),
+                                         probe=ev.get("probe"), limits=ev.get("limits"),
+                                         subtask=sid)
+                            elif ev.get("kind") == "sandbox_refused":
+                                log.emit("tool.sandbox_refused", n=n, tool=tool_name,
+                                         reason=ev.get("reason"), network=ev.get("network"),
+                                         subtask=sid)
                         if step.transaction:
                             sim.mark_committed(step, spec, args, tctx, executed_ok=ok)
                             verification = step.transaction.get("verification") or {}

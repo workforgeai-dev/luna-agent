@@ -22,6 +22,9 @@ from typing import Optional
 
 from ..contracts import RiskLevel
 
+from .egress import EgressError, parse_egress
+from .sandbox import SandboxError, parse_mounts
+
 # ---------------------------------------------------------------------------
 # Perfis de risco de SERVIDOR (o servidor inteiro), distinto do risco por-tool
 # ---------------------------------------------------------------------------
@@ -60,6 +63,19 @@ class McpServerSpec:
     risk_profile: str = SENSITIVE             # default conservador
     enabled: bool = False                     # para o AGENTE (opt-in)
     path_confined: bool = False               # tools de path devem ser confinadas ao wd da task
+    # P0-B.1: rede do SERVIDOR. Default False = o processo MCP corre num netns
+    # sem rede (loopback em baixo). Só o overlay do operador (`ai/mcp/registry.json`)
+    # pode pôr True; configs descobertas (OpenCode/Claude) nunca o fazem. A
+    # autorização é por servidor e não é inferida de tools/argumentos.
+    network: bool = False
+    # P1-A: mounts explícitos {source,dest,mode}; a root é mínima e o resto
+    # não existe dentro do sandbox.
+    mounts: list = field(default_factory=list)
+    workspace_mode: str = "rw"               # ro | rw
+    # P1-B: allowlist de egress por servidor {hosts:[...], ports:[...]}.
+    egress: dict = field(default_factory=dict)
+    # configuração inválida/ambígua: o servidor NÃO arranca (fail-closed)
+    config_error: str = ""
     owner: str = "unknown"                    # opencode | claude | ai
     source: str = ""
     tool_overrides: dict = field(default_factory=dict)    # tool -> {risk_level} (única chave lida por classify_tool_risk())
@@ -68,7 +84,10 @@ class McpServerSpec:
         return {"id": self.id, "description": self.description, "command": self.command[0] if self.command else "",
                 "argc": len(self.command), "transport": self.transport, "scope": self.scope,
                 "risk_profile": self.risk_profile, "enabled": self.enabled, "owner": self.owner,
-                "source": self.source, "env_names": list(self.env_names)}
+                "source": self.source, "env_names": list(self.env_names),
+                "network": self.network, "config_error": self.config_error,
+                "mounts": list(self.mounts), "workspace_mode": self.workspace_mode,
+                "egress": dict(self.egress)}
 
     def build_env(self) -> dict:
         """ALLOWLIST verdadeira (não blocklist heurístico):
@@ -194,7 +213,14 @@ class McpRegistry:
                 overlay = json.loads(self.overlay_path.read_text())
             except (json.JSONDecodeError, OSError):
                 overlay = {}
-        for sid, meta in (overlay.get("servers") or {}).items():
+        raw_servers = overlay.get("servers") or {}
+        if not isinstance(raw_servers, dict):
+            raw_servers = {}
+        for sid, meta in raw_servers.items():
+            if not isinstance(meta, dict):
+                # entrada malformada não derruba o registry: não há servidor
+                # válido a construir; a ausência é fail-closed.
+                continue
             base = servers.get(sid)
             if base is None:
                 # servidor definido só no ai (ex.: echo de teste)
@@ -207,14 +233,58 @@ class McpRegistry:
             for f in ("scope", "risk_profile", "description", "cwd"):
                 if meta.get(f) is not None:
                     setattr(base, f, meta[f])
+            def _erro(msg: str) -> None:
+                base.network = False
+                base.config_error = ((base.config_error + "; ") if base.config_error else "") + msg
+
             if "enabled" in meta:
-                base.enabled = bool(meta["enabled"])
+                if isinstance(meta["enabled"], bool):
+                    base.enabled = meta["enabled"]
+                else:
+                    base.enabled = False
+                    _erro("enabled deve ser booleano")
             if "path_confined" in meta:
-                base.path_confined = bool(meta["path_confined"])
+                if isinstance(meta["path_confined"], bool):
+                    base.path_confined = meta["path_confined"]
+                else:
+                    base.path_confined = False
+                    _erro("path_confined deve ser booleano")
+            # P0-B.1: rede é opt-in ESTRITO por servidor. Qualquer valor que não
+            # seja o booleano JSON true/false é configuração inválida -> recusa;
+            # nunca se interpreta "true"/1/"yes" como autorização.
+            if "network" in meta:
+                if isinstance(meta["network"], bool):
+                    base.network = meta["network"]
+                else:
+                    _erro("network deve ser booleano (true/false)")
+            if base.network and base.risk_profile == TRUSTED_LOCAL:
+                _erro("risk_profile TRUSTED_LOCAL é incompatível com network=true")
+            if "workspace_mode" in meta:
+                if meta["workspace_mode"] in ("ro", "rw"):
+                    base.workspace_mode = meta["workspace_mode"]
+                else:
+                    _erro("workspace_mode deve ser ro ou rw")
+            try:
+                parse_mounts(meta.get("mounts"))
+                base.mounts = list(meta.get("mounts") or [])
+            except (SandboxError, ValueError) as e:
+                _erro(f"mounts inválidos: {e}")
+            raw_eg = meta.get("egress") or {}
+            try:
+                parse_egress(raw_eg, network=base.network)
+                base.egress = dict(raw_eg) if isinstance(raw_eg, dict) else {}
+            except (EgressError, ValueError) as e:
+                _erro(f"egress inválido: {e}")
             if meta.get("env_names"):
-                base.env_names = list(meta["env_names"])
+                if isinstance(meta["env_names"], list) and all(isinstance(x, str) for x in meta["env_names"]):
+                    base.env_names = list(meta["env_names"])
+                else:
+                    _erro("env_names deve ser uma lista de strings")
             if meta.get("tool_overrides"):
-                base.tool_overrides = dict(meta["tool_overrides"])
+                if isinstance(meta["tool_overrides"], dict):
+                    base.tool_overrides = dict(meta["tool_overrides"])
+                else:
+                    _erro("tool_overrides deve ser um objecto")
             if meta.get("command") and base.owner == "ai":
                 base.command = [interpolate(str(c)) for c in meta["command"]]
         self._servers = servers

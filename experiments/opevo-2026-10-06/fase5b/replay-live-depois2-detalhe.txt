@@ -1,0 +1,8 @@
+
+##### compara_txt secs=6.5 status=COMPLETED real_ok=True ff=False state=bench-state-compara_txt-p9kanxwq
+  RESPOSTA: "A linha 2 é diferente: em a.txt é 'dois' e em b.txt é 'DOIS'."
+  checks: [('passos sem falha', True), ('dados:a.txt#diferencas:b.txt', True)]
+
+##### compara_txt secs=7.0 status=COMPLETED real_ok=True ff=False state=bench-state-compara_txt-_hd41gg2
+  RESPOSTA: 'A diferença entre a.txt e b.txt está na segunda linha:\n- Em a.txt: "dois"\n- Em b.txt: "DOIS"\nAs outras linhas ("um" e "tres") são idênticas.'
+  checks: [('passos sem falha', True), ('dados:a.txt#diferencas:b.txt', True)]

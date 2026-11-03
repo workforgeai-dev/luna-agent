@@ -1,0 +1,373 @@
+{
+  "source_commit": "4f0e3d39c1c8c2409105c94858923d3ee5c327e1",
+  "recovery_manifest": "/home/elromeu/Documentos/ChatGPT/LUNA/recovery/p0-a-20261028/SHA256SUMS",
+  "runs": {
+    "adversarial-before": {
+      "returncode": 1,
+      "seconds": 0.6513607389970275,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-before",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "5",
+          "skipped": "0",
+          "tests": "34",
+          "time": "0.486",
+          "timestamp": "2026-10-28T12:32:42.723445+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "adversarial-generic-before": {
+      "returncode": 1,
+      "seconds": 0.6107958590000635,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-generic-before",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "2",
+          "time": "0.430",
+          "timestamp": "2026-10-28T12:43:22.309925+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "adversarial-polarity-before": {
+      "returncode": 1,
+      "seconds": 0.507631009000761,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "2",
+          "time": "0.333",
+          "timestamp": "2026-10-28T12:36:51.973240+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "adversarial-polarity-before-2": {
+      "returncode": 1,
+      "seconds": 0.6313766120001674,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "2",
+          "time": "0.452",
+          "timestamp": "2026-10-28T12:38:17.844169+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "affected-1": {
+      "returncode": 1,
+      "seconds": 22.826537485998415,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-1",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "44",
+          "skipped": "0",
+          "tests": "1739",
+          "time": "22.546",
+          "timestamp": "2026-10-28T12:34:26.707319+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "affected-2": {
+      "returncode": 1,
+      "seconds": 24.064783817000716,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "1742",
+          "time": "23.745",
+          "timestamp": "2026-10-28T12:40:02.174268+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "affected-3": {
+      "returncode": 1,
+      "seconds": 23.98093937199883,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-3",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "33",
+          "skipped": "0",
+          "tests": "1744",
+          "time": "23.587",
+          "timestamp": "2026-10-28T12:44:22.367426+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "affected-4": {
+      "returncode": 0,
+      "seconds": 23.996411394997267,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-4",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1746",
+          "time": "23.631",
+          "timestamp": "2026-10-28T12:49:09.334226+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "baseline-ff": {
+      "returncode": 1,
+      "seconds": 0.009371552001539385,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff"
+    },
+    "baseline-ff-2": {
+      "returncode": 1,
+      "seconds": 0.7687509949973901,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "4",
+          "skipped": "0",
+          "tests": "5",
+          "time": "0.586",
+          "timestamp": "2026-10-28T12:26:55.442482+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "baseline-new": {
+      "returncode": 1,
+      "seconds": 0.9483762140007457,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-new",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "26",
+          "skipped": "0",
+          "tests": "28",
+          "time": "0.655",
+          "timestamp": "2026-10-28T12:28:53.959544+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "baseline-preservation": {
+      "returncode": 0,
+      "seconds": 6.424899020999874,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-preservation",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "146",
+          "time": "6.234",
+          "timestamp": "2026-10-28T12:27:31.569010+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "environment-recheck": {
+      "returncode": 1,
+      "seconds": 13.20815789700282,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/environment-recheck",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "5",
+          "skipped": "2",
+          "tests": "212",
+          "time": "12.980",
+          "timestamp": "2026-10-28T13:00:35.413532+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "execution-diagnostic": {
+      "returncode": 1,
+      "seconds": 0.740438354001526,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "1",
+          "time": "0.567",
+          "timestamp": "2026-10-28T12:35:58.999979+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "execution-diagnostic-2": {
+      "returncode": 0,
+      "seconds": 0.765236229999573,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1",
+          "time": "0.586",
+          "timestamp": "2026-10-28T12:37:07.104985+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "final-targeted": {
+      "returncode": 1,
+      "seconds": 0.030830421001155628,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted"
+    },
+    "final-targeted-2": {
+      "returncode": 0,
+      "seconds": 86.51283044100273,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "1070",
+          "time": "84.482",
+          "timestamp": "2026-10-28T13:03:13.508614+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "focused-1": {
+      "returncode": 0,
+      "seconds": 7.478001233001123,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-1",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "179",
+          "time": "7.287",
+          "timestamp": "2026-10-28T12:30:52.077022+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "focused-2": {
+      "returncode": 0,
+      "seconds": 7.439356363996922,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "185",
+          "time": "7.251",
+          "timestamp": "2026-10-28T12:34:05.183050+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "full-1": {
+      "returncode": 1,
+      "seconds": 425.8974458440025,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-1",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "186",
+          "skipped": "95",
+          "tests": "11497",
+          "time": "422.155",
+          "timestamp": "2026-10-28T12:49:39.198525+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "full-2": {
+      "returncode": 0,
+      "seconds": 445.84663623600136,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-2",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "95",
+          "tests": "11497",
+          "time": "442.093",
+          "timestamp": "2026-10-28T13:05:34.063601+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "negative-refutation-before": {
+      "returncode": 1,
+      "seconds": 0.4152057319988671,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-refutation-before",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "1",
+          "skipped": "0",
+          "tests": "1",
+          "time": "0.256",
+          "timestamp": "2026-10-28T12:38:55.442318+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    },
+    "negative-reseal-before": {
+      "returncode": 1,
+      "seconds": 0.5950473310003872,
+      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-reseal-before",
+      "junit": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "2",
+          "skipped": "0",
+          "tests": "2",
+          "time": "0.421",
+          "timestamp": "2026-10-28T12:45:52.963980+00:00",
+          "hostname": "cachyoselr"
+        }
+      ]
+    }
+  }
+}

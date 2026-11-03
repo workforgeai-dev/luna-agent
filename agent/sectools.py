@@ -27,15 +27,26 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
 from .contracts import RiskLevel
-from .tools import ToolContext, ToolError, ToolSpec, _confine, _sandbox_env
+from .tools import (ToolContext, ToolError, ToolSpec, _cauda_do_ficheiro, _confine,
+                    _limites_do_passo, _preexec_run, _sandbox_env)
 
 # tecto de saída por chamada (mesma ordem de grandeza do _run do core)
 _MAX_OUT = 8000
+
+# P0-B: só estas capabilities precisam de egress. Ferramentas forenses,
+# malware, cracking local, threat-intel offline e reverse engineering correm
+# no netns próprio (rede negada) como qualquer outro código não confiável.
+_NETWORK_CAPABILITIES = frozenset({"RECON", "WEB", "ENUMERATION", "OSINT", "IDENTITY"})
+
+
+def _precisa_de_rede(defn: "SecToolDef") -> bool:
+    return str(getattr(defn, "capability", "")) in _NETWORK_CAPABILITIES
 
 _GOBUSTER_MODES = {"dir", "dns", "vhost", "fuzz", "s3", "gcs", "az"}
 
@@ -324,29 +335,36 @@ def _run_sectool(defn: SecToolDef, args: dict, ctx: ToolContext) -> tuple[bool, 
         argv = defn.build(args, ctx)
     except ToolError as e:
         return False, "", str(e)
-    # mesma fronteira de execução do `run`: flags livres (`-oN`, `-o`,
-    # `--output-dir`) não escrevem fora do workspace nem em estado protegido
+    # P0-B: a rede é excepção EXPLÍCITA e só para capabilities de rede
+    # (RECON/WEB/ENUMERATION/OSINT/IDENTITY). Ferramentas locais (forense,
+    # malware, cracking, reverse) correm com rede negada. O isolamento de
+    # ficheiros/processos e o ambiente filtrado continuam obrigatórios em
+    # ambas; sem sandbox verificado não há execução (fail-closed).
     ws = ctx.working_directory.resolve()
-    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected)
+    sbox, recusa = _confine(shlex.join([binpath, *argv]), ws, ctx.protected,
+                            network=_precisa_de_rede(defn))
     if recusa:
         return False, "", recusa
-    if sbox is None and ctx.protected:
-        # sem bwrap não há fronteira de kernel e as sectools aceitam flags livres
-        # (`-oN/caminho`, `--output-dir=...`): não há filtragem textual fiável,
-        # por isso falha fechado
-        return False, "", "sectools exigem sandbox (bwrap) para proteger o estado interno"
+    limite = min(ctx.timeout, defn.timeout)
+    limites = _limites_do_passo(limite, ctx.memory_mb)
     try:
-        r = subprocess.run(sbox if sbox is not None else [binpath, *argv],
-                           capture_output=True, text=True,
-                           timeout=min(ctx.timeout, defn.timeout),
-                           cwd=str(ctx.working_directory),
-                           env=_sandbox_env({**os.environ, "TMPDIR": str(ws)}) if sbox is not None else None)
+        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+            r = subprocess.run(sbox, stdout=fout, stderr=ferr,
+                               timeout=limite, cwd=str(ctx.working_directory),
+                               stdin=subprocess.DEVNULL, close_fds=True,
+                               preexec_fn=_preexec_run(
+                                   limites["nproc"], timeout=limite,
+                                   mem_bytes=limites["mem_bytes"],
+                                   fsize_bytes=limites["fsize_bytes"],
+                                   cpu_seconds=limites["cpu_seconds"]),
+                               env=_sandbox_env({**os.environ, "TMPDIR": str(ws)},
+                                                minimal=False))
+            out = _cauda_do_ficheiro(fout, _MAX_OUT + 2000)
+            err = _cauda_do_ficheiro(ferr, 2000)
     except subprocess.TimeoutExpired:
-        return False, "", f"{defn.bin}: timeout ({min(ctx.timeout, defn.timeout)}s)"
+        return False, "", f"{defn.bin}: timeout ({limite}s)"
     except OSError as e:
         return False, "", f"{defn.bin}: {e}"
-    out = (r.stdout or "")
-    err = (r.stderr or "")
     ok = r.returncode in defn.exit_ok
     note = defn.exit_note.get(r.returncode, "")
     if note:

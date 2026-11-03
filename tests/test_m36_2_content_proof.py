@@ -30,6 +30,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.validation_fixtures import current_validation
+
 from agent import verification as verif
 from agent.contracts import Task, TaskState
 from agent.executive import (content_rule, content_rule_result,
@@ -259,6 +261,7 @@ class TestMultiplicidade(_ComWorkspace):
             evidencia.append(verif.evidence_from_check(
                 {"check": f"conteudo:RELATORIO.md#{regra}", "level": "content",
                  "ok": ok, "ref": sha, "detail": detalhe}))
+        evidencia = current_validation(t, evidencia)
         crit_1 = "conteúdo de RELATORIO.md satisfaz [min_lines:1]"
         self.assertEqual("FAILED", verif.verify_criterion(t, CRIT_LINHAS, evidencia)["status"])
         self.assertEqual("VERIFIED", verif.verify_criterion(t, crit_1, evidencia)["status"])

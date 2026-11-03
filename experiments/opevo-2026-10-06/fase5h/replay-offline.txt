@@ -1,0 +1,16 @@
+Pedido: verifica se o serviço ollama está activo   (READ-ONLY, route OPS)
+Critério: estado real observado conforme pedido: verifica se o serviço ollama está activo 
+
+A) histórico: sem entidade declarada                 evid=0 ok=-     -> INSUFFICIENT | (sem evidência)
+B) entity_ref='ollama' (nome do pedido)              evid=1 ok=None  -> UNAVAILABLE | ollama não está no modelo do mundo
+C) entity_ref='LLM' sem valor esperado               evid=1 ok=None  -> UNAVAILABLE | LLM state=OK sem valor esperado declarado
+D) REQUIRES_STATE LLM detail=OK (serviço OK)         evid=1 ok=True  -> VERIFIED | state=OK esperado=OK
+
+A) é o falso-insucesso histórico (INSUFFICIENT, evidência vazia).
+B) blocker de nomes: 'ollama' não resolve para a entidade do mundo 'LLM'.
+C) observação read-only sem esperado: ok=None (observa, não julga) -> UNAVAILABLE.
+D) a via FUNCIONA quando a entidade é declarada, resolúvel e o esperado bate o observado.
+
+Gap: nenhum caminho determinístico declara a entidade a partir do pedido nem
+resolve ollama<->LLM; e um pedido 'reporta o estado' precisaria de comparar o
+reportado com o observado, sem impor REQUIRES_STATE=OK (que partiria o caso 'em baixo').

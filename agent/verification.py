@@ -37,6 +37,7 @@ stdlib-only.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from dataclasses import dataclass, field, asdict
@@ -337,6 +338,97 @@ def _obrigacoes_de_dados_vistas(task, positivos: list) -> tuple[set, set]:
                 o = "check:" + o[len(_REWRAP_VALIDACAO):]
             vistas.add(o)
     return pedidas, vistas
+
+
+def response_ref(task) -> str:
+    """Identidade do pedido/resposta observados, sem persistir o texto outra vez."""
+    value = [getattr(task, "id", ""), getattr(task, "request", ""),
+             getattr(task, "result", "")]
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+
+
+def _validation_revision(task) -> str:
+    value = [response_ref(task), getattr(task, "validation", None)]
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                                    default=str).encode()).hexdigest()
+
+
+def _response_bound_origin(origin: str) -> bool:
+    # Existência/preservação de um recurso não é uma comparação com a resposta.
+    # Reutilizar o contrato do produtor, sem outra classificação paralela.
+    from .validation import _PROVA_DE_EXISTENCIA
+    return origin.startswith(_REWRAP_VALIDACAO) or (
+        origin.startswith("check:") and not origin.removeprefix("check:").startswith(_PROVA_DE_EXISTENCIA))
+
+
+def _current_validation_evidence(task, e: dict, *, polarity: str = "POSITIVE") -> bool:
+    # A ausência de validação não apaga refutações. Provas DATA e re-wraps
+    # positivos, pelo contrário, precisam de vínculo à observação actual.
+    if e.get("ok") is (polarity == "NEGATIVE"):
+        return True  # Refuta o critério; False pode ser apoio a NEGATIVE.
+    revision = e.get("validation_revision")
+    if revision is not None:
+        return (revision == _validation_revision(task)
+                and (not _response_bound_origin(str(e.get("origin", "")))
+                     or _validation_matches_response(task)))
+    origin = str(e.get("origin", ""))
+    return not _response_bound_origin(origin)
+
+
+def _validation_matches_response(task) -> bool:
+    validation = getattr(task, "validation", None)
+    return isinstance(validation, dict) and validation.get("response_ref") == response_ref(task)
+
+
+def _behavior_origin(e: dict) -> str:
+    origin = str(e.get("origin", ""))
+    if origin.startswith(_REWRAP_VALIDACAO):
+        origin = "check:" + origin[len(_REWRAP_VALIDACAO):]
+    return origin if origin.startswith("check:comportamento:") else ""
+
+
+def _current_behavior_evidence(task, e: dict) -> bool:
+    """An old ref is insufficient: require a matching current observation and
+    recompute its task/request/snapshot/source binding. No execution here."""
+    from .validation import behavior_proof_ref
+    from .code_behavior_qa import behavior_obligations
+    origin = _behavior_origin(e)
+    target = origin.removeprefix("check:comportamento:")
+    ob = next((o for o in behavior_obligations(getattr(task, "request", "") or "")
+               if o["target"] == target), None)
+    ref = e.get("ref", "")
+    if ob is None or not isinstance(ref, str) or not ref.startswith("behavior-v2:"):
+        return False
+    validation = getattr(task, "validation", None)
+    checks = validation.get("checks") if isinstance(validation, dict) else None
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return False
+    matches = [c for c in checks if c.get("check") == "comportamento:" + target]
+    if (len(matches) != 1 or matches[0].get("ref") != ref
+            or matches[0].get("ok") is not e.get("ok")
+            or matches[0].get("level") != "content"):
+        return False
+    root = getattr(task, "working_directory", "")
+    if not root:
+        return False
+    return ref == behavior_proof_ref(task, ob, observation_id=matches[0].get("observation_id", ""))
+
+
+def _behavior_revision(task, criterion: str) -> list | None:
+    m = _COMPORTAMENTO_DO_MOLDE.fullmatch(criterion or "")
+    if not m:
+        return None
+    validation = getattr(task, "validation", None)
+    checks = validation.get("checks") if isinstance(validation, dict) else None
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return []
+    current = []
+    for check in checks:
+        if check.get("check") == "comportamento:" + m.group(1):
+            ev = evidence_from_check(check)
+            if _current_behavior_evidence(task, ev):
+                current.append([ev["origin"], ev["ref"], ev["ok"]])
+    return current
 
 
 def _prova_comportamental(task, criterio: str, positivos: list) -> bool:
@@ -1231,6 +1323,9 @@ def verify_criterion(task, criterion: str, evidence: list, *,
             f"autoridade {authority!r} não declara verificações; um modelo propõe evidência")
     criterio = sanitise_criterion(criterion)
     agora = _now(now)
+    polarity, _ = criterion_polarity(criterio)
+    evidence = [e for e in evidence if _current_validation_evidence(task, e, polarity=polarity)
+                and (not _behavior_origin(e) or _current_behavior_evidence(task, e))]
     mapa = map_criterion(criterio, evidence)
     relevante = mapa["matched"]
 
@@ -1425,6 +1520,15 @@ def _highest_level(evidence: list, *, satisfying: bool = True) -> str:
 def _store(task, v: Verification) -> dict:
     st = state(task)
     st["results"][criterion_key(v.criterion)] = v.to_dict()
+    if v.status not in ("FAILED", "CONFLICTING") and any("validation_revision" in e for e in v.evidence):
+        st["results"][criterion_key(v.criterion)]["validation_revision"] = _validation_revision(task)
+    revision = _behavior_revision(task, v.criterion)
+    if revision is not None:
+        st["results"][criterion_key(v.criterion)]["behavior_revision"] = [
+            list(item) for item in sorted({
+                (_behavior_origin(e), e.get("ref", ""), e.get("ok"))
+                for e in v.evidence if _behavior_origin(e)
+                and _current_behavior_evidence(task, e)})]
     return st["results"][criterion_key(v.criterion)]
 
 
@@ -1438,10 +1542,48 @@ def is_stale(result: dict, *, task=None, now: Optional[float] = None) -> tuple[b
     Nunca se confia numa verificação obsoleta."""
     agora = _now(now)
     if task is not None:
+        evidence = result.get("evidence", [])
         if result.get("task_id") and result["task_id"] != getattr(task, "id", ""):
             return True, "verificação de outra task"
         if result.get("plan_version", 1) != _plan_version(task):
             return True, "versão de plano diferente"
+        validation_result = any("validation_revision" in e or
+                                str(e.get("origin", "")).startswith(_REWRAP_VALIDACAO)
+                                for e in evidence)
+        if result.get("status") in ("FAILED", "CONFLICTING") and validation_result:
+            refuting = result.get("polarity", "POSITIVE") == "NEGATIVE"
+            refs = [e for e in evidence if e.get("ok") is refuting]
+            if refs and _validation_matches_response(task):
+                checks = (task.validation or {}).get("checks", [])
+                replaced = []
+                for e in refs:
+                    origin = str(e.get("origin", ""))
+                    if origin.startswith(_REWRAP_VALIDACAO):
+                        origin = "check:" + origin[len(_REWRAP_VALIDACAO):]
+                    matches = [c for c in checks if isinstance(c, dict)
+                               and "check:" + str(c.get("check", "")) == origin
+                               and (c.get("ok") is True or c.get("ok") is False)]
+                    replaced.append(len(matches) == 1 and matches[0].get("ok") is not refuting)
+                if all(replaced):
+                    return True, "refutações substituídas por nova observação decidível"
+            # Retirar apoio antigo não retira as refutações, incluindo quando
+            # há positivos e negativos no mesmo resultado ou polaridade NEGATIVE.
+            return False, ""
+        revision = result.get("validation_revision")
+        if revision is not None and revision != _validation_revision(task):
+            return True, "resposta ou validação alterada desde a prova"
+        if revision is None and any(
+                e.get("ok") is (result.get("polarity", "POSITIVE") != "NEGATIVE")
+                and ("validation_revision" in e
+                     or _response_bound_origin(str(e.get("origin", ""))))
+                for e in evidence):
+            return True, "prova histórica sem vínculo à resposta/validação"
+        revision = _behavior_revision(task, result.get("criterion", ""))
+        if revision is not None and result.get("behavior_revision") != revision:
+            return True, "evidência comportamental alterada, ausente ou histórica"
+        if any(_behavior_origin(e) and not _current_behavior_evidence(task, e)
+               for e in result.get("evidence", [])):
+            return True, "proveniência comportamental incompatível com validação actual"
     for e in result.get("evidence", []):
         ttl = _TTL.get(e.get("method", ""), 3600.0)
         if e.get("ok") is True and (agora - e.get("observed_at", 0)) > ttl:
@@ -1523,6 +1665,15 @@ def invalidate_changed_content(task, evidence: list) -> list[str]:
     for chave, r in st["results"].items():
         if r.get("status") == "STALE":
             continue
+        stale, reason = is_stale(r, task=task)
+        if stale:
+            r["status"] = "STALE"
+            r["reason"] = reason
+            afectados.append(chave)
+            continue
+        if r.get("status") in ("FAILED", "CONFLICTING") and any(
+                "validation_revision" in e for e in r.get("evidence", [])):
+            continue  # is_stale já verificou se a refutação foi substituída.
         for e in r.get("evidence", []):
             origem = str(e.get("origin", ""))
             anterior = str(e.get("ref", ""))
@@ -1650,6 +1801,7 @@ def verify_goal(task, criteria: list, evidence: list, *,
         return {"status": "INSUFFICIENT", "verified": 0, "total": 0, "results": [],
                 "independent": False, "reason": "sem critérios verificáveis"}
 
+    invalidate_changed_content(task, evidence)
     resultados = []
     for criterio in limpos:
         d = depth or required_depth(task, criterion=criterio)["depth"]
@@ -2374,6 +2526,12 @@ def gate_completion(task) -> Optional[dict]:
             return {"completion_state": "COMPLETE", "verified": 1, "total": 1,
                     "reason": "memória gravada e confirmada por releitura"}
         return _bloqueio("UNCERTAIN", [str(directiva.get("reason") or "memória por confirmar")])
+    invalidate_changed_content(task, gather_evidence(task))
+    validation = getattr(task, "validation", None)
+    if isinstance(validation, dict) and "checks" in validation:
+        checks = validation["checks"]
+        if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+            return _bloqueio("UNCERTAIN", ["validação actual com estrutura de evidência inválida"])
     gaps = completion_gaps(task)
     por_cobrir = uncovered_requirements(task)
     conflito = _conflito_por_resolver(task)
@@ -2742,9 +2900,14 @@ def gather_world_evidence(task, *, world, now: Optional[float] = None) -> list[d
         return []
     from . import entities as wm
     from . import hierarchy as hier
+    # Fase 5I: a verificação read-only «observado == reportado» de um pedido
+    # de estado de serviço vem do PEDIDO, não de uma entidade que o plano
+    # declarou — por isso é independente de `st` (o histórico de ops_service
+    # não declarava entidade nenhuma e a evidência saía vazia).
+    extra = service_state_evidence(task, world=world, now=now)
     st = hier.state_if_any(task)
     if not st:
-        return []
+        return extra
     agora = _now(now)
     # duas passagens: uma expectativa DECLARADA ganha sempre a uma entidade
     # apenas referida. Numa só passagem, um nó com `entity_ref` visto antes do
@@ -2789,7 +2952,94 @@ def gather_world_evidence(task, *, world, now: Optional[float] = None) -> list[d
             continue
         out.append(evidence_from_world(entidade, atributo, esperado,
                                        world=world, now=agora))
-    return out
+    return out + extra
+
+
+def _reported_answer(task) -> str:
+    """O que o agente REPORTOU: a sua resposta final em linguagem natural
+    (`task.result`, fixada em `runtime._execute` quando a acção é `done`).
+    Nunca o returncode nem o output de um comando (isso seria confiar no
+    resultado de execução — um `curl` com rc 0 e o serviço parado é falha);
+    só a afirmação que o agente deu como resposta.
+
+    `task.result` é a fonte primária porque na rota OPS não há claim de
+    resposta (`register_answer_claim` só cria claim em capabilities factuais
+    ou quando há critério de resposta). O claim é o recurso de reserva para
+    as rotas onde ele existe."""
+    res = getattr(task, "result", None)
+    if res:
+        return str(res)
+    ctx = getattr(task, "context", None)
+    if not isinstance(ctx, dict):
+        return ""
+    try:
+        claims = epistemic.state(task)["claims"]
+    except Exception:
+        return ""
+    cid = ctx.get("answer_claim_id")
+    if cid and cid in claims:
+        return str(claims[cid].get("value") or "")
+    pedido = getattr(task, "request", None)
+    for c in claims.values():
+        if c.get("subject") == pedido:
+            return str(c.get("value") or "")
+    return ""
+
+
+def service_state_evidence(task, *, world, now: Optional[float] = None) -> list[dict]:
+    """Fase 5I: verificação READ-ONLY «observado == reportado» para um pedido
+    de estado de serviço.
+
+    Distinta de `REQUIRES_STATE` (pré-requisito de planeamento): não impõe um
+    estado esperado, compara o estado REAL observado (modelo do mundo, via
+    doctor) com o que o agente REPORTOU. `True` confirma (activo/activo ou
+    inactivo/inactivo), `False` refuta (divergência), `None` não julga (serviço
+    não resolúvel, estado desconhecido/obsoleto, ou resposta ambígua).
+
+    A resolução pedido->serviço é determinística e não concede escrita; a
+    dimensão observada (saúde do endpoint) é nomeada no detalhe, para não a
+    confundir com systemctl nem com disponibilidade de modelo."""
+    if world is None:
+        return []
+    from . import service_state_qa as ssq
+    from . import entities as wm
+    q = ssq.service_query(getattr(task, "request", "") or "")
+    if not q:
+        return []
+    agora = _now(now)
+
+    def ev(origin, ok, detail):
+        return Evidence(method="WORLD_STATE", origin=origin,
+                        independence=independence_class("WORLD_STATE", origin=origin),
+                        ok=ok, detail=detail, observed_at=agora,
+                        verifier="service_state").to_dict()
+
+    canonico = ssq.resolve_service(q["service"])
+    if canonico is None:
+        return [ev(f"world:service-query:{q['service']}", None,
+                   f"serviço '{q['service']}' não resolve para um serviço conhecido do mundo")]
+    entidade = wm.find_by_ref_or_name(world, canonico)
+    if entidade is None:
+        return [ev(f"world:service:{canonico}", None,
+                   f"{canonico} não está no modelo do mundo")]
+    origem = f"world:{entidade['entity_id']}"
+    attrs = world.current_attributes(entidade["entity_id"], now=now)
+    atributo = "state" if attrs.get("state") else "availability"
+    corrente = attrs.get(atributo)
+    if not corrente or corrente.get("temporal") == "UNKNOWN":
+        return [ev(origem, None, f"estado de {canonico} desconhecido ou obsoleto")]
+    observado = ssq.observed_axis(corrente.get("value"))
+    reportado = ssq.reported_state(_reported_answer(task))
+    dim = f"saúde do endpoint ({canonico} state={corrente.get('value')})"
+    if observado is None:
+        return [ev(origem, None, f"estado observado não é claramente activo/inactivo ({dim})")]
+    if reportado is None:
+        return [ev(origem, None,
+                   f"observado {observado} ({dim}); a resposta do agente não afirma activo nem inactivo")]
+    ok = observado == reportado
+    verbo = "confere" if ok else "DIVERGE"
+    return [ev(origem, ok,
+               f"observado {observado} ({dim}); reportado {reportado} -> {verbo}")]
 
 
 def gather_evidence(task, *, world=None, artifact_store=None,
@@ -2801,9 +3051,20 @@ def gather_evidence(task, *, world=None, artifact_store=None,
     É o ponto de partida barato, antes de decidir se vale a pena escalar."""
     agora = _now(now)
     out = []
-    validation = getattr(task, "validation", None) or {}
-    for check in (validation.get("checks") or []):
-        out.append(evidence_from_check(check))
+    validation = getattr(task, "validation", None)
+    validation = validation if isinstance(validation, dict) else {}
+    checks = validation.get("checks")
+    checks = checks if isinstance(checks, list) else []
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        ev = evidence_from_check(check)
+        if _response_bound_origin(ev["origin"]):
+            if ev.get("ok") is not False and not _validation_matches_response(task):
+                continue
+            ev["validation_revision"] = _validation_revision(task)
+        if not _behavior_origin(ev) or _current_behavior_evidence(task, ev):
+            out.append(ev)
     if artifact_store is not None:
         for aid in (getattr(task, "artifact_ids", None) or []):
             art = artifact_store.get(aid)
@@ -2827,8 +3088,29 @@ def gather_evidence(task, *, world=None, artifact_store=None,
                 continue
             origem = f"claim:answer:{cid}" if cid == answer_id else ""
             ev = evidence_from_claim(task, cid, origin=origem, now=agora)
-            if ev is not None:
-                out.append(ev)
+            if ev is None:
+                continue
+            origin = str(ev.get("origin", ""))
+            if origin.startswith(_REWRAP_VALIDACAO):
+                name = origin[len(_REWRAP_VALIDACAO):]
+                matches = [c for c in checks if isinstance(c, dict) and c.get("check") == name
+                           and (c.get("ok") is True or c.get("ok") is False)]
+                if ev.get("ok") is not False:
+                    if len(matches) != 1 or matches[0].get("ok") is not True:
+                        continue
+                    if not _validation_matches_response(task):
+                        continue
+                    # Re-wrap da observação ACTUAL, não da autoridade/qualidade
+                    # antiga do claim (PASS->PASS é idempotente no Epistemic).
+                    ev = evidence_from_check(matches[0])
+                    ev["origin"] = origin
+                    if _behavior_origin(ev) and not _current_behavior_evidence(task, ev):
+                        continue
+                elif (len(matches) == 1 and matches[0].get("ok") is True
+                      and _validation_matches_response(task)):
+                    continue  # Mesmo check reavaliado substituiu a refutação.
+                ev["validation_revision"] = _validation_revision(task)
+            out.append(ev)
     if world is not None:
         out.extend(gather_world_evidence(task, world=world, now=agora))
     return out

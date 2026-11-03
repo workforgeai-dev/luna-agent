@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.validation_fixtures import goal_current
+
 from agent import hierarchy as H
 from agent import verification as V
 from agent.contracts import Task, TaskState
@@ -69,9 +71,10 @@ class TestW1TodosOsCriteriosSaoVerificados(_ComRuntime):
 
     def test_mais_de_12_criterios_com_prova_total_chegam_a_verified(self):
         t = _task_muitos_entregaveis()
+        t.validation = {"verdict": "PASS"}
         criterios = self._criterios(t)
         ev = [_chk("pytest")] + [_chk(f"entregavel:{n}") for n in _NOMES]
-        r = V.verify_goal(t, criterios, ev)
+        r = goal_current(t, criterios, ev)
         self.assertEqual("VERIFIED", r["status"])
         self.assertEqual(len(criterios), r["total"])
         self.assertEqual(len(criterios), r["verified"])
@@ -81,16 +84,17 @@ class TestW1TodosOsCriteriosSaoVerificados(_ComRuntime):
         self.assertEqual(set(criterios), com_resultado)
         self.assertEqual([], V.completion_gaps(t))
         self.assertEqual("COMPLETE", V.gate_completion(t)["completion_state"])
-        t.validation = {"verdict": "PASS", "checks": [
-            {"check": "shell", "level": "execution", "ok": True}]}
+        # O estado terminal recebe a mesma observação que sustentou a prova.
+        t.validation["verdict"] = "PASS"
         self.assertEqual(TaskState.COMPLETED,
                          self.runtime._estado_terminal(t, self._log(t)))
 
     def test_segunda_chamada_reutiliza_a_cache_para_todos(self):
         t = _task_muitos_entregaveis()
+        t.validation = {"verdict": "PASS"}
         criterios = self._criterios(t)
         ev = [_chk("pytest")] + [_chk(f"entregavel:{n}") for n in _NOMES]
-        V.verify_goal(t, criterios, ev)
+        goal_current(t, criterios, ev)
         # sem evidência nenhuma: só a cache por critério pode sustentar VERIFIED
         r = V.verify_goal(t, criterios, [])
         self.assertEqual("VERIFIED", r["status"])
@@ -98,21 +102,22 @@ class TestW1TodosOsCriteriosSaoVerificados(_ComRuntime):
 
     def test_criterio_depois_do_12_sem_prova_impede_completed(self):
         t = _task_muitos_entregaveis()
+        t.validation = {"verdict": "PASS"}
         criterios = self._criterios(t)
         ultimo = criterios[-1]
         self.assertGreaterEqual(criterios.index(ultimo), 12)
         # prova para todos MENOS o último: o critério que o corte a 12 omitia
         ev = [_chk("pytest")] + [_chk(f"entregavel:{n}") for n in _NOMES
                                  if f"entregável {n} existe" != ultimo]
-        r = V.verify_goal(t, criterios, ev)
+        r = goal_current(t, criterios, ev)
         self.assertNotEqual("VERIFIED", r["status"])
         self.assertEqual(len(criterios), r["total"])
         self.assertEqual([ultimo], r["unverified"])
         v = V.gate_completion(t)
         self.assertNotEqual("COMPLETE", v["completion_state"])
         self.assertNotEqual("FAILED", v["completion_state"], "falta de prova não é refutação")
-        t.validation = {"verdict": "PASS", "checks": [
-            {"check": "shell", "level": "execution", "ok": True}]}
+        # O estado terminal recebe a mesma observação que sustentou a prova.
+        t.validation["verdict"] = "PASS"
         self.assertNotEqual(TaskState.COMPLETED,
                             self.runtime._estado_terminal(t, self._log(t)))
 
@@ -121,9 +126,10 @@ class TestW1TodosOsCriteriosSaoVerificados(_ComRuntime):
         depois do 12.º sem resultado nenhum. Todos os presentes VERIFIED, e
         mesmo assim não há conclusão."""
         t = _task_muitos_entregaveis()
+        t.validation = {"verdict": "PASS"}
         criterios = self._criterios(t)
         ev = [_chk("pytest")] + [_chk(f"entregavel:{n}") for n in _NOMES]
-        V.verify_goal(t, criterios, ev)
+        goal_current(t, criterios, ev)
         resultados = V.state_if_any(t)["results"]
         omitidos = set(criterios[12:])
         for k in [k for k, r in resultados.items() if r["criterion"] in omitidos]:
@@ -134,8 +140,8 @@ class TestW1TodosOsCriteriosSaoVerificados(_ComRuntime):
         v = V.gate_completion(t)
         self.assertIsNotNone(v)
         self.assertNotEqual("COMPLETE", v["completion_state"])
-        t.validation = {"verdict": "PASS", "checks": [
-            {"check": "shell", "level": "execution", "ok": True}]}
+        # O estado terminal recebe a mesma observação que sustentou a prova.
+        t.validation["verdict"] = "PASS"
         self.assertNotEqual(TaskState.COMPLETED,
                             self.runtime._estado_terminal(t, self._log(t)))
 

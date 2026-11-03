@@ -16,6 +16,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.validation_fixtures import verify_current
+
 from agent import entities as E
 from agent import hierarchy as H
 from agent import outcome_learning as OL
@@ -297,7 +299,7 @@ class TestFalsaFalha(Base):
         t = Task(request="reporta a falha", working_directory=str(self.wd), project="m341")
         t.context = {"executive": {"success_criteria": [
             "o relatorio deve indicar que o media nao descodifica"]}}
-        V.verify_criterion(t, "o relatorio deve indicar que o media nao descodifica",
+        verify_current(t, "o relatorio deve indicar que o media nao descodifica",
                            [{"method": "DETERMINISTIC", "origin": "check:media",
                              "independence": "EXTERNAL", "ok": False,
                              "detail": "decode falhou", "observed_at": time.time(),
@@ -379,8 +381,8 @@ class TestFugaDePolaridade(Base):
                 {"method": "DETERMINISTIC", "origin": "check:pytest", "independence": "EXTERNAL",
                  "ok": False, "detail": "2 testes falharam", "observed_at": agora,
                  "verifier": "validation"}]
-        neg = V.verify_criterion(t, "o relatorio deve indicar que o media nao descodifica", evid)
-        pos = V.verify_criterion(t, "os testes passam todos", evid)
+        neg = verify_current(t, "o relatorio deve indicar que o media nao descodifica", evid)
+        pos = verify_current(t, "os testes passam todos", evid)
         self.assertEqual(neg["polarity"], "NEGATIVE")
         self.assertEqual(pos["polarity"], "POSITIVE")
         self.assertEqual(pos["status"], "FAILED",

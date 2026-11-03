@@ -1,0 +1,6 @@
+  replay verdict: PASS | checks: [('passos sem falha', True, 'todos os passos ok'), ('dados:a.txt#diferencas:b.txt', True, 'a.txt [diferencas:b.txt]: a.txt e b.txt: diferem; resposta cita as 2 linha(s
+  replay limitações: None
+  replay verdict: PASS | checks: [('passos sem falha', True, 'todos os passos ok'), ('dados:a.txt#diferencas:b.txt', True, 'a.txt [diferencas:b.txt]: a.txt e b.txt: diferem; resposta cita as 2 linha(s
+  replay limitações: None
+  replay verdict: PASS | checks: [('passos sem falha', True, 'todos os passos ok'), ('dados:a.txt#diferencas:b.txt', True, 'a.txt [diferencas:b.txt]: a.txt e b.txt: diferem; resposta cita as 2 linha(s
+  replay limitações: None

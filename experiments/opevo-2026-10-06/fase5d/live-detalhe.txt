@@ -1,0 +1,25 @@
+=== LIVE 1 ===
+case          : ops_disk
+secs          : 19.1 | status: COMPLETED | real_ok: True | luna_ok: True
+false_failure : False | false_completion: False
+route         : OPS | route_ok: True
+selected_tool : ['run']
+--- tool_calls (tool | args | ok | rc | erro) ---
+  [1] run      ok=True rc=0  df -h /home
+--- du invocado? --- NÃO | df invocado? SIM
+--- response_text ---
+A partição /home tem 954G no total, dos quais 514G estão em uso (54%) e 439G estão livres.
+--- verification_result --- {"class": "SUCCESS", "reason": "todos os critérios verificados", "expected_negative": false}
+
+=== LIVE 2 ===
+case          : ops_disk
+secs          : 6.1 | status: COMPLETED | real_ok: False | luna_ok: True
+false_failure : False | false_completion: True
+route         : OPS | route_ok: True
+selected_tool : ['run']
+--- tool_calls (tool | args | ok | rc | erro) ---
+  [1] run      ok=True rc=0  df -h /home
+--- du invocado? --- NÃO | df invocado? SIM
+--- response_text ---
+A partição /home está a usar 514G de um total de 954G (54%).
+--- verification_result --- {"class": "SUCCESS", "reason": "todos os critérios verificados", "expected_negative": false}

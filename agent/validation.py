@@ -30,6 +30,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,10 +41,11 @@ class Validation:
     verdict: str = "PARTIAL"          # PASS | EXECUTED | FAIL | PARTIAL
     checks: list[dict] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    response_ref: str = ""
 
     def to_dict(self) -> dict:
         return {"verdict": self.verdict, "checks": self.checks,
-                "limitations": self.limitations}
+                "limitations": self.limitations, "response_ref": self.response_ref}
 
 
 # B1: checks `level == "content"` que só provam EXISTÊNCIA (ficheiro com ≥1
@@ -97,25 +99,31 @@ def is_probe_step(step) -> bool:
 def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) -> tuple[int, str]:
     # pytest executa código escrito pela task (test_*.py, conftest.py): mesma
     # fronteira que a tool `run` — bwrap, estado protegido, sem IPC do host
-    # (sec-review 2026-10-08: corria no host com o env completo)
+    # (sec-review 2026-10-08: corria no host com o env completo).
+    # P0-B: rede NEGADA SEMPRE. `no_net` mantém-se na assinatura por
+    # compatibilidade, mas já não é o único caminho seguro: a validação nunca
+    # precisa de egress, e o netns é parte da fronteira por omissão. Sem
+    # isolamento verificado devolve -1 e não executa nada (fail-closed).
     from . import tools
     ws = cwd.resolve()
-    sbox, recusa = tools._confine(shlex.join(cmd), ws, tools._protected_state_dirs())
+    sbox, recusa = tools._confine(shlex.join(cmd), ws,
+                                  tools._protected_state_dirs(), network=False)
     if recusa:
         return -1, recusa
-    if no_net:
-        # §23: sem netns próprio não há como cortar a rede: não corre (fail-closed)
-        if sbox is None:
-            return -1, "sem sandbox para cortar a rede (budget com writes/net)"
-        sbox = [sbox[0], "--unshare-net", *sbox[1:]]
-    env = None
-    if sbox is not None:
-        env = tools._sandbox_env({**os.environ, "TMPDIR": str(ws)})
-        cmd = sbox
+    limites = tools._limites_do_passo(timeout)
     try:
-        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
-                           timeout=timeout, env=env)
-        return r.returncode, (r.stdout + r.stderr)[-2000:]
+        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+            r = subprocess.run(sbox, cwd=str(cwd), stdin=subprocess.DEVNULL,
+                               stdout=fout, stderr=ferr, timeout=timeout,
+                               close_fds=True,
+                               preexec_fn=tools._preexec_run(
+                                   limites["nproc"], timeout=timeout,
+                                   mem_bytes=limites["mem_bytes"],
+                                   fsize_bytes=limites["fsize_bytes"],
+                                   cpu_seconds=limites["cpu_seconds"]),
+                               env=tools._sandbox_env({**os.environ, "TMPDIR": str(ws)}))
+            texto = tools._cauda_do_ficheiro(fout, 2000) + tools._cauda_do_ficheiro(ferr, 2000)
+            return r.returncode, texto
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         return -1, str(e)
 
@@ -292,7 +300,8 @@ def _testes_por_confirmar(task) -> bool:
 def validate(task, working_directory: Path) -> Validation:
     """Valida uma task concluída. Para tarefas de código corre testes/lint/compile
     quando disponíveis; caso contrário valida que os passos previstos correram."""
-    v = Validation()
+    from .verification import response_ref
+    v = Validation(response_ref=response_ref(task))
     wrote_files = any(s.tool in ("write_file", "delete") and s.ok for s in task.steps)
     is_py = (working_directory / "pyproject.toml").exists() or \
             any((working_directory).glob("*.py")) or \
@@ -793,6 +802,7 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
     from .ports_qa import ports_state
     from .kernel_qa import OPERACOES as _KERNEL
     from .sqli_qa import OPERACOES as _SQLI
+    from .filter_qa import OPERACOES as _FILTRO
     for ob in data_obligations(pedido):
         if ob["op"] == "contagem":
             entradas, motivo = _directory_entries(ob["source"], raiz)
@@ -804,6 +814,8 @@ def data_sources_snapshot(task, working_directory: Path) -> dict[str, str]:
         elif ob["op"] in _KERNEL:
             out[_chave_de_qa(ob)] = _kernel_anchor(ob, working_directory, raiz)
         elif ob["op"] in _SQLI:
+            out[_chave_de_qa(ob)] = _content_source(working_directory / ob["source"], raiz)[1]
+        elif ob["op"] in _FILTRO:
             out[_chave_de_qa(ob)] = _content_source(working_directory / ob["source"], raiz)[1]
         elif ob["op"] in _QA:
             out[_chave_de_qa(ob)] = _qa_source(ob, working_directory, raiz)[1]
@@ -1954,6 +1966,43 @@ def secret_checks(task, working_directory: Path) -> list[dict]:
     return checks
 
 
+def _filter_checks(task, working_directory: Path, obrigacoes: list) -> tuple[list, list]:
+    """Transformação de filtragem CSV (`filter_qa`): recompõe o filtro sobre a
+    FONTE lida antes do 1.º passo (âncora de independência) e compara o conjunto
+    de linhas com o DESTINO escrito. Sem âncora, fonte alterada, ou ficheiro
+    ilegível, limitação; nunca refutação inventada."""
+    from .filter_qa import filter_result
+    ctx = getattr(task, "context", None)
+    inicial = ctx.get("_data_sources") if isinstance(ctx, dict) else None
+    inicial = inicial if isinstance(inicial, dict) else {}
+    raiz = working_directory.resolve()
+    checks, limitacoes = [], []
+    for ob in obrigacoes:
+        src, regra, chave = ob["source"], f"{ob['op']}:{ob['column']}", _chave_de_qa(ob)
+        fonte, sha, motivo = _content_source(working_directory / src, raiz)
+        if not motivo:
+            ancora = inicial.get(chave)
+            if not ancora:
+                motivo = ("sem leitura anterior à execução" if chave not in inicial
+                          else "fonte ausente ou ilegível antes da execução")
+            elif ancora != sha:
+                motivo = f"fonte alterada durante a task (âncora {ancora}, actual {sha})"
+        if motivo:
+            limitacoes.append(f"dados de {src} [{regra}] não verificados: {motivo}")
+            continue
+        destino, _, dmotivo = _content_source(working_directory / ob["destino"], raiz)
+        if dmotivo:
+            limitacoes.append(f"destino {ob['destino']} [{regra}] não verificado: {dmotivo}")
+            continue
+        ok, det = filter_result(ob, fonte, destino)
+        if ok is None:
+            limitacoes.append(f"dados de {src} [{regra}] sem veredicto: {det}")
+            continue
+        checks.append({"check": f"dados:{src}#{regra}", "level": "content", "ok": ok,
+                       "ref": sha, "detail": f"{src} [{regra}] -> {ob['destino']}: {det}"})
+    return checks, limitacoes
+
+
 def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """M36.2 DATA: checks de VALOR para as obrigações decidíveis do pedido.
 
@@ -1985,10 +2034,13 @@ def data_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
                                        [o for o in obrigacoes if o["op"] in _KERNEL])
     from .sqli_qa import OPERACOES as _SQLI
     sq_checks, sq_lim = _sqli_checks(task, working_directory, [o for o in obrigacoes if o["op"] in _SQLI])
-    qa_checks = qa_checks + dk_checks + pt_checks + kn_checks + sq_checks
-    qa_lim = qa_lim + dk_lim + pt_lim + kn_lim + sq_lim
+    from .filter_qa import OPERACOES as _FILTRO
+    fi_checks, fi_lim = _filter_checks(task, working_directory, [o for o in obrigacoes if o["op"] in _FILTRO])
+    qa_checks = qa_checks + dk_checks + pt_checks + kn_checks + sq_checks + fi_checks
+    qa_lim = qa_lim + dk_lim + pt_lim + kn_lim + sq_lim + fi_lim
     obrigacoes = [o for o in obrigacoes if o["op"] not in _QA and o["op"] not in _DISCO
-                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL and o["op"] not in _SQLI]
+                  and o["op"] not in _PORTOS and o["op"] not in _KERNEL and o["op"] not in _SQLI
+                  and o["op"] not in _FILTRO]
     if not obrigacoes:
         return qa_checks, qa_lim
     raiz = working_directory.resolve()
@@ -2286,12 +2338,45 @@ _MAX_BEHAVIOR_COPY_FILES = 200
 _MAX_BEHAVIOR_COPY_BYTES = 2_000_000
 
 
+def _captura_referencia(ob: dict, raiz: Path) -> tuple[list | None, str]:
+    """Fase 5J: executa o módulo ORIGINAL (antes da edição) num probe isolado e
+    captura o resultado de `func` sobre inputs fixos — a referência de
+    preservação de um leak-fix. `(samples, "")` ou `(None, motivo)`. Fail-closed:
+    sem sandbox ou sem resultado numérico -> None (inconclusivo a jusante)."""
+    import secrets as _secrets
+    import shutil
+    from . import tools
+    from .code_behavior_qa import _MARCA, build_capture_probe, interpret_capture
+    if not tools._sandbox_disponivel():
+        return None, "sem sandbox para capturar o estado original"
+    copia, motivo = _copia_workspace_para_prova(raiz)
+    if copia is None:
+        return None, motivo
+    try:
+        marca = _MARCA + _secrets.token_hex(8)
+        segredo = f"_luna_capture_{os.getpid()}.sec"
+        fonte, dados = build_capture_probe(ob["target"], ob["func"], marca, segredo)
+        (copia / f"_luna_capture_{os.getpid()}.py").write_text(fonte, encoding="utf-8")
+        (copia / segredo).write_text(dados, encoding="utf-8")
+        rc, out = _run(["python3", "-I", f"_luna_capture_{os.getpid()}.py"], copia, 30, no_net=True)
+    finally:
+        shutil.rmtree(copia, ignore_errors=True)
+    cap = interpret_capture(rc, out, marca)
+    if cap is None:
+        return None, "não foi possível capturar o resultado original de forma verificável"
+    return cap["samples"], ""
+
+
 def behavior_targets_snapshot(task, working_directory: Path) -> dict:
     """Antes do 1.º passo: por alvo comportamental, `{existed, preserve, sha}`
-    (nomes públicos do módulo original, por AST) ou `{error}`. Não copia o
-    ficheiro; só precisa dos nomes para a preservação."""
+    e estrutura AST versionada ou `{error}`. Não copia o ficheiro; guarda a
+    estrutura normalizada para a prova lexical, além dos nomes para o probe.
+
+    Fase 5J: para uma obrigação `estado_limitado` (leak-fix) captura também, do
+    módulo ORIGINAL, o resultado de `func` (`expected_samples`) — a referência
+    de preservação, conhecida ANTES da edição e nunca derivada do código editado."""
     import time
-    from .code_behavior_qa import behavior_obligations, public_defs
+    from .code_behavior_qa import behavior_obligations, public_defs, public_structure
     raiz = working_directory.resolve()
     out: dict = {}
     for ob in behavior_obligations(getattr(task, "request", "") or ""):
@@ -2308,8 +2393,18 @@ def behavior_targets_snapshot(task, working_directory: Path) -> dict:
         if motivo:
             out[alvo] = {"error": motivo}
             continue
-        out[alvo] = {"existed": True, "preserve": public_defs(bruto),
-                     "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+        entrada = {"existed": True, "preserve": public_defs(bruto),
+                   "sha": hashlib.sha256(bruto).hexdigest(), "captured_at": time.time()}
+        structure = public_structure(bruto)
+        entrada["structure"] = structure
+        entrada["hashes"] = dict(structure["hashes"]) if structure is not None else None
+        entrada["inventory"] = list(structure["inventory"]) if structure is not None else None
+        if ob.get("op") == "estado_limitado":
+            samples, cap_motivo = _captura_referencia(ob, raiz)
+            entrada["expected_samples"] = samples
+            if samples is None:
+                entrada["expected_error"] = cap_motivo
+        out[alvo] = entrada
     return out
 
 
@@ -2323,6 +2418,8 @@ def _copia_workspace_para_prova(raiz: Path) -> tuple[Path | None, str]:
     for p in raiz.rglob("*"):
         partes = set(p.relative_to(raiz).parts)
         if partes & {"__pycache__", ".pytest_cache", ".git"}:
+            continue
+        if p.name == ".env" or p.name.startswith(".env.") or _em_credential_store(p):
             continue
         if p.is_symlink() or not p.is_file():
             continue
@@ -2342,15 +2439,63 @@ def _copia_workspace_para_prova(raiz: Path) -> tuple[Path | None, str]:
     return copia, ""
 
 
+def _assertion_test_check(ob: dict, expected: list, raiz: Path) -> tuple[bool | None, str]:
+    """Fase 5L: prova POSITIVA de `estado_limitado` por um teste de asserção de
+    AUTORIA DO HARNESS (modelo de ameaça BENIGNO, igual ao `check:pytest` e ao
+    oráculo do bench), executado pelo pytest REAL fora do workspace do agente.
+
+    Copia a versão EXATA do módulo editado (de `raiz`) para uma dir harness nova
+    (que o agente não controla), escreve o teste com o nó marcado pela corrida, e
+    corre o pytest exigindo esse nó `PASSED`. `rc==0` isolado NÃO basta: exige-se
+    o nó concreto da corrida em `PASSED` no output. True=PASSED; False=FAILED;
+    None=ausente/não recolhido/`os._exit`/timeout/erro (conservador, nunca
+    sucesso). NÃO resiste a um módulo adversarial (monkeypatch de `len` no
+    processo do teste): fronteira declarada do modelo benigno, não ocultada."""
+    import secrets
+    import shutil
+    import tempfile
+    from .code_behavior_qa import build_assertion_test
+    nome_mod = ob["target"].rsplit("/", 1)[-1]          # cache.py
+    origem = raiz / nome_mod
+    if not origem.is_file():
+        return None, f"módulo {nome_mod} ausente no workspace (versão a testar não encontrada)"
+    harness = Path(tempfile.mkdtemp(prefix="_luna_assert_"))
+    try:
+        shutil.copy2(origem, harness / nome_mod)         # versão exata, fora do workspace
+        marca = secrets.token_hex(8)
+        node, fonte = build_assertion_test(ob, expected, marca)
+        testfile = f"test_estado_{marca}.py"
+        (harness / testfile).write_text(fonte, encoding="utf-8")
+        rc, out = _run(["python3", "-m", "pytest", "-v", "--no-header",
+                        "-p", "no:cacheprovider", f"{testfile}::{node}"],
+                       harness, 60, no_net=True)
+    finally:
+        shutil.rmtree(harness, ignore_errors=True)
+    if rc == -1:
+        return None, f"executor indisponível: {out[:160]}"
+    passou = f"::{node} PASSED" in out
+    falhou = f"::{node} FAILED" in out
+    if passou and rc == 0:
+        return True, f"nó {node} PASSED (associado à corrida, versão exata)"
+    if falhou:
+        return False, out[-200:]
+    return None, out[-200:]                              # não recolhido/os._exit/erro -> conservador
+
+
 def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str]]:
     """Cada obrigação comportamental (`code_behavior_qa`) provada numa cópia
     isolada do workspace. Sem snapshot (retomada), execução não fiável ou
-    veredicto indeciso: limitação, nunca conclusão positiva."""
+    veredicto indeciso: limitação, nunca conclusão positiva.
+
+    Fase 5L: para `estado_limitado`, o refutador 5J (crescimento/regressão ->
+    FAILED) é preservado; a CONFIRMAÇÃO positiva vem de um teste de asserção de
+    autoria do harness (`_assertion_test_check`, modelo benigno), não do relato
+    do probe."""
     import secrets
     import shutil
     from . import tools
     from .code_behavior_qa import (_MARCA, behavior_obligations, build_probe,
-                                    interpret_probe)
+                                    build_state_probe, interpret_probe)
     ctx = getattr(task, "context", None)
     registo = ctx.get("_behavior_targets") if isinstance(ctx, dict) else None
     raiz = working_directory.resolve()
@@ -2372,18 +2517,37 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
                       else e.get("error"))
             limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
             continue
+        # Fase 5J: leak-fix exige a referência de preservação capturada do
+        # original no snapshot. Sem ela (sandbox ausente/captura falhada) ->
+        # limitação, nunca conclusão positiva.
+        if ob.get("op") == "estado_limitado" and not e.get("expected_samples"):
+            limitacoes.append(f"comportamento de {alvo} não verificado: "
+                              f"{e.get('expected_error') or 'sem referência de preservação do original'}")
+            continue
         copia, motivo = _copia_workspace_para_prova(raiz)
         if copia is None:
             limitacoes.append(f"comportamento de {alvo} não verificado: {motivo}")
             continue
+        structural_limit = ""
+        proof_ref = ""
+        observation_id = secrets.token_hex(16)
         try:
+            proof_ref = behavior_proof_ref(task, ob, copia / alvo, observation_id=observation_id)
             probe = f"_luna_behavior_{os.getpid()}.py"
+            if ob.get("op") != "estado_limitado":
+                # Comparar os bytes da MESMA cópia que vai ser executada.
+                # Não reler o workspace mutável depois da prova.
+                structural_limit = _preservation_limitation(e, ob, copia / alvo)
             # nonce por corrida: só o processo pai do probe o lê (de `segredo`,
             # depois do fork), o código sob teste não, logo não pode forjar
             # uma linha de veredicto que conte (ver build_probe)
             marca = _MARCA + secrets.token_hex(8)
             segredo = f"_luna_behavior_{os.getpid()}.sec"
-            fonte_probe, dados_segredo = build_probe(ob, e.get("preserve") or [], marca, segredo)
+            if ob.get("op") == "estado_limitado":
+                fonte_probe, dados_segredo = build_state_probe(
+                    ob, e["expected_samples"], e.get("preserve") or [], marca, segredo)
+            else:
+                fonte_probe, dados_segredo = build_probe(ob, e.get("preserve") or [], marca, segredo)
             (copia / probe).write_text(fonte_probe, encoding="utf-8")
             (copia / segredo).write_text(dados_segredo, encoding="utf-8")
             # mesma fronteira do pytest: bwrap, rede cortada. `-I` (isolado) NÃO
@@ -2397,12 +2561,155 @@ def behavior_checks(task, working_directory: Path) -> tuple[list[dict], list[str
             limitacoes.append(f"comportamento de {alvo} não verificado: {out[:160]}")
             continue
         ok, det = interpret_probe(rc, out, marca)
+        if ob.get("op") == "estado_limitado":
+            # refutador 5J preservado: crescimento de estado ou regressão -> FAILED
+            if ok is False:
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": False,
+                               "detail": f"{alvo}: {describe_behavior(ob)} — refutador: {det}"})
+                continue
+            # refutador não refutou: CONFIRMAR por teste de asserção do harness
+            # (modelo benigno, 5L) — evidência separada, não o relato do probe
+            conf, cdet = _assertion_test_check(ob, e["expected_samples"], raiz)
+            if conf is True:
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": True,
+                               "detail": f"{alvo}: {describe_behavior(ob)} — confirmado por teste de "
+                                         f"asserção do harness (modelo benigno): {cdet}"})
+            elif conf is False:
+                checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": False,
+                               "detail": f"{alvo}: teste de asserção do harness refutou: {cdet}"})
+            else:
+                limitacoes.append(f"comportamento de {alvo} sem confirmação positiva: "
+                                  f"asserção [{cdet}]; refutador [{det}]")
+            continue
         if ok is None:
             limitacoes.append(f"comportamento de {alvo} sem veredicto: {det}")
             continue
-        checks.append({"check": f"comportamento:{alvo}", "level": "content", "ok": ok,
+        if ok is True and not proof_ref:
+            structural_limit = "preservação não verificável: proveniência do snapshot ou fontes inválida"
+        if ok is True and structural_limit:
+            limitacoes.append(f"comportamento de {alvo} sem veredicto: {structural_limit}")
+            continue
+        if ok is True:
+            det += ("; preservação estrutural AST demonstrada; equivalência semântica "
+                    "e dependências externas não demonstradas")
+        checks.append({"check": f"comportamento:{alvo}", "ref": proof_ref, "observation_id": observation_id, "level": "content", "ok": ok,
                        "detail": f"{alvo}: {describe_behavior(ob)} — {det}"})
     return checks, limitacoes
+
+
+def behavior_proof_ref(task, ob: dict, alvo: Path | None = None, *, observation_id: str = "") -> str:
+    """Identity and freshness of a behavior observation, never a signature.
+
+    Snapshot provenance is bound to the task/request and observed source bytes.
+    Consumers must also find this ref in the CURRENT validation, not merely in
+    cached evidence. Historical checks without this version cannot prove it.
+    """
+    import json
+    if not isinstance(observation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", observation_id):
+        return ""
+    if alvo is None:
+        alvo = Path(getattr(task, "working_directory", "")) / ob["target"]
+    raw, _st, reason = _le_estavel(alvo)
+    if reason or raw is None:
+        return ""
+    context = getattr(task, "context", None)
+    records = context.get("_behavior_targets") if isinstance(context, dict) else None
+    record = records.get(ob["target"]) if isinstance(records, dict) else None
+    if not isinstance(record, dict):
+        return ""
+    # Bind all copied files, including local dependencies/data. A target-only
+    # hash would accept a stale result after an imported helper was rewritten.
+    sources = []
+    root = alvo.parent
+    total = 0
+    for path in sorted(root.rglob("*")):
+        if set(path.relative_to(root).parts) & {"__pycache__", ".pytest_cache", ".git"}:
+            continue
+        if path.name == ".env" or path.name.startswith(".env.") or _em_credential_store(path):
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        content, _stat, error = _le_estavel(path)
+        if error or content is None:
+            return ""
+        total += len(content)
+        sources.append([str(path.relative_to(root)), hashlib.sha256(content).hexdigest()])
+        if len(sources) > _MAX_BEHAVIOR_COPY_FILES or total > _MAX_BEHAVIOR_COPY_BYTES:
+            return ""
+    payload = {"version": 2, "observation_id": observation_id, "sources": sources, "task": getattr(task, "id", ""),
+               "request": getattr(task, "request", ""), "obligation": ob,
+               "workspace": str(getattr(task, "working_directory", "")),
+               "snapshot": record, "sha": hashlib.sha256(raw).hexdigest()}
+    try:
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        # A malformed in-memory snapshot has no canonical provenance. The
+        # caller reports absence of proof, never a successful observation.
+        return ""
+    return "behavior-v2:" + hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _preservation_limitation(registo: dict, ob: dict, alvo: Path) -> str:
+    """Ausência de prova ou diferença estrutural não refutam comportamento."""
+    from .code_behavior_qa import public_structure
+    if registo.get("existed") is False:
+        return ""  # Nenhuma função pré-existente num módulo antes ausente.
+    before = registo.get("structure")
+    hashes = registo.get("hashes")
+    if (not isinstance(before, dict) or before.get("version") != 2
+            or not isinstance(hashes, dict) or hashes != before.get("hashes")
+            or not isinstance(before.get("context"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", before["context"])):
+        return "preservação não verificável: snapshot inicial sem estrutura suficiente"
+    inventory = registo.get("inventory")
+    if (not isinstance(inventory, list) or not all(isinstance(n, str) for n in inventory)
+            or not all(isinstance(n, str) for n in hashes)
+            or inventory != sorted(set(inventory)) or inventory != sorted(hashes)
+            or inventory != before.get("inventory")
+            or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)
+                       for v in hashes.values())
+            or not isinstance(before.get("layout"), list)
+            or not all(isinstance(n, str) for n in before["layout"])
+            or not isinstance(before.get("definitions"), dict)
+            or set(before["definitions"]) != set(inventory)
+            or not all(isinstance(d, dict) and type(d.get("inert")) is bool
+                       and type(d.get("module")) is bool for d in before["definitions"].values())
+            or not isinstance(before.get("references"), list)
+            or not all(isinstance(n, str) for n in before["references"])
+            or type(before.get("dynamic")) is not bool):
+        return "preservação não verificável: inventário inicial inconsistente"
+    canonical = json.dumps(before["layout"], separators=(",", ":"))
+    if hashlib.sha256(canonical.encode()).hexdigest() != before["context"]:
+        return "preservação não verificável: contexto inicial inconsistente"
+    names = registo.get("preserve")
+    if (not isinstance(names, list) or not all(isinstance(n, str) for n in names)
+            or any(n not in hashes for n in names)):
+        return "preservação não verificável: assinaturas iniciais incompletas"
+    raw, _st, reason = _le_estavel(alvo)
+    after = public_structure(raw) if raw is not None and not reason else None
+    if after is None:
+        return "preservação não verificável: estrutura final ilegível ou resolução de nomes ambígua"
+    changed = [name for name, value in hashes.items()
+               if name != ob["func"] and after["hashes"].get(name) != value]
+    if changed:
+        return "preservação estrutural não demonstrada: função alterada ou ausente: " + ", ".join(changed)
+    additions = set(after["hashes"]) - set(hashes)
+    modified = {ob["func"]} if (ob["func"] in hashes
+                                 and after["hashes"].get(ob["func"]) != hashes[ob["func"]]) else set()
+    affected = additions | modified
+    if affected:
+        if (before["dynamic"] or affected.intersection(before["references"])
+                or any(not after["definitions"][n]["inert"]
+                       or not after["definitions"][n]["module"] for n in affected if n in after["definitions"])):
+            return "preservação não verificável: novas funções com efeitos ou dependências ambíguas"
+    # Remove only proven inert additions; old definitions retain their exact
+    # position relative to module statements and other definitions. Class
+    # layouts include method markers and are compared without removal.
+    markers = {f"PublicDefinition(name={n!r})" for n in additions}
+    layout = [n for n in after["layout"] if n not in markers]
+    if before["layout"] != layout:
+        return "preservação sem prova comportamental: contexto do módulo (imports, globais ou classes) alterado"
+    return ""
 
 
 def describe_behavior(ob: dict) -> str:

@@ -1,0 +1,19 @@
+== CONTRATO ==
+content_obligations(REQ) = ['exact_items:3+summary_of:notas.md']
+
+== RÉGUAS sobre um resumo correto e curto (23 palavras vs 40 da fonte) ==
+exact_items:3 -> (True, '3 item(ns) de lista, exigidos exactamente 3')
+summary_of    -> (True, '3 linha(s) ancoradas na fonte (radicais, números, nomes)')
+
+== VERIFICADOR DE CRITÉRIO (evidência como foi gravada: ok=True DETERMINISTIC) ==
+summary_of criterio -> PARTIAL | apoiado mas insuficiente para profundidade MODERATE: falta caminho independente
+  => o gate lê este PARTIAL como 'critérios por provar' -> INCOMPLETE (o FF histórico)
+
+== CONTRASTE: réguas com recálculo/refutação VERIFICAM com a mesma evidência ==
+exact_items:5 -> VERIFIED
+line_count    -> VERIFIED
+
+Conclusão: summary_of é lexical e não tem caminho independente; o cap PARTIAL
+é deliberado (impede aprovar um resumo por palavras coincidentes). A régua de
+comprimento (None para cópias) NÃO é o bloqueador: o resumo correto dá True e o
+critério fica PARTIAL na mesma.

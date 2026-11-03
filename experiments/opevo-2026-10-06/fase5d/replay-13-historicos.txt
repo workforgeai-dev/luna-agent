@@ -1,0 +1,20 @@
+ #  ficheiro                                 status                rec antg estr luna repr
+ 1  bench-f20038c-all-r1.jsonl               INCOMPLETE            T   T    T    F    T   
+ 2  bench-f20038c-all-r2.jsonl               INCOMPLETE            T   T    T    F    T   
+ 3  bench-f20038c-all-r3.jsonl               INCOMPLETE            T   T    T    F    T   
+ 4  bench-f20038c-all-team-r1.jsonl          INCOMPLETE            T   T    F    F    T   
+ 5  bench-fase5-replay-antes-f20038c.jsonl   INCOMPLETE            T   T    F    F    T   
+ 6  bench-fase5-replay-antes-f20038c.jsonl   INCOMPLETE            T   T    T    F    T   
+ 7  bench-fase5-replay-depois.jsonl          FAILED                T   T    T    F    T   
+ 8  bench-fase5-replay-depois.jsonl          FAILED                T   T    F    F    T   
+ 9  bench-fase5-replay-depois2.jsonl         WAITING_CONFIRMATION  F   F    F    F    T   
+10  bench-fase5-replay-depois2.jsonl         INCOMPLETE            T   T    T    F    T   
+11  bench-fase5-replay-depois3.jsonl         INCOMPLETE            T   T    T    F    T   
+12  bench-fase5-replay-depois3.jsonl         INCOMPLETE            T   T    T    F    T   
+13  bench-fase5b-replay-depois.jsonl         INCOMPLETE            T   T    T    F    T   
+
+fidelidade replay (antigo==real_ok): 13 /13
+oraculo isolado True: 9 /13
+isolado refuta (antigo T -> estr F): 3
+LUNA COMPLETED (luna_ok True): 0 /13
+falsa falha (estr True mas luna False): 9

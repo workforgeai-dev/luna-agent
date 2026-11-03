@@ -32,6 +32,7 @@ from agent.config import AgentConfig                             # noqa: E402
 from agent.contracts import Task, TaskState                      # noqa: E402
 from agent.routing import route                                  # noqa: E402
 from agent.runtime import AgentRuntime                           # noqa: E402
+from tests.validation_fixtures import current_validation          # noqa: E402
 
 _ORIG = (rt_mod.make_plan, rt_mod.next_action)
 
@@ -58,8 +59,8 @@ def _ev(origin: str, ok, method: str = "DETERMINISTIC") -> dict:
 
 
 def _vc(ev: list) -> dict:
-    return verif.verify_criterion(Task(request="x", working_directory="/nonexistent"),
-                                  DATA, ev, depth="HIGH")
+    task = Task(request="x", working_directory="/nonexistent")
+    return verif.verify_criterion(task, DATA, current_validation(task, ev), depth="HIGH")
 
 
 def _dados(check_ok=True, alvo="itens.csv#soma:preco") -> dict:

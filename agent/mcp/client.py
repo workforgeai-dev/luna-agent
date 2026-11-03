@@ -21,16 +21,18 @@ import signal
 import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Callable, Optional
 
 PROTOCOL_VERSION = "2024-11-05"
 
-# Prefixo de isolamento por namespace PID (rootless). Matar o PID 1 do namespace
-# (o unshare, via --kill-child) mata TODA a árvore, incluindo netos que façam
-# setsid/duplo-fork — coisa que o os.killpg sozinho não garante.
-_UNSHARE = None
-if shutil.which("unshare"):
-    _UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--"]
+from .sandbox import (SandboxError, build_argv, env_for_sandbox, parse_mounts,
+                     probe as _probe_sandbox)
+
+
+def _probe_rede_negada() -> tuple[bool, str]:
+    """Compatibilidade: delega na sonda bwrap (root mínima + netns)."""
+    return _probe_sandbox()
 
 
 class McpError(RuntimeError):
@@ -48,15 +50,32 @@ class McpProcessDied(McpError):
 class StdioClient:
     def __init__(self, argv: list[str], *, env: dict, cwd: Optional[str] = None,
                  stderr_cb: Optional[Callable[[str], None]] = None, isolate: bool = False,
+                 network: bool = False, mounts: tuple = (), workspace_mode: str = "rw",
+                 egress_socket: Optional[Path] = None,
                  startup_timeout: float = 10.0, init_timeout: float = 30.0,
                  request_timeout: float = 60.0, shutdown_timeout: float = 5.0):
         if not argv:
             raise McpError("argv vazio")
         self.argv = list(argv)                 # lista, nunca string -> sem shell expansion
-        self.isolate = isolate and _UNSHARE is not None
-        self.isolated = False                  # ficou mesmo isolado? (pode falhar -> fallback)
+        # P0-B: `isolate=True` é uma exigência, não uma preferência. Se o
+        # mecanismo não existe ou falha no arranque, `start()` recusa (fail-
+        # closed); nunca há spawn silencioso no host. `isolate=False` continua
+        # a ser o opt-out explícito do operador (AI_MCP_ISOLATE=0), mas o
+        # McpManager de produção recusa-o (P0-B.1).
+        self.isolate = bool(isolate)
+        # P0-B.1: rede do servidor. False = --net (netns sem rotas); True =
+        # excepção explícita autorizada por servidor no overlay. Este valor
+        # NUNCA vem de argumentos de tools, requests MCP ou conteúdo.
+        self.network = bool(network)
+        self.mounts = tuple(parse_mounts(mounts)) if not isinstance(mounts, tuple) else mounts
+        self.workspace_mode = workspace_mode
+        self.egress_socket = egress_socket
+        self.isolation = ("bwrap-egress" if self.isolate and self.network
+                          else "bwrap-net" if self.isolate else "host")
+        self.isolated = False                  # ficou mesmo isolado?
         self.env = dict(env)
         self.cwd = cwd
+        self._spawn_env = dict(env)
         self.stderr_cb = stderr_cb or (lambda line: None)
         self.startup_timeout = startup_timeout
         self.init_timeout = init_timeout
@@ -79,34 +98,65 @@ class StdioClient:
     def _spawn(self, argv) -> subprocess.Popen:
         return subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=self.cwd, env=self.env,
-            text=True, encoding="utf-8", bufsize=1,
+            stderr=subprocess.PIPE, cwd=None if self.isolate else self.cwd,
+            env=self._spawn_env, text=True, encoding="utf-8", bufsize=1,
             start_new_session=True,            # grupo próprio: base para matar descendentes
             close_fds=True)
 
     def start(self) -> None:
-        argv = (_UNSHARE + self.argv) if self.isolate else self.argv
+        if self.isolate:
+            ok, motivo = _probe_sandbox()
+            if not ok:
+                raise McpProcessDied(f"isolamento MCP indisponível: {motivo}")
+            cwd = Path(self.cwd or os.getcwd()).resolve()
+            try:
+                argv = build_argv(self.argv, cwd=cwd,
+                                  workspace_mode=self.workspace_mode,
+                                  mounts=self.mounts,
+                                  egress_socket=self.egress_socket,
+                                  network=self.network)
+            except SandboxError as e:
+                raise McpProcessDied(f"não foi possível construir o sandbox: {e}") from e
+            env = env_for_sandbox(self.network, bool(self.egress_socket))
+            env = {**self.env, **env}
+            if self.network:
+                env["LUNA_MCP_ARGV"] = json.dumps(self.argv)
+            self._spawn_env = env
+        else:
+            argv = self.argv
+            self._spawn_env = dict(self.env)
         try:
             self.proc = self._spawn(argv)
         except (OSError, ValueError) as e:
             raise McpProcessDied(f"falhou o spawn de {self.argv[0]}: {e}") from e
         self.isolated = self.isolate
-        # confirma que não morreu no arranque; se estava isolado e o userns falhou,
-        # faz FALLBACK para spawn normal (uma vez) em vez de rebentar.
+        # confirma que não morreu no arranque. Se estava isolado e o userns
+        # falhou, NÃO há fallback para spawn normal (P0-B): o servidor não
+        # arranca e o operador decide explicitamente desligar o isolamento.
         deadline = time.time() + self.startup_timeout
         while time.time() < deadline:
             rc = self.proc.poll()
             if rc is not None:
                 if self.isolated:
-                    self.isolated = False
-                    try:
-                        self.proc = self._spawn(self.argv)
-                    except (OSError, ValueError) as e:
-                        raise McpProcessDied(f"falhou o spawn de {self.argv[0]}: {e}") from e
-                    deadline = time.time() + self.startup_timeout
-                    continue
+                    raise McpProcessDied(
+                        f"isolamento MCP falhou no arranque (rc={rc}); "
+                        f"spawn não isolado recusado")
                 raise McpProcessDied(f"processo saiu no arranque (rc={rc})")
             if self.proc.stdout and self.proc.stdin:
+                # estabilização curta: um `unshare` que falha sai antes de o
+                # protocolo começar. Sem esta janela, os pipes já abertos
+                # faziam o arranque passar por bom e o fallback silencioso
+                # (agora removido) nunca era detetado.
+                try:
+                    rc = self.proc.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    break
+                if rc is not None:
+                    if self.isolated:
+                        raise McpProcessDied(
+                            f"isolamento MCP falhou no arranque (rc={rc}); "
+                            f"spawn não isolado recusado")
+                    raise McpProcessDied(f"processo saiu no arranque (rc={rc})")
                 break
             time.sleep(0.02)
         try:

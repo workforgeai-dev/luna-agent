@@ -15,7 +15,9 @@ from typing import Optional
 
 from ..contracts import RiskLevel
 from .client import McpError, McpProcessDied, McpTimeout, StdioClient
+from .egress import EgressError, EgressProxy, parse_egress
 from .registry import McpRegistry, McpServerSpec, classify_tool_risk
+from .workspace import WorkspaceError, WorkspaceSandbox, gc_workspaces
 
 class NormalizedTool:
     """Representação normalizada de uma tool (local OU MCP) para o agente."""
@@ -34,12 +36,21 @@ class NormalizedTool:
 
 class McpManager:
     def __init__(self, registry: Optional[McpRegistry] = None, event_log=None,
-                 working_directory: Optional[Path] = None, isolate: bool = True):
+                 working_directory: Optional[Path] = None, isolate: bool = True,
+                 egress_allow_private: bool = False):
         self.registry = registry or McpRegistry()
         self.log = event_log
         self.wd = (working_directory or Path.cwd()).resolve()
         self.isolate = isolate
+        # SÓ testes: permite destinos loopback/private no proxy. Nunca vem do
+        # overlay/CLI; produção fica em False.
+        self.egress_allow_private = bool(egress_allow_private)
         self._clients: dict[str, StdioClient] = {}
+        self._egress: dict[str, EgressProxy] = {}
+        self._workspaces: dict[str, WorkspaceSandbox] = {}
+        self._gc_removed = gc_workspaces(limit=20)
+        if self._gc_removed and self.log:
+            self._emit("mcp.workspace_gc", removed=self._gc_removed[:20])
 
     def _emit(self, event: str, **f):
         if self.log:
@@ -50,14 +61,93 @@ class McpManager:
         c = self._clients.get(server.id)
         if c and c.proc and c.proc.poll() is None:
             return c
+        if c is not None:
+            # processo morreu: descartar cópia/proxy antes de criar outro
+            self._clients.pop(server.id, None)
+            old = self._workspaces.pop(server.id, None)
+            if old is not None:
+                old.close(sync=False)
+            oldeg = self._egress.pop(server.id, None)
+            if oldeg is not None:
+                oldeg.stop()
+        # P1: a política é avaliada ANTES de qualquer spawn. Sem isolamento
+        # bwrap, sem mounts válidos ou sem proxy de egress, não há servidor.
+        if not self.isolate:
+            motivo = "MCP exige isolamento; AI_MCP_ISOLATE=0 recusado"
+            self._emit("mcp.policy_refused", mcp_id=server.id, reason=motivo)
+            raise McpError(motivo)
+        if server.config_error:
+            motivo = f"configuração MCP inválida: {server.config_error}"
+            self._emit("mcp.policy_refused", mcp_id=server.id, reason=motivo)
+            raise McpError(motivo)
+        isolamento = ("bwrap-egress" if server.network else "bwrap-net")
+        self._emit("mcp.policy", mcp_id=server.id, network=bool(server.network),
+                   isolation=isolamento, isolate=True,
+                   mounts=len(server.mounts), workspace_mode=server.workspace_mode)
+        try:
+            ws = WorkspaceSandbox.create(Path(server.cwd or self.wd).resolve(),
+                                         server.workspace_mode)
+        except (WorkspaceError, OSError) as e:
+            motivo = f"workspace isolado indisponível: {e}"
+            self._emit("mcp.workspace_failed", mcp_id=server.id, reason=motivo[:200])
+            raise McpError(motivo) from e
+        proxy = None
+        egress_socket = None
+        if server.network:
+            try:
+                policy = parse_egress(server.egress, network=True)
+                if self.egress_allow_private:
+                    from .egress import EgressPolicy
+                    policy = EgressPolicy(policy.hosts, policy.ports, allow_private=True)
+                proxy = EgressProxy(policy, server_id=server.id, log=self.log)
+                egress_socket = proxy.start()
+            except (EgressError, OSError) as e:
+                motivo = f"egress indisponível: {e}"
+                self._emit("mcp.start_failed", mcp_id=server.id, reason=motivo[:200],
+                           network=True, isolation=isolamento)
+                if proxy is not None:
+                    proxy.stop()
+                ws.close(sync=False)
+                raise McpError(motivo) from e
         stderr_lines: list[str] = []
-        c = StdioClient(server.command, env=server.build_env(), cwd=server.cwd,
-                        stderr_cb=lambda ln: stderr_lines.append(ln), isolate=self.isolate)
-        c.start()
-        self._emit("mcp.started", mcp_id=server.id, pid=(c.proc.pid if c.proc else None))
-        c.initialize()
+        c = StdioClient(server.command, env=server.build_env(),
+                        cwd=str(ws.root),
+                        stderr_cb=lambda ln: stderr_lines.append(ln),
+                        isolate=True, network=server.network,
+                        mounts=list(server.mounts),
+                        workspace_mode=server.workspace_mode,
+                        egress_socket=egress_socket)
+        try:
+            c.start()
+        except McpError as e:
+            self._emit("mcp.start_failed", mcp_id=server.id, reason=str(e)[:200],
+                       network=bool(server.network), isolation=isolamento)
+            if proxy is not None:
+                proxy.stop()
+            ws.close(sync=False)
+            raise
+        if proxy is not None:
+            self._egress[server.id] = proxy
+        self._emit("mcp.started", mcp_id=server.id, pid=(c.proc.pid if c.proc else None),
+                   network=bool(server.network), isolation=isolamento)
+        try:
+            c.initialize()
+        except McpError as e:
+            self._emit("mcp.initialize_failed", mcp_id=server.id, reason=str(e)[:200],
+                       network=bool(server.network), isolation=isolamento)
+            try:
+                c.stop()
+            except Exception:  # noqa: BLE001 - cleanup nunca derruba o manager
+                pass
+            if proxy is not None:
+                proxy.stop()
+                self._egress.pop(server.id, None)
+            ws.close(sync=False)
+            raise
+        self._workspaces[server.id] = ws
         self._emit("mcp.initialized", mcp_id=server.id,
-                   server=c.server_info.get("name", server.id) if c.server_info else server.id)
+                   server=c.server_info.get("name", server.id) if c.server_info else server.id,
+                   network=bool(server.network), isolation=isolamento)
         self._clients[server.id] = c
         return c
 
@@ -69,6 +159,21 @@ class McpManager:
             except Exception:  # noqa: BLE001 - cleanup nunca deve rebentar
                 pass
             self._clients.pop(sid, None)
+            eg = self._egress.pop(sid, None)
+            if eg is not None:
+                try:
+                    eg.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+            ws = self._workspaces.pop(sid, None)
+            if ws is not None:
+                try:
+                    conflicts = ws.close(sync=(ws.mode == "rw"))
+                    if conflicts:
+                        self._emit("mcp.workspace_conflict", mcp_id=sid,
+                                   conflicts=conflicts[:10])
+                except Exception:  # noqa: BLE001
+                    pass
 
     def __enter__(self):
         return self
@@ -167,9 +272,10 @@ class McpManager:
                 return ok, out, err
             except McpTimeout as e:
                 last = f"timeout: {e}"
+                self._drop(mcp_id, sync=False)   # timeout descarta a cópia
             except (McpProcessDied, McpError, OSError) as e:
                 last = f"{type(e).__name__}: {e}"
-                self._drop(mcp_id)              # processo suspeito -> recomeça no próximo
+                self._drop(mcp_id, sync=False)   # erro -> descarta, nunca write-back
             if i + 1 < attempts:
                 time.sleep(0.3)
         self._emit("mcp.tool_failed", mcp_id=mcp_id, tool=tool, task_id=task_id, error=last[:200])
@@ -191,11 +297,26 @@ class McpManager:
             return False, "", text or "tool devolveu isError"
         return True, text, ""
 
-    def _drop(self, mcp_id: str) -> None:
+    def _drop(self, mcp_id: str, *, sync: bool = False) -> None:
         c = self._clients.pop(mcp_id, None)
         if c:
             try:
                 c.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        eg = self._egress.pop(mcp_id, None)
+        if eg is not None:
+            try:
+                eg.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        ws = self._workspaces.pop(mcp_id, None)
+        if ws is not None:
+            try:
+                conflicts = ws.close(sync=(sync and ws.mode == "rw"))
+                if conflicts:
+                    self._emit("mcp.workspace_conflict", mcp_id=mcp_id,
+                               conflicts=conflicts[:10])
             except Exception:  # noqa: BLE001
                 pass
 
@@ -206,18 +327,50 @@ class McpManager:
             return {"mcp_id": mcp_id, "configured": False}
         if not s.enabled:
             return {"mcp_id": mcp_id, "configured": True, "enabled": False, "reachable": None}
-        info = {"mcp_id": mcp_id, "configured": True, "enabled": True}
+        info = {"mcp_id": mcp_id, "configured": True, "enabled": True,
+                "network": bool(s.network),
+                "isolated": bool(self.isolate)}
+        if not self.isolate:
+            info.update(reachable=False, error="MCP exige isolamento; AI_MCP_ISOLATE=0 recusado")
+            return info
+        if s.config_error:
+            info.update(reachable=False, error=f"configuração inválida: {s.config_error}"[:160])
+            return info
+        proxy = None
+        egress_socket = None
+        ws = None
         try:
-            c = StdioClient(s.command, env=s.build_env(), cwd=s.cwd, isolate=self.isolate,
+            ws = WorkspaceSandbox.create(Path(s.cwd or self.wd).resolve(), s.workspace_mode)
+            if s.network:
+                policy = parse_egress(s.egress, network=True)
+                if self.egress_allow_private:
+                    from .egress import EgressPolicy
+                    policy = EgressPolicy(policy.hosts, policy.ports, allow_private=True)
+                proxy = EgressProxy(policy, server_id=mcp_id, log=self.log)
+                egress_socket = proxy.start()
+            c = StdioClient(s.command, env=s.build_env(), cwd=str(ws.root),
+                            isolate=True, network=s.network,
+                            mounts=list(s.mounts), workspace_mode=s.workspace_mode,
+                            egress_socket=egress_socket,
                             startup_timeout=8, init_timeout=15)
             c.start()
-            c.initialize()
+            try:
+                c.initialize()
+            except McpError:
+                c.stop()
+                raise
             tools = c.list_tools()
             info.update(reachable=True, tools=len(tools),
-                        server=(c.server_info or {}).get("name", mcp_id))
+                        server=(c.server_info or {}).get("name", mcp_id),
+                        isolation=c.isolation)
             c.stop()
-        except (McpError, OSError) as e:
+        except (McpError, OSError, EgressError, WorkspaceError) as e:
             info.update(reachable=False, error=str(e)[:160])
+        finally:
+            if proxy is not None:
+                proxy.stop()
+            if ws is not None:
+                ws.close(sync=False)
         return info
 
     def audit(self) -> list[dict]:

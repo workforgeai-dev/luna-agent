@@ -30,7 +30,7 @@ from .logging import EventLog
 from .persistence import TaskStore
 from .planner import make_plan, next_action, validate_action
 from .policy import PolicyEngine, PolicyResult
-from .tools import ToolContext, ToolError, build_registry, effective_risk
+from .tools import ToolContext, ToolError, build_registry, effective_risk, network_para_passo
 from .validation import validate
 
 
@@ -75,8 +75,20 @@ class ConfirmationDeferred(Exception):
 
 def _depende_do_mundo(task) -> bool:
     """O plano desta task declara, por escrito, que depende do estado de
-    alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)"""
+    alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)
+
+    Fase 5I: um pedido de ESTADO DE SERVIÇO («verifica se o serviço X está
+    activo») depende do mundo pela sua própria forma, mesmo que o plano não
+    declare `entity_ref`/`REQUIRES_STATE` — é o caso read-only de ops_service,
+    cuja verificação «observado == reportado» precisa dos serviços observados
+    no store. Reconhecimento determinístico (`service_state_qa.service_query`),
+    não texto do modelo; mantém-se o princípio «observa-se só quando se
+    depende do mundo» (não em todas as tasks)."""
     from . import hierarchy as hier
+    from . import service_state_qa as ssq
+    q = ssq.service_query(getattr(task, "request", "") or "")
+    if q and ssq.resolve_service(q["service"]):   # só um serviço CONHECIDO observa o mundo
+        return True
     st = hier.state_if_any(task)
     if not st:
         return False
@@ -1868,10 +1880,18 @@ class AgentRuntime:
                 task.steps.append(step)
                 task.current_step = len(task.steps)
                 self.store.save(task)
+                # P0-B: rede é excepção explícita e decidida AQUI, nunca por
+                # argumentos do modelo. Só um `run` que a policy classificou
+                # EXTERNAL (logo sujeito a confirmação/allow_external) ou um
+                # loopback PROVADO (curl/wget com URL literal desta máquina)
+                # recebe rede; tudo o resto corre em netns próprio.
+                tctx.network = network_para_passo(spec, args, decision.risk)
                 try:
                     ok, out, err = spec.run(args, tctx)
                 except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
+                finally:
+                    tctx.network = False
                 step.finished_at = time.time()
                 step.ok = ok
                 # segredos nunca persistem em step.output/step.error/event log/task.errors,
@@ -1894,7 +1914,17 @@ class AgentRuntime:
                 for ev in emitted:
                     if ev.get("kind") == "process_result":
                         step.exit_code = ev.get("returncode")
-                emitted = [ev for ev in emitted if ev.get("kind") != "process_result"]
+                        # P0-B: proveniência do isolamento e limites efetivos,
+                        # no ledger do passo. Um passo isolado e um passo que
+                        # recusou execução deixam de ser indistinguíveis.
+                        log.emit("tool.isolation", n=n, tool=tool_name,
+                                 mechanism=ev.get("isolation"), network=ev.get("network"),
+                                 probe=ev.get("probe"), limits=ev.get("limits"))
+                    elif ev.get("kind") == "sandbox_refused":
+                        log.emit("tool.sandbox_refused", n=n, tool=tool_name,
+                                 reason=ev.get("reason"), network=ev.get("network"))
+                emitted = [ev for ev in emitted
+                           if ev.get("kind") not in ("process_result", "sandbox_refused")]
                 if ok and emitted:
                     self._wire_multimodal(task, emitted, tctx=tctx, log=log, step_n=n)
                 # missão M18: só verifica pós-condição/marca committed para passos
@@ -2978,6 +3008,8 @@ class AgentRuntime:
         self.progress("validating")
         v = validate(task, Path(task.working_directory).resolve())
         task.validation = v.to_dict()
+        from . import verification as verif
+        task.validation["response_ref"] = verif.response_ref(task)
         log.emit("validation.completed", verdict=v.verdict, checks=len(v.checks))
         self.progress("validated", verdict=v.verdict)
         # missão M13 Fase 1: liga validate() (já a matriz de verificação
@@ -2992,6 +3024,8 @@ class AgentRuntime:
         if isinstance(task.context, dict):
             from .epistemic import claim_from_validation
             for check in v.checks:
+                if check.get("ok") is not True and check.get("ok") is not False:
+                    continue  # Ausência de observação não é uma refutação.
                 claim_from_validation(task, check,
                                       subject=f"{task.request} — {check.get('check', '')}")
         self._verify_criteria(task, log)
@@ -3173,26 +3207,42 @@ class AgentRuntime:
             record_replan(task, reason=f"self-review: veredicto {verdict} ({outcome})")
         from .adaptive_planner import record_plan_version
         record_plan_version(task, trigger="self-review", reason=f"veredicto {verdict} ({outcome})")
-        n0 = len(task.steps)
+        n0, r0 = len(task.steps), task.result
+        previous = (task.validation or {}).get("checks", [])
         self._execute(task, log)              # continua no mesmo orçamento de passos
-        if len(task.steps) > n0:
+        if len(task.steps) > n0 or task.result != r0:
             v2 = validate(task, Path(task.working_directory).resolve())
-            merged = {"verdict": v2.verdict, "checks": v2.to_dict()["checks"] +
-                      [{"check": "self-review", "level": "execution",
-                        "ok": v2.verdict in ("PASS", "EXECUTED"),
-                        "detail": f"reparação após {verdict} ({len(task.steps) - n0} passo(s))"}],
-                      "limitations": v2.to_dict()["limitations"]}
-            task.validation = merged
-            # M29: a reparação mudou o estado, logo a verificação anterior
-            # deixou de valer. M36.3c: a revisão não muda o plano, logo não
-            # avança `plan_version`; a obsolescência é esta invalidação
-            # explícita, porque houve passos novos. Sem re-verificar aqui, o
-            # fecho da task leria uma verificação que já não descreve o que
-            # existe — e verificação obsoleta não se usa.
+            checks2 = v2.to_dict()["checks"]
+            # Só uma nova observação decidível do MESMO check substitui uma
+            # refutação. Omissão ou ok=None não apagam o que já foi refutado.
+            decided = {c.get("check") for c in checks2
+                       if c.get("ok") is True or c.get("ok") is False}
+            refuted = [dict(c, detail=(f"{c.get('detail', '')} "
+                                      "[resposta anterior ao self-review, refutada]").strip())
+                       for c in previous if c.get("ok") is False
+                       and c.get("check") not in decided
+                       and c.get("check") != "self-review"]
+            verdict2 = "FAIL" if refuted else v2.verdict
+            detail = f"reparação após {verdict} ({len(task.steps) - n0} passo(s)"
+            detail += ", resposta final reescrita)" if task.result != r0 else ")"
+            task.validation = {
+                "verdict": verdict2, "checks": checks2 + refuted +
+                [{"check": "self-review", "level": "execution",
+                  "ok": verdict2 in ("PASS", "EXECUTED"), "detail": detail}],
+                "limitations": v2.to_dict()["limitations"]}
             from . import verification as verif
+            task.validation["response_ref"] = verif.response_ref(task)
+            if isinstance(task.context, dict):
+                from .epistemic import claim_from_validation
+                for check in checks2:
+                    if check.get("ok") is True or check.get("ok") is False:
+                        claim_from_validation(task, check,
+                                              subject=f"{task.request} — {check.get('check', '')}")
+            # A resposta, tal como os efeitos, mudou a observação. Não avançar
+            # plan_version: invalidar a verificação e observar o estado final.
             verif.invalidate(task, reason=f"reparação de self-review após {verdict}")
             self._verify_criteria(task, log)
-            log.emit("review.completed", verdict=v2.verdict,
+            log.emit("review.completed", verdict=verdict2,
                      repair_steps=len(task.steps) - n0)
 
     def resume(self, task: Task) -> Task:
