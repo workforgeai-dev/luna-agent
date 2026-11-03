@@ -5718,3 +5718,12 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Fallback de teste:** `runtime_exec._enable_test_leases`/`_test_lease_mode`; ativado exclusivamente pelo fixture autouse de `tests/conftest.py`. `pytest` em `sys.modules` sozinho não ativa. `ToolContext`, validation, documents e MCP usam este modo.
 - **Testes:** `test_execution_lease.py` 13; MCP/lease/runtime targeted 51; suite completa **8283 passed, 31 skipped, 3473 subtests**, 762,14 s, exit 0; log `/tmp/opencode/m510-full-2.txt` SHA-256 `e269055f...`.
 - **Limites:** registry process-local; `issue_lease` importável por código comprometido no processo; sem daemon/assinatura; MCP consome antes do spawn e uma falha consome a utilização; fallback de teste é privado mas ainda código Python. A5 VERIFIED no modelo process-local, PARTIALLY contra compromisso do processo.
+
+## Missão 5.11 — egress P1-B em Jobs e Sectools (2026-11-03)
+
+- **Base:** `ce3d9f0`; branch `p1-c/phase6-jobs-sectools-egress`; commit `e2cc517`.
+- **RuntimeExecutor:** perfil `network="proxy"` com `EgressProxy` P1-B, bwrap root mínima + relay TCP→Unix, sem netns host. Lease liga `egress_hosts/ports/allow_loopback`.
+- **Jobs:** supervisor deriva allowlist do endpoint LLM; loopback exige `allow_loopback`, externo exige `allow_external`; sem autorização `network=none`. Scope cgroup 5.8 preservado.
+- **Sectools:** `egress_para_passo` só para HTTP tools com proxy; raw/DNS (`nmap`, `masscan`, etc.) recusadas. `allow_loopback` só para localhost/127/::1.
+- **Testes:** `tests/test_p1c_egress.py` 3; P1-B/jobs/sectools targeted 221; suite **8286 passed, 31 skipped, 3473 subtests**, 798,33 s; log `/tmp/opencode/m511-full-1.txt` SHA-256 `89035bcb...`.
+- **Limites:** TLS opaco, UDP/QUIC/raw abertos; jobs LLM real não testado end-to-end; apenas HTTP/HTTPS mediado; `allow_loopback` é exceção explícita local.
