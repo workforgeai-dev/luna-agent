@@ -58,6 +58,10 @@ _LEASES: dict[str, ExecutionLease] = {}
 _LEASES_LOCK = threading.Lock()
 _CURRENT_LEASE: contextvars.ContextVar[str] = contextvars.ContextVar(
     "luna_execution_lease", default="")
+_CURRENT_TASK: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "luna_execution_task", default="")
+_CURRENT_TOOL: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "luna_execution_tool", default="")
 _TEST_LEASE_MODE = False
 
 
@@ -90,6 +94,14 @@ def args_hash(args) -> str:
 
 def current_lease() -> str:
     return _CURRENT_LEASE.get()
+
+
+def current_task() -> str:
+    return _CURRENT_TASK.get()
+
+
+def current_tool() -> str:
+    return _CURRENT_TOOL.get()
 
 
 def _enable_test_leases() -> None:
@@ -126,7 +138,8 @@ def check_current_lease(*, tool: str = "") -> str:
     return ""
 
 
-def consume_current_lease(*, tool: str = "", task_id: str = "",
+def consume_current_lease(*, tool: Optional[str] = None,
+                          task_id: Optional[str] = None,
                           network: str = "none", args_hash: str = "",
                           workspace: str = "") -> str:
     """Valida e consome a lease ambiente atomicamente.
@@ -152,9 +165,11 @@ def consume_current_lease(*, tool: str = "", task_id: str = "",
             return "lease com perfil de rede diferente"
         if network != "none" and not lease.privileged:
             return "lease não autoriza perfil privilegiado"
-        if task_id and lease.task_id not in ("*", task_id):
+        effective_task = current_task() if task_id is None else task_id
+        effective_tool = current_tool() if tool is None else tool
+        if effective_task and lease.task_id not in ("*", effective_task):
             return "lease de outra task"
-        if tool and lease.tool not in ("*", tool):
+        if effective_tool and lease.tool not in ("*", effective_tool):
             return "lease de outra tool"
         if lease.workspace and workspace and lease.workspace != workspace:
             return "lease de outro workspace"
@@ -173,17 +188,25 @@ class lease_context:
     para propagar a lease emitida pelo runtime até ao ponto de execução.
     """
 
-    def __init__(self, lease_id: str):
+    def __init__(self, lease_id: str, *, task_id: str = "", tool: str = ""):
         self.lease_id = lease_id
-        self._token = None
+        self.task_id = task_id
+        self.tool = tool
+        self._token = self._task_token = self._tool_token = None
 
     def __enter__(self):
         self._token = _CURRENT_LEASE.set(self.lease_id)
+        self._task_token = _CURRENT_TASK.set(self.task_id)
+        self._tool_token = _CURRENT_TOOL.set(self.tool)
         return self
 
     def __exit__(self, *exc):
         if self._token is not None:
             _CURRENT_LEASE.reset(self._token)
+        if self._task_token is not None:
+            _CURRENT_TASK.reset(self._task_token)
+        if self._tool_token is not None:
+            _CURRENT_TOOL.reset(self._tool_token)
 
 
 def revoke_lease(lease_id: str) -> None:

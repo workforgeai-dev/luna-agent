@@ -155,3 +155,13 @@ def test_test_fallback_is_explicit(tmp_path):
     runtime_exec._disable_test_leases()
     ctx = ToolContext(tmp_path)
     assert ctx.lease_id == ""
+
+
+def test_consume_binding_task_tool(tmp_path):
+    lid = _lease(task_id="task-a", tool="audit", max_uses=2)
+    with runtime_exec.lease_context(lid, task_id="task-b", tool="audit"):
+        assert "task" in runtime_exec.consume_current_lease().lower()
+    with runtime_exec.lease_context(lid, task_id="task-a", tool="other"):
+        assert "tool" in runtime_exec.consume_current_lease().lower()
+    with runtime_exec.lease_context(lid, task_id="task-a", tool="audit"):
+        assert runtime_exec.consume_current_lease() == ""

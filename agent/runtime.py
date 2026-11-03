@@ -1898,7 +1898,7 @@ class AgentRuntime:
                 tctx.args_hash = _ahash
                 tctx.tool_name = tool_name
                 try:
-                    with _rex.lease_context(_lease):
+                    with _rex.lease_context(_lease, task_id=task.id, tool=tool_name):
                         ok, out, err = spec.run(args, tctx)
                 except (ToolError, KeyError, Exception) as e:  # noqa: BLE001 - queremos capturar tudo por passo
                     ok, out, err = False, "", f"{type(e).__name__}: {e}"
@@ -3023,7 +3023,7 @@ class AgentRuntime:
         _lease = _rex.issue_lease(task_id=task.id, tool="validation",
                                   network="none", privileged=False, ttl=300, max_uses=64)
         try:
-            with _rex.lease_context(_lease):
+            with _rex.lease_context(_lease, task_id=task.id, tool="validation"):
                 v = validate(task, Path(task.working_directory).resolve())
         finally:
             _rex.revoke_lease(_lease)
@@ -3235,7 +3235,7 @@ class AgentRuntime:
             _lease = _rex.issue_lease(task_id=task.id, tool="validation",
                                       network="none", privileged=False, ttl=300, max_uses=64)
             try:
-                with _rex.lease_context(_lease):
+                with _rex.lease_context(_lease, task_id=task.id, tool="validation"):
                     v2 = validate(task, Path(task.working_directory).resolve())
             finally:
                 _rex.revoke_lease(_lease)
