@@ -5700,3 +5700,12 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Recuperação:** `_worker_alive(unit)` verifica a unit; locks antigos host PID/namespace recuperáveis; spawn sem cgroup falha fechado.
 - **Testes:** `tests/test_cgroup_supervision.py` 4; `test_p1c_remediation` 8; targeted/full; suite **8270 passed, 31 skipped, 3473 subtests**, 774,53 s, log `/tmp/opencode/m58-full-3.txt` SHA-256 `5e6a029f...`.
 - **Limites:** A5 (lease local não privilegiada) continua parcial; sem rede para jobs (P1-B pendente); sem `memory.oom.group`/`io.max`; Fases 2/5/6 abertas; P1-C.1 não aplicado.
+
+## Missão 5.9 — ExecutionLease universal e obrigatória (2026-11-03)
+
+- **Base:** `b6ca24c`; branch `p1-c/phase1-universal-execution-lease`; commit de código `aa575d8`.
+- **Contrato:** `ExecutionLease` process-local ligada a task, tool, rede, workspace, `args_hash`, expiração, revogação e `max_uses`; `issue_lease`/`revoke_lease` e `check_current_lease`.
+- **Execução:** `runtime_exec.execute` exige lease em **todos** os pedidos (incluindo locais); runtime/team emitem após policy e propagam por `lease_context`; tools/media/documents/sectools/validation/MCP/JobSupervisor transportam a lease. `ToolContext` só cria lease de teste sob pytest; em produção sem lease não executa.
+- **Cobertura:** grep/find/duckdb/run, media, docling, validation, MCP start, jobs, supervisores. `args_hash`/workspace/task/tool ligados; replay limitado por `uses_left`; revogação/expiracao no ponto de execução.
+- **Testes:** `tests/test_execution_lease.py` 9; targeted 99/37; suite completa **8279 passed, 31 skipped, 3473 subtests**, 803,31 s, exit 0; log `/tmp/opencode/m59-full-2.txt` SHA-256 `040b64d09531ce7283ac12fd17c67a3fcb22bba6420548657739c8cc04736187`.
+- **Limites:** registry in-process (não assinatura entre processos); fallback de teste sob pytest; MCP valida mas não consome `uses_left`; systemd-run do supervisor é control plane sem lease de worker; A8/P1-B/Fases 2/5/6 continuam abertos.
