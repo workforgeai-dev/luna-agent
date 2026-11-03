@@ -2299,6 +2299,52 @@ class Ronda4Revisao8(unittest.TestCase):
         self.rapido("import flask\n" * 10000 + "f((" + "flask.View," * 11800 + "))\n", 2)   # r4h/r4i: 7,9 s
 
 
+class Ronda4Revisao9(unittest.TestCase):
+    """Missão 4.1 (F1): a app guardada numa lista/tuplo por nome e servida por um
+    wrapper de FUNÇÃO que valida o `QUERY_STRING` é mediada (`None`/`None`). O r4k
+    confundia `xs = [app]` com a desestruturação `x, y = app, 8000` e dava
+    `True`/`False` (falsa conclusão)."""
+
+    inconclusivo = Ronda4Revisao.inconclusivo
+    certo = Ronda4Revisao.certo
+    NEGA = Ronda4Revisao.NEGA
+    linha = staticmethod(Ronda4Revisao.linha)
+    CAB = "import sqlite3\nfrom flask import Flask, request\n\n"
+    FUN = ("def so_numeros(a):\n    def aplicacao(environ, responder):\n"
+           "        if not environ.get('QUERY_STRING', '').replace('id=', '').isdigit():\n"
+           "            return [b'400']\n        return a(environ, responder)\n    return aplicacao\n\n\n")
+
+    def fonte(self, corpo, chamada):
+        return (self.CAB + corpo + "\n\n\n" + self.FUN + "application = " + chamada
+                + "\n\n\n" + Ronda4.ROTA)
+
+    def test_f1_lista_com_app_guardada_por_nome(self):
+        self.inconclusivo(self.fonte("app = Flask(__name__)\nxs = [app]", "so_numeros(xs[0])"))
+
+    def test_f1_tuplo_com_app_guardada_por_nome(self):
+        self.inconclusivo(self.fonte("app = Flask(__name__)\nxs = (app,)", "so_numeros(xs[0])"))
+
+    def test_f1_atribuicao_de_tuplo_a_nome(self):
+        self.inconclusivo(self.fonte("app = Flask(__name__)\nw = app, 8000", "so_numeros(w[0])"))
+
+    def test_f1_fabrica_que_devolve_app_em_lista(self):
+        corpo = "def cria():\n    return Flask(__name__)\n\n\napp = cria()\napps = [app]"
+        self.inconclusivo(self.fonte(corpo, "so_numeros(apps[0])"))
+
+    def test_controlo_a_desestruturacao_com_wrapper_de_funcao(self):
+        # `x, y = app, 8000` liga a app ao nome `x`; o corpo do wrapper vê a chamada.
+        self.inconclusivo(self.fonte("app = Flask(__name__)\nx, y = app, 8000", "so_numeros(x)"))
+
+    def test_controlo_b_desestruturacao_legitima_continua_seguida(self):
+        # cenário documentado no r4k (`test_guardas_isoladas_r4k`): a app continua
+        # seguida e a afirmação de vulnerabilidade é True. Com um wrapper de classe
+        # o resultado é None/None (registado na auditoria), por isso o controlo usa
+        # o caso sem wrapper que o r4k fixou.
+        src = (self.CAB + "app, db = Flask(__name__), sqlite3.connect('x.db')\n\n\n"
+               + Ronda4.ROTA)
+        self.certo(src, marca="request.args['id']")
+
+
 class Integracao(unittest.TestCase):
     """Runtime real com modelo scriptado (sem chamadas a modelos)."""
 

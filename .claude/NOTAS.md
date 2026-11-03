@@ -5475,3 +5475,20 @@ A docstring declara agora que «completa» é relativa às construções reconhe
   `docs/finalization/model-fallback-contract.md`.
 - **Pendente e inalterado**: sec-review do delta r4j/r4k (declarada incompleta no r4k) e os
   dois testes de tempo do `test_sqli_qa.py` sob governor `powersave`.
+
+## Missão 4.1 — correção F1 em `_app_guardada` (2026-11-03)
+
+- **F1 (auditoria r4j/r4k):** `3bc0e5c` confundia `xs = [app]` com a desestruturação
+  `x, y = app, 8000`; com wrapper de função o fluxo dava `True`/`False` em vez de
+  `None`/`None`. Corrigido exigindo target única Tuple/List, mesmo número de elementos e
+  todos nomes. Worktree `fix/sec-sqli-r4k-app-guardada`, base `1ae57a2`.
+- **Testes:** `Ronda4Revisao9` (4 cenários F1 + 2 controlos; os 4 F1 falhavam antes do patch).
+  `tests/test_sqli_qa.py`: 177 passed. Matriz 60/67, 61/67, 0 falsas; 67/67 colunas iguais a
+  r4k. Mutações 352/352 (352 âncoras, 0 partidas; 58 mortes semânticas reconfirmadas sem os
+  testes de tempo, 16 de custo). Suite completa: 7690 passed, 31 skipped, 0 falhas (515,77 s).
+- **Controlo B:** o cenário documentado no r4k é a desestruturação sem wrapper (`True`/`False`);
+  com wrapper de classe é `None`/`None` antes e depois, porque `_app_entregue` já o reconhecia.
+  O teste usa o caso documentado.
+- **Pendente:** F2 (`f_globals`), F3 (`partial` guardado), F4 (custo O(n²) do `_app_guardada`);
+  dois testes de tempo sob `powersave` (passaram nesta corrida). Relatório em
+  `docs/security/2026-11-03-sqli-r4k-app-guardada-fix.md`.
