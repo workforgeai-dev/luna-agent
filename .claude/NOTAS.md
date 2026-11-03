@@ -5709,3 +5709,12 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Cobertura:** grep/find/duckdb/run, media, docling, validation, MCP start, jobs, supervisores. `args_hash`/workspace/task/tool ligados; replay limitado por `uses_left`; revogação/expiracao no ponto de execução.
 - **Testes:** `tests/test_execution_lease.py` 9; targeted 99/37; suite completa **8279 passed, 31 skipped, 3473 subtests**, 803,31 s, exit 0; log `/tmp/opencode/m59-full-2.txt` SHA-256 `040b64d09531ce7283ac12fd17c67a3fcb22bba6420548657739c8cc04736187`.
 - **Limites:** registry in-process (não assinatura entre processos); fallback de teste sob pytest; MCP valida mas não consome `uses_left`; systemd-run do supervisor é control plane sem lease de worker; A8/P1-B/Fases 2/5/6 continuam abertos.
+
+## Missão 5.10 — consistência da ExecutionLease, MCP e trust boundary (2026-11-03)
+
+- **Base:** `2d72f13`; branch `p1-c/phase1-lease-consistency`; commit de código `ad4b0c7`.
+- **MCP:** `StdioClient.start` passa a chamar `consume_current_lease` (em vez de check) antes do spawn; valida/consome sob o mesmo lock; falha de spawn não devolve a utilização. Limite `max_uses` concorrente testado com 12 threads; só uma consome.
+- **Contexto:** `lease_context` propaga lease + task_id + tool; `consume_current_lease` valida task/tool/rede/workspace/args/expiração/revogação e `uses_left` atomicamente.
+- **Fallback de teste:** `runtime_exec._enable_test_leases`/`_test_lease_mode`; ativado exclusivamente pelo fixture autouse de `tests/conftest.py`. `pytest` em `sys.modules` sozinho não ativa. `ToolContext`, validation, documents e MCP usam este modo.
+- **Testes:** `test_execution_lease.py` 13; MCP/lease/runtime targeted 51; suite completa **8283 passed, 31 skipped, 3473 subtests**, 762,14 s, exit 0; log `/tmp/opencode/m510-full-2.txt` SHA-256 `e269055f...`.
+- **Limites:** registry process-local; `issue_lease` importável por código comprometido no processo; sem daemon/assinatura; MCP consome antes do spawn e uma falha consome a utilização; fallback de teste é privado mas ainda código Python. A5 VERIFIED no modelo process-local, PARTIALLY contra compromisso do processo.
