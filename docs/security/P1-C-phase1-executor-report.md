@@ -160,6 +160,9 @@ Evidência manual adicional:
   da integração P1-B/proxy/allowlist na Fase 6.
 - Loopback explícito do `run` continua a alcançar serviços locais; é uma
   excepção limitada e testada, não uma garantia de egress.
+- As tools READ_ONLY (media/docling/OCR) continuam a montar o workspace como
+  rw porque o executor reutiliza o bind do `run`; não escrevem no host, mas
+  podem escrever dentro do workspace. A montagem ro selectiva é Fase 2.
 - Sem cgroups hierárquicos, quotas por tarefa/agente, `memory.oom.group`,
   `pids.max` agregado ou `cgroup.kill` (Fases 4-5).
 - Sem seccomp allowlist nem Landlock (Fases 2 e 5).
