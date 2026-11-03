@@ -93,7 +93,8 @@ class DoclingParser:
             raise DocParseError(
                 "docling não instalado; instala-o fora da task ou usa um formato de texto")
         from . import runtime_exec
-        if not lease_id and "pytest" in sys.modules:
+        if (not lease_id and "pytest" in sys.modules
+                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             lease_id = runtime_exec.issue_lease(
                 task_id="internal", tool="docling", network="none",
                 privileged=False, ttl=60, max_uses=64)

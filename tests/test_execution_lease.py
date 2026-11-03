@@ -105,3 +105,53 @@ def test_tool_path_without_lease_refused(tmp_path):
     ok, _info, err = mediatools._probe_json(p, ctx)
     assert not ok
     assert "lease" in err.lower()
+
+
+def test_consume_current_lease_is_atomic(tmp_path):
+    lid = _lease(max_uses=1)
+    import threading
+    sucessos = []
+    barreira = threading.Barrier(12)
+
+    def worker():
+        barreira.wait()
+        with runtime_exec.lease_context(lid):
+            err = runtime_exec.consume_current_lease(tool="audit", task_id="task-a")
+            if not err:
+                sucessos.append(1)
+
+    ts = [threading.Thread(target=worker) for _ in range(12)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(sucessos) == 1
+
+
+def test_mcp_requires_lease_and_consumes(tmp_path):
+    from agent.mcp.client import McpProcessDied, StdioClient
+    runtime_exec._disable_test_leases()
+    c = StdioClient(["cat"], env={}, isolate=False)
+    try:
+        with pytest.raises(McpProcessDied):
+            c.start()
+    finally:
+        c.stop()
+    lid = _lease(tool="mcp", max_uses=1)
+    with runtime_exec.lease_context(lid):
+        c1 = StdioClient(["cat"], env={}, isolate=False)
+        c1.start()
+        c1.stop()
+    # max_uses=1: a mesma lease já não pode iniciar outro servidor
+    with runtime_exec.lease_context(lid):
+        c2 = StdioClient(["cat"], env={}, isolate=False)
+        with pytest.raises(McpProcessDied):
+            c2.start()
+        c2.stop()
+
+
+def test_test_fallback_is_explicit(tmp_path):
+    from agent.tools import ToolContext
+    runtime_exec._disable_test_leases()
+    ctx = ToolContext(tmp_path)
+    assert ctx.lease_id == ""

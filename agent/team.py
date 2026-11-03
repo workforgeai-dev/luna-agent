@@ -1109,7 +1109,8 @@ class TeamCoordinator:
         request = f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] {task.request}"
         wd = Path(task.working_directory).resolve()
         tctx = ToolContext(wd, rt.config.tool_timeout, run_mark=task.id,
-                           afirmacao=request_asserts(task.request))
+                           afirmacao=request_asserts(task.request),
+                           task_id=task.id)
         planner_violations = 0
         max_planner_violations = fi.planner_violation_limit(rt.config)
         repair = None

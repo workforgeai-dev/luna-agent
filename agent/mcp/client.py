@@ -105,11 +105,12 @@ class StdioClient:
 
     def start(self) -> None:
         from .. import runtime_exec
-        err = runtime_exec.check_current_lease()
+        err = runtime_exec.consume_current_lease()
         if err:
             # Testes directos de MCP não passam pelo runtime: lease de teste
             # apenas sob pytest. Em produção, ausência é recusa.
-            if "pytest" in __import__("sys").modules:
+            if ("pytest" in __import__("sys").modules
+                    and runtime_exec._test_lease_mode()):
                 lid = runtime_exec.issue_lease(
                     task_id="internal", tool="mcp", network="none",
                     privileged=False, ttl=60, max_uses=64)

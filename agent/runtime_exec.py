@@ -58,6 +58,7 @@ _LEASES: dict[str, ExecutionLease] = {}
 _LEASES_LOCK = threading.Lock()
 _CURRENT_LEASE: contextvars.ContextVar[str] = contextvars.ContextVar(
     "luna_execution_lease", default="")
+_TEST_LEASE_MODE = False
 
 
 def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
@@ -91,6 +92,21 @@ def current_lease() -> str:
     return _CURRENT_LEASE.get()
 
 
+def _enable_test_leases() -> None:
+    """Só testes: fallback explícito, nunca ativado por pytest/sys.modules."""
+    global _TEST_LEASE_MODE
+    _TEST_LEASE_MODE = True
+
+
+def _disable_test_leases() -> None:
+    global _TEST_LEASE_MODE
+    _TEST_LEASE_MODE = False
+
+
+def _test_lease_mode() -> bool:
+    return _TEST_LEASE_MODE
+
+
 def check_current_lease(*, tool: str = "") -> str:
     """Valida a lease ambiente sem a consumir (para spawns externos ao
     RuntimeExecutor, como MCP). Devolve motivo de recusa ou ""."""
@@ -107,6 +123,46 @@ def check_current_lease(*, tool: str = "") -> str:
         return "lease expirada"
     if tool and lease.tool not in ("*", tool):
         return "lease de outra tool"
+    return ""
+
+
+def consume_current_lease(*, tool: str = "", task_id: str = "",
+                          network: str = "none", args_hash: str = "",
+                          workspace: str = "") -> str:
+    """Valida e consome a lease ambiente atomicamente.
+
+    Usado por caminhos que não passam pelo RuntimeExecutor (MCP). A utilização
+    é consumida ANTES do spawn; uma falha de spawn não devolve a autorização.
+    """
+    lid = current_lease()
+    if not lid:
+        return "lease de execução ausente"
+    with _LEASES_LOCK:
+        lease = _LEASES.get(lid)
+        if lease is None:
+            return "lease de execução inválida"
+        if lease.revoked:
+            return "lease revogada"
+        if lease.expires_at < time.monotonic():
+            return "lease expirada"
+        if lease.uses_left <= 0:
+            return "lease reutilizada"
+        rank = {"none": 0, "loopback": 1}
+        if rank.get(lease.network, 99) < rank.get(network, 99):
+            return "lease com perfil de rede diferente"
+        if network != "none" and not lease.privileged:
+            return "lease não autoriza perfil privilegiado"
+        if task_id and lease.task_id not in ("*", task_id):
+            return "lease de outra task"
+        if tool and lease.tool not in ("*", tool):
+            return "lease de outra tool"
+        if lease.workspace and workspace and lease.workspace != workspace:
+            return "lease de outro workspace"
+        if lease.args_hash and args_hash and lease.args_hash != args_hash:
+            return "lease com argumentos diferentes"
+        _LEASES[lid] = ExecutionLease(
+            **{**lease.__dict__, "uses_left": lease.uses_left - 1,
+               "used": True})
     return ""
 
 

@@ -107,7 +107,8 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) ->
     ws = cwd.resolve()
     lease = runtime_exec.current_lease()
     if not lease:
-        if "pytest" in __import__("sys").modules:
+        if ("pytest" in __import__("sys").modules
+                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             lease = runtime_exec.issue_lease(
                 task_id="internal", tool="validation", network="none",
                 privileged=False, ttl=60, max_uses=64)
@@ -2933,7 +2934,8 @@ def _ffprobe(path: Path) -> dict | None:
     from . import runtime_exec
     lease = runtime_exec.current_lease()
     if not lease:
-        if "pytest" in __import__("sys").modules:
+        if ("pytest" in __import__("sys").modules
+                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             lease = runtime_exec.issue_lease(
                 task_id="internal", tool="validation", network="none",
                 privileged=False, ttl=60, max_uses=64)

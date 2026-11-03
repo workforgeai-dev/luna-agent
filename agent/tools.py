@@ -138,7 +138,8 @@ class ToolContext:
         # A lease de produção é atribuída pelo runtime/team ANTES de a tool
         # correr. O ramo abaixo só existe para testes directos de tools; em
         # produção um ToolContext sem lease não executa nada.
-        if not self.lease_id and "pytest" in sys.modules:
+        if (not self.lease_id and "pytest" in sys.modules
+                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             from . import runtime_exec
             self.lease_id = runtime_exec.issue_lease(
                 task_id="internal", tool="*", network="loopback",

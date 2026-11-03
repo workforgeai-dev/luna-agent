@@ -55,3 +55,14 @@ def _restore_runtime_module_attrs():
             setattr(_rt, k, v)
     for k in [k for k in vars(_rt) if k not in before]:
         delattr(_rt, k)
+
+
+@pytest.fixture(autouse=True)
+def _enable_test_leases():
+    """Fronteira de teste explícita: produção nunca ativa este modo."""
+    from agent import runtime_exec
+    runtime_exec._enable_test_leases()
+    try:
+        yield
+    finally:
+        runtime_exec._disable_test_leases()
