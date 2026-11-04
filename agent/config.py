@@ -209,12 +209,19 @@ class AgentConfig:
     web_max_bytes: int = int(os.environ.get("AI_WEB_MAX_BYTES", "2000000"))
     web_results: int = int(os.environ.get("AI_WEB_RESULTS", "5"))
 
+    def __setattr__(self, name, value):
+        if name == "state_root" and getattr(self, "_state_root_locked", False):
+            raise AttributeError("state_root é imutável após a inicialização")
+        object.__setattr__(self, name, value)
+
     def __post_init__(self):
         # coerção defensiva: aceitar strings nos campos de caminho
         self.state_root = Path(self.state_root).expanduser()
         # Fonte central para chamadas directas ao executor/WorkspaceSandbox.
         from .state_boundary import register_state_root
         register_state_root(self.state_root)
+        # Impede que a configuração e a política efectiva fiquem divergentes.
+        object.__setattr__(self, "_state_root_locked", True)
 
     def ensure(self) -> "AgentConfig":
         for p in (self.state_root, self.tasks_dir, self.logs_dir, self.checkpoints_dir,

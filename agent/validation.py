@@ -105,19 +105,19 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) ->
     # isolamento verificado devolve -1 e não executa nada (fail-closed).
     from . import runtime_exec, tools
     ws = cwd.resolve()
-    lease = runtime_exec.current_lease()
-    if not lease:
-        if ("pytest" in __import__("sys").modules
-                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
-            lease = runtime_exec.issue_lease(
-                task_id="internal", tool="validation", network="none",
-                privileged=False, ttl=60, max_uses=64)
-        else:
-            return -1, "lease de execução ausente (validation)"
-    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
-        argv=tuple(cmd), cwd=ws, timeout=timeout,
-        protected=tuple(tools._protected_state_dirs()), tool="validation",
-        lease_id=lease, purpose="validation"))
+    # Uma lease por comando: a validação executa comandos distintos (py_compile,
+    # pytest, ffprobe) e a lease é vinculada à execução efectiva; reutilizar a
+    # lease do passo para comandos diferentes era ambíguo.
+    lease = runtime_exec.issue_lease(
+        task_id="internal", tool="validation", network="none",
+        privileged=False, ttl=60, max_uses=1)
+    try:
+        res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+            argv=tuple(cmd), cwd=ws, timeout=timeout,
+            protected=tuple(tools._protected_state_dirs()), tool="validation",
+            lease_id=lease, purpose="validation"))
+    finally:
+        runtime_exec.revoke_lease(lease)
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return -1, res.refusal_reason
     if res.state == "TIMEOUT":
@@ -2932,20 +2932,17 @@ def _ffprobe(path: Path) -> dict | None:
     qualquer ficheiro cujos metadados passassem desse tamanho."""
     import json as _json
     from . import runtime_exec
-    lease = runtime_exec.current_lease()
-    if not lease:
-        if ("pytest" in __import__("sys").modules
-                and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
-            lease = runtime_exec.issue_lease(
-                task_id="internal", tool="validation", network="none",
-                privileged=False, ttl=60, max_uses=64)
-        else:
-            return None
-    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
-        argv=("ffprobe", "-v", "error", "-print_format", "json",
-              "-show_format", "-show_streams", str(path)),
-        cwd=path.parent.resolve(), timeout=60, tool="validation",
-        lease_id=lease, purpose="validation:ffprobe"))
+    lease = runtime_exec.issue_lease(
+        task_id="internal", tool="validation", network="none",
+        privileged=False, ttl=60, max_uses=1)
+    try:
+        res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+            argv=("ffprobe", "-v", "error", "-print_format", "json",
+                  "-show_format", "-show_streams", str(path)),
+            cwd=path.parent.resolve(), timeout=60, tool="validation",
+            lease_id=lease, purpose="validation:ffprobe"))
+    finally:
+        runtime_exec.revoke_lease(lease)
     if res.state != "OK":
         return None
     try:

@@ -53,9 +53,14 @@ class StdioClient:
                  network: bool = False, mounts: tuple = (), workspace_mode: str = "rw",
                  egress_socket: Optional[Path] = None,
                  startup_timeout: float = 10.0, init_timeout: float = 30.0,
-                 request_timeout: float = 60.0, shutdown_timeout: float = 5.0):
+                 request_timeout: float = 60.0, shutdown_timeout: float = 5.0,
+                 allow_host_spawn: bool = False, consume_lease: bool = True):
         if not argv:
             raise McpError("argv vazio")
+        if not isolate and not allow_host_spawn:
+            raise McpError(
+                "StdioClient sem isolamento recusado; "
+                "allow_host_spawn é apenas para API de teste explícita")
         self.argv = list(argv)                 # lista, nunca string -> sem shell expansion
         # P0-B: `isolate=True` é uma exigência, não uma preferência. Se o
         # mecanismo não existe ou falha no arranque, `start()` recusa (fail-
@@ -63,6 +68,7 @@ class StdioClient:
         # a ser o opt-out explícito do operador (AI_MCP_ISOLATE=0), mas o
         # McpManager de produção recusa-o (P0-B.1).
         self.isolate = bool(isolate)
+        self.consume_lease = bool(consume_lease)
         # P0-B.1: rede do servidor. False = --net (netns sem rotas); True =
         # excepção explícita autorizada por servidor no overlay. Este valor
         # NUNCA vem de argumentos de tools, requests MCP ou conteúdo.
@@ -105,7 +111,7 @@ class StdioClient:
 
     def start(self) -> None:
         from .. import runtime_exec
-        err = runtime_exec.consume_current_lease()
+        err = runtime_exec.consume_current_lease() if self.consume_lease else ""
         if err:
             # Testes directos de MCP não passam pelo runtime: lease de teste
             # apenas sob pytest. Em produção, ausência é recusa.

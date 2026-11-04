@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
+from . import state_boundary
 from .workspace_guard import WorkspaceError, roots_from_env, validate_workspace
 
 _ALLOWED_NETWORK = frozenset({"none", "proxy"})
@@ -66,6 +67,7 @@ class ExecutionLease:
     allow_loopback: bool = False
     writable_roots: tuple[str, ...] = ()
     readonly_roots: tuple[str, ...] = ()
+    request_hash: str = ""
     revoked: bool = False
     used: bool = False
     uses_left: int = 1
@@ -116,6 +118,60 @@ def args_hash(args) -> str:
     except (TypeError, ValueError):
         raw = repr(args)
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def request_fingerprint(req: "ExecutionRequest") -> str:
+    """Identidade canónica da execução efectiva, não do pedido declarado."""
+    def paths(values):
+        out = []
+        for value in values:
+            try:
+                out.append(str(Path(value).expanduser().resolve()))
+            except (OSError, ValueError):
+                out.append(str(value))
+        return tuple(sorted(out))
+    return args_hash({
+        "cwd": str(Path(req.cwd).expanduser().resolve()),
+        "argv": list(req.argv), "command": req.command,
+        "params": dict(req.params),
+        "workspace": req.workspace,
+        "workspace_roots": paths(req.workspace_roots),
+        "state_roots": paths(req.state_roots),
+        "protected": paths(req.protected),
+        "writable_roots": paths(req.writable_roots),
+        "readonly_roots": paths(req.readonly_roots),
+        "network": req.network, "tool": req.tool, "task_id": req.task_id,
+        "mode": req.mode, "purpose": req.purpose,
+        "egress_hosts": list(req.egress_hosts),
+        "egress_ports": list(req.egress_ports),
+        "allow_loopback": req.allow_loopback,
+    })
+
+
+def bind_lease_request(lease_id: str, req: "ExecutionRequest") -> str:
+    """Liga a lease aos campos efectivos antes da execução.
+
+    O primeiro binding é feito pelo executor; bindings posteriores só podem
+    repetir a mesma identidade. O chamador nunca fornece este hash.
+    """
+    if not lease_id:
+        return "lease de execução ausente"
+    fingerprint = request_fingerprint(req)
+    with _LEASES_LOCK:
+        lease = _LEASES.get(lease_id)
+        if lease is None:
+            return "lease de execução inválida"
+        if lease.revoked:
+            return "lease revogada"
+        # Sem args_hash a lease não tem contrato de argumentos (ex.: leases
+        # internas de validação); continua limitada por task/tool/workspace.
+        if not lease.args_hash:
+            return ""
+        if lease.request_hash and lease.request_hash != fingerprint:
+            return "lease de execução diferente"
+        _LEASES[lease_id] = ExecutionLease(
+            **{**lease.__dict__, "request_hash": fingerprint})
+    return ""
 
 
 def current_lease() -> str:
@@ -197,10 +253,13 @@ def consume_current_lease(*, tool: Optional[str] = None,
             return "lease de outra task"
         if effective_tool and lease.tool not in ("*", effective_tool):
             return "lease de outra tool"
-        if lease.workspace and workspace and lease.workspace != workspace:
+        if lease.workspace and lease.workspace != workspace:
             return "lease de outro workspace"
-        if lease.args_hash and args_hash and lease.args_hash != args_hash:
-            return "lease com argumentos diferentes"
+        if lease.args_hash:
+            if not args_hash:
+                return "lease sem argumentos vinculados"
+            if lease.args_hash != args_hash:
+                return "lease com argumentos diferentes"
         _LEASES[lid] = ExecutionLease(
             **{**lease.__dict__, "uses_left": lease.uses_left - 1,
                "used": True})
@@ -254,6 +313,8 @@ def _verify_lease(req: "ExecutionRequest") -> str:
         return "lease revogada"
     if lease.expires_at < time.monotonic():
         return "lease expirada"
+    if lease.request_hash and lease.request_hash != request_fingerprint(req):
+        return "lease de execução diferente"
     # A lease pode ser mais restritiva do que o pedido? Não: o pedido não
     # pode exceder a lease. Uma lease proxy serve um pedido sem rede; o
     # inverso é recusado.
@@ -535,7 +596,8 @@ def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] =
             protected=protected, die_with_parent=not req.detached,
             auto_mount_args=False,
             isolate_net=True,
-            workspace_source=workspace_source)
+            workspace_source=workspace_source,
+            allow_state_mounts=(req.mode == "worker"))
     except Exception as e:  # noqa: BLE001
         return None, f"root mínima indisponível: {e}"
     return sbox, ""
@@ -558,7 +620,10 @@ def _create_workspace(req: ExecutionRequest):
     """Cria a cópia privada P1-A2 usada como /workspace."""
     from .mcp.workspace import (WorkspaceError, WorkspaceSandbox,
                                 gc_workspaces)
-    protected = tuple(Path(p).resolve() for p in req.protected)
+    # F1.2: roots centrais e explícitos são sempre excluídos da cópia,
+    # independentemente de `protected` ou `state_roots` do chamador.
+    protected = state_boundary.protected_roots(
+        (*req.protected, *(req.state_roots or ())))
     try:
         # Recuperação de cópias abandonadas por crashes; locks activos são
         # respeitados pelo gc e nunca removidos.
@@ -630,7 +695,8 @@ def _run_proxy(req: ExecutionRequest, started: float,
                 mounts=mounts, egress_socket=sock, network=True,
                 protected=tuple(Path(p).resolve() for p in req.protected),
                 die_with_parent=not req.detached, auto_mount_args=False,
-                workspace_source=workspace_source)
+                workspace_source=workspace_source,
+                allow_state_mounts=(req.mode == "worker"))
         except Exception as e:  # noqa: BLE001
             proxy.stop()
             return ExecutionResult(state="SANDBOX_REFUSED",
@@ -720,6 +786,11 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
     invalid = _validate(req)
     if invalid:
         return ExecutionResult(state="INVALID", refusal_reason=invalid,
+                               network=req.network, started_at=started,
+                               ended_at=time.monotonic())
+    bound_err = bind_lease_request(req.lease_id, req)
+    if bound_err:
+        return ExecutionResult(state="SANDBOX_REFUSED", refusal_reason=bound_err,
                                network=req.network, started_at=started,
                                ended_at=time.monotonic())
     lease_err = _verify_lease(req)

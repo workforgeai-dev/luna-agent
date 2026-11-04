@@ -139,7 +139,8 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
                die_with_parent: bool = True,
                auto_mount_args: bool = True,
                isolate_net: bool = True,
-               workspace_source: Optional[Path] = None) -> list[str]:
+               workspace_source: Optional[Path] = None,
+               allow_state_mounts: bool = False) -> list[str]:
     """argv bwrap completo. Levanta SandboxError se não for possível isolar."""
     exe = shutil.which(BWRAP)
     if not exe:
@@ -156,6 +157,11 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
     try:
         state_boundary.assert_allowed(cwd)
         state_boundary.assert_allowed(ws_source)
+        # F1.2: mounts explícitos são validados antes de qualquer spawn.
+        for m in mounts:
+            reason = state_boundary.denial_reason(m.source, allow_projects=False)
+            if reason and not allow_state_mounts:
+                raise SandboxError(f"mount source no state root recusado: {reason}")
     except state_boundary.StateBoundaryError as e:
         raise SandboxError(f"fronteira de state root: {e}") from e
     if rcwd == Path("/") or rcwd == home or rcwd in home.parents:

@@ -15,7 +15,8 @@ import os
 import stat
 from pathlib import Path
 
-from .state_boundary import StateBoundaryError, denial_reason
+from .state_boundary import (StateBoundaryError, denial_reason,
+                             state_roots as _central_state_roots)
 
 # Nomes de componentes que nunca são um workspace de tarefa.
 _SENSITIVE_NAMES = frozenset({
@@ -60,15 +61,10 @@ def _under(path: Path, root: Path) -> bool:
 
 
 def _state_roots(state_roots=None) -> tuple[Path, ...]:
-    """Roots efetivos; explicit roots are the sole authority when supplied."""
-    candidates = []
+    """Roots efetivos: centrais sempre, explícitos apenas como adição."""
+    candidates = list(_central_state_roots())
     if state_roots is not None:
-        candidates = list(state_roots)
-    else:
-        configured = os.environ.get("AI_STATE", "").strip()
-        if configured:
-            candidates.append(configured)
-        candidates.append(str(Path.home() / "ai" / "state"))
+        candidates.extend(state_roots)
     out = []
     for raw in candidates:
         try:
@@ -153,13 +149,12 @@ def validate_workspace(path, *, roots=None, state_roots=None) -> Path:
         normalized.append(r)
     if not any(_under(p, r) for r in normalized):
         raise WorkspaceError(f"workspace fora das raízes autorizadas: {p}")
-    if state_roots is None:
-        try:
-            reason = denial_reason(p)
-        except StateBoundaryError as e:
-            raise WorkspaceError(f"fronteira de state root indisponível: {e}") from e
-        if reason:
-            raise WorkspaceError(f"workspace recusado: {reason}")
+    try:
+        reason = denial_reason(p)
+    except StateBoundaryError as e:
+        raise WorkspaceError(f"fronteira de state root indisponível: {e}") from e
+    if reason:
+        raise WorkspaceError(f"workspace recusado: {reason}")
     if any(p in state.parents for state in _state_roots(state_roots)):
         raise WorkspaceError(f"workspace é ancestral do state root: {p}")
     if _is_sensitive(p, state_roots=state_roots):

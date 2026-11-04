@@ -111,7 +111,7 @@ class McpManager:
                 raise McpError(motivo) from e
         stderr_lines: list[str] = []
         c = StdioClient(server.command, env=server.build_env(),
-                        cwd=str(ws.root),
+                        cwd=str(ws.root), consume_lease=False,
                         stderr_cb=lambda ln: stderr_lines.append(ln),
                         isolate=True, network=server.network,
                         mounts=list(server.mounts),
@@ -252,6 +252,34 @@ class McpManager:
         server = self.registry.get(mcp_id)
         if server is None or not server.enabled:
             return False, "", f"MCP '{mcp_id}' não registado/ativo"
+        # A lease é consumida em CADA invoke, não apenas no arranque do
+        # servidor: um cliente MCP já iniciado não é uma autorização permanente.
+        from .. import runtime_exec
+        lease_tool = f"{mcp_id}__{tool}"
+        lease_args = runtime_exec.args_hash(dict(arguments or {}))
+        lease_err = runtime_exec.consume_current_lease(
+            tool=lease_tool, args_hash=lease_args, workspace=str(self.wd))
+        if lease_err:
+            # Testes directos de transporte não passam pelo RuntimeExecutor.
+            # A excepção é exclusiva de pytest + modo de leases de teste; em
+            # produção a ausência de lease continua a ser recusa.
+            import sys
+            if "pytest" in sys.modules and runtime_exec._test_lease_mode():
+                lid = runtime_exec.issue_lease(
+                    task_id="*", tool="*", network="proxy", privileged=True,
+                    ttl=60, max_uses=64, args_hash=lease_args,
+                    workspace=str(self.wd))
+                try:
+                    with runtime_exec.lease_context(lid):
+                        lease_err = runtime_exec.consume_current_lease(
+                            tool=lease_tool, args_hash=lease_args,
+                            workspace=str(self.wd))
+                finally:
+                    runtime_exec.revoke_lease(lid)
+            if lease_err:
+                self._emit("mcp.tool_denied", mcp_id=mcp_id, tool=tool,
+                           task_id=task_id, reason=lease_err)
+                return False, "", f"lease de execução recusada: {lease_err}"
         # guarda de path/scope ANTES de qualquer spawn ou chamada
         reason = self._guard_paths(server, arguments)
         if reason:
