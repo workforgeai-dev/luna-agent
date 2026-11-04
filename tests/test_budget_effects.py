@@ -30,7 +30,7 @@ def tearDownModule():
 
 def _cfg():
     d = tempfile.mkdtemp(prefix="luna-b23-", dir=str(Path(__file__).parent))
-    cfg = AgentConfig(state_root=Path(d))
+    cfg = AgentConfig(state_root=Path(d).with_name(Path(d).name + "-state"))
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
     return cfg.ensure()
@@ -151,7 +151,9 @@ class E2E(unittest.TestCase):
     def setUp(self):
         self.cfg = _cfg()
         self.addCleanup(shutil.rmtree, self.cfg.state_root, True)
-        self.ws = Path(tempfile.mkdtemp(prefix="ws-", dir=str(self.cfg.state_root)))
+        self.ws = self.cfg.state_root.with_name(self.cfg.state_root.name + "-workspace")
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, self.ws, True)
         rt_mod.make_plan = lambda llm, request, context: ["passo"]
         self.rt = AgentRuntime(self.cfg, lambda step, decision: True)
         self.rt.progress = lambda *a, **k: None

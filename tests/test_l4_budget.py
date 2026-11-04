@@ -42,7 +42,7 @@ def tearDownModule():
 
 def _cfg():
     d = tempfile.mkdtemp(prefix="luna-l4-", dir=str(Path(__file__).parent))
-    cfg = AgentConfig(state_root=Path(d))
+    cfg = AgentConfig(state_root=Path(d).with_name(Path(d).name + "-state"))
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
     return cfg.ensure()
@@ -167,8 +167,11 @@ class L4Tracker(unittest.TestCase):
     def setUp(self):
         self.cfg = _cfg()
         self.key = bud.authorization.scope_key(self.cfg)
-        self.tmp = self.cfg.state_root.as_posix()
+        self.tmp = self.cfg.state_root.with_name(self.cfg.state_root.name + "-workspace")
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        self.tmp = self.tmp.as_posix()
         self.addCleanup(lambda: __import__("shutil").rmtree(self.cfg.state_root, ignore_errors=True))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
 
     def _trk(self, spec, task_id="t1", run_start=None):
         b = bud.build_from_cli(spec, task_id=task_id, config=self.cfg)
@@ -325,13 +328,16 @@ class _Seq:
 class L4E2E(unittest.TestCase):
     def setUp(self):
         self.cfg = _cfg()
+        self.ws = self.cfg.state_root.with_name(self.cfg.state_root.name + "-workspace")
+        self.ws.mkdir(parents=True, exist_ok=True)
         self.addCleanup(lambda: __import__("shutil").rmtree(self.cfg.state_root, ignore_errors=True))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.ws, ignore_errors=True))
         rt_mod.make_plan = lambda llm, request, context: ["passo"]
         self.rt = AgentRuntime(self.cfg, lambda step, decision: True)
         self.rt.progress = lambda *a, **k: None
 
     def _task_with_budget(self, spec):
-        t = Task(request="corre a tarefa", working_directory=self.cfg.state_root.as_posix())
+        t = Task(request="corre a tarefa", working_directory=self.ws.as_posix())
         b = bud.build_from_cli(spec, task_id=t.id, config=self.cfg)
         t.context["budget"] = b.to_dict()
         return t

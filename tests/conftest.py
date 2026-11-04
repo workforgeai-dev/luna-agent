@@ -67,6 +67,19 @@ def _restore_runtime_module_attrs():
 
 
 @pytest.fixture(autouse=True)
+def _reset_state_boundary():
+    """Cada teste tem o seu próprio conjunto de configs/state roots."""
+    from agent import state_boundary
+    with state_boundary._LOCK:
+        state_boundary._REGISTERED.clear()
+    try:
+        yield
+    finally:
+        with state_boundary._LOCK:
+            state_boundary._REGISTERED.clear()
+
+
+@pytest.fixture(autouse=True)
 def _enable_test_leases():
     """Fronteira de teste explícita: produção nunca ativa este modo."""
     from agent import runtime_exec

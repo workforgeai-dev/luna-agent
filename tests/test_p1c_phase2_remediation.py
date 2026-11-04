@@ -131,7 +131,7 @@ def test_conflito_externo_preserva_original_e_copia(tmp_path):
 
     def worker():
         result["res"] = _run(
-            ["/bin/sh", "-c", "sleep 1; echo depois > a.txt"], ws, timeout=10)
+            ["/bin/sh", "-c", "sleep 3; echo depois > a.txt"], ws, timeout=10)
 
     t = threading.Thread(target=worker)
     t.start()
@@ -305,7 +305,7 @@ def test_workspace_original_intacto_durante_execucao(tmp_path):
     seen = {}
 
     def worker():
-        seen["res"] = _run(["/bin/sh", "-c", "sleep 1; echo depois > a.txt"], ws)
+        seen["res"] = _run(["/bin/sh", "-c", "sleep 3; echo depois > a.txt"], ws)
 
     t = threading.Thread(target=worker)
     t.start()
@@ -324,7 +324,7 @@ def test_inode_substituido_por_mesmo_conteudo_e_conflito(tmp_path):
 
     def worker():
         result["res"] = _run(
-            ["/bin/sh", "-c", "sleep 1; echo depois > a.txt"], ws, timeout=10)
+            ["/bin/sh", "-c", "sleep 3; echo depois > a.txt"], ws, timeout=10)
 
     t = threading.Thread(target=worker)
     t.start()
@@ -497,7 +497,7 @@ def test_taskmanager_recusa_state_root_explicito(tmp_path):
     try:
         tm.create("teste", working_directory=cfg.state_root)
     except ValueError as e:
-        assert "state root" in str(e)
+        assert "state" in str(e).lower()
     else:
         raise AssertionError("TaskManager aceitou o state root")
 
@@ -561,8 +561,8 @@ def test_workspace_sandbox_recusa_ancestral_trocado_por_symlink(tmp_path, monkey
     original = W.validate_workspace
     swapped = {"done": False}
 
-    def patched(path, *, roots=None):
-        out = original(path, roots=roots)
+    def patched(path, *, roots=None, state_roots=None):
+        out = original(path, roots=roots, state_roots=state_roots)
         if not swapped["done"]:
             swapped["done"] = True
             safe.rename(allowed / "safe-old")
@@ -697,8 +697,8 @@ def test_workspace_sandbox_recusa_ancestral_redireccionado_para_state(tmp_path, 
     original = W.validate_workspace
     swapped = {"done": False}
 
-    def patched(path, *, roots=None):
-        out = original(path, roots=roots)
+    def patched(path, *, roots=None, state_roots=None):
+        out = original(path, roots=roots, state_roots=state_roots)
         if not swapped["done"]:
             swapped["done"] = True
             safe.rename(tmp_path / "safe-old")
@@ -726,3 +726,87 @@ def test_build_argv_com_copia_igual_ao_cwd_recusa_ancestral(tmp_path):
     with pytest.raises(SandboxError):
         build_argv(["/bin/true"], cwd=tmp_path, workspace_source=tmp_path,
                    protected=(state,), auto_mount_args=False)
+
+
+def test_state_root_custom_e_autoridade_nao_env(tmp_path, monkeypatch):
+    custom = tmp_path / "custom-state"
+    (custom / "authorization").mkdir(parents=True)
+    (custom / "authorization" / "scope.key").write_text("CUSTOM-SECRET\n")
+    other = tmp_path / "other-state"
+    other.mkdir()
+    monkeypatch.setenv("AI_STATE", str(other))
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    res = _run(["/bin/cat", "custom-state/authorization/scope.key"], tmp_path,
+               state_roots=(custom,))
+    assert res.state == "INVALID", res.refusal_reason
+    assert "CUSTOM-SECRET" not in res.stdout
+
+
+def test_taskmanager_custom_state_sem_env(tmp_path, monkeypatch):
+    from agent.config import AgentConfig
+    from agent.taskmanager import TaskManager
+    monkeypatch.delenv("AI_STATE", raising=False)
+    cfg = AgentConfig(state_root=tmp_path / "custom-state").ensure()
+    tm = TaskManager(cfg)
+    with pytest.raises(ValueError):
+        tm.create("teste", working_directory=tmp_path)
+
+
+def test_workspace_sandbox_custom_state_roots(tmp_path):
+    from agent.mcp.workspace import WorkspaceError, WorkspaceSandbox
+    custom = tmp_path / "custom-state"
+    custom.mkdir()
+    (custom / "scope.key").write_text("FAKE\n")
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(tmp_path, "ro", roots=(tmp_path,),
+                                state_roots=(custom,))
+
+
+def test_state_root_custom_symlink_nao_contorna(tmp_path, monkeypatch):
+    custom = tmp_path / "custom-state"
+    custom.mkdir()
+    (custom / "scope.key").write_text("FAKE\n")
+    link = tmp_path / "link"
+    link.symlink_to(custom, target_is_directory=True)
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    res = _run(["/bin/cat", "scope.key"], link, state_roots=(custom,))
+    assert res.state == "INVALID"
+    assert "FAKE" not in res.stdout
+
+
+def test_lease_params_alterados_sao_recusados(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    lease_args = {"command": "true"}
+    lid = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, args_hash=runtime_exec.args_hash(lease_args))
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        cwd=ws, command="true", params={"command": "false"}, timeout=5,
+        tool="run", task_id="t", lease_id=lid))
+    assert res.state == "SANDBOX_REFUSED"
+    assert "argument" in res.refusal_reason.lower()
+
+
+def test_lease_args_hash_do_pedido_nao_substitui_params(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    good = runtime_exec.args_hash({"command": "true"})
+    lid = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, args_hash=good)
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        cwd=ws, command="true", params={"command": "false"}, args_hash=good,
+        timeout=5, tool="run", task_id="t", lease_id=lid))
+    assert res.state == "SANDBOX_REFUSED"
+
+
+def test_lease_roots_diferentes_sao_recusados(tmp_path):
+    ws1 = tmp_path / "one"; ws1.mkdir()
+    ws2 = tmp_path / "two"; ws2.mkdir()
+    lid = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, writable_roots=(str(ws1),), readonly_roots=())
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=ws2, writable_roots=(ws2,), timeout=5,
+        tool="run", task_id="t", lease_id=lid))
+    assert res.state == "SANDBOX_REFUSED"
+    assert "roots" in res.refusal_reason.lower()

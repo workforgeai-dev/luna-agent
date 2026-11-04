@@ -111,7 +111,7 @@ class TestMemoryAndMission(_Base):
         self.assertEqual(evaluate_candidate(c, None).action, "REJECT")
 
     def test_mission_never_widens(self):
-        cfg = AgentConfig(state_root=self.wd / "state")
+        cfg = AgentConfig(state_root=self.wd.with_name(self.wd.name + "-state"))
         ms = m.build_from_cli("objective=auditar;tools=read_file;ttl=1h", config=cfg)
         spec = self.reg["delete"]
         conf = PolicyResult(Decision.CONFIRM, RiskLevel.DESTRUCTIVE, "x", human_only=True)

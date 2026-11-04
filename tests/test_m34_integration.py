@@ -83,7 +83,7 @@ class TestDegradacaoDeStore(unittest.TestCase):
         acontece DEPOIS da execução, quando as stores respondem mal."""
         import agent.runtime as rt
         from agent.runtime import AgentRuntime
-        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         cfg = cfg.ensure()
@@ -467,7 +467,8 @@ class TestContextoEPersistencia(unittest.TestCase):
 class TestDuplicacao(unittest.TestCase):
 
     def setUp(self):
-        self.cfg = AgentConfig(state_root=Path(tempfile.mkdtemp()) / "s").ensure()
+        tmp = Path(tempfile.mkdtemp())
+        self.cfg = AgentConfig(state_root=tmp.with_name(tmp.name + "-state")).ensure()
 
     def test_e01_observacao_repetida_nao_infla_a_amostra_de_evolucao(self):
         store = EV.EvolutionStore(self.cfg.evolution_path)
@@ -547,7 +548,8 @@ class TestConcorrencia(unittest.TestCase):
     um script de análise podem correr ao mesmo tempo)."""
 
     def setUp(self):
-        self.raiz = Path(tempfile.mkdtemp()) / "s"
+        tmp = Path(tempfile.mkdtemp())
+        self.raiz = tmp.with_name(tmp.name + "-state")
         self.cfg = AgentConfig(state_root=self.raiz).ensure()
         self.filho = Path(tempfile.mkdtemp()) / "filho.py"
         self.filho.write_text(_FILHO, encoding="utf-8")
@@ -641,7 +643,8 @@ class TestMissingnessEObsolescencia(unittest.TestCase):
 class TestAtribuicao(unittest.TestCase):
 
     def setUp(self):
-        self.cfg = AgentConfig(state_root=Path(tempfile.mkdtemp()) / "s").ensure()
+        tmp = Path(tempfile.mkdtemp())
+        self.cfg = AgentConfig(state_root=tmp.with_name(tmp.name + "-state")).ensure()
 
     def test_h01_a_versao_activa_fica_identificada_no_desfecho(self):
         t = task()

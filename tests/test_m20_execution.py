@@ -102,7 +102,7 @@ def _confirm_yes(step, decision):
 
 class _Base(unittest.TestCase):
     def _runtime(self, tmp, actions, *, memory_store=None, cfg_overrides=None):
-        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         for k, v in (cfg_overrides or {}).items():

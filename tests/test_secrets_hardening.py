@@ -167,7 +167,7 @@ def _run_one_step(tmp, command, extra_action=None):
     rt_mod.make_plan = lambda llm, request, context: ["p"]
     rt_mod.next_action = lambda llm, request, plan, registry, history, **kw: next(actions)
     try:
-        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         runtime = AgentRuntime(cfg, confirm=lambda step, decision: True)
@@ -236,7 +236,7 @@ class TestAdversarialWriteRunExfiltration(unittest.TestCase):
         rt_mod.next_action = lambda llm, request, plan, registry, history, **kw: next(actions)
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                cfg = AgentConfig(state_root=Path(tmp) / "state")
+                cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
                 cfg.mcp_enabled = False
                 cfg.rag_enabled = False
                 runtime = AgentRuntime(cfg, confirm=lambda step, decision: True)

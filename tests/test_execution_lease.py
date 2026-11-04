@@ -63,7 +63,7 @@ def test_args_hash_and_network_escalation_refused(tmp_path):
     good = runtime_exec.args_hash({"x": 1})
     lid = _lease(args_hash=good)
     assert runtime_exec.execute(_req(tmp_path, lease_id=lid,
-                                     args_hash=good)).state == "OK"
+                                     args_hash=good, params={"x": 1})).state == "OK"
     r = runtime_exec.execute(_req(tmp_path, lease_id=lid,
                                  args_hash=runtime_exec.args_hash({"x": 2})))
     assert r.state == "SANDBOX_REFUSED"

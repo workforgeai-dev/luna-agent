@@ -83,7 +83,7 @@ def make_team_runtime(tmp, *, worker_actions=None, critic_json="[]",
     padrão de tests/test_agent.py::make_runtime, adaptado ao TeamCoordinator.
     Devolve (runtime, cfg, calls) — `calls` regista cada chamada a next_action
     (role/task_type/tamanho da history) para inspecção nos testes."""
-    cfg = AgentConfig(state_root=Path(tmp) / "state")
+    cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
     cfg = cfg.ensure()

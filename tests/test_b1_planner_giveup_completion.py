@@ -56,7 +56,7 @@ class _Log:
 
 
 def _runtime(tmp):
-    cfg = AgentConfig(state_root=Path(tmp) / "state")
+    cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
     cfg = cfg.ensure()
@@ -64,7 +64,7 @@ def _runtime(tmp):
 
 
 def _corre(tmp, actions, *, max_violations=None):
-    cfg = AgentConfig(state_root=Path(tmp) / "state")
+    cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
     cfg.mcp_enabled = False
     cfg.rag_enabled = False
     cfg = cfg.ensure()

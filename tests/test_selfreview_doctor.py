@@ -14,7 +14,7 @@ from agent.validation import validate
 
 class TestSelfReview(unittest.TestCase):
     def _runtime(self, tmp, actions):
-        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         cfg = cfg.ensure()
@@ -107,7 +107,7 @@ class TestSelfReview(unittest.TestCase):
 
 class TestDoctor(unittest.TestCase):
     def _cfg(self, tmp):
-        cfg = AgentConfig(state_root=Path(tmp) / "state")
+        cfg = AgentConfig(state_root=Path(tmp).with_name(Path(tmp).name + "-state"))
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         return cfg.ensure()
