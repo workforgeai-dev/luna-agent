@@ -1660,6 +1660,11 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         self.ws.mkdir()
 
     def test_real_user_task_runs_through_full_team_pipeline(self):
+        # A disponibilidade foi sondada no import; o endpoint pode desaparecer
+        # entre a colecção e o teste. Revalidar aqui evita um FAILED enganador
+        # por serviço ausente, sem transformar o teste num mock.
+        if not reachable(OLLAMA_TAGS):
+            self.skipTest(_OLLAMA_WHY + " (recheck no início do teste)")
         cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
@@ -1675,6 +1680,10 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
             # da missão M16, só não o que ESTE teste quer exercitar.
             context={"team_mode": 1, "team_force": 1, "surface": "ai"})
         done = tm.run(task, confirm=lambda step, decision: True)
+        llm_errors = [e for e in done.errors
+                      if "LLM indisponível" in e or "LLM" in e and "timeout" in e.lower()]
+        self.assertFalse(llm_errors,
+                         "endpoint real não completou a task: " + " | ".join(llm_errors))
 
         # INCOMPLETE (M35, posterior a este teste) também é terminal honesto: o
         # modelo real às vezes chama tools que não existem (web_search) e o
