@@ -196,6 +196,11 @@ Comandos e resultados desta missão:
 Log da suite completa: `/tmp/opencode/m514-full-3.txt`.
 SHA-256 do log: `70b4713cccdcf799c60ff668d1bf9128b75b890f258e1829e21f34b4cb71b797`.
 
+Nota de ambiente: a suite existente inclui testes de transcrição com
+`faster-whisper` em CPU, com modelos já em cache local. Não foi usada
+inferência via Ollama nem qualquer endpoint LLM externo. O E2E de Job/P1-B
+usa um servidor LLM simulado, não um modelo real.
+
 A primeira execução completa sobre o código intermédio terminou com
 **8304 passed, 31 skipped, 3473 subtests, 10 failed** (766,11 s). A análise das
 10 falhas foi: 7 testes antigos ainda exigiam leitura arbitrária de `/etc` ou
