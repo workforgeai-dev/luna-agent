@@ -5768,3 +5768,12 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **AUD-07:** testes negativos com `EXIT_NONZERO`/controlo positivo; `test_leitura_absoluta_fora_e_recusada`; nova suite `tests/test_p1c_phase2_remediation.py`.
 - **Testes direccionados:** 26 da suite nova, 227 no agregado de filesystem/jobs/egress, 66 P0-B/loopback, 63 MCP/P1-A, 78 documentos/sectools, 55 P1-B/relay.
 - **Limites:** captura inicial do workspace ainda pathname-based (TOCTOU residual); cópia limitada a 512 MiB; P1-B HTTP/HTTPS/CONNECT, TLS opaco; sem Landlock/seccomp/quota; teste de transcrição faster-whisper excluído da suite completa para não carregar modelo.
+
+## Missão 5.19 — P1-C Fase 2: F1, R1 e R3 (2026-11-04)
+
+- **Base:** `52d6f22`; branch `p1-c/phase2-root-remediation`; main `96adc57`, referência local `8c406f5` e consolidação `9edfde9` intactas.
+- **F1:** `build_argv` deixava de montar `protected` a partir do `cwd` real quando existe `workspace_source`; um cwd ancestral do state root reexpunha `state/authorization`, checkpoints e registry. `workspace_guard` e `TaskManager` passam a recusar ancestrais do state root; teste real do executor e cópia privada.
+- **R1:** `WorkspaceSandbox.create` abre o root com `open_root_beneath` (`openat2 RESOLVE_BENEATH|NO_SYMLINKS`, fallback nofollow), valida o inode aberto via `/proc/self/fd` e copia por `os.scandir`/FD. Testes de troca de ancestral antes/depois da abertura.
+- **R3:** `JobSupervisor` usa state root RO e RW apenas nos subdiretórios do lifecycle; lease ligada a task/tool/workspace/args_hash, `max_uses=1`, revogada no `finally`. Testes de workspace/args/revogação.
+- **AUD-07:** teste TCP direto agora prova servidor ativo no host e ausência de entrega no sandbox.
+- **Suite:** ver relatório da missão na conversa e `docs/security/P1-C-phase2-audit-remediation.md`; não declarar Fase 2 aprovada.

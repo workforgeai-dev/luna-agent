@@ -145,7 +145,10 @@ temporário de output do docling, todos explícitos e fora do workspace.
    o teste de binário privado em `/tmp` passou.
 3. **Estado renomeável:** montar apenas a folha protegida permitia renomear um
    ancestral. Corrigido com `ro-bind` do filho de topo; o teste de `mv state`
-   falha e o conteúdo fica intacto.
+   falha e o conteúdo fica intacto. **Nota 5.19/F1:** o `ro-bind` do caminho
+   real sobre uma cópia privada reexpunha o state em leitura; foi removido.
+   O CWD ancestral passa a ser recusado e a cópia exclui o filho de topo
+   (ver `P1-C-phase2-f1-remediation.md`).
 4. **Venv resolvido para `/usr/bin`:** o `build_argv` resolvia symlinks e
    perdia `pyvenv.cfg`. Corrigido para preservar o path quando o executável
    está dentro de um mount explícito.
@@ -175,10 +178,10 @@ temporário de output do docling, todos explícitos e fora do workspace.
 - UDP, QUIC, raw sockets e DNS directo: **DENY** no perfil P1-B; não foram
   implementados nesta missão.
 - Acesso directo à rede do host: **DENY** nos perfis P1-B e no perfil normal.
-- Excepção residual: o `run` loopback pré-existente (P0-B) mantém a netns do
-  host quando a policy autoriza loopback. A root mínima é aplicada, mas esta
-  excepção não é P1-B e fica documentada como limitação até haver um desenho
-  de loopback mediado.
+- Excepção residual: o `run` loopback pré-existente (P0-B) mantinha a netns do
+  host quando a policy autorizava loopback. **Nota 5.16/5.19:** esse perfil
+  directo foi removido; esta secção descreve o estado histórico da 5.14. O
+  estado actual usa P1-B e `--unshare-net` sempre.
 
 ## 8. Testes
 

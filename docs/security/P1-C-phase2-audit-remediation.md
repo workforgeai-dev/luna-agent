@@ -3,7 +3,7 @@
 **Data:** 2026-11-04
 **Branch:** `p1-c/phase2-root-remediation`
 **Base:** `51d06f7de985d371f16b545fceeffaede2280c86`
-**Estado:** remediação implementada e validada; AUD-01 a AUD-07 verificados na revisão adversarial, com residuais assumidos. A **Fase 2 oficial continua NÃO APROVADA** para integração até decisão humana e nova revisão independente da branch integrada.
+**Estado:** remediação 5.16 e correções 5.19 implementadas. F1, R1 e R3 têm testes reais; a suite integral tem 2 falhas temporais de `test_sqli_qa`, não atribuídas ao diff. A **Fase 2 oficial continua NÃO APROVADA** para integração até a suite fechar e nova revisão independente da branch integrada.
 
 ## 1. Resumo executivo
 
@@ -262,7 +262,7 @@ Resultados direccionados:
 
 | Execução | Resultado |
 |---|---|
-| `pytest tests/test_p1c_phase2_remediation.py -q` | **34 passed** |
+| `pytest tests/test_p1c_phase2_remediation.py -q` | **49 passed** |
 | `pytest tests/test_p1c_minimal_root.py tests/test_runtime_exec.py tests/test_state_boundary.py tests/test_run_sandbox.py tests/test_run_fs_confinement.py tests/test_secrets_hardening.py tests/test_p1c_phase2_remediation.py tests/test_p1c_egress.py tests/test_p1c_job_egress_e2e.py tests/test_job_lifecycle.py tests/test_cgroup_supervision.py tests/test_validation_sandbox.py tests/test_p1c_remediation.py tests/test_execution_lease.py -q` | **227 passed, 5 subtests** |
 | `pytest tests/test_p0b_isolation.py tests/test_loopback_exception.py tests/test_runtime_exec.py -q` | **66 passed, 88 subtests** |
 | `pytest tests/test_p1ab_sandbox.py tests/test_mcp.py -q` | **63 passed** |
@@ -298,8 +298,9 @@ AUD-07 continuam VERIFIED. A revisão não editou ficheiros nem alterou refs.
 
 ## 11. Riscos residuais
 
-- captura inicial do workspace ainda pathname-based; TOCTOU não é declarado
-  resolvido;
+- a captura inicial foi alterada na 5.19 para `open_root_beneath`/FD e
+  revalidação do inode aberto; o fallback sem `openat2` é por componentes
+  NOFOLLOW, não o caminho principal;
 - `WorkspaceSandbox` copia a árvore inteira e tem limite de 512 MiB; um
   workspace maior é recusado;
 - write-back não é um overlay transacional; conflitos preservam a cópia, mas
@@ -334,3 +335,32 @@ Repetir a auditoria adversarial independente sobre esta branch, reproduzir
 AUD-01 a AUD-07, confirmar a suite integral numa janela autorizada para o
 modelo de transcrição, e só então decidir integração. Não avançar para a
 Fase 5 nesta missão.
+
+
+## 14. Missão 5.19 - F1, R1, R3 e testes
+
+- **F1:** `build_argv` deixou de remontar `protected` a partir do `cwd` real
+  quando há `workspace_source`; sem cópia distinta, um cwd ancestral de
+  protected é recusado. `workspace_guard` e `TaskManager` recusam ancestrais
+  do state root; `state/projects` continua permitido. Teste real do executor e
+  teste da cópia privada.
+- **R1:** `WorkspaceSandbox.create` abre o root com `open_root_beneath`
+  (`openat2 RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS`; fallback por componentes
+  NOFOLLOW), valida `/proc/self/fd/<fd>` depois da abertura e copia com
+  `os.scandir`/`_copy_file_at` relativos a FD. Testes de troca de ancestral
+  antes e depois da abertura e de cópia de conteúdo/identidade.
+- **R3:** `JobSupervisor` usa state root RO e RW apenas nos subdiretórios do
+  lifecycle; lease vinculada a task/tool/workspace/args_hash, `max_uses=1` e
+  revogada no `finally`. Testes de lease divergente, args/revogação e job e2e.
+- **AUD-07:** o teste TCP direto usa servidor ativo no host e confirma que o
+  sandbox não entrega a ligação; deixou de aceitar apenas `connect_ex != 0`.
+- **Suite 5.19:** `8364 passed, 2 failed, 31 skipped, 3473 subtests,
+  888.42s, EXIT 1`. As duas falhas são temporais em `test_sqli_qa`
+  (`test_custo_por_profundidade` e `test_chamadas_a_funcao_local_lineares`),
+  ficheiro não alterado pelo diff; repetições isoladas alternam entre pass e
+  fail (4,0 s vs limite 4 s). Transcrição: 5 passed em 8,75 s.
+- **Limitação operacional:** com os defaults, `~/ai` é ancestral de
+  `~/ai/state` e passa a ser recusado como cwd; o operador deve trabalhar num
+  subdiretório do projecto ou configurar o state fora da raiz do workspace.
+- **Nota:** o state root RO continua visível para o processo de controlo do
+  worker; a task não o recebe nos testes de `run`/`write_file`.

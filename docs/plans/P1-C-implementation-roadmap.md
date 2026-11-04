@@ -100,10 +100,10 @@
 **Tarefas:**
 
 - [x] Aplicar root mínima (runtime ro, `/etc` mínimo, `/proc` próprio, `/dev` mínimo, `/tmp` e `/run` tmpfs) ao `run`/validação/sectools/media/docling/jobs/MCP. **Feito na Missão 5.14**; `RuntimeExecutor` reutiliza `agent.mcp.sandbox.build_argv`, workspace em `/workspace`, mounts RO/RW explícitos e sem `/sys`.
-- [ ] Workspace privado por tarefa/execução; modo ro/rw; write-back selectivo com hash e conflitos. **Pendente:** a 5.14 usa bind direto do workspace (não cópia privada/write-back).
+- [x] Workspace privado por tarefa/execução; modo ro/rw; write-back selectivo com hash e conflitos. **Feito na 5.16/5.19:** cópia privada, write-back e conflitos; o source é aberto por FD.
 - [x] Bloquear `/home` do host, credential stores, sockets e `/sys/fs/cgroup`. **Feito na 5.14:** `/home` do host não é montado; `/home/luna` é tmpfs privado; sockets de host não são montados; `/sys` ausente; egress só pelo socket P1-B.
 - [ ] Aplicar Landlock (runtime + workspace; negar o resto). **Pendente** para a Fase 5; a 5.14 não substitui Landlock/seccomp.
-- [x] `openat2(RESOLVE_BENEATH)` no write-back; validar hardlinks/symlinks. **Feito na 5.16** via `safefs`/`WorkspaceSandbox`; a captura inicial do source continua pathname-based e fica documentada como residual.
+- [x] `openat2(RESOLVE_BENEATH)` no write-back; validar hardlinks/symlinks. **Feito na 5.16/5.19** via `safefs`/`WorkspaceSandbox`; a captura inicial usa `open_root_beneath` e travessia por FD, com validação do inode aberto.
 - [ ] Quota lógica de workspace + `RLIMIT_FSIZE`; documentar a ausência de qgroups. **Pendente**; `RLIMIT_FSIZE` já existe no executor, sem quota lógica nova.
 
 **Risco:** incompatibilidade de ferramentas que precisam de caminhos absolutos; custo de cópia; conflitos de write-back.
@@ -112,7 +112,7 @@
 
 **Remediação 5.16:** AUD-01 a AUD-07 implementados; rede directa do host removida; `HOME`/`TMPDIR` coerentes; probe usa o `build_argv` real.
 
-**Estado 5.16:** canários de leitura/escrita, credential stores, `/sys`, `/run`, sockets Unix do host e rede directa recusados; workspace privado P1-A2, write-back, conflitos e allowlist de roots implementados. Landlock/seccomp e quota lógica continuam **NOT VERIFIED** (Fase 5).
+**Estado 5.16/5.19:** canários de leitura/escrita, credential stores, `/sys`, `/run`, sockets Unix do host e rede directa recusados; workspace privado P1-A2, write-back, conflitos, captura por FD e allowlist de roots implementados. F1 (state ancestral), R1 (TOCTOU) e R3 (lease/state de Jobs) foram corrigidos e cobertos por testes; Landlock/seccomp e quota lógica continuam **NOT VERIFIED** (Fase 5).
 
 **Testes:** symlink/hardlink, path traversal, TOCTOU, canários de credenciais, cópia/write-back, dois escritores.
 
