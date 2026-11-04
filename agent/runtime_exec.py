@@ -1,8 +1,8 @@
 """P1-C Fase 1: executor central fail-closed.
 
 Este módulo é o único ponto novo que pode criar processos não confiáveis.
-Reutiliza a fronteira já provada do P0-B (`tools._confine`, bwrap, env
-allowlist, RLIMIT) e acrescenta um contrato explícito para que media,
+Reutiliza a root mínima e a fronteira bwrap do MCP/P0-B (env allowlist,
+RLIMIT, mounts explícitos) e acrescenta um contrato explícito para que media,
 docling e jobs não voltem a chamar `subprocess` directamente.
 
 Não é uma segunda autoridade: a policy/scope decide e emite uma
@@ -15,7 +15,6 @@ from __future__ import annotations
 import os
 import secrets
 import shlex
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -30,8 +29,19 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 _ALLOWED_NETWORK = frozenset({"none", "loopback", "proxy"})
-_FORBIDDEN_WRITE_ROOTS = (Path("/"), Path("/etc"), Path("/proc"), Path("/sys"),
-                          Path("/dev"), Path("/run"), Path("/home"))
+# Credenciais e configuração pessoal nunca são montadas só porque uma tool as
+# pediu como root de leitura. As excepções internas (venv, cache do docling)
+# não passam por estes prefixos.
+_FORBIDDEN_READ_ROOTS = tuple(
+    Path.home() / x for x in (
+        ".ssh", ".aws", ".gnupg", ".config", ".codex", ".claude", ".kube",
+        ".docker", ".password-store")) + (
+    Path("/root"), Path("/etc"), Path("/proc"), Path("/sys"), Path("/dev"),
+    Path("/run"))
+
+
+def _under(path: Path, roots) -> bool:
+    return any(path == r or r in path.parents for r in roots)
 
 
 @dataclass(frozen=True)
@@ -327,6 +337,26 @@ class ExecutionResult:
         return self.state == "OK"
 
 
+def _map_workspace_args(argv, cwd: Path) -> list[str]:
+    """Reescreve caminhos absolutos sob o workspace para /workspace.
+
+    A root mínima monta o cwd em /workspace; sem isto, uma ferramenta que
+    recebe o caminho host (media/docling/grep) não o vê dentro do sandbox.
+    """
+    base = Path(cwd).resolve()
+    out = []
+    for a in argv:
+        try:
+            p = Path(a)
+            if p.is_absolute() and (p == base or base in p.parents):
+                out.append("/workspace" if p == base else "/workspace/" + str(p.relative_to(base)))
+            else:
+                out.append(a)
+        except (OSError, ValueError):
+            out.append(a)
+    return out
+
+
 def _tail(f, limit: int) -> str:
     size = f.seek(0, os.SEEK_END)
     f.seek(max(0, size - limit))
@@ -353,14 +383,19 @@ def _validate(req: ExecutionRequest) -> str:
         return f"cwd inválido: {cwd}"
     if cwd == Path("/"):
         return "cwd não pode ser a raiz"
-    for root in req.writable_roots:
+    for root in tuple(req.readonly_roots) + tuple(req.writable_roots):
         r = Path(root)
         if not r.is_absolute() or not r.exists() or not r.is_dir():
-            return f"writable_root inválido: {r}"
-        if r in _FORBIDDEN_WRITE_ROOTS:
-            return f"writable_root proibido: {r}"
-        if r == Path.home():
-            return "writable_root não pode ser HOME"
+            return f"raiz inválida: {r}"
+        rr = r.resolve()
+        if rr == Path("/") or _under(rr, (Path("/etc"), Path("/proc"),
+                                          Path("/sys"), Path("/dev"),
+                                          Path("/run"))):
+            return f"raiz proibida: {r}"
+        if rr == Path("/home") or rr == Path.home().resolve():
+            return "raiz não pode ser HOME"
+        if _under(rr, _FORBIDDEN_READ_ROOTS):
+            return f"raiz de leitura sensível recusada: {r}"
     if not req.detached and req.timeout <= 0:
         return "timeout deve ser positivo"
     return ""
@@ -376,44 +411,33 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
     cwd = Path(req.cwd).resolve()
     protected = tuple(Path(p).resolve() for p in req.protected)
     writable = tuple(Path(p).resolve() for p in req.writable_roots)
+    readonly = tuple(Path(p).resolve() for p in req.readonly_roots)
     if tools._is_protected(cwd, protected):
         return None, f"cwd dentro de estado protegido: {cwd}"
-    for r in writable:
+    for r in readonly + writable:
         if tools._is_protected(r, protected):
-            return None, f"writable_root dentro de estado protegido: {r}"
-    # Sem writable_roots extra, reutiliza a fronteira P0-B já provada.
-    if not writable and not req.read_only_workspace:
-        return tools._confine(cmd, cwd, protected,
-                              network=req.network == "loopback")
-    exe = shutil.which("bwrap")
-    if not exe:
-        return None, "bwrap indisponível; execução recusada (fail-closed)"
-    network = req.network == "loopback"
-    flags = tools._bwrap_base(exe, network=network)
-    if req.detached:
-        # O worker de jobs tem de sobreviver ao processo que o lança; o
-        # --die-with-parent do run não se aplica.
-        try:
-            flags.remove("--die-with-parent")
-        except ValueError:
-            pass
-    # Root é ro; só os roots explicitamente autorizados são rw. O cwd é sempre
-    # rw para a ferramenta poder escrever no workspace.
-    mounted = set()
-    roots = writable + (() if req.read_only_workspace else (cwd,))
-    for root in roots:
-        if root in mounted:
-            continue
-        mounted.add(root)
-        flags += ["--bind", str(root), str(root)]
-    flags += tools._protect_flags(cwd, protected)
-    flags += tools._cred_blanks()
-    flags += ["--chdir", str(cwd)]
-    if req.command:
-        flags += ["/bin/bash", "-c", req.command]
-    else:
-        flags += list(req.argv)
-    return flags, ""
+            return None, f"raiz dentro de estado protegido: {r}"
+    for r in readonly + writable:
+        if _under(r, _FORBIDDEN_READ_ROOTS):
+            return None, f"raiz de leitura sensível recusada: {r}"
+    # O perfil loopback do P0-B é mantido, mas já com a root mínima. Não há
+    # relay: a decisão de rede continua a ser explícita e privilegiada.
+    from .mcp.sandbox import Mount, build_argv
+    try:
+        mounts = tuple(Mount(p, str(p), "ro") for p in readonly) + tuple(
+            Mount(p, str(p), "rw") for p in writable)
+        argv = (["/bin/bash", "-c", cmd] if req.command
+                else _map_workspace_args(list(req.argv), cwd))
+        sbox = build_argv(
+            argv, cwd=cwd,
+            workspace_mode=("ro" if req.read_only_workspace else "rw"),
+            mounts=mounts, egress_socket=None, network=False,
+            protected=protected, die_with_parent=not req.detached,
+            auto_mount_args=False,
+            isolate_net=(req.network != "loopback"))
+    except Exception as e:  # noqa: BLE001
+        return None, f"root mínima indisponível: {e}"
+    return sbox, ""
 
 
 
@@ -437,9 +461,12 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
             for r in req.writable_roots)
         try:
             sbox = build_argv(
-                list(req.argv), cwd=Path(req.cwd).resolve(),
+                _map_workspace_args(list(req.argv), Path(req.cwd).resolve()),
+                cwd=Path(req.cwd).resolve(),
                 workspace_mode=("ro" if req.read_only_workspace else "rw"),
-                mounts=mounts, egress_socket=sock, network=True)
+                mounts=mounts, egress_socket=sock, network=True,
+                protected=tuple(Path(p).resolve() for p in req.protected),
+                die_with_parent=not req.detached, auto_mount_args=False)
         except Exception as e:  # noqa: BLE001
             proxy.stop()
             return ExecutionResult(state="SANDBOX_REFUSED",

@@ -49,14 +49,31 @@ def _exec_media(argv: list[str], ctx: ToolContext, timeout: int,
     há caminho alternativo para o host.
     """
     from . import runtime_exec
-
+    readonly = ()
+    try:
+        first = Path(argv[0]).expanduser().absolute()
+        if first.is_file() and not str(first).startswith("/usr/"):
+            # venv/bin/python ou tool dir privado: só o root da ferramenta.
+            readonly = (first.parent.parent,)
+        if tool == "faster-whisper":
+            cache = Path.home() / ".cache" / "huggingface" / "hub"
+            if cache.is_dir():
+                readonly = readonly + (cache,)
+    except (OSError, IndexError):
+        pass
+    env = {}
+    if tool == "faster-whisper":
+        cache = Path.home() / ".cache" / "huggingface" / "hub"
+        if cache.is_dir():
+            env = {"HF_HOME": str(cache.parent), "HF_HUB_OFFLINE": "1",
+                   "TRANSFORMERS_OFFLINE": "1"}
     return runtime_exec.execute(runtime_exec.ExecutionRequest(
         argv=tuple(argv), cwd=ctx.working_directory.resolve(),
         protected=tuple(ctx.protected), timeout=timeout,
         tool=(ctx.tool_name or tool), read_only_workspace=read_only,
         lease_id=ctx.lease_id, args_hash=ctx.args_hash,
         task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()),
-        purpose=f"media:{tool}"))
+        readonly_roots=readonly, env=env, purpose=f"media:{tool}"))
 
 
 def _exec_err(res, label: str) -> str:

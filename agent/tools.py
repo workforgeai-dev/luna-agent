@@ -847,6 +847,24 @@ def _list_dir(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     return True, "\n".join(entries), ""
 
 
+def _desandbox_paths(text: str, ctx: ToolContext) -> str:
+    """Traduz cabeçalhos de caminho /workspace de grep/find para o host.
+
+    A root mínima só conhece /workspace; o chamador da tool (runtime,
+    recuperação de argumentos) conhece o cwd do host. Só o prefixo de cada
+    linha é traduzido, nunca conteúdo arbitrário da saída.
+    """
+    base = str(ctx.working_directory.resolve())
+    out = []
+    for line in (text or "").splitlines():
+        if line == "/workspace":
+            line = base
+        elif line.startswith("/workspace/"):
+            line = base + line[len("/workspace"):]
+        out.append(line)
+    return "\n".join(out)
+
+
 def _grep(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     pattern = args["pattern"]
     where = ctx.resolve(args.get("path", "."))
@@ -862,6 +880,7 @@ def _grep(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     if res.state == "TIMEOUT":
         return False, "", "grep timeout"
     out = "\n".join((res.stdout or "").splitlines()[:200])
+    out = _desandbox_paths(out, ctx)
     return True, out or "(sem correspondências)", ""
 
 
@@ -879,7 +898,8 @@ def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
         return False, "", "find timeout"
-    return True, "\n".join((res.stdout or "").splitlines()[:200]), ""
+    out = "\n".join((res.stdout or "").splitlines()[:200])
+    return True, _desandbox_paths(out, ctx), ""
 
 
 def _morre_com_o_pai() -> None:
@@ -1074,6 +1094,7 @@ _IPC_ENV = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOC
 _ENV_ALLOW = frozenset({
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE",
     "TZ", "TMPDIR", "PWD", "SHLVL", "PYTHONPATH", "VIRTUAL_ENV", "CONDA_PREFIX",
+    "HF_HOME", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE",
 })
 # Sectools são ferramentas de rede/segurança explicitamente autorizadas: precisam
 # do ambiente do operador (configs, chaves próprias) mas não das credenciais do
@@ -1422,11 +1443,15 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # P0-B/P1-C: o `run` é sempre código não confiável. O executor central
     # recusa sem isolamento verificado; não há caminho para o host.
     from . import runtime_exec
+    # Invariante P1-C Fase 2: READ_ONLY é uma propriedade do filesystem, não
+    # apenas da PolicyEngine. A classificação já foi feita pela policy; aqui
+    # reutiliza-se a mesma função pura para escolher o modo da montagem.
+    read_only_ws = classify_command(cmd, ws) == RiskLevel.READ_ONLY
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
         command=cmd, cwd=ws, protected=tuple(ctx.protected),
         network=("loopback" if rede else "none"), timeout=ctx.timeout,
         memory_mb=ctx.memory_mb, tool=(ctx.tool_name or "run"),
-        purpose="run",
+        read_only_workspace=read_only_ws, purpose="run",
         run_mark=ctx.run_mark, lease_id=ctx.lease_id,
         args_hash=ctx.args_hash, task_id=ctx.task_id))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
@@ -1653,6 +1678,7 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
               "'rows':r.fetchmany(200)}))", query, str(ctx.working_directory.resolve())),
         cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
         read_only_workspace=True, timeout=ctx.timeout,
+        readonly_roots=(Path(duckdb_py).expanduser().absolute().parent.parent,),
         tool=(ctx.tool_name or "duckdb_query"), lease_id=ctx.lease_id, args_hash=ctx.args_hash,
         task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), purpose="tool:duckdb"))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):

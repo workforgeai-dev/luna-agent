@@ -98,19 +98,26 @@ def parse_mounts(raw) -> tuple[Mount, ...]:
     return tuple(out)
 
 
-def _auto_file_mounts(command: list[str], args: list[str], created: set[str]) -> None:
+def _auto_file_mounts(command: list[str], args: list[str], created: set[str],
+                      explicit: set[str] = frozenset(),
+                      include_args: bool = True) -> None:
     """Scripts/binários em caminhos privados do host: bind só do ficheiro.
 
     Nunca se faz bind do directório pai (poderia conter outros ficheiros);
     cria-se a árvore de directórios vazia e monta-se o ficheiro. O operador
     continua a poder declarar mounts explícitos para dependências.
     """
-    for token in [command[0], *command[1:]]:
+    tokens = [command[0], *command[1:]] if include_args else [command[0]]
+    for token in tokens:
         if not token.startswith("/"):
             continue
         # resolve ANTES de decidir: /trusted/../../.ssh e symlinks contam
         p = Path(token).resolve()
         if not p.is_file():
+            continue
+        # Um mount explícito já cobre este caminho (ex.: tool dir do docling).
+        # Não confundir com tmpfs base como /tmp: esses NÃO montam ficheiros.
+        if any(str(p) == c or str(p).startswith(c + "/") for c in explicit):
             continue
         if any(str(p).startswith(prefix + "/") for prefix in RUNTIME_DIRS):
             continue
@@ -123,7 +130,11 @@ def _auto_file_mounts(command: list[str], args: list[str], created: set[str]) ->
 
 def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
                mounts: tuple[Mount, ...] = (), egress_socket: Optional[Path] = None,
-               network: bool = False) -> list[str]:
+               network: bool = False,
+               protected: tuple[Path, ...] = (),
+               die_with_parent: bool = True,
+               auto_mount_args: bool = True,
+               isolate_net: bool = True) -> list[str]:
     """argv bwrap completo. Levanta SandboxError se não for possível isolar."""
     exe = shutil.which(BWRAP)
     if not exe:
@@ -138,12 +149,24 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
     # resolve-se o executável real (ex.: python3.14) antes de o entregar.
     argv0 = command[0]
     resolved = shutil.which(argv0) or argv0
-    if os.path.isabs(resolved) and Path(resolved).is_file():
+    # Um executável dentro de um mount explícito (ex.: venv/bin/python) tem de
+    # conservar o path: resolver o symlink para /usr/bin perdia o pyvenv.cfg
+    # e, com ele, o site-packages do venv.
+    explicit_bin = any(
+        str(Path(argv0).absolute()) == str(Path(m.source).resolve())
+        or str(Path(argv0).absolute()).startswith(str(Path(m.source).resolve()) + "/")
+        for m in mounts)
+    if not explicit_bin and os.path.isabs(resolved) and Path(resolved).is_file():
         command = [str(Path(resolved).resolve()), *command[1:]]
     if workspace_mode not in ("ro", "rw"):
         raise SandboxError(f"workspace_mode inválido: {workspace_mode}")
     args: list[str] = [exe, "--unshare-user", "--unshare-pid", "--unshare-ipc",
-                      "--unshare-uts", "--unshare-net", "--die-with-parent",
+                      "--unshare-uts", "--hostname", "luna-sandbox"]
+    if isolate_net:
+        args.append("--unshare-net")
+    if die_with_parent:
+        args.append("--die-with-parent")
+    args += [
                       "--new-session", "--proc", "/proc", "--dev", "/dev",
                       "--tmpfs", "/tmp", "--tmpfs", "/run",
                       "--dir", "/home", "--tmpfs", "/home/luna",
@@ -170,12 +193,31 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
         args += m.flags()
         created.add(m.dest)
     # binários/scripts em caminhos privados (só o ficheiro)
-    _auto_file_mounts(command, args, created)
+    _auto_file_mounts(command, args, created, {m.dest for m in mounts},
+                      include_args=auto_mount_args)
     # A root é read-only; /tmp e /run são tmpfs privados e o workspace é um
     # bind explícito posterior. Sem isto, /etc e a própria root eram graváveis.
     args += ["--remount-ro", "/"]
     args += ["--ro-bind" if workspace_mode == "ro" else "--bind",
              str(cwd.resolve()), "/workspace"]
+    # Estado interno sob o workspace: ro-bind DEPOIS do bind rw do workspace.
+    created.add("/workspace")
+    tops = set()
+    for p in protected:
+        p = Path(p).resolve()
+        root = cwd.resolve()
+        if p == root or root in p.parents:
+            rel = p.relative_to(root)
+            if not rel.parts:
+                continue
+            # protege o filho de topo: renomear um ancestral não pode mover
+            # um ponto de montagem nem forjar o caminho original.
+            tops.add((root / rel.parts[0]).resolve())
+    for p in sorted(tops):
+        dest = "/workspace/" + str(p.relative_to(root))
+        _ensure_parents(args, dest, created)
+        args += ["--ro-bind", str(p), dest]
+        created.add(dest)
     # socket do proxy de egress: fica dentro do /run privado
     if egress_socket is not None:
         if not egress_socket.is_socket():

@@ -99,14 +99,21 @@ class DoclingParser:
                 task_id="internal", tool="docling", network="none",
                 privileged=False, ttl=60, max_uses=64)
 
-        with tempfile.TemporaryDirectory(dir=str(path.parent)) as td:
+        with tempfile.TemporaryDirectory(prefix="luna-docling-") as td:
             r = runtime_exec.execute(runtime_exec.ExecutionRequest(
                 argv=(binpath, "convert", str(path), "--to", "json",
                       "--output", td),
                 cwd=path.parent.resolve(), protected=tuple(protected),
                 read_only_workspace=read_only,
-                writable_roots=(Path(td),) if read_only else (),
-                env={"TMPDIR": td} if read_only else {},
+                writable_roots=(Path(td),),
+                readonly_roots=tuple(
+                    x for x in (Path(binpath).resolve().parents[1],
+                                Path.home() / ".cache" / "huggingface" / "hub")
+                    if x.is_dir()),
+                env={"TMPDIR": td,
+                     "HF_HOME": str(Path.home() / ".cache" / "huggingface"),
+                     "HF_HUB_OFFLINE": "1",
+                     "TRANSFORMERS_OFFLINE": "1"},
                 lease_id=lease_id, timeout=self.timeout, args_hash=args_hash,
                 task_id=task_id, workspace=workspace,
                 tool=(tool_name or "docling"), purpose="docling"))
