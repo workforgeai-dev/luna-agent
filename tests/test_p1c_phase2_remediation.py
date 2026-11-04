@@ -810,3 +810,29 @@ def test_lease_roots_diferentes_sao_recusados(tmp_path):
         tool="run", task_id="t", lease_id=lid))
     assert res.state == "SANDBOX_REFUSED"
     assert "roots" in res.refusal_reason.lower()
+
+
+def test_state_projects_parent_nao_e_workspace(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    p1 = state / "projects" / "p1"
+    p2 = state / "projects" / "p2"
+    p1.mkdir(parents=True); p2.mkdir()
+    (p2 / "secret.txt").write_text("P2-SECRET\n")
+    monkeypatch.setenv("AI_STATE", str(state))
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    res = _run(["/bin/cat", "p2/secret.txt"], state / "projects")
+    assert res.state == "INVALID", res.refusal_reason
+    assert "P2-SECRET" not in res.stdout
+
+
+def test_lease_workspace_declarado_diferente_do_cwd(tmp_path):
+    ws1 = tmp_path / "one"; ws1.mkdir()
+    ws2 = tmp_path / "two"; ws2.mkdir()
+    lid = runtime_exec.issue_lease(task_id="t", tool="run", network="none",
+                                    privileged=False, ttl=60, max_uses=2,
+                                    workspace=str(ws1.resolve()))
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=ws2, workspace=str(ws1.resolve()),
+        timeout=5, tool="run", task_id="t", lease_id=lid))
+    assert res.state == "SANDBOX_REFUSED"
+    assert "workspace" in res.refusal_reason.lower()
