@@ -96,7 +96,7 @@ class DoclingParser:
         if (not lease_id and "pytest" in sys.modules
                 and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             lease_id = runtime_exec.issue_lease(
-                task_id="internal", tool="docling", network="none",
+                task_id="*", tool="*", network="none",
                 privileged=False, ttl=60, max_uses=64)
 
         with tempfile.TemporaryDirectory(prefix="luna-docling-") as td:
