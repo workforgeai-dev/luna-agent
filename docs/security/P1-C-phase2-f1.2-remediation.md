@@ -125,3 +125,9 @@ Após integrar F1.2 com o request binding, MCP por invoke e validação por coma
 `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`.
 
 F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 59 passed; MCP: 81 passed.
+
+## 11. Evidência final do HEAD
+
+- full-14 (`66fd44e`): `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`.
+- full-15 (`455e728`/`d387aba`): `8394 passed, 1 failed, 31 skipped, 3473 subtests, 819.63s, EXIT 1`.
+- A única falha é o teste real de equipa (`TestRealMultiAgentEndToEnd`) por `LLM indisponível em 127.0.0.1:11434`; não é uma falha de F1.2/MCP/leases. O teste tem skip condicional e ficou skipped quando o endpoint estava ausente.

@@ -443,3 +443,11 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **Jobs:** mounts de state em modo `worker` são a única excepção explícita; o caminho da task não recebe `allow_state_mounts`.
 - **Suite final:** `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`; 5 warnings de fork em testes.
 - **F1.2 test file:** 8 passed; F1.1 11 passed; P1-C phase2 58 passed; MCP 81 passed.
+
+## 19. Evidência final da branch `p1-c/phase2-f12`
+
+- **HEAD final:** `d387aba3e27066d1b634b73fb2a25ba90ecf94c5` (base `aec844a`, branch anterior preservada).
+- **Code fix HEAD:** `455e728b191bb852ed91159f6f413feefce5a731`.
+- **full-14 (66fd44e):** `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`; teste real de equipa skipped por endpoint ausente.
+- **full-15 (455e728/d387aba):** `8394 passed, 1 failed, 31 skipped, 3473 subtests, 819.63s, EXIT 1`; única falha é `TestRealMultiAgentEndToEnd` com `LLM indisponível em 127.0.0.1:11434` e `messages` vazio. Não há falha F1/F1.1/F1.2/R1/R3/MCP.
+- **Estado:** security implementation verified; full-suite Gate C not green on the exact final HEAD due external LLM availability. Phase 2 remains not approved and integration was not executed.
