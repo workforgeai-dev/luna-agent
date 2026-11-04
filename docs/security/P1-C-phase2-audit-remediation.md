@@ -434,3 +434,12 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **Nota de Git:** a branch auditada `p1-c/phase2-root-remediation` ficou preservada; esta missão trabalha em `p1-c/phase2-residuals`.
 - **Fecho da revisão:** `state/projects` (o pai, sem `<id>`) passou a ser recusado; só `state/projects/<id>` é permitido. A lease compara o cwd real, não um `workspace` auto-reportado divergente. Teste de regressão adicionado.
 - **Suite final:** `8386 passed, 31 skipped, 3473 subtests, 823.97s, EXIT 0`, sem exclusões; as duas falhas temporais de SQLi não reapareceram nesta corrida.
+
+## 18. Missão 5.21 - F1.2, MCP e fingerprint
+
+- **F1.2:** Roots centrais são sempre aplicados; roots explícitos são aditivos; `protected=()`/`state_roots=()` não desligam a fronteira; `AgentConfig.state_root` é imutável após init; mounts explícitos são validados antes do spawn; `StdioClient(isolate=False)` exige `allow_host_spawn=True` de teste.
+- **MCP:** o consumo passou para cada `invoke`, com tool qualificada, `args_hash` e workspace; um cliente MCP reutilizado já não é autorização permanente. O arranque directo do cliente continua a consumir a lease. Em produção não existe fallback.
+- **Request binding:** leases com `args_hash` recebem um fingerprint canónico da execução (argv/command/params/cwd/roots/tool/task); uma segunda execução diferente é recusada. Leases internas sem contrato de argumentos (validação) mantêm task/tool/workspace e usam uma lease por comando.
+- **Jobs:** mounts de state em modo `worker` são a única excepção explícita; o caminho da task não recebe `allow_state_mounts`.
+- **Suite final:** `8395 passed, 31 skipped, 3473 subtests, 839.26s, EXIT 0`; 5 warnings de fork em testes.
+- **F1.2 test file:** 8 passed; F1.1 11 passed; P1-C phase2 58 passed; MCP 81 passed.

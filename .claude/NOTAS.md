@@ -5796,3 +5796,10 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - E: falhas temporais de SQLi mantidas como falha/inconclusiva.
 
 - **5.20 final:** suite `8386 passed, 31 skipped, 3473 subtests, 823.97s, EXIT 0`; F1.1 central, A/B/C/D/E fechados; duas falhas temporais de SQLi não reapareceram nesta corrida, mas continuam documentadas como flaky.
+
+## Missão 5.21 — F1.2 + MCP per-invoke (2026-11-04)
+
+- F1.2: roots centrais sempre aplicados; `state_roots` aditivo; state root imutável; mounts validados; `allow_state_mounts` só no worker.
+- MCP: lease consumida em cada invoke com tool/args/workspace; cliente iniciado já não é autorização permanente; fallback apenas pytest + test lease.
+- Leases com `args_hash`: request fingerprint (argv/command/params/cwd/roots/tool/task) impede segunda execução alterada; validação emite lease por comando.
+- Suite final: `8395 passed, 31 skipped, 3473 subtests, 839.26s, EXIT 0`.
