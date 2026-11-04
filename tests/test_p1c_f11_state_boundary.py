@@ -45,6 +45,7 @@ def _run(argv, cwd, protected=()):
             cwd=Path(cwd),
             timeout=15,
             tool="f11",
+            task_id="f11",
             lease_id=lease,
             purpose="f11",
             protected=tuple(protected),

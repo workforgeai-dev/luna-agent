@@ -33,8 +33,8 @@ def _run(argv, cwd, **kw):
     lease = kw.pop("lease", None) or _lease()
     req = runtime_exec.ExecutionRequest(
         argv=tuple(argv), cwd=Path(cwd), timeout=kw.pop("timeout", 15),
-        tool=kw.pop("tool", "run"), lease_id=lease,
-        purpose=kw.pop("purpose", "run"), **kw)
+        tool=kw.pop("tool", "run"), task_id=kw.pop("task_id", "remediation"),
+        lease_id=lease, purpose=kw.pop("purpose", "run"), **kw)
     return runtime_exec.execute(req)
 
 

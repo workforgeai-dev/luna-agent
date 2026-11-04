@@ -16,7 +16,7 @@ from agent.tools import ToolContext
 from agent import runtime_exec
 
 
-def _lease(task="t", tool="run"):
+def _lease(task="*", tool="run"):
     return runtime_exec.issue_lease(task_id=task, tool=tool, network="none",
                                     privileged=False, ttl=60)
 

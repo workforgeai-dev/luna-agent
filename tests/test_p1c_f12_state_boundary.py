@@ -103,6 +103,7 @@ def test_runtime_empty_protected_still_refuses_registered_state(tmp_path, monkey
             cwd=tmp_path,
             timeout=15,
             tool="f12",
+            task_id="f12",
             lease_id=lease,
             purpose="f12",
             protected=(),

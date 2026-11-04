@@ -38,7 +38,7 @@ def test_lease_expiry_and_revocation(tmp_path):
     assert runtime_exec.execute(req).state == "SANDBOX_REFUSED"
 
 
-def _lease(task="t", tool="audit", network="none"):
+def _lease(task="*", tool="audit", network="none"):
     return runtime_exec.issue_lease(task_id=task, tool=tool, network=network,
                                     privileged=(network != "none"), ttl=60)
 

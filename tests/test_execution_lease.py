@@ -140,12 +140,12 @@ def test_mcp_requires_lease_and_consumes(tmp_path):
     finally:
         c.stop()
     lid = _lease(tool="mcp", max_uses=1)
-    with runtime_exec.lease_context(lid):
+    with runtime_exec.lease_context(lid, task_id="task-a", tool="mcp"):
         c1 = StdioClient(["cat"], env={}, isolate=False, allow_host_spawn=True)
         c1.start()
         c1.stop()
     # max_uses=1: a mesma lease já não pode iniciar outro servidor
-    with runtime_exec.lease_context(lid):
+    with runtime_exec.lease_context(lid, task_id="task-a", tool="mcp"):
         c2 = StdioClient(["cat"], env={}, isolate=False, allow_host_spawn=True)
         with pytest.raises(McpProcessDied):
             c2.start()

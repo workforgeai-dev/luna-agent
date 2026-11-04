@@ -31,6 +31,7 @@ def _run(argv, cwd, **kw):
     req = runtime_exec.ExecutionRequest(
         argv=tuple(argv), cwd=Path(cwd), timeout=kw.pop("timeout", 20),
         tool=kw.pop("tool", "run"),
+        task_id=kw.pop("task_id", "p2"),
         lease_id=kw.pop("lease_id", _lease(tool=kw.get("tool", "run"))),
         **kw)
     return runtime_exec.execute(req)
@@ -214,7 +215,7 @@ def test_loopback_explicito_continua_com_root_minima(tmp_path):
     ws = _ws(tmp_path)
     req = runtime_exec.ExecutionRequest(
         argv=("/usr/bin/python3", "-c", "print('isolated')"),
-        cwd=ws, timeout=20, network="none", tool="run",
+        cwd=ws, timeout=20, network="none", tool="run", task_id="p2",
         lease_id=_lease(tool="run", network="none", privileged=False))
     res = runtime_exec.execute(req)
     assert res.state == "OK", res.refusal_reason
