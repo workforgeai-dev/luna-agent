@@ -410,7 +410,10 @@ def _validate_mount_roots(req: ExecutionRequest) -> str:
             return f"readonly_root inválido: {p}"
         rp = p.resolve()
         tmp = Path(tempfile.gettempdir()).resolve()
-        if rp == tmp or any(part.lower() == "state" for part in rp.parts):
+        state_root = Path(os.environ.get("AI_STATE", str(Path.home() / "ai" / "state"))).resolve()
+        state_ro_worker = (req.mode == "worker" and req.purpose == "job-worker"
+                           and rp == state_root)
+        if (rp == tmp or any(part.lower() == "state" for part in rp.parts)) and not state_ro_worker:
             return f"readonly_root em caminho sensível: {rp}"
         if not any(_is_under_path(rp, r) for r in allowed_ro):
             return f"readonly_root fora da allowlist: {rp}"
@@ -476,6 +479,9 @@ def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] =
     readonly = tuple(Path(p).resolve() for p in req.readonly_roots)
     if tools._is_protected(cwd, protected):
         return None, f"cwd dentro de estado protegido: {cwd}"
+    for p in protected:
+        if cwd in p.parents and not (cwd / p.relative_to(cwd).parts[0]).exists():
+            return None, f"estado protegido ainda inexistente sob {cwd}"
     for r in readonly + writable:
         if tools._is_protected(r, protected):
             return None, f"raiz dentro de estado protegido: {r}"

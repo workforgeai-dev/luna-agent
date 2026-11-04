@@ -204,24 +204,18 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
     args += ["--remount-ro", "/"]
     args += ["--ro-bind" if workspace_mode == "ro" else "--bind",
              str(ws_source), "/workspace"]
-    # Estado interno sob o workspace: ro-bind DEPOIS do bind rw do workspace.
+    # Estado interno sob o workspace: nunca remontar o caminho real. A cópia
+    # privada (`workspace_source`) já exclui `protected`; sem cópia, um cwd
+    # ancestral de protected é recusado em vez de expor o state real (F1).
     created.add("/workspace")
-    tops = set()
     for p in protected:
         p = Path(p).resolve()
         root = cwd.resolve()
         if p == root or root in p.parents:
-            rel = p.relative_to(root)
-            if not rel.parts:
-                continue
-            # protege o filho de topo: renomear um ancestral não pode mover
-            # um ponto de montagem nem forjar o caminho original.
-            tops.add((root / rel.parts[0]).resolve())
-    for p in sorted(tops):
-        dest = "/workspace/" + str(p.relative_to(root))
-        _ensure_parents(args, dest, created)
-        args += ["--ro-bind", str(p), dest]
-        created.add(dest)
+            if workspace_source is None or ws_source == root:
+                raise SandboxError(
+                    "cwd ancestral de caminho protegido sem cópia privada "
+                    "distinta; execução recusada")
     # socket do proxy de egress: fica dentro do /run privado
     if egress_socket is not None:
         if not egress_socket.is_socket():

@@ -118,10 +118,28 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, TypeError):
         pass
     network = "proxy" if egress_hosts else "none"
+    # O worker é um processo de controlo: precisa do state root para ler
+    # configuração/autorização, mas só escreve nos subdiretórios do lifecycle.
+    state_rw_names = ("tasks", "logs", "checkpoints", "control", "locks",
+                      "governor", "workspace-snapshots", "edit-snapshots",
+                      "documents", "missions", "world", "policies", "evolution",
+                      "experiments", "research", "watches", "projects")
+    for name in state_rw_names:
+        (state / name).mkdir(parents=True, exist_ok=True)
+    writable_state = tuple(state / name for name in state_rw_names
+                           if (state / name).is_dir())
+    readonly_state = (state,)
     started = time.monotonic()
+    args_payload = {
+        "task_id": task_id, "cwd": str(cwd), "network": network,
+        "writable_roots": [str(p) for p in writable_state],
+        "readonly_roots": [str(p) for p in readonly_state],
+    }
+    args_hash = runtime_exec.args_hash(args_payload)
     lease_id = runtime_exec.issue_lease(
         task_id=task_id, tool="jobs", network=network, privileged=True,
-        ttl=7 * 24 * 3600, max_uses=64,
+        ttl=7 * 24 * 3600, max_uses=1, workspace=str(cwd),
+        args_hash=args_hash,
         egress_hosts=egress_hosts, egress_ports=egress_ports,
         allow_loopback=allow_loopback)
     try:
@@ -129,13 +147,13 @@ def main(argv: list[str] | None = None) -> int:
             argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
             cwd=cwd, env=env, env_is_complete=True,
             network=network, mode="worker",
-            writable_roots=(state,),
-            readonly_roots=(Path(__file__).resolve().parents[1],),
+            writable_roots=writable_state,
+            readonly_roots=(Path(__file__).resolve().parents[1], *readonly_state),
             egress_hosts=egress_hosts, egress_ports=egress_ports,
             allow_loopback=allow_loopback,
             timeout=7 * 24 * 3600,
             task_id=task_id, tool="jobs", purpose="job-worker",
-            no_run_mark=True,
+            no_run_mark=True, workspace=str(cwd), args_hash=args_hash,
             lease_id=lease_id))
         if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR",
                          "TIMEOUT", "EXIT_NONZERO"):
@@ -155,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
              reason=f"{type(e).__name__}: {e}"[:300])
         return 1
     finally:
+        runtime_exec.revoke_lease(lease_id)
         lock.unlink(missing_ok=True)
 
 

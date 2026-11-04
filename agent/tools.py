@@ -1387,7 +1387,13 @@ def _confine(cmd: str, ws: Path, protected, *,
     if _is_protected(ws, protected):
         return None, f"working_directory dentro de estado protegido: {ws}"
     for q in protected:
-        if ws in q.parents and not (ws / q.relative_to(ws).parts[0]).exists():
+        # O caminho legado usa o cwd original e ro-bind do estado real para
+        # bloquear escritas. Isso expõe leitura por desenho. Com um cwd
+        # ancestral, a única política segura é recusar; o executor P1-C usa
+        # uma cópia privada que exclui protected e não cai aqui.
+        if ws in q.parents:
+            return None, f"caminho legado recusado: workspace ancestral de estado protegido: {ws}"
+        if not (ws / q.relative_to(ws).parts[0]).exists():
             # nada para ro-bind: o filho poderia ser criado (e forjado) por dentro
             return None, f"estado protegido ainda inexistente sob {ws}"
     sbox = _sandbox_argv(cmd, ws, network=network,

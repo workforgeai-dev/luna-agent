@@ -9,8 +9,9 @@ Cada servidor recebe uma cópia privada do workspace. A cópia:
 
 RO: a cópia é bind-mounted read-only; é descartada no fim.
 RW: o servidor escreve na cópia; `sync()` faz write-back selectivo com
-deteção de conflitos por SHA-256. Alterações só são persistidas no fecho
-limpo; crash/timeout descartam a cópia.
+deteção de conflitos por SHA-256/inode/ctime. Symlinks internos e FIFOs
+validados são sincronizados; alvos externos, hardlinks e tipos não suportados
+falham fechados. Crash/timeout descartam a cópia.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import safefs
-from ..workspace_guard import WorkspaceError as GuardError, validate_workspace
+from ..workspace_guard import WorkspaceError as GuardError, roots_from_env, validate_workspace
 
 
 class WorkspaceError(RuntimeError):
@@ -180,7 +181,20 @@ class WorkspaceSandbox:
             pass
         root = Path(tempfile.mkdtemp(prefix=PREFIX))
         os.chmod(root, 0o700)
-        ex = tuple(Path(x).resolve() for x in exclude)
+        # Excluir o filho de topo que contém um protected root. Sem isto, uma
+        # cópia de um ancestral ainda pode renomear/criar esse topo e o
+        # write-back voltaria a introduzir state real no source (F1/R3).
+        ex_set: set[Path] = set()
+        for x in exclude:
+            x = Path(x).resolve()
+            if x == source:
+                raise WorkspaceError("workspace é caminho protegido")
+            if source in x.parents:
+                rel = x.relative_to(source)
+                ex_set.add(source / rel.parts[0])
+            else:
+                ex_set.add(x)
+        ex = tuple(sorted(ex_set))
         ws = cls(source=source, mode=mode, root=root, gc_result=gc_result,
                  excluded=ex)
         try:
@@ -194,7 +208,19 @@ class WorkspaceSandbox:
                       "mode": mode, "source": str(source)}
             with open(root / MARKER, "x", encoding="utf-8") as f:
                 json.dump(marker, f)
-            ws.src_fd = safefs.open_root(source)
+            allowed_roots = tuple(Path(r).resolve() for r in
+                                  (roots or roots_from_env()))
+            try:
+                ws.src_fd = safefs.open_root_beneath(source, allowed_roots)
+                # Validar o inode efectivamente aberto, não o pathname que
+                # pode ter sido trocado antes da abertura. /proc/self/fd é
+                # resolvido para o objecto real; a cópia só começa se este
+                # objecto continuar a passar a allowlist e as regras de
+                # credenciais/state.
+                validate_workspace(Path(f"/proc/self/fd/{ws.src_fd}"),
+                                    roots=allowed_roots)
+            except safefs.SafeFSError as e:
+                raise WorkspaceError(f"abertura segura do workspace falhou: {e}") from e
             ws._copy(max_files, max_bytes, max_depth)
         except Exception:
             ws.close(sync=False)
@@ -204,63 +230,93 @@ class WorkspaceSandbox:
     def _excluded(self, p: Path) -> bool:
         return any(_under(p, e) for e in self.excluded)
 
+    def _excluded_lexical(self, p: Path) -> bool:
+        """Exclusão para o próprio symlink, sem resolver o alvo."""
+        p = Path(p)
+        return any(p == e or e in p.parents for e in self.excluded)
+
     def _copy(self, max_files: int, max_bytes: int, max_depth: int) -> None:
+        """Copia a árvore a partir do FD já aberto, sem re-resolver o pathname."""
+        if self.src_fd < 0:
+            raise WorkspaceError("source fd ausente")
         n = 0
         total = 0
-        for dirpath, dirnames, filenames in os.walk(self.source, followlinks=False):
-            src_dir = Path(dirpath)
-            if self._excluded(src_dir):
-                dirnames[:] = []
-                continue
-            rel_dir = src_dir.relative_to(self.source)
-            if len(rel_dir.parts) > max_depth:
-                raise WorkspaceError("workspace excedeu profundidade máxima")
-            dst_dir = self.root / rel_dir
-            dst_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(dst_dir, 0o700)
-            if rel_dir.parts:
-                self.baseline_dirs.add(str(rel_dir))
-            # symlinks para directórios não são seguidos
-            for name in list(dirnames):
-                p = src_dir / name
-                if name in (MARKER, LOCK) or self._excluded(p):
-                    dirnames.remove(name)
-                    continue
-                if p.is_symlink():
-                    dirnames.remove(name)
-                    self._copy_symlink(p, dst_dir / name)
-            for name in filenames:
-                p = src_dir / name
-                if name in (MARKER, LOCK) or self._excluded(p):
-                    continue
-                st = p.lstat()
-                if stat.S_ISLNK(st.st_mode):
-                    self._copy_symlink(p, dst_dir / name)
-                    continue
-                if not stat.S_ISREG(st.st_mode):
-                    self.skipped.append(str(p.relative_to(self.source)))
-                    continue
-                if st.st_nlink > 1:
-                    # Um hardlink não revela de onde vem o outro link; copiar o
-                    # conteúdo poderia trazer dados externos. Fail-closed.
-                    raise WorkspaceError(
-                        f"workspace contém hardlink (st_nlink={st.st_nlink}): "
-                        f"{p.relative_to(self.source)}")
-                n += 1
-                total += st.st_size
-                if n > max_files or total > max_bytes:
-                    raise WorkspaceError("workspace excedeu limites de ficheiros/bytes")
-                rel = str(p.relative_to(self.source))
-                dst = dst_dir / name
-                shutil.copyfile(p, dst)
-                self.baseline_inodes[rel] = st.st_ino
-                os.chmod(dst, stat.S_IMODE(st.st_mode) & 0o777)
-                self.baseline_ctime[rel] = dst.lstat().st_ctime_ns
-                self.baseline[str(p.relative_to(self.source))] = _sha(dst)
 
-    def _copy_symlink(self, src: Path, dst: Path) -> None:
+        def _walk(parent_fd: int, rel_dir: str, depth: int) -> None:
+            nonlocal n, total
+            with os.scandir(parent_fd) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if name in (MARKER, LOCK):
+                        continue
+                    rel = f"{rel_dir}/{name}" if rel_dir else name
+                    p = self.source / rel
+                    st = entry.stat(follow_symlinks=False)
+                    dst = self.root / rel
+                    if stat.S_ISLNK(st.st_mode):
+                        # A exclusão do alvo não deve apagar o link: um link
+                        # para protected fica pendente (inacessível), para que
+                        # uma escrita não crie um ficheiro regular no seu lugar.
+                        if self._excluded_lexical(p):
+                            continue
+                        self._copy_symlink_at(parent_fd, name, dst, rel)
+                        continue
+                    if self._excluded(p):
+                        continue
+                    if stat.S_ISDIR(st.st_mode):
+                        child_fd = os.open(
+                            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                            dir_fd=parent_fd)
+                        try:
+                            dst.mkdir(parents=True, exist_ok=True)
+                            os.chmod(dst, 0o700)
+                            self.baseline_dirs.add(rel)
+                            if depth + 1 > max_depth:
+                                raise WorkspaceError("workspace excedeu profundidade máxima")
+                            _walk(child_fd, rel, depth + 1)
+                        finally:
+                            os.close(child_fd)
+                        continue
+                    if not stat.S_ISREG(st.st_mode):
+                        self.skipped.append(rel)
+                        continue
+                    if st.st_nlink > 1:
+                        raise WorkspaceError(
+                            f"workspace contém hardlink (st_nlink={st.st_nlink}): {rel}")
+                    n += 1
+                    total += st.st_size
+                    if n > max_files or total > max_bytes:
+                        raise WorkspaceError("workspace excedeu limites de ficheiros/bytes")
+                    self.baseline_inodes[rel] = st.st_ino
+                    self._copy_file_at(parent_fd, name, dst, st)
+                    self.baseline_ctime[rel] = dst.lstat().st_ctime_ns
+                    self.baseline[rel] = _sha(dst)
+
+        _walk(self.src_fd, "", 0)
+
+    def _copy_file_at(self, parent_fd: int, name: str, dst: Path, st) -> None:
+        src_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                         dir_fd=parent_fd)
         try:
-            target = os.readlink(src)
+            fst = os.fstat(src_fd)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_nlink != 1:
+                raise WorkspaceError(f"tipo/inode inesperado ao copiar: {name}")
+            with os.fdopen(src_fd, "rb") as fin, open(dst, "wb") as fout:
+                src_fd = -1
+                shutil.copyfileobj(fin, fout, 1024 * 1024)
+            os.chmod(dst, stat.S_IMODE(st.st_mode) & 0o777)
+        finally:
+            if src_fd >= 0:
+                os.close(src_fd)
+
+    def _copy_symlink_at(self, parent_fd: int, name: str, dst: Path, rel: str) -> None:
+        target = os.readlink(name, dir_fd=parent_fd)
+        src = self.source / rel
+        self._copy_symlink(src, dst, target=target)
+
+    def _copy_symlink(self, src: Path, dst: Path, *, target: str | None = None) -> None:
+        try:
+            target = os.readlink(src) if target is None else target
             resolved = (src.parent / target).resolve() if not os.path.isabs(target) else Path(target).resolve()
             resolved.relative_to(self.source)
         except (OSError, ValueError):
@@ -277,7 +333,16 @@ class WorkspaceSandbox:
                 pass
             return
         if self._excluded(resolved):
-            self.skipped.append(str(src.relative_to(self.source)))
+            # O alvo está excluído do workspace privado. Preservar um symlink
+            # pendente faz a operação falhar (não criar um ficheiro regular
+            # novo no lugar do link nem expor o state real).
+            rel = str(src.relative_to(self.source))
+            self.skipped.append(rel)
+            try:
+                os.symlink("/.luna-unavailable", dst)
+                self.symlinks[rel] = "/.luna-unavailable"
+            except OSError:
+                pass
             return
         if os.path.isabs(target):
             # aponta para a cópia, não para o path original do host
@@ -313,7 +378,8 @@ class WorkspaceSandbox:
 
     def sync(self) -> list[str]:
         """Write-back selectivo RW via directory FDs/openat2. Nunca segue
-        symlinks nem escreve fora da raiz; hardlinks/symlinks => conflito."""
+        symlinks nem escreve fora da raiz. Hardlinks e symlinks externos são
+        conflito; symlinks internos são validados e FIFOs usam CAS."""
         if self.mode != "rw":
             return ["workspace ro não tem write-back"]
         self.conflicts = []
@@ -333,6 +399,10 @@ class WorkspaceSandbox:
             rel_dir = d.relative_to(self.root)
             if not rel_dir.parts or str(rel_dir) in self.baseline_dirs:
                 continue
+            # Nunca criar no source um caminho que a cópia excluiu
+            # (state/protected): a execução pode criar esse nome na cópia.
+            if self._excluded(self.source / rel_dir):
+                continue
             try:
                 safefs.ensure_dir(self.src_fd, str(rel_dir))
             except safefs.Conflict as e:
@@ -348,7 +418,7 @@ class WorkspaceSandbox:
         blocked: set[str] = set()
         for rel, ino in self.baseline_inodes.items():
             try:
-                st = os.stat(self.source / rel, follow_symlinks=False)
+                st = safefs.stat_at(self.src_fd, rel)
             except OSError:
                 self.conflicts.append(f"ficheiro externo removido: {rel}")
                 blocked.add(rel)
@@ -365,6 +435,8 @@ class WorkspaceSandbox:
                     continue
                 p = d / name
                 rel = str(p.relative_to(self.root))
+                if self._excluded(self.source / rel):
+                    continue
                 if p.is_symlink():
                     self._sync_symlink(p, rel)
                     continue

@@ -107,9 +107,10 @@ class TaskManager:
         try:
             wd = validate_workspace(working_directory, roots=self.config.workspace_roots)
             state_root = Path(self.config.state_root).resolve()
-            if wd == state_root or (state_root in wd.parents and
-                                    wd.relative_to(state_root).parts[0] != "projects"):
-                raise WorkspaceError(f"working_directory dentro do state root: {wd}")
+            if (wd == state_root or wd in state_root.parents or
+                    (state_root in wd.parents and
+                     wd.relative_to(state_root).parts[0] != "projects")):
+                raise WorkspaceError(f"working_directory dentro ou acima do state root: {wd}")
         except WorkspaceError as e:
             raise ValueError(f"working_directory recusado: {e}") from e
         project_id = project or default_project_id(wd)

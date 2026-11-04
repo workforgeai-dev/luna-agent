@@ -57,6 +57,22 @@ def _under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
+def _state_roots() -> tuple[Path, ...]:
+    """State roots configurado/default; usados para impedir ancestrais."""
+    candidates = []
+    configured = os.environ.get("AI_STATE", "").strip()
+    if configured:
+        candidates.append(configured)
+    candidates.append(str(Path.home() / "ai" / "state"))
+    out = []
+    for raw in candidates:
+        try:
+            out.append(Path(raw).expanduser().resolve())
+        except OSError:
+            pass
+    return tuple(dict.fromkeys(out))
+
+
 def _is_sensitive(path: Path) -> bool:
     home = Path.home().resolve()
     if path == home or path in home.parents:
@@ -88,8 +104,7 @@ def _is_sensitive(path: Path) -> bool:
             return True
     if any(_under(path, root.resolve()) for root in _SENSITIVE_PREFIXES):
         return True
-    # Comparar nomes de componentes normalizados. `state` é tratado como
-    # interno: um workspace nunca deve ser o state da LUNA.
+    # Comparar nomes de componentes normalizados para credenciais e caches.
     if any(part.lower() in _SENSITIVE_NAMES for part in path.parts):
         return True
     return False
@@ -139,6 +154,8 @@ def validate_workspace(path, *, roots=None) -> Path:
         normalized.append(r)
     if not any(_under(p, r) for r in normalized):
         raise WorkspaceError(f"workspace fora das raízes autorizadas: {p}")
+    if any(p in state.parents for state in _state_roots()):
+        raise WorkspaceError(f"workspace é ancestral do state root: {p}")
     if _is_sensitive(p):
         raise WorkspaceError(f"workspace em caminho sensível: {p}")
     return p

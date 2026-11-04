@@ -17,6 +17,7 @@ import secrets
 import stat
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 _SYS_OPENAT2 = 437
 _RENAME_NOREPLACE = 1
@@ -413,6 +414,64 @@ def fifo_at(root_fd: int, rel: str, baseline_hash: str | None) -> None:
         raise
     finally:
         os.close(parent)
+
+def _openat2_dir(root_fd: int, rel: str) -> int:
+    """Abre um directory relativo ao root FD sem symlinks nem fuga."""
+    if not rel or rel == ".":
+        return os.dup(root_fd)
+    if openat2_supported():
+        how = _OpenHow(os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, 0,
+                       _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS)
+        fd = _libc().syscall(_SYS_OPENAT2, root_fd, os.fsencode(rel),
+                             ctypes.byref(how), ctypes.sizeof(how))
+        if fd >= 0:
+            return fd
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), rel)
+    # Fallback sem openat2: traversal componente-a-componente, NOFOLLOW.
+    fd = os.dup(root_fd)
+    try:
+        for comp in _parts(rel):
+            nfd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                          dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def open_root_beneath(path, roots) -> int:
+    """Abre `path` ancorado numa raiz autorizada, com resolução sem symlinks.
+
+    A validação pode ter devolvido um pathname; esta abertura é a operação que
+    fixa a identidade do directório para a cópia. Um ancestral trocado depois
+    da validação não pode redireccionar a captura para outro inode.
+    """
+    p = Path(path).expanduser().resolve()
+    for raw in roots:
+        root = Path(raw).expanduser().resolve()
+        try:
+            rel = p.relative_to(root)
+        except ValueError:
+            continue
+        rfd = open_root(root)
+        try:
+            return _openat2_dir(rfd, str(rel))
+        finally:
+            os.close(rfd)
+    raise SafeFSError(f"workspace fora das raízes autorizadas: {p}")
+
+
+def stat_at(root_fd: int, rel: str):
+    """stat sem seguir symlinks, relativo ao root FD."""
+    parent, name = _parent(root_fd, rel, create=False)
+    try:
+        return os.stat(name, dir_fd=parent, follow_symlinks=False)
+    finally:
+        os.close(parent)
+
 
 def open_root(path) -> int:
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
