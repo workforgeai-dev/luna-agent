@@ -2116,7 +2116,7 @@ def _doc_read(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         return False, "", f"não é ficheiro: {p}"
     try:
         blocks, meta = DoclingParser().parse(p, protected=ctx.protected, read_only=True, lease_id=ctx.lease_id, tool_name=ctx.tool_name, args_hash=ctx.args_hash,
-            task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()))
+            task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), params=args)
     except (DocParseError, OSError) as e:
         return False, "", str(e)
     parts = []

@@ -337,8 +337,11 @@ def _verify_lease(req: "ExecutionRequest") -> str:
     actual_workspace = str(Path(req.cwd).resolve())
     if req.workspace and str(Path(req.workspace).expanduser().resolve()) != actual_workspace:
         return "workspace declarado diferente do cwd"
-    if lease.workspace and lease.workspace != actual_workspace:
-        return "lease de outro workspace"
+    if lease.workspace:
+        lease_ws = Path(lease.workspace).expanduser().resolve()
+        actual = Path(actual_workspace).resolve()
+        if actual != lease_ws and lease_ws not in actual.parents:
+            return "lease de outro workspace"
     if lease.writable_roots or lease.readonly_roots:
         req_w = tuple(sorted(str(Path(p).resolve()) for p in req.writable_roots))
         req_r = tuple(sorted(str(Path(p).resolve()) for p in req.readonly_roots))

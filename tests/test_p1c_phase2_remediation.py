@@ -852,3 +852,13 @@ def test_lease_request_fingerprint_impede_alterar_argv(tmp_path):
         **{**base, "argv": ("/bin/false",)}))
     assert second.state == "SANDBOX_REFUSED"
     assert "diferente" in second.refusal_reason.lower()
+
+def test_lease_workspace_permite_subdiretorio_da_task(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir(); sub = ws / "docs"; sub.mkdir()
+    lease = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, workspace=str(ws.resolve()))
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=sub, workspace=str(sub.resolve()),
+        timeout=5, tool="run", task_id="t", lease_id=lease))
+    assert res.state == "OK", res.refusal_reason
