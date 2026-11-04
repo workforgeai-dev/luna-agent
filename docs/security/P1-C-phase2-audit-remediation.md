@@ -441,5 +441,5 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **MCP:** o consumo passou para cada `invoke`, com tool qualificada, `args_hash` e workspace; um cliente MCP reutilizado já não é autorização permanente. O arranque directo do cliente continua a consumir a lease. Em produção não existe fallback.
 - **Request binding:** leases com `args_hash` recebem um fingerprint canónico da execução (argv/command/params/cwd/roots/tool/task); uma segunda execução diferente é recusada. Leases internas sem contrato de argumentos (validação) mantêm task/tool/workspace e usam uma lease por comando.
 - **Jobs:** mounts de state em modo `worker` são a única excepção explícita; o caminho da task não recebe `allow_state_mounts`.
-- **Suite final:** `8395 passed, 31 skipped, 3473 subtests, 839.26s, EXIT 0`; 5 warnings de fork em testes.
+- **Suite final:** `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`; 5 warnings de fork em testes.
 - **F1.2 test file:** 8 passed; F1.1 11 passed; P1-C phase2 58 passed; MCP 81 passed.

@@ -122,6 +122,6 @@ estão aprovados.
 
 Após integrar F1.2 com o request binding, MCP por invoke e validação por comando, a suite integral foi executada sem exclusões:
 
-`8395 passed, 31 skipped, 3473 subtests, 839.26s, EXIT 0`.
+`8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`.
 
 F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 59 passed; MCP: 81 passed.
