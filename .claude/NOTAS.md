@@ -5755,3 +5755,16 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Rede:** P1-B continua o caminho de Jobs/Sectools HTTP; UDP/QUIC/raw/DNS directo deny; o loopback antigo do `run` mantém netns do host como excepção P0-B explícita e documentada, agora com root mínima.
 - **Testes:** novo `tests/test_p1c_minimal_root.py` cobre leitura/escrita, `/etc/shadow`, `$HOME`, sockets, `/proc`/`/sys`, symlink/hardlink, mount argumentos, env, timeout, roots sensíveis e falha do bwrap. Suíte completa e contagens finais: **8317 passed, 31 skipped, 5 warnings, 3473 subtests passed**, exit 0, 781,89 s; log `/tmp/opencode/m514-full-3.txt` SHA-256 `70b4713cccdcf799c60ff668d1bf9128b75b890f258e1829e21f34b4cb71b797`.
 - **Limites:** workspace é bind directo (sem cópia privada/write-back), sem Landlock/seccomp/`openat2`, sem quota lógica nova; loopback directo e lease process-local continuam riscos residuais. Fase 2 do roadmap fica PARTIALLY VERIFIED; root mínima desta missão fica VERIFIED.
+
+## Missão 5.16 — P1-C Fase 2: remediação AUD-01 a AUD-07 (2026-11-04)
+
+- **Base:** `51d06f7`; branch `p1-c/phase2-root-remediation`; worktree própria em `/home/elromeu/ai-worktrees/p1-c-phase2-root-remediation`; main `96adc57` e consolidação `9edfde9` intactas.
+- **AUD-01:** `agent/workspace_guard.py` com allowlist `AI_WORKSPACE_ROOTS` (default `~/ai`), validação no `TaskManager` e no `RuntimeExecutor`, resolução de symlinks e rejeição de `/`, `/etc`, `$HOME`, `.ssh`, `.azure`, `.local/share/keyrings`, `/proc`, `/sys`, `/dev`, `/run`, `/var`, `/tmp` e traversal. O executor usa o caminho resolvido e cria a cópia a partir dele.
+- **AUD-02:** `WorkspaceSandbox` P1-A2 integrado no RuntimeExecutor; cópia privada, `st_nlink>1` recusado, `protected` excluído e montado RO, baseline SHA-256+inode, write-back selectivo `safefs`/`openat2`, deteção de inode/conteúdo substituído, rollback em falha/timeout, preservação de conflito em `workspace_conflict_root` com `.luna-conflict` respeitado pelo GC; diretórios vazios sincronizados.
+- **AUD-03:** perfil `loopback` directo removido de `_ALLOWED_NETWORK`; `--unshare-net` sempre; `run` local só via P1-B com allowlist e lease; socket raw/Python directo recusado; Jobs/Sectools mantêm P1-B.
+- **AUD-04:** allowlist de roots RO/RW por finalidade; `/tmp`, `/var`, `.cache`, `.local`, keyrings e `.azure` recusados; docling só escreve em `luna-docling-*`.
+- **AUD-05:** executor normal fixa `HOME=/home/luna`, `TMPDIR=/tmp` e PATH mínimo; `mktemp`/tempfile funcionam; documentação corrigida.
+- **AUD-06:** `tools._probe_isolation` usa o `build_argv` real e testa shadow/home/sys/run, `/workspace`, HOME/TMPDIR, RO do workspace e rotas; distingue recusa de violação.
+- **AUD-07:** testes negativos com `EXIT_NONZERO`/controlo positivo; `test_leitura_absoluta_fora_e_recusada`; nova suite `tests/test_p1c_phase2_remediation.py`.
+- **Testes direccionados:** 26 da suite nova, 227 no agregado de filesystem/jobs/egress, 66 P0-B/loopback, 63 MCP/P1-A, 78 documentos/sectools, 55 P1-B/relay.
+- **Limites:** captura inicial do workspace ainda pathname-based (TOCTOU residual); cópia limitada a 512 MiB; P1-B HTTP/HTTPS/CONNECT, TLS opaco; sem Landlock/seccomp/quota; teste de transcrição faster-whisper excluído da suite completa para não carregar modelo.

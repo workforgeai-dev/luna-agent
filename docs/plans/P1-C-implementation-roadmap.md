@@ -103,14 +103,16 @@
 - [ ] Workspace privado por tarefa/execução; modo ro/rw; write-back selectivo com hash e conflitos. **Pendente:** a 5.14 usa bind direto do workspace (não cópia privada/write-back).
 - [x] Bloquear `/home` do host, credential stores, sockets e `/sys/fs/cgroup`. **Feito na 5.14:** `/home` do host não é montado; `/home/luna` é tmpfs privado; sockets de host não são montados; `/sys` ausente; egress só pelo socket P1-B.
 - [ ] Aplicar Landlock (runtime + workspace; negar o resto). **Pendente** para a Fase 5; a 5.14 não substitui Landlock/seccomp.
-- [ ] `openat2(RESOLVE_BENEATH)` no write-back; validar hardlinks/symlinks. **Pendente** com o write-back.
+- [x] `openat2(RESOLVE_BENEATH)` no write-back; validar hardlinks/symlinks. **Feito na 5.16** via `safefs`/`WorkspaceSandbox`; a captura inicial do source continua pathname-based e fica documentada como residual.
 - [ ] Quota lógica de workspace + `RLIMIT_FSIZE`; documentar a ausência de qgroups. **Pendente**; `RLIMIT_FSIZE` já existe no executor, sem quota lógica nova.
 
 **Risco:** incompatibilidade de ferramentas que precisam de caminhos absolutos; custo de cópia; conflitos de write-back.
 
-**Critérios de aceitação:** canários `/home`, `/etc/shadow`, `.ssh`, `/run/user` inacessíveis; workspace só no caminho autorizado; write-back não perde dados externos; quota observável.
+**Critérios de aceitação:** canários `/home`, `/etc/shadow`, `.ssh`, `/run/user` inacessíveis; workspace só em raiz autorizada; write-back não perde dados externos; conflitos preservados; quota observável.
 
-**Estado 5.14:** canários de leitura/escrita, credential stores, `/sys`, `/run` e sockets Unix do host recusados; workspace RO/RW e state RW provados; write-back selectivo, Landlock, `openat2` e quota lógica continuam **NOT VERIFIED** (Fases 2/5 seguintes).
+**Remediação 5.16:** AUD-01 a AUD-07 implementados; rede directa do host removida; `HOME`/`TMPDIR` coerentes; probe usa o `build_argv` real.
+
+**Estado 5.16:** canários de leitura/escrita, credential stores, `/sys`, `/run`, sockets Unix do host e rede directa recusados; workspace privado P1-A2, write-back, conflitos e allowlist de roots implementados. Landlock/seccomp e quota lógica continuam **NOT VERIFIED** (Fase 5).
 
 **Testes:** symlink/hardlink, path traversal, TOCTOU, canários de credenciais, cópia/write-back, dois escritores.
 
