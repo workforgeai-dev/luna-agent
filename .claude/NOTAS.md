@@ -5802,4 +5802,4 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - F1.2: roots centrais sempre aplicados; `state_roots` aditivo; state root imutável; mounts validados; `allow_state_mounts` só no worker.
 - MCP: lease consumida em cada invoke com tool/args/workspace; cliente iniciado já não é autorização permanente; fallback apenas pytest + test lease.
 - Leases com `args_hash`: request fingerprint (argv/command/params/cwd/roots/tool/task) impede segunda execução alterada; validação emite lease por comando.
-- Suite final: `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`.
+- Suite full-14: `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`. Full-15 (HEAD final): `8394 passed, 1 failed, 31 skipped, 3473 subtests, 819.63s, EXIT 1`; única falha é o teste real de equipa sem endpoint LLM local, não segurança.
