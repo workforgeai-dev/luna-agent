@@ -354,13 +354,81 @@ Fase 5 nesta missão.
   revogada no `finally`. Testes de lease divergente, args/revogação e job e2e.
 - **AUD-07:** o teste TCP direto usa servidor ativo no host e confirma que o
   sandbox não entrega a ligação; deixou de aceitar apenas `connect_ex != 0`.
-- **Suite 5.19:** `8364 passed, 2 failed, 31 skipped, 3473 subtests,
-  888.42s, EXIT 1`. As duas falhas são temporais em `test_sqli_qa`
-  (`test_custo_por_profundidade` e `test_chamadas_a_funcao_local_lineares`),
-  ficheiro não alterado pelo diff; repetições isoladas alternam entre pass e
-  fail (4,0 s vs limite 4 s). Transcrição: 5 passed em 8,75 s.
+- **Suite 5.20 final:** `8384 passed, 31 skipped, 3473 subtests, 830.36s,
+  EXIT 0`, sem exclusões e com `faster-whisper` local. As duas falhas temporais
+  de `test_sqli_qa` não apareceram na última corrida; em três execuções
+  isoladas alternaram entre pass e fail (4,0 s vs limite 4 s), pelo que a
+  estabilidade temporal continua documentada como risco, não como garantia.
 - **Limitação operacional:** com os defaults, `~/ai` é ancestral de
   `~/ai/state` e passa a ser recusado como cwd; o operador deve trabalhar num
   subdiretório do projecto ou configurar o state fora da raiz do workspace.
 - **Nota:** o state root RO continua visível para o processo de controlo do
   worker; a task não o recebe nos testes de `run`/`write_file`.
+
+## 15. Missão 5.20 - fecho dos residuais
+
+- **A, state root efetivo:** `ExecutionRequest.state_roots`, `WorkspaceSandbox` e `TaskManager` recebem os roots efetivos do `AgentConfig`; `validate_workspace` usa-os quando fornecidos e só recorre a `AI_STATE`/default em chamadas antigas sem configuração. `JobSupervisor` passa o root concreto. Testes: default, custom, custom com cwd ancestral/symlink, `state_roots` diferente do ambiente e executor directo.
+- **B, args/lease:** além de `args_hash`, o executor recalcula o hash dos `params` trustados e compara o comando/argv efectivo; um `args_hash` auto-reportado não substitui os params. Leases têm task/tool/workspace, expiração, `max_uses` e revogação. Testes de params/comando alterados, workspace/args, reutilização e revogação.
+- **C, Jobs:** state root RO; RW explícito nos subdiretórios do lifecycle e features do worker. Matriz de permissões registada no relatório da missão. O código da task não recebe o state root nos caminhos de `run`/`write_file` testados.
+- **D, default:** escolhida a alternativa **A**: manter a recusa de workspaces ancestrais e exigir subdiretório do projecto. Estado default continua `~/ai/state`; não houve migração de dados. Operadores que corram a partir de `~/ai` têm de usar um subdiretório ou configurar `AI_STATE` fora da árvore do workspace.
+- **E, SQLi:** duas falhas temporais reproducíveis em `test_sqli_qa`; ficheiro não alterado pelo diff, repetições isoladas alternam pass/fail. Resultado mantido como falha de benchmark/ambiente, não aprovado.
+
+## 16. Missão 5.20 - matriz final de Jobs e configuração
+
+### Matriz RW do worker
+
+| Root | Quem escreve | Finalidade | Acesso pelo código da task |
+|---|---|---|---|
+| `state/tasks` | TaskStore/archive/heartbeat | task JSON e recuperação | não; `run` aninhado não monta state |
+| `state/logs` | EventLog | eventos do worker | não |
+| `state/checkpoints` | runtime | checkpoints | não |
+| `state/control` | TaskManager | sinais pause/cancel | não |
+| `state/locks` | effect_lock | serialização de efeitos | não |
+| `state/governor` | Governor | admissão de recursos | não |
+| `state/workspace-snapshots` | runtime | evidência de fontes | não |
+| `state/edit-snapshots` | runtime | evidência de edições | não |
+| `state/documents` | document store | manifesto documental | não |
+| `state/missions` | missions | missões activas | não |
+| `state/world` | World Model | entidades/observações | não |
+| `state/policies` | outcome learning | decisões de policy | não |
+| `state/evolution` | evolution | propostas/rollbacks | não |
+| `state/experiments` | experimentos | desfechos | não |
+| `state/research` | research | objectivos/índice | não |
+| `state/watches` | proactive | watches | não |
+| `state/projects` | ArtifactStore/ProjectStore | artefactos do projecto | não |
+
+O state root inteiro fica RO para o processo de controlo; a task executa num
+sandbox aninhado sem esses mounts. Antes a permissão era `writable_roots=(state,)`;
+agora só estes subdiretórios são RW e os roots são explícitos.
+
+### Configuração A escolhida
+
+`AI_WORKSPACE_ROOTS` default `~/ai`; `AI_STATE` default `~/ai/state`. Um cwd
+igual ou ancestral ao state root é recusado; `state/projects/<id>` é a excepção
+legítima. Assim `~/ai` deixa de ser workspace válido; o operador deve usar um
+subdirectório do projecto ou configurar explicitamente outro state root. Não
+houve migração de dados.
+
+### Residual B
+
+O executor recalcula o hash dos `params` e valida o comando/argv efectivo; o
+`args_hash` fornecido pelo pedido só pode confirmar, não substituir, o valor
+calculado. A lease liga task/tool/workspace/roots/expiração/max_uses e é
+revogada no `finally` do supervisor. Chamadas directas que não fornecem
+`state_roots` continuam no fallback documentado env/default.
+
+### Residual E
+
+As duas falhas de `test_sqli_qa` são temporais, não alteradas pelo diff. Devem
+ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
+
+
+## 17. Missão 5.20 - resultado final
+
+- **A:** `AgentConfig` registra o state root na fronteira central; `validate_workspace`, `build_argv`, `TaskManager`, `WorkspaceSandbox`, `RuntimeExecutor` e `JobSupervisor` usam roots efetivos. O reset entre testes permite múltiplos roots no mesmo processo sem contaminação. O teste F1.1 cobre chamadas directas, `protected=()`, state custom, symlinks, traversal, múltiplos roots e auto-mount.
+- **B:** `_verify_lease` recalcula `params` e valida o comando/argv efectivo; `args_hash` do pedido não substitui o cálculo. Roots, workspace, task, tool, expiração, `max_uses` e revogação são verificados; testes de divergência e reutilização.
+- **C:** matriz RW no §16; state root RO e task sem mounts de state nos testes. O worker de controlo tem apenas os subdiretórios de lifecycle/feature listados.
+- **D:** alternativa A escolhida; `~/ai` recusado por ancestralidade, sem migração. O operador deve usar subdiretório/configuração explícita.
+- **E:** falhas temporais diagnosticadas como flakiness de benchmark/carga; não se alterou o limite de 4 s. A suite final passou, mas a estabilidade temporal não é declarada universal.
+- **Suite final:** `8384 passed, 31 skipped, 3473 subtests, 830.36s, EXIT 0`.
+- **Nota de Git:** a branch auditada `p1-c/phase2-root-remediation` ficou preservada; esta missão trabalha em `p1-c/phase2-residuals`.

@@ -5777,3 +5777,22 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **R3:** `JobSupervisor` usa state root RO e RW apenas nos subdiretórios do lifecycle; lease ligada a task/tool/workspace/args_hash, `max_uses=1`, revogada no `finally`. Testes de workspace/args/revogação.
 - **AUD-07:** teste TCP direto agora prova servidor ativo no host e ausência de entrega no sandbox.
 - **Suite:** ver relatório da missão na conversa e `docs/security/P1-C-phase2-audit-remediation.md`; não declarar Fase 2 aprovada.
+
+## Missão 5.20 — residuais P1-C Fase 2 (2026-11-04)
+
+- Branch isolada `p1-c/phase2-residuals` sobre `0207bbf`; branch auditada preservada.
+- **A:** state roots efetivos por `AgentConfig`/`ExecutionRequest`/`WorkspaceSandbox`; o fallback `AI_STATE`/default só existe em chamadas antigas sem configuração explícita.
+- **B:** `_verify_lease` recalcula o hash dos `params` e valida comando/argv; `args_hash` do pedido não é aceite como prova isolada.
+- **C:** state root RO e RW explícito por subdiretório no `JobSupervisor`; task não recebe roots de escrita.
+- **D:** alternativa A — `~/ai` continua recusado por ser ancestral de `~/ai/state`; documentar subdiretório/configuração explícita; nenhuma migração.
+- **E:** falhas temporais de `test_sqli_qa` mantidas como falhas; não aumentar o limite.
+
+## Missão 5.20 — configuração, leases e matriz de Jobs (2026-11-04)
+
+- A: `ExecutionRequest.state_roots`/`WorkspaceSandbox`/`TaskManager` usam os roots efetivos; fallback env/default só para chamadas antigas sem configuração.
+- B: `_verify_lease` recalcula os `params` e valida roots/comando; `args_hash` do pedido é confirmação, nunca autoridade.
+- C: matriz RW explícita no relatório; state root RO; task não recebe mounts de state.
+- D: alternativa A escolhida; `~/ai` é recusado por ser ancestral de `~/ai/state`; sem migração.
+- E: falhas temporais de SQLi mantidas como falha/inconclusiva.
+
+- **5.20 final:** suite `8384 passed, 31 skipped, 3473 subtests, 830.36s, EXIT 0`; F1.1 central, A/B/C/D/E fechados; duas falhas temporais de SQLi não reapareceram nesta corrida, mas continuam documentadas como flaky.
