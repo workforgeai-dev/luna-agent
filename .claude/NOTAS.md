@@ -5735,3 +5735,13 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Correções:** `AI_STATE` forçado no supervisor, `no_run_mark` para worker, repo ro mount, espera de prontidão do relay, reaper não sobrepõe worker iniciado.
 - **Testes:** E2E 1; egress/allowlist 8; suite **8292 passed, 31 skipped, 3473 subtests**, 792,35 s; log `/tmp/opencode/m512-full-5.txt` SHA-256 `645611b...`.
 - **Limites:** inferência real BLOCKED; IPv6 loopback não testado; TLS opaco/UDP/QUIC/raw fora; relay com espera fixa.
+
+## Missão 5.13 — readiness do relay, IPv6 e robustez egress (2026-11-04)
+
+- **Base:** `bb526ec`; branch `p1-c/phase6-egress-hardening`; commit `620021a`.
+- **Readiness:** removido `sleep 0.2`; o relay escreve `/run/luna-egress-relay.ready` após `bind`+`listen`; o wrapper espera pelo ficheiro até 100 ticks (5 s), com recusa fail-closed (`exit 72`) em timeout/falha. Não há polling ilimitado nem fallback direto.
+- **IPv6:** testes reais `::1` porta autorizada/outra porta, IPv4-mapped não autorizado e IPv6 inválido. IPv4/hostname/porta/lease mutação já cobertos.
+- **Robustez:** atraso de arranque, relay morto, timeout, relay death após readiness, proxy start failure; P1-B mantém limites de conexões/bytes/timeout.
+- **Testes:** readiness 5; egress 11; E2E 1; cgroup 4; suite **8300 passed, 31 skipped, 3473 subtests**, 777,03 s; log `/tmp/opencode/m513-full-1.txt` SHA-256 `8944940...`.
+- **Inferência LLM real:** BLOCKED (modelo não carregado; sem endpoint externo autorizado).
+- **Limites:** relay readiness por marcador, não handshake ativo; TLS opaco/UDP/QUIC/raw fora; sem teste de exaustão adicional.
