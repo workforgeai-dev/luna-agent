@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 from pathlib import Path
 
 from agent import runtime_exec
@@ -181,3 +182,80 @@ def test_proxy_start_failure_blocks_spawn(tmp_path, monkeypatch):
         lease_id=lid, task_id="t", tool="curl"))
     assert r.state in ("SPAWN_ERROR", "SANDBOX_REFUSED")
     assert not canary.exists()
+
+
+def _server6():
+    srv = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("::1", 0)); srv.listen(1); srv.settimeout(5)
+    port = srv.getsockname()[1]
+    def serve():
+        try:
+            c, _ = srv.accept(); c.recv(4096)
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                      b"Connection: close\r\n\r\nok"); c.close()
+        except OSError:
+            pass
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, port
+
+
+def test_ipv6_loopback_authorized_and_other_port_refused(tmp_path):
+    import pytest
+    try:
+        srv, port = _server6()
+    except OSError as e:
+        pytest.skip(f"IPv6 indisponível: {e}")
+    other, other_port = _server6()
+    try:
+        r = _run_curl(tmp_path, f"http://[::1]:{port}/",
+                      hosts=("::1",), ports=(port,), allow_loopback=True)
+        assert r.state == "OK", (r.stderr, r.refusal_reason)
+        r2 = _run_curl(tmp_path, f"http://[::1]:{other_port}/",
+                       hosts=("::1",), ports=(port,), allow_loopback=True)
+        assert r2.state != "OK"
+    finally:
+        srv.close(); other.close()
+
+
+def test_ipv4_mapped_ipv6_and_invalid_ipv6_refused(tmp_path):
+    # Representação mapeada não é automaticamente autorizada por prefixo;
+    # a lease limita host/porta e o proxy valida o IP efetivo.
+    r = _run_curl(tmp_path, "http://[::ffff:10.0.0.1]:80/",
+                  hosts=("::ffff:10.0.0.1",), ports=(80,),
+                  allow_loopback=True)
+    assert r.state != "OK"
+    r2 = _run_curl(tmp_path, "http://[::1/", hosts=("::1",), ports=(1,),
+                   allow_loopback=True)
+    assert r2.state != "OK"
+
+
+def test_proxy_timeout_and_cleanup(tmp_path):
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+    srv.settimeout(10); port = srv.getsockname()[1]
+    def serve():
+        try:
+            c, _ = srv.accept(); time.sleep(3); c.close()
+        except OSError:
+            pass
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        r = _run_curl(tmp_path, f"http://127.0.0.1:{port}/",
+                      hosts=("127.0.0.1",), ports=(port,),
+                      allow_loopback=True)
+        # _run_curl usa timeout default 120; aqui testa-se o limite real
+        # com um pedido curto através do executor.
+        from agent import runtime_exec
+        lid = runtime_exec.issue_lease(
+            task_id="t", tool="curl", network="proxy", privileged=True,
+            egress_hosts=("127.0.0.1",), egress_ports=(port,),
+            allow_loopback=True, max_uses=2)
+        rr = runtime_exec.execute(runtime_exec.ExecutionRequest(
+            argv=("curl", "-sS", f"http://127.0.0.1:{port}/"),
+            cwd=Path(tmp_path), network="proxy",
+            egress_hosts=("127.0.0.1",), egress_ports=(port,),
+            allow_loopback=True, lease_id=lid, task_id="t", tool="curl",
+            timeout=1))
+        assert rr.state in ("TIMEOUT", "EXIT_NONZERO")
+    finally:
+        srv.close()

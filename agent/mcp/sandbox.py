@@ -201,7 +201,11 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
 _NET_WRAPPER = (
     "ip link set lo up 2>/dev/null || exit 71\n"
     "exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all "
-    "/bin/sh -c 'python3 -c \"$LUNA_RELAY_CODE\" & sleep 0.2; exec python3 -c \"$LUNA_SERVER_CODE\"'\n"
+    "/bin/sh -c 'python3 -c \"$LUNA_RELAY_CODE\" & "
+    "i=0; while [ ! -f \"$LUNA_RELAY_READY\" ]; do "
+    "i=$((i+1)); [ $i -ge ${LUNA_RELAY_READY_TICKS:-100} ] && exit 72; "
+    "sleep 0.05; done; "
+    "exec python3 -c \"$LUNA_SERVER_CODE\"'\n"
 )
 
 RELAY_CODE = r'''
@@ -211,6 +215,9 @@ port = int(os.environ.get("LUNA_EGRESS_PORT", "18080"))
 srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", port)); srv.listen(32)
+ready = os.environ.get("LUNA_RELAY_READY", "/run/luna-egress-relay.ready")
+with open(ready, "w") as fh:
+    fh.write("1")
 
 def pump(src, dst):
     try:
@@ -252,6 +259,8 @@ def env_for_sandbox(network: bool, egress: bool) -> dict:
         env.update({
             "LUNA_EGRESS_SOCKET": "/run/luna-egress/proxy.sock",
             "LUNA_EGRESS_PORT": "18080",
+            "LUNA_RELAY_READY": "/run/luna-egress-relay.ready",
+            "LUNA_RELAY_READY_TICKS": "100",
             "LUNA_RELAY_CODE": RELAY_CODE,
             "LUNA_SERVER_CODE": SERVER_CODE,
             "HTTP_PROXY": "http://127.0.0.1:18080",
