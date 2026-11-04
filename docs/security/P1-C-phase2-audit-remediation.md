@@ -451,3 +451,11 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **full-14 (66fd44e):** `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`; teste real de equipa skipped por endpoint ausente.
 - **full-15 (455e728/d387aba):** `8394 passed, 1 failed, 31 skipped, 3473 subtests, 819.63s, EXIT 1`; única falha é `TestRealMultiAgentEndToEnd` com `LLM indisponível em 127.0.0.1:11434` e `messages` vazio. Não há falha F1/F1.1/F1.2/R1/R3/MCP.
 - **Estado:** security implementation verified; full-suite Gate C not green on the exact final HEAD due external LLM availability. Phase 2 remains not approved and integration was not executed.
+
+## 20. Fecho da validação ambiental e suite final
+
+- O teste real de equipa foi corrigido para revalidar `OLLAMA_TAGS` no início da execução: uma sondagem no import não é prova de disponibilidade futura.
+- O teste deixou de aceitar silenciosamente `FAILED + messages=[]`; erros `LLM indisponível` são agora explicitamente assertados.
+- Foram adicionados testes determinísticos do contrato HTTP do LLM: endpoint ausente (`unreachable`), resposta inválida, `choices` vazio e resposta válida. Não usam Ollama/modelo.
+- **Suite final (HEAD b110ea6):** `8398 passed, 32 skipped, 3473 subtests, 845.57s, EXIT 0`, sem exclusões; 5 warnings de fork.
+- O teste real de equipa ficou skipped com razão classificada (`NOT AVAILABLE: Ollama...`) porque o endpoint não estava disponível; a integração real não é declarada verificada.

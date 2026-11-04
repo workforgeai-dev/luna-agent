@@ -131,3 +131,7 @@ F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 59 passed; MCP: 81 passed.
 - full-14 (`66fd44e`): `8394 passed, 32 skipped, 3473 subtests, 814.87s, EXIT 0`.
 - full-15 (`455e728`/`d387aba`): `8394 passed, 1 failed, 31 skipped, 3473 subtests, 819.63s, EXIT 1`.
 - A única falha é o teste real de equipa (`TestRealMultiAgentEndToEnd`) por `LLM indisponível em 127.0.0.1:11434`; não é uma falha de F1.2/MCP/leases. O teste tem skip condicional e ficou skipped quando o endpoint estava ausente.
+
+## 12. Suite final
+
+HEAD final de testes: `8398 passed, 32 skipped, 3473 subtests, 845.57s, EXIT 0`. O teste real de equipa ficou skipped por endpoint Ollama indisponível; os testes de contrato HTTP são determinísticos e não usam modelo.
