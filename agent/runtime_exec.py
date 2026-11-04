@@ -64,6 +64,8 @@ class ExecutionLease:
     egress_hosts: tuple[str, ...] = ()
     egress_ports: tuple[int, ...] = ()
     allow_loopback: bool = False
+    writable_roots: tuple[str, ...] = ()
+    readonly_roots: tuple[str, ...] = ()
     revoked: bool = False
     used: bool = False
     uses_left: int = 1
@@ -86,6 +88,8 @@ def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
                 egress_hosts: tuple[str, ...] = (),
                 egress_ports: tuple[int, ...] = (),
                 allow_loopback: bool = False,
+                writable_roots: tuple[str, ...] = (),
+                readonly_roots: tuple[str, ...] = (),
                 max_uses: int = 1) -> str:
     if network not in _ALLOWED_NETWORK:
         raise ValueError(f"network inválido para lease: {network!r}")
@@ -97,6 +101,8 @@ def issue_lease(*, task_id: str = "", tool: str = "", network: str = "none",
         args_hash=args_hash, workspace=workspace,
         egress_hosts=tuple(egress_hosts), egress_ports=tuple(egress_ports),
         allow_loopback=bool(allow_loopback),
+        writable_roots=tuple(writable_roots),
+        readonly_roots=tuple(readonly_roots),
         uses_left=max(1, int(max_uses)))
     with _LEASES_LOCK:
         _LEASES[token] = lease
@@ -269,8 +275,26 @@ def _verify_lease(req: "ExecutionRequest") -> str:
         return "lease de outra tool"
     if lease.workspace and lease.workspace != (req.workspace or str(Path(req.cwd).resolve())):
         return "lease de outro workspace"
-    if lease.args_hash and lease.args_hash != req.args_hash:
-        return "lease com argumentos diferentes"
+    if lease.writable_roots or lease.readonly_roots:
+        req_w = tuple(sorted(str(Path(p).resolve()) for p in req.writable_roots))
+        req_r = tuple(sorted(str(Path(p).resolve()) for p in req.readonly_roots))
+        if tuple(sorted(lease.writable_roots)) != req_w or tuple(sorted(lease.readonly_roots)) != req_r:
+            return "lease de roots diferentes"
+    if lease.args_hash:
+        if req.args_hash and req.args_hash != lease.args_hash:
+            return "lease com argumentos diferentes"
+        if not req.params:
+            return "lease sem argumentos vinculados"
+        if args_hash(dict(req.params)) != lease.args_hash:
+            return "lease com argumentos diferentes"
+        if req.tool == "run":
+            cmd = req.params.get("command")
+            actual = req.command
+            if not actual and len(req.argv) >= 3 and req.argv[0].rsplit("/", 1)[-1] in ("bash", "sh") \
+                    and req.argv[1] == "-c":
+                actual = req.argv[2]
+            if not isinstance(cmd, str) or actual != cmd:
+                return "lease com comando diferente"
     with _LEASES_LOCK:
         cur = _LEASES.get(req.lease_id)
         if cur is None or cur.revoked:
@@ -294,6 +318,7 @@ class ExecutionRequest:
     cwd: Path
     argv: tuple[str, ...] = ()
     command: str = ""
+    params: Mapping = field(default_factory=dict)
     env: Mapping[str, str] = field(default_factory=dict)
     env_is_complete: bool = False   # True: não volta a herdar os.environ
     network: str = "none"
@@ -314,6 +339,7 @@ class ExecutionRequest:
     args_hash: str = ""
     workspace: str = ""
     workspace_roots: tuple[Path, ...] = ()
+    state_roots: tuple[Path, ...] = ()
     egress_hosts: tuple[str, ...] = ()
     egress_ports: tuple[int, ...] = ()
     allow_loopback: bool = False
@@ -452,7 +478,8 @@ def _validate(req: ExecutionRequest) -> str:
     if not cwd.is_absolute() or not cwd.is_dir():
         return f"cwd inválido: {cwd}"
     try:
-        validate_workspace(cwd, roots=(req.workspace_roots or None))
+        validate_workspace(cwd, roots=(req.workspace_roots or None),
+                           state_roots=req.state_roots or None)
     except WorkspaceError as e:
         return f"workspace recusado: {e}"
     mount_err = _validate_mount_roots(req)
@@ -471,7 +498,8 @@ def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] =
         return None, (f"isolamento indisponível ({tools._SANDBOX_PROBE_REASON}); "
                       f"execução recusada (fail-closed)")
     try:
-        cwd = validate_workspace(req.cwd, roots=(req.workspace_roots or None))
+        cwd = validate_workspace(req.cwd, roots=(req.workspace_roots or None),
+                                 state_roots=req.state_roots or None)
     except WorkspaceError as e:
         return None, f"workspace recusado: {e}"
     protected = tuple(Path(p).resolve() for p in req.protected)
@@ -535,11 +563,12 @@ def _create_workspace(req: ExecutionRequest):
         pass
     # Usar o caminho resolvido que passou a allowlist, não o nome fornecido:
     # um symlink trocado entre a validação e a cópia não pode mudar a origem.
-    source = validate_workspace(req.cwd, roots=(req.workspace_roots or None))
+    source = validate_workspace(req.cwd, roots=(req.workspace_roots or None),
+                                state_roots=req.state_roots or None)
     try:
         return WorkspaceSandbox.create(
             source, _workspace_mode(req), exclude=protected,
-            roots=(req.workspace_roots or None))
+            roots=(req.workspace_roots or None), state_roots=req.state_roots or None)
     except (OSError, WorkspaceError) as e:
         raise WorkspaceError(f"workspace privado recusado: {e}") from e
 

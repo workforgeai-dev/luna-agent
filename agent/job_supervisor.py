@@ -129,17 +129,19 @@ def main(argv: list[str] | None = None) -> int:
     writable_state = tuple(state / name for name in state_rw_names
                            if (state / name).is_dir())
     readonly_state = (state,)
+    readonly_roots = (Path(__file__).resolve().parents[1], *readonly_state)
     started = time.monotonic()
     args_payload = {
         "task_id": task_id, "cwd": str(cwd), "network": network,
         "writable_roots": [str(p) for p in writable_state],
-        "readonly_roots": [str(p) for p in readonly_state],
+        "readonly_roots": [str(p) for p in readonly_roots],
     }
     args_hash = runtime_exec.args_hash(args_payload)
     lease_id = runtime_exec.issue_lease(
         task_id=task_id, tool="jobs", network=network, privileged=True,
         ttl=7 * 24 * 3600, max_uses=1, workspace=str(cwd),
-        args_hash=args_hash,
+        args_hash=args_hash, writable_roots=tuple(str(p) for p in writable_state),
+        readonly_roots=tuple(str(p) for p in readonly_roots),
         egress_hosts=egress_hosts, egress_ports=egress_ports,
         allow_loopback=allow_loopback)
     try:
@@ -148,12 +150,13 @@ def main(argv: list[str] | None = None) -> int:
             cwd=cwd, env=env, env_is_complete=True,
             network=network, mode="worker",
             writable_roots=writable_state,
-            readonly_roots=(Path(__file__).resolve().parents[1], *readonly_state),
+            readonly_roots=readonly_roots,
             egress_hosts=egress_hosts, egress_ports=egress_ports,
             allow_loopback=allow_loopback,
             timeout=7 * 24 * 3600,
             task_id=task_id, tool="jobs", purpose="job-worker",
             no_run_mark=True, workspace=str(cwd), args_hash=args_hash,
+            params=args_payload, state_roots=(state,),
             lease_id=lease_id))
         if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR",
                          "TIMEOUT", "EXIT_NONZERO"):

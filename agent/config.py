@@ -212,6 +212,9 @@ class AgentConfig:
     def __post_init__(self):
         # coerção defensiva: aceitar strings nos campos de caminho
         self.state_root = Path(self.state_root).expanduser()
+        # Fonte central para chamadas directas ao executor/WorkspaceSandbox.
+        from .state_boundary import register_state_root
+        register_state_root(self.state_root)
 
     def ensure(self) -> "AgentConfig":
         for p in (self.state_root, self.tasks_dir, self.logs_dir, self.checkpoints_dir,

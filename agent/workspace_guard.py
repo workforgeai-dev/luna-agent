@@ -15,6 +15,8 @@ import os
 import stat
 from pathlib import Path
 
+from .state_boundary import StateBoundaryError, denial_reason
+
 # Nomes de componentes que nunca são um workspace de tarefa.
 _SENSITIVE_NAMES = frozenset({
     ".ssh", ".aws", ".gnupg", ".azure", ".config", ".local", ".cache",
@@ -57,37 +59,34 @@ def _under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def _state_roots() -> tuple[Path, ...]:
-    """State roots configurado/default; usados para impedir ancestrais."""
+def _state_roots(state_roots=None) -> tuple[Path, ...]:
+    """Roots efetivos; explicit roots are the sole authority when supplied."""
     candidates = []
-    configured = os.environ.get("AI_STATE", "").strip()
-    if configured:
-        candidates.append(configured)
-    candidates.append(str(Path.home() / "ai" / "state"))
+    if state_roots is not None:
+        candidates = list(state_roots)
+    else:
+        configured = os.environ.get("AI_STATE", "").strip()
+        if configured:
+            candidates.append(configured)
+        candidates.append(str(Path.home() / "ai" / "state"))
     out = []
     for raw in candidates:
         try:
             out.append(Path(raw).expanduser().resolve())
         except OSError:
-            pass
+            if state_roots is not None:
+                raise WorkspaceError(f"state root inválido: {raw}")
     return tuple(dict.fromkeys(out))
 
 
-def _is_sensitive(path: Path) -> bool:
+def _is_sensitive(path: Path, *, state_roots=None) -> bool:
     home = Path.home().resolve()
     if path == home or path in home.parents:
         return True
     # O state root configurado não pode ser workspace, mesmo que tenha um nome
     # diferente de "state". AI_STATE é a fonte usada pelo AgentConfig.
-    states = []
-    configured = os.environ.get("AI_STATE", "").strip()
-    if configured:
-        states.append(configured)
-    # Default documentado do AgentConfig; cobre o CLI sem AI_STATE explícito.
-    states.append(str(Path.home() / "ai" / "state"))
-    for configured in states:
+    for state in _state_roots(state_roots):
         try:
-            state = Path(configured).expanduser().resolve()
             if path == state:
                 return True
             if state in path.parents:
@@ -137,7 +136,7 @@ def roots_from_env() -> tuple[Path, ...]:
     return tuple(dict.fromkeys(out))
 
 
-def validate_workspace(path, *, roots=None) -> Path:
+def validate_workspace(path, *, roots=None, state_roots=None) -> Path:
     """Resolve e valida um workspace; devolve sempre um caminho resolvido."""
     p = Path(path).expanduser()
     if not p.is_absolute():
@@ -149,13 +148,20 @@ def validate_workspace(path, *, roots=None) -> Path:
     normalized: list[Path] = []
     for r in allowed:
         r = _resolve_existing(Path(r).expanduser())
-        if _is_sensitive(r):
+        if _is_sensitive(r, state_roots=state_roots):
             raise WorkspaceError(f"raiz sensível autorizada: {r}")
         normalized.append(r)
     if not any(_under(p, r) for r in normalized):
         raise WorkspaceError(f"workspace fora das raízes autorizadas: {p}")
-    if any(p in state.parents for state in _state_roots()):
+    if state_roots is None:
+        try:
+            reason = denial_reason(p)
+        except StateBoundaryError as e:
+            raise WorkspaceError(f"fronteira de state root indisponível: {e}") from e
+        if reason:
+            raise WorkspaceError(f"workspace recusado: {reason}")
+    if any(p in state.parents for state in _state_roots(state_roots)):
         raise WorkspaceError(f"workspace é ancestral do state root: {p}")
-    if _is_sensitive(p):
+    if _is_sensitive(p, state_roots=state_roots):
         raise WorkspaceError(f"workspace em caminho sensível: {p}")
     return p

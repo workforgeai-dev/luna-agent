@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .. import state_boundary
+
 BWRAP = "bwrap"
 RUNTIME_DIRS = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/usr/local")
 ETC_DIRS = ("/etc/ssl", "/etc/ca-certificates")
@@ -115,6 +117,8 @@ def _auto_file_mounts(command: list[str], args: list[str], created: set[str],
         p = Path(token).resolve()
         if not p.is_file():
             continue
+        if state_boundary.is_under_state(p):
+            raise SandboxError(f"auto-mount de caminho no state root recusado: {p}")
         # Um mount explícito já cobre este caminho (ex.: tool dir do docling).
         # Não confundir com tmpfs base como /tmp: esses NÃO montam ficheiros.
         if any(str(p) == c or str(p).startswith(c + "/") for c in explicit):
@@ -142,11 +146,18 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
         raise SandboxError("bubblewrap (bwrap) indisponível")
     if not cwd.is_dir():
         raise SandboxError(f"workspace inexistente: {cwd}")
-    ws_source = Path(workspace_source).resolve() if workspace_source is not None else cwd.resolve()
+    if workspace_source is None:
+        raise SandboxError("workspace_source privado obrigatório; bind direto do cwd recusado")
+    ws_source = Path(workspace_source).resolve()
     if not ws_source.is_dir():
         raise SandboxError(f"workspace de execução inexistente: {ws_source}")
     home = Path.home().resolve()
     rcwd = cwd.resolve()
+    try:
+        state_boundary.assert_allowed(cwd)
+        state_boundary.assert_allowed(ws_source)
+    except state_boundary.StateBoundaryError as e:
+        raise SandboxError(f"fronteira de state root: {e}") from e
     if rcwd == Path("/") or rcwd == home or rcwd in home.parents:
         raise SandboxError("workspace não pode ser /, HOME ou seu ascendente")
     # bwrap execvp não segue o symlink /usr/bin/python3 neste root mínimo;

@@ -105,7 +105,8 @@ class TaskManager:
                title: Optional[str] = None, context: Optional[dict] = None) -> Task:
         check_request_size(request)                  # antes de criar ou guardar seja o que for
         try:
-            wd = validate_workspace(working_directory, roots=self.config.workspace_roots)
+            wd = validate_workspace(working_directory, roots=self.config.workspace_roots,
+                                    state_roots=(self.config.state_root,))
             state_root = Path(self.config.state_root).resolve()
             if (wd == state_root or wd in state_root.parents or
                     (state_root in wd.parents and

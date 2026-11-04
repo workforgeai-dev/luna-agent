@@ -361,7 +361,8 @@ class JobManager:
         log.emit("job.worker_lost", pid=pid)
         from . import simulation as sim
         from .tools import ToolContext
-        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout)
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
+                           state_roots=(self.config.state_root,))
         for step in task.steps:
             rb = sim.reconcile_rollback(step, tctx)
             if rb is None:

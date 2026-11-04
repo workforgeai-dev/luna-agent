@@ -161,9 +161,10 @@ class WorkspaceSandbox:
                max_files: int = MAX_FILES, max_bytes: int = MAX_BYTES,
                max_depth: int = MAX_DEPTH,
                exclude: tuple[Path, ...] = (),
-               roots: tuple[Path, ...] | None = None) -> "WorkspaceSandbox":
+               roots: tuple[Path, ...] | None = None,
+               state_roots: tuple[Path, ...] | None = None) -> "WorkspaceSandbox":
         try:
-            source = validate_workspace(source, roots=roots)
+            source = validate_workspace(source, roots=roots, state_roots=state_roots)
         except GuardError as e:
             raise WorkspaceError(f"workspace recusado: {e}") from e
         if mode not in ("ro", "rw"):
@@ -190,8 +191,13 @@ class WorkspaceSandbox:
             if x == source:
                 raise WorkspaceError("workspace é caminho protegido")
             if source in x.parents:
+                # x está dentro do source: excluir o topo que o contém.
                 rel = x.relative_to(source)
                 ex_set.add(source / rel.parts[0])
+            elif x in source.parents:
+                # x é um state root acima de um projeto legítimo. O source
+                # já é a fronteira; excluir x apagaria o próprio projeto.
+                continue
             else:
                 ex_set.add(x)
         ex = tuple(sorted(ex_set))
@@ -218,7 +224,8 @@ class WorkspaceSandbox:
                 # objecto continuar a passar a allowlist e as regras de
                 # credenciais/state.
                 validate_workspace(Path(f"/proc/self/fd/{ws.src_fd}"),
-                                    roots=allowed_roots)
+                                    roots=allowed_roots,
+                                    state_roots=state_roots)
             except safefs.SafeFSError as e:
                 raise WorkspaceError(f"abertura segura do workspace falhou: {e}") from e
             ws._copy(max_files, max_bytes, max_depth)

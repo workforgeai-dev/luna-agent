@@ -351,7 +351,8 @@ class AgentRuntime:
             # reconciliado; `routed` ainda é o persistido, como sempre foi.
             # As chamadas em `_execute()`/`TeamCoordinator.run()` ficam sem
             # RUNNING para fechar, logo não reconciliam nem emitem de novo.
-            self._reconcile_inflight(task, ToolContext(wd, self.config.tool_timeout), log)
+            self._reconcile_inflight(task, ToolContext(
+                wd, self.config.tool_timeout, state_roots=(self.config.state_root,)), log)
             if revalidate:
                 from .execution_controller import revalidate_before_resume
                 stale = revalidate_before_resume(task, self.config)
@@ -1408,6 +1409,7 @@ class AgentRuntime:
         from . import hierarchy as hier
         from .verification import request_asserts
         tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
+                           state_roots=(self.config.state_root,),
                            run_mark=task.id, afirmacao=request_asserts(task.request),
                            task_id=task.id)
         # M36.3a: fechar primeiro qualquer passo em voo deixado por um crash —

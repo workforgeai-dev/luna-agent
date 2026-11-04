@@ -428,7 +428,7 @@ class TeamCoordinator:
             args = action.get("args", {}) or {}
             safe_args = self.rt._safe_args(args)
             spec = self.rt.registry.get(tool_name)
-            tctx = ToolContext(wd, self.rt.config.tool_timeout, run_mark=task.id,
+            tctx = ToolContext(wd, self.rt.config.tool_timeout, state_roots=(self.rt.config.state_root,), run_mark=task.id,
                                afirmacao=request_asserts(task.request), task_id=task.id)
             from . import simulation as sim
             # M37.3: policy e confirmação só sob `self._lock` (uma confirmação de
@@ -960,7 +960,7 @@ class TeamCoordinator:
         # é a mesma dos passos 766-767 de `_execute`: reconcile -> rebuild ->
         # trabalho novo. Ao contrário, um papel novo escreveria por cima de um
         # efeito em voo ainda por classificar.
-        tctx = ToolContext(Path(task.working_directory).resolve(), self.rt.config.tool_timeout)
+        tctx = ToolContext(Path(task.working_directory).resolve(), self.rt.config.tool_timeout, state_roots=(self.rt.config.state_root,))
         self.rt._reconcile_inflight(task, tctx, log)
         # o history que os papéis recebem deixa de ser `[]` numa task retomada:
         # leva DONE/FAILED/BLOCKED/SKIPPED e o veredicto dos passos em voo já
@@ -1113,7 +1113,7 @@ class TeamCoordinator:
         placed = sub["placement"].get("model", "")
         request = f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] {task.request}"
         wd = Path(task.working_directory).resolve()
-        tctx = ToolContext(wd, rt.config.tool_timeout, run_mark=task.id,
+        tctx = ToolContext(wd, rt.config.tool_timeout, state_roots=(rt.config.state_root,), run_mark=task.id,
                            afirmacao=request_asserts(task.request),
                            task_id=task.id)
         planner_violations = 0
@@ -1461,7 +1461,7 @@ class TeamCoordinator:
         route = rt._exec_route
         caps = list(getattr(route, "capabilities", []) or [])
         task.status = TaskState.RUNNING
-        tctx = ToolContext(Path(task.working_directory).resolve(), rt.config.tool_timeout)
+        tctx = ToolContext(Path(task.working_directory).resolve(), rt.config.tool_timeout, state_roots=(rt.config.state_root,))
         rt._reconcile_inflight(task, tctx, log)
         self._history_base = rt._rebuild_history(task)
         d = dlg.state_if_any(task)

@@ -130,7 +130,10 @@ class StdioClient:
                                   workspace_mode=self.workspace_mode,
                                   mounts=self.mounts,
                                   egress_socket=self.egress_socket,
-                                  network=self.network)
+                                  network=self.network,
+                                  # O cwd do cliente já é o workspace privado
+                                  # preparado pelo manager; nunca bind direto.
+                                  workspace_source=cwd)
             except SandboxError as e:
                 raise McpProcessDied(f"não foi possível construir o sandbox: {e}") from e
             env = env_for_sandbox(self.network, bool(self.egress_socket))

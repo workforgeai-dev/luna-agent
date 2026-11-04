@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
+from . import state_boundary
 from .contracts import RiskLevel
 from .documents import Block, DoclingParser, DocParseError
 from .knowledge import looks_secret
@@ -102,6 +103,7 @@ class ToolContext:
     # estrutural: ToolContext.resolve rejeita-os e o bwrap sobrepõe-lhes um
     # ro-bind (ver _sandbox_argv). Por omissão vêm de AI_STATE (AgentConfig).
     protected: tuple = field(default_factory=lambda: _protected_state_dirs())
+    state_roots: tuple = ()
     # M26.1: canal ESTRUTURADO de saída, paralelo ao texto de `(ok, out, err)`.
     #
     # As tools de media calculam estrutura real (JSON do ffprobe, segmentos do
@@ -907,7 +909,8 @@ def _grep(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
         read_only_workspace=True, timeout=ctx.timeout,
         tool=(ctx.tool_name or "grep"), lease_id=ctx.lease_id, args_hash=ctx.args_hash,
-        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), purpose="tool:grep"))
+        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), purpose="tool:grep",
+        params=dict(args), state_roots=tuple(ctx.state_roots)))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
@@ -926,7 +929,8 @@ def _find_files(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         cwd=ctx.working_directory.resolve(), protected=tuple(ctx.protected),
         read_only_workspace=True, timeout=ctx.timeout,
         tool=(ctx.tool_name or "find"), lease_id=ctx.lease_id, args_hash=ctx.args_hash,
-        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), purpose="tool:find"))
+        task_id=ctx.task_id, workspace=str(ctx.working_directory.resolve()), purpose="tool:find",
+        params=dict(args), state_roots=tuple(ctx.state_roots)))
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         return False, "", res.refusal_reason
     if res.state == "TIMEOUT":
@@ -1225,25 +1229,29 @@ def _cred_blanks() -> list[str]:
 
 
 def _bwrap_base(exe: str, *, network: bool = False) -> list[str]:
-    # raiz inteira read-only (leitura absoluta legítima continua: /etc, /usr,
-    # /tmp, cp /abs workspace/), /dev e /proc mínimos. /run (e dirs de socket de
-    # /tmp) são depois tapados por tmpfs em _cred_blanks (sockets IPC do host, ver
-    # _RUNTIME_TMPFS/_TMP_SOCK_DIRS); o scratch escrevível é o próprio workspace,
-    # exportado como TMPDIR no Popen.
-    # Namespaces: --unshare-user dá o userns; --unshare-pid esconde e isola os
-    # processos do host (sem isto, PID ns partilhado = 557 PIDs do host visíveis,
-    # `kill`/`/proc/PID/environ` de processos do mesmo uid); --unshare-ipc corta
-    # SysV/POSIX shmem; --unshare-uts esconde o hostname; --new-session tira o
-    # tty de controlo (sem isto, TIOCSTI injecta no terminal do pai). --proc
-    # /proc dá um /proc novo ao pid ns. P0-B: --unshare-net por omissão; a
-    # excepção de rede explícita omite apenas esta flag (ver ToolContext.network).
-    flags = [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-             "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-             "--hostname", "luna-sandbox", "--unshare-net",
-             "--new-session", "--die-with-parent"]
-    # `network` mantém-se na assinatura por compatibilidade, mas este caminho
-    # legado já não concede netns do host. A execução de produção usa o
-    # RuntimeExecutor/P1-B.
+    """Root mínima do caminho legado; nunca faz `--ro-bind / /`.
+
+    O caminho legado é apenas para compatibilidade de testes internos. O
+    state root não é montado: só runtime, /etc mínimo e tmpfs privados.
+    """
+    flags = [exe, "--unshare-user", "--unshare-pid", "--unshare-ipc",
+             "--unshare-uts", "--hostname", "luna-sandbox",
+             "--unshare-net", "--new-session", "--die-with-parent",
+             "--proc", "/proc", "--dev", "/dev",
+             "--tmpfs", "/tmp", "--tmpfs", "/run",
+             "--dir", "/home", "--dir", "/etc"]
+    for d in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/usr/local"):
+        if Path(d).is_dir():
+            flags += ["--ro-bind", d, d]
+    for d in ("/etc/ssl", "/etc/ca-certificates"):
+        if Path(d).is_dir():
+            flags += ["--ro-bind", d, d]
+    for f in ("/etc/hosts", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group",
+              "/etc/ld.so.cache", "/etc/localtime"):
+        if Path(f).is_file():
+            flags += ["--ro-bind", f, f]
+    # `network` mantém-se na assinatura por compatibilidade; este caminho
+    # legado nunca concede a netns do host. Produção usa o RuntimeExecutor.
     return flags
 
 
@@ -1345,6 +1353,10 @@ def _sandbox_argv(cmd: str, ws: Path, *, network: bool = False,
     """argv do bwrap que confina a escrita a `ws`, ou None se indisponível."""
     if not _sandbox_disponivel():
         return None
+    try:
+        state_boundary.assert_allowed(ws)
+    except state_boundary.StateBoundaryError:
+        return None
     exe = shutil.which("bwrap")
     ws = str(ws)
     # Ordem dos mounts (do mais geral para o mais específico):
@@ -1386,6 +1398,16 @@ def _confine(cmd: str, ws: Path, protected, *,
     definição da sectool), nunca a partir de argumentos não confiáveis."""
     if _is_protected(ws, protected):
         return None, f"working_directory dentro de estado protegido: {ws}"
+    try:
+        state_boundary.assert_allowed(ws)
+    except state_boundary.StateBoundaryError as e:
+        return None, f"fronteira de state root: {e}"
+    try:
+        reason = state_boundary.denial_reason(ws)
+    except state_boundary.StateBoundaryError as e:
+        return None, f"fronteira de state root indisponível: {e}"
+    if reason:
+        return None, f"caminho legado recusado: {reason}"
     for q in protected:
         # O caminho legado usa o cwd original e ro-bind do estado real para
         # bloquear escritas. Isso expõe leitura por desenho. Com um cwd
@@ -1520,14 +1542,16 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
             tool=(ctx.tool_name or "run"), read_only_workspace=read_only_ws,
             egress_hosts=egress[0], egress_ports=egress[1],
             allow_loopback=egress[2], purpose="run", run_mark=ctx.run_mark,
-            lease_id=ctx.lease_id, args_hash=ctx.args_hash, task_id=ctx.task_id)
+            lease_id=ctx.lease_id, args_hash=ctx.args_hash, task_id=ctx.task_id,
+            params=dict(args), state_roots=tuple(ctx.state_roots))
     else:
         req = runtime_exec.ExecutionRequest(
             command=cmd, cwd=ws, protected=tuple(ctx.protected),
             network="none", timeout=ctx.timeout, memory_mb=ctx.memory_mb,
             tool=(ctx.tool_name or "run"), read_only_workspace=read_only_ws,
             purpose="run", run_mark=ctx.run_mark, lease_id=ctx.lease_id,
-            args_hash=ctx.args_hash, task_id=ctx.task_id)
+            args_hash=ctx.args_hash, task_id=ctx.task_id,
+            params=dict(args), state_roots=tuple(ctx.state_roots))
     res = runtime_exec.execute(req)
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         ctx.emit("sandbox_refused", tool="run", reason=res.refusal_reason,
