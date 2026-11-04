@@ -1,7 +1,7 @@
 # P1-C Fase 2.5 - F1.2 Non-bypassable State Boundary
 
 **Data:** 2026-11-04
-**Branch:** `p1-c/phase2-residuals`
+**Branch:** `p1-c/phase2-f12`
 **HEAD base:** `aec844aba839c28b201dbba27fae4a498ccec25a`
 **Base:** `51d06f7de985d371f16b545fceeffaede2280c86`
 
@@ -124,4 +124,4 @@ Após integrar F1.2 com o request binding, MCP por invoke e validação por coma
 
 `8395 passed, 31 skipped, 3473 subtests, 839.26s, EXIT 0`.
 
-F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 58 passed; MCP: 81 passed.
+F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 59 passed; MCP: 81 passed.
