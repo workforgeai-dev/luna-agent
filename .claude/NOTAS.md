@@ -5745,3 +5745,13 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Testes:** readiness 5; egress 11; E2E 1; cgroup 4; suite **8300 passed, 31 skipped, 3473 subtests**, 777,03 s; log `/tmp/opencode/m513-full-1.txt` SHA-256 `8944940...`.
 - **Inferência LLM real:** BLOCKED (modelo não carregado; sem endpoint externo autorizado).
 - **Limites:** relay readiness por marcador, não handshake ativo; TLS opaco/UDP/QUIC/raw fora; sem teste de exaustão adicional.
+
+## Missão 5.14 — P1-C Fase 2: root mínima do RuntimeExecutor (2026-11-04)
+
+- **Base:** `8ff4a5b`; branch `p1-c/phase2-minimal-runtime-root`; worktree isolada. Main `96adc57` e consolidação `9edfde9` intactas.
+- **Arquitetura:** `runtime_exec._sandbox` deixou de usar `tools._confine` no perfil normal; reutiliza `mcp.sandbox.build_argv` com root mínima, workspace em `/workspace`, mounts RO/RW explícitos, `/tmp`/`/run` tmpfs, `/home` do host ausente, `/sys` ausente e `/proc`/`/dev` próprios. `_map_workspace_args` traduz caminhos sob o cwd; `auto_mount_args=False` impede montar argumentos arbitrários do host.
+- **Perfis:** run/validação/sectools/media/docling/duckdb/jobs/MCP passam pela root mínima. Venv/cache/tool dir são mounts RO explícitos; docling usa cache HF offline e output RW temporário. Jobs mantêm `--die-with-parent`, cgroup e state RW explícito.
+- **Fronteira:** `protected` é RO depois do workspace, incluindo o filho de topo para impedir renomeação de ancestrais; roots RO/RW sob credenciais, `/etc`, `/proc`, `/sys`, `/dev` ou `/run` são recusadas; falha do construtor da root devolve `SANDBOX_REFUSED` sem fallback.
+- **Rede:** P1-B continua o caminho de Jobs/Sectools HTTP; UDP/QUIC/raw/DNS directo deny; o loopback antigo do `run` mantém netns do host como excepção P0-B explícita e documentada, agora com root mínima.
+- **Testes:** novo `tests/test_p1c_minimal_root.py` cobre leitura/escrita, `/etc/shadow`, `$HOME`, sockets, `/proc`/`/sys`, symlink/hardlink, mount argumentos, env, timeout, roots sensíveis e falha do bwrap. Suíte completa e contagens finais: **8317 passed, 31 skipped, 5 warnings, 3473 subtests passed**, exit 0, 781,89 s; log `/tmp/opencode/m514-full-3.txt` SHA-256 `70b4713cccdcf799c60ff668d1bf9128b75b890f258e1829e21f34b4cb71b797`.
+- **Limites:** workspace é bind directo (sem cópia privada/write-back), sem Landlock/seccomp/`openat2`, sem quota lógica nova; loopback directo e lease process-local continuam riscos residuais. Fase 2 do roadmap fica PARTIALLY VERIFIED; root mínima desta missão fica VERIFIED.
