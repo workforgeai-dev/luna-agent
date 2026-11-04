@@ -5727,3 +5727,11 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Sectools:** `egress_para_passo` só para HTTP tools com proxy; raw/DNS (`nmap`, `masscan`, etc.) recusadas. `allow_loopback` só para localhost/127/::1.
 - **Testes:** `tests/test_p1c_egress.py` 3; P1-B/jobs/sectools targeted 221; suite **8286 passed, 31 skipped, 3473 subtests**, 798,33 s; log `/tmp/opencode/m511-full-1.txt` SHA-256 `89035bcb...`.
 - **Limites:** TLS opaco, UDP/QUIC/raw abertos; jobs LLM real não testado end-to-end; apenas HTTP/HTTPS mediado; `allow_loopback` é exceção explícita local.
+
+## Missão 5.12 — E2E de Job/LLM/P1-B (2026-11-04)
+
+- **Base:** `914c933`; branch `p1-c/phase6-egress-e2e-validation`; commit `2e7b6f6`.
+- **E2E:** JobManager→JobSupervisor→systemd/cgroup→RuntimeExecutor→bwrap→relay→P1-B→LLM simulado local→COMPLETED, HTTP `/v1/chat/completions`, lock/scope limpos. Inferência LLM real **BLOCKED** (modelo não carregado por restrição de GPU; sem endpoint externo autorizado).
+- **Correções:** `AI_STATE` forçado no supervisor, `no_run_mark` para worker, repo ro mount, espera de prontidão do relay, reaper não sobrepõe worker iniciado.
+- **Testes:** E2E 1; egress/allowlist 8; suite **8292 passed, 31 skipped, 3473 subtests**, 792,35 s; log `/tmp/opencode/m512-full-5.txt` SHA-256 `645611b...`.
+- **Limites:** inferência real BLOCKED; IPv6 loopback não testado; TLS opaco/UDP/QUIC/raw fora; relay com espera fixa.
