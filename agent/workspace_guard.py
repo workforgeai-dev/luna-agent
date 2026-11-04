@@ -97,7 +97,7 @@ def _is_sensitive(path: Path, *, state_roots=None) -> bool:
                     first = path.relative_to(state).parts[0]
                 except (ValueError, IndexError):
                     return True
-                if first != "projects":
+                if first != "projects" or len(path.relative_to(state).parts) < 2:
                     return True
         except OSError:
             return True

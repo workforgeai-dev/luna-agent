@@ -273,7 +273,10 @@ def _verify_lease(req: "ExecutionRequest") -> str:
         return "lease de outra task"
     if lease.tool not in ("*", req.tool) if req.tool else False:
         return "lease de outra tool"
-    if lease.workspace and lease.workspace != (req.workspace or str(Path(req.cwd).resolve())):
+    actual_workspace = str(Path(req.cwd).resolve())
+    if req.workspace and str(Path(req.workspace).expanduser().resolve()) != actual_workspace:
+        return "workspace declarado diferente do cwd"
+    if lease.workspace and lease.workspace != actual_workspace:
         return "lease de outro workspace"
     if lease.writable_roots or lease.readonly_roots:
         req_w = tuple(sorted(str(Path(p).resolve()) for p in req.writable_roots))
@@ -436,7 +439,8 @@ def _validate_mount_roots(req: ExecutionRequest) -> str:
             return f"readonly_root inválido: {p}"
         rp = p.resolve()
         tmp = Path(tempfile.gettempdir()).resolve()
-        state_root = Path(os.environ.get("AI_STATE", str(Path.home() / "ai" / "state"))).resolve()
+        state_root = (Path(req.state_roots[0]).resolve() if req.state_roots else
+                      Path(os.environ.get("AI_STATE", str(Path.home() / "ai" / "state"))).resolve())
         state_ro_worker = (req.mode == "worker" and req.purpose == "job-worker"
                            and rp == state_root)
         if (rp == tmp or any(part.lower() == "state" for part in rp.parts)) and not state_ro_worker:

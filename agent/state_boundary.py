@@ -77,7 +77,8 @@ def internal_denial_reason(path, *, allow_projects: bool = True) -> str | None:
             rel = p.relative_to(root) if p != root else Path(".")
             if not rel.parts or rel == Path("."):
                 return f"caminho dentro do state root: {p}"
-            if not allow_projects or rel.parts[0] != "projects":
+            if (not allow_projects or rel.parts[0] != "projects"
+                    or len(rel.parts) < 2):
                 return f"caminho interno do state root: {p}"
     return None
 

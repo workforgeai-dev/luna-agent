@@ -110,7 +110,8 @@ class TaskManager:
             state_root = Path(self.config.state_root).resolve()
             if (wd == state_root or wd in state_root.parents or
                     (state_root in wd.parents and
-                     wd.relative_to(state_root).parts[0] != "projects")):
+                     (len(wd.relative_to(state_root).parts) < 2 or
+                      wd.relative_to(state_root).parts[0] != "projects"))):
                 raise WorkspaceError(f"working_directory dentro ou acima do state root: {wd}")
         except WorkspaceError as e:
             raise ValueError(f"working_directory recusado: {e}") from e
