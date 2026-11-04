@@ -5795,4 +5795,4 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - D: alternativa A escolhida; `~/ai` é recusado por ser ancestral de `~/ai/state`; sem migração.
 - E: falhas temporais de SQLi mantidas como falha/inconclusiva.
 
-- **5.20 final:** suite `8384 passed, 31 skipped, 3473 subtests, 830.36s, EXIT 0`; F1.1 central, A/B/C/D/E fechados; duas falhas temporais de SQLi não reapareceram nesta corrida, mas continuam documentadas como flaky.
+- **5.20 final:** suite `8386 passed, 31 skipped, 3473 subtests, 823.97s, EXIT 0`; F1.1 central, A/B/C/D/E fechados; duas falhas temporais de SQLi não reapareceram nesta corrida, mas continuam documentadas como flaky.

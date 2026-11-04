@@ -354,7 +354,7 @@ Fase 5 nesta missão.
   revogada no `finally`. Testes de lease divergente, args/revogação e job e2e.
 - **AUD-07:** o teste TCP direto usa servidor ativo no host e confirma que o
   sandbox não entrega a ligação; deixou de aceitar apenas `connect_ex != 0`.
-- **Suite 5.20 final:** `8384 passed, 31 skipped, 3473 subtests, 830.36s,
+- **Suite 5.20 final:** `8386 passed, 31 skipped, 3473 subtests, 823.97s,
   EXIT 0`, sem exclusões e com `faster-whisper` local. As duas falhas temporais
   de `test_sqli_qa` não apareceram na última corrida; em três execuções
   isoladas alternaram entre pass e fail (4,0 s vs limite 4 s), pelo que a
@@ -430,5 +430,7 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **C:** matriz RW no §16; state root RO e task sem mounts de state nos testes. O worker de controlo tem apenas os subdiretórios de lifecycle/feature listados.
 - **D:** alternativa A escolhida; `~/ai` recusado por ancestralidade, sem migração. O operador deve usar subdiretório/configuração explícita.
 - **E:** falhas temporais diagnosticadas como flakiness de benchmark/carga; não se alterou o limite de 4 s. A suite final passou, mas a estabilidade temporal não é declarada universal.
-- **Suite final:** `8384 passed, 31 skipped, 3473 subtests, 830.36s, EXIT 0`.
+- **Suite final:** `8386 passed, 31 skipped, 3473 subtests, 823.97s, EXIT 0`.
 - **Nota de Git:** a branch auditada `p1-c/phase2-root-remediation` ficou preservada; esta missão trabalha em `p1-c/phase2-residuals`.
+- **Fecho da revisão:** `state/projects` (o pai, sem `<id>`) passou a ser recusado; só `state/projects/<id>` é permitido. A lease compara o cwd real, não um `workspace` auto-reportado divergente. Teste de regressão adicionado.
+- **Suite final:** `8386 passed, 31 skipped, 3473 subtests, 823.97s, EXIT 0`, sem exclusões; as duas falhas temporais de SQLi não reapareceram nesta corrida.
