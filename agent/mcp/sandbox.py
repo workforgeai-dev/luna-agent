@@ -134,13 +134,17 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
                protected: tuple[Path, ...] = (),
                die_with_parent: bool = True,
                auto_mount_args: bool = True,
-               isolate_net: bool = True) -> list[str]:
+               isolate_net: bool = True,
+               workspace_source: Optional[Path] = None) -> list[str]:
     """argv bwrap completo. Levanta SandboxError se não for possível isolar."""
     exe = shutil.which(BWRAP)
     if not exe:
         raise SandboxError("bubblewrap (bwrap) indisponível")
     if not cwd.is_dir():
         raise SandboxError(f"workspace inexistente: {cwd}")
+    ws_source = Path(workspace_source).resolve() if workspace_source is not None else cwd.resolve()
+    if not ws_source.is_dir():
+        raise SandboxError(f"workspace de execução inexistente: {ws_source}")
     home = Path.home().resolve()
     rcwd = cwd.resolve()
     if rcwd == Path("/") or rcwd == home or rcwd in home.parents:
@@ -199,7 +203,7 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
     # bind explícito posterior. Sem isto, /etc e a própria root eram graváveis.
     args += ["--remount-ro", "/"]
     args += ["--ro-bind" if workspace_mode == "ro" else "--bind",
-             str(cwd.resolve()), "/workspace"]
+             str(ws_source), "/workspace"]
     # Estado interno sob o workspace: ro-bind DEPOIS do bind rw do workspace.
     created.add("/workspace")
     tops = set()

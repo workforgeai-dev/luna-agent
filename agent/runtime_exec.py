@@ -28,7 +28,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
-_ALLOWED_NETWORK = frozenset({"none", "loopback", "proxy"})
+from .workspace_guard import WorkspaceError, roots_from_env, validate_workspace
+
+_ALLOWED_NETWORK = frozenset({"none", "proxy"})
 # Credenciais e configuração pessoal nunca são montadas só porque uma tool as
 # pediu como root de leitura. As excepções internas (venv, cache do docling)
 # não passam por estes prefixos.
@@ -54,7 +56,7 @@ class ExecutionLease:
     lease_id: str
     task_id: str
     tool: str
-    network: str          # "none" | "loopback"
+    network: str          # "none" | "proxy"
     privileged: bool
     expires_at: float
     args_hash: str = ""
@@ -178,7 +180,7 @@ def consume_current_lease(*, tool: Optional[str] = None,
             return "lease expirada"
         if lease.uses_left <= 0:
             return "lease reutilizada"
-        rank = {"none": 0, "loopback": 1, "proxy": 2}
+        rank = {"none": 0, "proxy": 2}
         if rank.get(lease.network, 99) < rank.get(network, 99):
             return "lease com perfil de rede diferente"
         if network != "none" and not lease.privileged:
@@ -247,9 +249,9 @@ def _verify_lease(req: "ExecutionRequest") -> str:
     if lease.expires_at < time.monotonic():
         return "lease expirada"
     # A lease pode ser mais restritiva do que o pedido? Não: o pedido não
-    # pode exceder a lease. Uma lease loopback serve um pedido sem rede
-    # (não há elevação); o inverso é recusado.
-    rank = {"none": 0, "loopback": 1, "proxy": 2}
+    # pode exceder a lease. Uma lease proxy serve um pedido sem rede; o
+    # inverso é recusado.
+    rank = {"none": 0, "proxy": 2}
     if req.network == "proxy":
         if lease.network != "proxy":
             return "lease sem perfil proxy"
@@ -285,9 +287,8 @@ def _verify_lease(req: "ExecutionRequest") -> str:
 class ExecutionRequest:
     """Pedido tipado. `argv` e `command` são mutuamente exclusivos.
 
-    `network` não é um booleano: "none" é o default; "loopback" é a excepção
-    local já existente; "trusted_worker" é reservado ao worker de jobs, que é
-    código de controlo do LUNA e não execução arbitrária de uma task.
+    `network` não é um booleano: "none" é o default; "proxy" é P1-B com
+    allowlist explícita. O antigo perfil `loopback` directo foi removido.
     """
 
     cwd: Path
@@ -312,6 +313,7 @@ class ExecutionRequest:
     lease_id: str = ""           # emitido pela autoridade central
     args_hash: str = ""
     workspace: str = ""
+    workspace_roots: tuple[Path, ...] = ()
     egress_hosts: tuple[str, ...] = ()
     egress_ports: tuple[int, ...] = ()
     allow_loopback: bool = False
@@ -329,6 +331,8 @@ class ExecutionResult:
     refusal_reason: str = ""
     isolation: str = "none"
     network: str = "none"
+    workspace_conflicts: tuple[str, ...] = ()
+    workspace_conflict_root: str = ""
     started_at: float = 0.0
     ended_at: float = 0.0
 
@@ -363,6 +367,69 @@ def _tail(f, limit: int) -> str:
     return f.read().decode("utf-8", "replace")
 
 
+def _is_under_path(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def _allowed_read_roots(req: ExecutionRequest) -> tuple[Path, ...]:
+    """Allowlist exacta de mounts RO internos (AUD-04)."""
+    repo = Path(__file__).resolve().parents[1]
+    home = Path.home().resolve()
+    out = [
+        repo,
+        home / ".venv",
+        home / "ai" / ".venv",
+        home / ".local" / "share" / "uv" / "tools" / "docling",
+        home / ".cache" / "huggingface" / "hub",
+    ]
+    # Raízes de workspace explicitamente autorizadas (jobs, testes de perfil).
+    out.extend(Path(p).resolve() for p in (req.workspace_roots or roots_from_env()))
+    # Runtime dirs já estão na root base; não precisam de Mount explícito.
+    out.extend(Path(p) for p in ("/usr", "/bin", "/lib", "/lib64", "/sbin",
+                                 "/usr/local"))
+    return tuple(dict.fromkeys(p for p in out if p.exists()))
+
+
+def _allowed_write_roots(req: ExecutionRequest) -> tuple[Path, ...]:
+    """Allowlist de mounts RW. State e workspace autorizado; o output do
+    docling é o único temporário adicional, identificado pelo propósito."""
+    roots = []
+    for p in (req.workspace_roots or roots_from_env()):
+        roots.append(Path(p).resolve())
+    td = Path(tempfile.gettempdir()).resolve()
+    return tuple(dict.fromkeys(r for r in roots if r.exists()))
+
+
+def _validate_mount_roots(req: ExecutionRequest) -> str:
+    allowed_ro = _allowed_read_roots(req)
+    allowed_rw = _allowed_write_roots(req)
+    td = Path(tempfile.gettempdir()).resolve()
+    for raw in req.readonly_roots:
+        p = Path(raw).expanduser()
+        if not p.is_absolute() or not p.exists() or not p.is_dir():
+            return f"readonly_root inválido: {p}"
+        rp = p.resolve()
+        tmp = Path(tempfile.gettempdir()).resolve()
+        if rp == tmp or any(part.lower() == "state" for part in rp.parts):
+            return f"readonly_root em caminho sensível: {rp}"
+        if not any(_is_under_path(rp, r) for r in allowed_ro):
+            return f"readonly_root fora da allowlist: {rp}"
+    for raw in req.writable_roots:
+        p = Path(raw).expanduser()
+        if not p.is_absolute() or not p.exists() or not p.is_dir():
+            return f"writable_root inválido: {p}"
+        rp = p.resolve()
+        if rp == Path(tempfile.gettempdir()).resolve():
+            return f"writable_root /tmp não autorizado: {rp}"
+        if not any(_is_under_path(rp, r) for r in allowed_rw):
+            return f"writable_root fora da allowlist: {rp}"
+        # docling só pode escrever no diretório de output criado para ele.
+        if str(req.purpose).startswith("docling"):
+            if not (rp.parent == td and rp.name.startswith("luna-docling-")):
+                return f"writable_root de docling inválido: {rp}"
+    return ""
+
+
 def _validate(req: ExecutionRequest) -> str:
     if bool(req.argv) == bool(req.command):
         return "exactamente um de argv/command é obrigatório"
@@ -381,34 +448,29 @@ def _validate(req: ExecutionRequest) -> str:
     cwd = Path(req.cwd)
     if not cwd.is_absolute() or not cwd.is_dir():
         return f"cwd inválido: {cwd}"
-    if cwd == Path("/"):
-        return "cwd não pode ser a raiz"
-    for root in tuple(req.readonly_roots) + tuple(req.writable_roots):
-        r = Path(root)
-        if not r.is_absolute() or not r.exists() or not r.is_dir():
-            return f"raiz inválida: {r}"
-        rr = r.resolve()
-        if rr == Path("/") or _under(rr, (Path("/etc"), Path("/proc"),
-                                          Path("/sys"), Path("/dev"),
-                                          Path("/run"))):
-            return f"raiz proibida: {r}"
-        if rr == Path("/home") or rr == Path.home().resolve():
-            return "raiz não pode ser HOME"
-        if _under(rr, _FORBIDDEN_READ_ROOTS):
-            return f"raiz de leitura sensível recusada: {r}"
+    try:
+        validate_workspace(cwd, roots=(req.workspace_roots or None))
+    except WorkspaceError as e:
+        return f"workspace recusado: {e}"
+    mount_err = _validate_mount_roots(req)
+    if mount_err:
+        return mount_err
     if not req.detached and req.timeout <= 0:
         return "timeout deve ser positivo"
     return ""
 
 
-def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]:
+def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] = None) -> tuple[Optional[list[str]], str]:
     """Constrói o argv do bwrap. Nunca devolve um argv sem isolamento."""
     from . import tools
 
     if not tools._sandbox_disponivel():
         return None, (f"isolamento indisponível ({tools._SANDBOX_PROBE_REASON}); "
                       f"execução recusada (fail-closed)")
-    cwd = Path(req.cwd).resolve()
+    try:
+        cwd = validate_workspace(req.cwd, roots=(req.workspace_roots or None))
+    except WorkspaceError as e:
+        return None, f"workspace recusado: {e}"
     protected = tuple(Path(p).resolve() for p in req.protected)
     writable = tuple(Path(p).resolve() for p in req.writable_roots)
     readonly = tuple(Path(p).resolve() for p in req.readonly_roots)
@@ -417,11 +479,11 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
     for r in readonly + writable:
         if tools._is_protected(r, protected):
             return None, f"raiz dentro de estado protegido: {r}"
-    for r in readonly + writable:
-        if _under(r, _FORBIDDEN_READ_ROOTS):
-            return None, f"raiz de leitura sensível recusada: {r}"
-    # O perfil loopback do P0-B é mantido, mas já com a root mínima. Não há
-    # relay: a decisão de rede continua a ser explícita e privilegiada.
+    mount_err = _validate_mount_roots(req)
+    if mount_err:
+        return None, mount_err
+    # Sem rede directa: o caminho não-proxy corre com `--unshare-net` e só o
+    # P1-B, montado em `_run_proxy`, recebe o socket de egress.
     from .mcp.sandbox import Mount, build_argv
     try:
         mounts = tuple(Mount(p, str(p), "ro") for p in readonly) + tuple(
@@ -430,23 +492,85 @@ def _sandbox(req: ExecutionRequest, cmd: str) -> tuple[Optional[list[str]], str]
                 else _map_workspace_args(list(req.argv), cwd))
         sbox = build_argv(
             argv, cwd=cwd,
-            workspace_mode=("ro" if req.read_only_workspace else "rw"),
+            workspace_mode=_workspace_mode(req),
             mounts=mounts, egress_socket=None, network=False,
             protected=protected, die_with_parent=not req.detached,
             auto_mount_args=False,
-            isolate_net=(req.network != "loopback"))
+            isolate_net=True,
+            workspace_source=workspace_source)
     except Exception as e:  # noqa: BLE001
         return None, f"root mínima indisponível: {e}"
     return sbox, ""
 
 
 
-def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
+def _workspace_mode(req: ExecutionRequest) -> str:
+    if req.read_only_workspace:
+        return "ro"
+    # Perfis que não devem persistir alterações acidentais.
+    if req.purpose in ("docling", "tool:grep", "tool:find",
+                       "tool:duckdb"):
+        return "ro"
+    # A validação precisa de um scratch RW (o probe de comportamento lê e
+    # remove o ficheiro de segredo); o write-back é desligado separadamente.
+    return "rw"
+
+
+def _create_workspace(req: ExecutionRequest):
+    """Cria a cópia privada P1-A2 usada como /workspace."""
+    from .mcp.workspace import (WorkspaceError, WorkspaceSandbox,
+                                gc_workspaces)
+    protected = tuple(Path(p).resolve() for p in req.protected)
+    try:
+        # Recuperação de cópias abandonadas por crashes; locks activos são
+        # respeitados pelo gc e nunca removidos.
+        gc_workspaces(limit=20)
+    except Exception:
+        pass
+    # Usar o caminho resolvido que passou a allowlist, não o nome fornecido:
+    # um symlink trocado entre a validação e a cópia não pode mudar a origem.
+    source = validate_workspace(req.cwd, roots=(req.workspace_roots or None))
+    try:
+        return WorkspaceSandbox.create(
+            source, _workspace_mode(req), exclude=protected,
+            roots=(req.workspace_roots or None))
+    except (OSError, WorkspaceError) as e:
+        raise WorkspaceError(f"workspace privado recusado: {e}") from e
+
+
+def _finish_workspace(ws, res: ExecutionResult,
+                     *, sync: bool, writeback: bool = True) -> ExecutionResult:
+    if getattr(ws, "mode", "rw") != "rw" or not writeback:
+        sync = False
+    conflicts = ws.close(sync=sync, preserve_on_conflict=True)
+    if conflicts:
+        res.workspace_conflicts = tuple(conflicts)
+        if ws.root.exists():
+            res.workspace_conflict_root = str(ws.root)
+            try:
+                (ws.root / ".luna-conflict").write_text("conflict\n")
+            except OSError:
+                pass
+        res.stderr = (res.stderr + "\nworkspace conflicts: " +
+                      "; ".join(conflicts))[-4000:]
+        if res.state == "OK":
+            res.state = "EXIT_NONZERO"
+    return res
+
+
+def _run_proxy(req: ExecutionRequest, started: float,
+               workspace_source: Optional[Path] = None) -> ExecutionResult:
     """Executa argv dentro de bwrap com o relay P1-B e proxy allowlist."""
     from . import tools
     from .mcp.egress import EgressPolicy, EgressProxy
     from .mcp.sandbox import Mount, build_argv, env_for_sandbox
 
+    if any(tools._is_protected(Path(p).resolve(), req.protected)
+           for p in (req.cwd,)):
+        return ExecutionResult(state="SANDBOX_REFUSED",
+                               refusal_reason="workspace em área protegida",
+                               network=req.network, started_at=started,
+                               ended_at=time.monotonic())
     proxy = None
     try:
         policy = EgressPolicy(tuple(req.egress_hosts), tuple(req.egress_ports),
@@ -463,10 +587,11 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
             sbox = build_argv(
                 _map_workspace_args(list(req.argv), Path(req.cwd).resolve()),
                 cwd=Path(req.cwd).resolve(),
-                workspace_mode=("ro" if req.read_only_workspace else "rw"),
+                workspace_mode=_workspace_mode(req),
                 mounts=mounts, egress_socket=sock, network=True,
                 protected=tuple(Path(p).resolve() for p in req.protected),
-                die_with_parent=not req.detached, auto_mount_args=False)
+                die_with_parent=not req.detached, auto_mount_args=False,
+                workspace_source=workspace_source)
         except Exception as e:  # noqa: BLE001
             proxy.stop()
             return ExecutionResult(state="SANDBOX_REFUSED",
@@ -477,8 +602,23 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
                 else {**os.environ, **dict(req.env)})
         base.update(env_for_sandbox(True, True))
         base["LUNA_MCP_ARGV"] = json.dumps(list(req.argv))
-        env = tools._sandbox_env(base, minimal=False)
-        env.setdefault("PATH", os.defpath)
+        env = tools._sandbox_env(base, minimal=True)
+        # O filtro minimal remove também as variáveis internas do relay; só
+        # estas (geradas pelo próprio executor) voltam a entrar.
+        env.update(env_for_sandbox(True, True))
+        env["LUNA_MCP_ARGV"] = json.dumps(list(req.argv))
+        if req.mode in ("worker", "sectool"):
+            # Variáveis internas do supervisor/worker, geradas pelo control
+            # plane; não vêm do modelo e são necessárias ao arranque do CLI.
+            for key in ("AI_STATE", "AI_LLM_ENDPOINT", "AI_RAG", "AI_MEMORY",
+                        "AI_DOCUMENTS", "AI_MCP", "AI_GOV_PRIORITY",
+                        "LUNA_JOB_SUPERVISOR", "LUNA_JOB_UNIT", "LUNA_JOB_LOCK"):
+                if key in base:
+                    env[key] = base[key]
+        env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+        env["HOME"] = "/home/luna"
+        env["TMPDIR"] = "/tmp"
+        env["XDG_RUNTIME_DIR"] = "/run/luna"
         timeout = req.timeout if req.timeout > 0 else 86400
         limites = tools._limites_do_passo(timeout, req.memory_mb)
         marker = ("" if req.no_run_mark else
@@ -492,7 +632,7 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
             cpu_seconds=limites["cpu_seconds"], pdeathsig=True)
         with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
             p = subprocess.Popen(
-                sbox, cwd=str(Path(req.cwd).resolve()), env=env,
+                sbox, cwd=str(workspace_source or Path(req.cwd).resolve()), env=env,
                 stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr,
                 close_fds=True, preexec_fn=preexec, start_new_session=True)
             limite = time.monotonic() + timeout
@@ -548,96 +688,137 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
         return ExecutionResult(state="SANDBOX_REFUSED", refusal_reason=lease_err,
                                network=req.network, started_at=started,
                                ended_at=time.monotonic())
-    if req.network == "proxy":
-        return _run_proxy(req, started)
-    cmd = req.command or shlex.join(req.argv)
-    sbox, recusa = _sandbox(req, cmd)
-    if recusa or sbox is None:
-        return ExecutionResult(state="SANDBOX_REFUSED",
-                               refusal_reason=recusa or "sem sandbox",
-                               network=req.network, started_at=started,
-                               ended_at=time.monotonic())
-    from . import tools
-
-    cwd = Path(req.cwd)
-    logical = (req.run_mark or req.task_id).strip()
-    marker = ("" if req.no_run_mark else
-              (f"{logical}/{uuid.uuid4().hex}" if logical
-               else f"luna-exec/{uuid.uuid4().hex}"))
-    timeout = req.timeout if req.timeout > 0 else 86400
-    limites = tools._limites_do_passo(timeout, req.memory_mb)
-    base = (dict(req.env) if req.env_is_complete
-            else {**os.environ, **dict(req.env)})
-    if marker:
-        base["LUNA_RUN"] = marker
-    if req.mode in ("worker", "sectool"):
-        env = tools._sandbox_env(base, minimal=False)
-    else:
-        env = tools._sandbox_env(base, minimal=True)
-    if marker:
-        env["LUNA_RUN"] = marker
-    env.setdefault("PATH", os.defpath)
-    if req.mode != "worker":
-        env.setdefault("TMPDIR", str(cwd))
-    preexec = tools._preexec_run(
-        limites["nproc"], timeout=timeout,
-        mem_bytes=limites["mem_bytes"],
-        fsize_bytes=limites["fsize_bytes"],
-        cpu_seconds=limites["cpu_seconds"],
-        pdeathsig=not req.detached)
+    workspace = None
     try:
-        if req.detached:
-            p = subprocess.Popen(
-                sbox, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                close_fds=True, preexec_fn=preexec, start_new_session=True)
-            return ExecutionResult(
-                state="STARTED", pid=p.pid, isolation=tools._sandbox_reason(),
-                network=req.network, started_at=started,
-                ended_at=time.monotonic())
-        with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
-            p = subprocess.Popen(
-                sbox, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                stdout=fout, stderr=ferr, close_fds=True,
-                preexec_fn=preexec, start_new_session=True)
-            limite = time.monotonic() + timeout
-            timed_out = False
-            try:
-                while True:
-                    restante = max(0.0, limite - time.monotonic())
-                    try:
-                        p.wait(timeout=min(0.2, restante))
-                        break
-                    except subprocess.TimeoutExpired:
-                        if time.monotonic() >= limite:
-                            timed_out = True
+        try:
+            workspace = _create_workspace(req)
+        except Exception as e:  # noqa: BLE001
+            return ExecutionResult(state="SANDBOX_REFUSED",
+                                   refusal_reason=f"workspace privado indisponível: {e}",
+                                   network=req.network, started_at=started,
+                                   ended_at=time.monotonic())
+        if req.network == "proxy":
+            res = _run_proxy(req, started, workspace.root)
+            return _finish_workspace(
+                workspace, res, sync=res.state in ("OK", "EXIT_NONZERO"),
+                writeback=req.purpose not in (
+                    "validation", "validation:ffprobe", "docling",
+                    "tool:grep", "tool:find", "tool:duckdb"))
+        cmd = req.command or shlex.join(req.argv)
+        sbox, recusa = _sandbox(req, cmd, workspace.root)
+        if recusa or sbox is None:
+            return _finish_workspace(
+                workspace,
+                ExecutionResult(state="SANDBOX_REFUSED",
+                                refusal_reason=recusa or "sem sandbox",
+                                network=req.network, started_at=started,
+                                ended_at=time.monotonic()),
+                sync=False)
+        from . import tools
+
+        cwd = Path(workspace.root)
+        logical = (req.run_mark or req.task_id).strip()
+        marker = ("" if req.no_run_mark else
+                  (f"{logical}/{uuid.uuid4().hex}" if logical
+                   else f"luna-exec/{uuid.uuid4().hex}"))
+        timeout = req.timeout if req.timeout > 0 else 86400
+        limites = tools._limites_do_passo(timeout, req.memory_mb)
+        base = (dict(req.env) if req.env_is_complete
+                else {**os.environ, **dict(req.env)})
+        if marker:
+            base["LUNA_RUN"] = marker
+        if req.mode in ("worker", "sectool"):
+            env = tools._sandbox_env(base, minimal=False)
+        else:
+            env = tools._sandbox_env(base, minimal=True)
+        if marker:
+            env["LUNA_RUN"] = marker
+        env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+        env["HOME"] = "/home/luna"
+        env["TMPDIR"] = "/tmp"
+        env["XDG_RUNTIME_DIR"] = "/run/luna"
+        preexec = tools._preexec_run(
+            limites["nproc"], timeout=timeout,
+            mem_bytes=limites["mem_bytes"],
+            fsize_bytes=limites["fsize_bytes"],
+            cpu_seconds=limites["cpu_seconds"],
+            pdeathsig=not req.detached)
+        try:
+            if req.detached:
+                p = subprocess.Popen(
+                    sbox, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    close_fds=True, preexec_fn=preexec, start_new_session=True)
+                return _finish_workspace(
+                    workspace,
+                    ExecutionResult(
+                        state="STARTED", pid=p.pid, isolation=tools._sandbox_reason(),
+                        network=req.network, started_at=started,
+                        ended_at=time.monotonic()),
+                    sync=False)
+            with tempfile.TemporaryFile() as fout, tempfile.TemporaryFile() as ferr:
+                p = subprocess.Popen(
+                    sbox, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                    stdout=fout, stderr=ferr, close_fds=True,
+                    preexec_fn=preexec, start_new_session=True)
+                limite = time.monotonic() + timeout
+                timed_out = False
+                try:
+                    while True:
+                        restante = max(0.0, limite - time.monotonic())
+                        try:
+                            p.wait(timeout=min(0.2, restante))
                             break
-            finally:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                if marker:
-                    tools._mata_marcados(marker)
-                try:
-                    p.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    pass
-            out = _tail(fout, 8000)
-            err = _tail(ferr, 4000)
-            if timed_out:
-                return ExecutionResult(
-                    state="TIMEOUT", exit_code=p.returncode, stdout=out,
-                    stderr=err, isolation=tools._sandbox_reason(),
-                    network=req.network, started_at=started,
-                    ended_at=time.monotonic())
-            state = "OK" if p.returncode == 0 else "EXIT_NONZERO"
-            return ExecutionResult(
-                state=state, exit_code=p.returncode, stdout=out, stderr=err,
-                isolation=tools._sandbox_reason(), network=req.network,
-                started_at=started, ended_at=time.monotonic())
-    except (OSError, subprocess.SubprocessError) as e:
-        return ExecutionResult(
-            state="SPAWN_ERROR", refusal_reason=f"{type(e).__name__}: {e}",
-            isolation=tools._sandbox_reason(), network=req.network,
-            started_at=started, ended_at=time.monotonic())
+                        except subprocess.TimeoutExpired:
+                            if time.monotonic() >= limite:
+                                timed_out = True
+                                break
+                finally:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    if marker:
+                        tools._mata_marcados(marker)
+                    try:
+                        p.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+                out = _tail(fout, 8000)
+                err = _tail(ferr, 4000)
+                if timed_out:
+                    return _finish_workspace(
+                        workspace,
+                        ExecutionResult(
+                            state="TIMEOUT", exit_code=p.returncode, stdout=out,
+                            stderr=err, isolation=tools._sandbox_reason(),
+                            network=req.network, started_at=started,
+                            ended_at=time.monotonic()),
+                        sync=False)
+                state = "OK" if p.returncode == 0 else "EXIT_NONZERO"
+                return _finish_workspace(
+                    workspace,
+                    ExecutionResult(
+                        state=state, exit_code=p.returncode, stdout=out, stderr=err,
+                        isolation=tools._sandbox_reason(), network=req.network,
+                        started_at=started, ended_at=time.monotonic()),
+                    sync=(state in ("OK", "EXIT_NONZERO")),
+                    writeback=req.purpose not in (
+                        "validation", "docling", "tool:grep", "tool:find",
+                        "tool:duckdb"))
+        except (OSError, subprocess.SubprocessError) as e:
+            return _finish_workspace(
+                workspace,
+                ExecutionResult(
+                    state="SPAWN_ERROR", refusal_reason=f"{type(e).__name__}: {e}",
+                    isolation=tools._sandbox_reason(), network=req.network,
+                    started_at=started, ended_at=time.monotonic()),
+                sync=False)
+    finally:
+        # Se uma excepção inesperada ocorreu antes de _finish_workspace, a cópia
+        # privada não pode ficar viva sem supervisão.
+        if workspace is not None and workspace.root.exists() and workspace.lock_fd >= 0:
+            try:
+                workspace.close(sync=False)
+            except Exception:
+                pass

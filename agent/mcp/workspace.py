@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import safefs
+from ..workspace_guard import WorkspaceError as GuardError, validate_workspace
 
 
 class WorkspaceError(RuntimeError):
@@ -96,6 +97,8 @@ def gc_workspaces(limit: int = 100, *, tempdir: Path | None = None) -> list[str]
             if st.st_uid != os.getuid():
                 continue
             root = Path(e.path)
+            if (root / ".luna-conflict").exists():
+                continue
             if _read_marker(root) is None:
                 continue
             lock_path = root / LOCK
@@ -141,9 +144,13 @@ class WorkspaceSandbox:
     mode: str
     root: Path
     baseline: dict[str, str] = field(default_factory=dict)
+    baseline_dirs: set[str] = field(default_factory=set)
+    baseline_inodes: dict[str, int] = field(default_factory=dict)
+    baseline_ctime: dict[str, int] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     symlinks: dict[str, str] = field(default_factory=dict)
     conflicts: list[str] = field(default_factory=list)
+    excluded: tuple[Path, ...] = ()
     lock_fd: int = -1
     src_fd: int = -1
     gc_result: safefs.GCResult | None = None
@@ -151,8 +158,13 @@ class WorkspaceSandbox:
     @classmethod
     def create(cls, source: Path, mode: str = "rw", *,
                max_files: int = MAX_FILES, max_bytes: int = MAX_BYTES,
-               max_depth: int = MAX_DEPTH) -> "WorkspaceSandbox":
-        source = source.resolve()
+               max_depth: int = MAX_DEPTH,
+               exclude: tuple[Path, ...] = (),
+               roots: tuple[Path, ...] | None = None) -> "WorkspaceSandbox":
+        try:
+            source = validate_workspace(source, roots=roots)
+        except GuardError as e:
+            raise WorkspaceError(f"workspace recusado: {e}") from e
         if mode not in ("ro", "rw"):
             raise WorkspaceError(f"workspace_mode inválido: {mode}")
         if not source.is_dir():
@@ -168,7 +180,9 @@ class WorkspaceSandbox:
             pass
         root = Path(tempfile.mkdtemp(prefix=PREFIX))
         os.chmod(root, 0o700)
-        ws = cls(source=source, mode=mode, root=root, gc_result=gc_result)
+        ex = tuple(Path(x).resolve() for x in exclude)
+        ws = cls(source=source, mode=mode, root=root, gc_result=gc_result,
+                 excluded=ex)
         try:
             # lock primeiro: GC nunca remove um workspace com lock activo
             ws.lock_fd = os.open(root / LOCK,
@@ -187,25 +201,38 @@ class WorkspaceSandbox:
             raise
         return ws
 
+    def _excluded(self, p: Path) -> bool:
+        return any(_under(p, e) for e in self.excluded)
+
     def _copy(self, max_files: int, max_bytes: int, max_depth: int) -> None:
         n = 0
         total = 0
         for dirpath, dirnames, filenames in os.walk(self.source, followlinks=False):
             src_dir = Path(dirpath)
+            if self._excluded(src_dir):
+                dirnames[:] = []
+                continue
             rel_dir = src_dir.relative_to(self.source)
             if len(rel_dir.parts) > max_depth:
                 raise WorkspaceError("workspace excedeu profundidade máxima")
             dst_dir = self.root / rel_dir
             dst_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(dst_dir, 0o700)
+            if rel_dir.parts:
+                self.baseline_dirs.add(str(rel_dir))
             # symlinks para directórios não são seguidos
             for name in list(dirnames):
                 p = src_dir / name
+                if name in (MARKER, LOCK) or self._excluded(p):
+                    dirnames.remove(name)
+                    continue
                 if p.is_symlink():
                     dirnames.remove(name)
                     self._copy_symlink(p, dst_dir / name)
             for name in filenames:
                 p = src_dir / name
+                if name in (MARKER, LOCK) or self._excluded(p):
+                    continue
                 st = p.lstat()
                 if stat.S_ISLNK(st.st_mode):
                     self._copy_symlink(p, dst_dir / name)
@@ -223,9 +250,12 @@ class WorkspaceSandbox:
                 total += st.st_size
                 if n > max_files or total > max_bytes:
                     raise WorkspaceError("workspace excedeu limites de ficheiros/bytes")
+                rel = str(p.relative_to(self.source))
                 dst = dst_dir / name
                 shutil.copyfile(p, dst)
+                self.baseline_inodes[rel] = st.st_ino
                 os.chmod(dst, stat.S_IMODE(st.st_mode) & 0o777)
+                self.baseline_ctime[rel] = dst.lstat().st_ctime_ns
                 self.baseline[str(p.relative_to(self.source))] = _sha(dst)
 
     def _copy_symlink(self, src: Path, dst: Path) -> None:
@@ -234,7 +264,19 @@ class WorkspaceSandbox:
             resolved = (src.parent / target).resolve() if not os.path.isabs(target) else Path(target).resolve()
             resolved.relative_to(self.source)
         except (OSError, ValueError):
-            # alvo externo/loop: não entra na cópia
+            # Alvo externo/loop: não se segue nem se expõe o host. Mantém-se
+            # um symlink pendente no mesmo caminho para que uma ferramenta que
+            # o tente abrir falhe (em vez de o caminho desaparecer e o erro
+            # ser confundido com "ficheiro inexistente").
+            rel = str(src.relative_to(self.source))
+            self.skipped.append(rel)
+            try:
+                os.symlink("/.luna-unavailable", dst)
+                self.symlinks[rel] = "/.luna-unavailable"
+            except OSError:
+                pass
+            return
+        if self._excluded(resolved):
             self.skipped.append(str(src.relative_to(self.source)))
             return
         if os.path.isabs(target):
@@ -245,6 +287,22 @@ class WorkspaceSandbox:
         else:
             os.symlink(target, dst)
         self.symlinks[str(src.relative_to(self.source))] = target
+
+    def _sync_symlink(self, p: Path, rel: str) -> None:
+        cur = os.readlink(p)
+        if self.symlinks.get(rel) == cur:
+            return
+        # symlink criado/alterado pela execução: só é write-back se resolver
+        # dentro da árvore e o alvo for relativo.
+        try:
+            resolved = (p.parent / cur).resolve()
+            resolved.relative_to(self.root.resolve())
+            if os.path.isabs(cur):
+                raise ValueError("alvo absoluto")
+            safefs.symlink_at(self.src_fd, rel, cur)
+            self.symlinks[rel] = cur
+        except (OSError, ValueError, safefs.SafeFSError, safefs.Conflict) as e:
+            self.conflicts.append(f"symlink novo/alterado recusado: {rel}: {type(e).__name__}")
 
     def _target(self, rel: str) -> Path:
         t = self.source / rel
@@ -261,24 +319,74 @@ class WorkspaceSandbox:
         self.conflicts = []
         if self.src_fd < 0:
             return ["workspace source fd fechado"]
+        # Diretórios vazios criados pela execução também são output. Criar
+        # primeiro os pais; a validação de conflito continua a ser por inode.
+        link_dirs: list[Path] = []
+        for dirpath, dirnames, _filenames in os.walk(self.root, followlinks=False):
+            d = Path(dirpath)
+            dirnames[:] = [n for n in dirnames if n not in (MARKER, LOCK)]
+            for name in list(dirnames):
+                p = d / name
+                if p.is_symlink():
+                    dirnames.remove(name)
+                    link_dirs.append(p)
+            rel_dir = d.relative_to(self.root)
+            if not rel_dir.parts or str(rel_dir) in self.baseline_dirs:
+                continue
+            try:
+                safefs.ensure_dir(self.src_fd, str(rel_dir))
+            except safefs.Conflict as e:
+                self.conflicts.append(str(e))
+            except (OSError, safefs.SafeFSError) as e:
+                self.conflicts.append(f"{rel_dir}: {type(e).__name__}")
+        for p in link_dirs:
+            try:
+                rel = str(p.relative_to(self.root))
+            except ValueError:
+                continue
+            self._sync_symlink(p, rel)
+        blocked: set[str] = set()
+        for rel, ino in self.baseline_inodes.items():
+            try:
+                st = os.stat(self.source / rel, follow_symlinks=False)
+            except OSError:
+                self.conflicts.append(f"ficheiro externo removido: {rel}")
+                blocked.add(rel)
+                continue
+            if (not stat.S_ISREG(st.st_mode) or st.st_ino != ino
+                    or st.st_nlink != 1):
+                self.conflicts.append(f"inode externo substituído: {rel}")
+                blocked.add(rel)
         present: set[str] = set()
         for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
             d = Path(dirpath)
             for name in filenames:
+                if name in (MARKER, LOCK):
+                    continue
                 p = d / name
                 rel = str(p.relative_to(self.root))
                 if p.is_symlink():
-                    cur = os.readlink(p)
-                    if self.symlinks.get(rel) != cur:
-                        self.conflicts.append(f"symlink novo/alterado não sincronizado: {rel}")
+                    self._sync_symlink(p, rel)
                     continue
                 st = p.lstat()
+                if stat.S_ISFIFO(st.st_mode):
+                    try:
+                        safefs.fifo_at(self.src_fd, rel, self.baseline.get(rel))
+                    except (OSError, safefs.SafeFSError, safefs.Conflict) as e:
+                        self.conflicts.append(f"FIFO recusado: {rel}: {type(e).__name__}")
+                    continue
                 if not stat.S_ISREG(st.st_mode):
                     self.conflicts.append(f"tipo especial não sincronizado: {rel}")
                     continue
                 present.add(rel)
+                if rel in blocked:
+                    continue
                 h = _sha(p)
-                if self.baseline.get(rel) == h:
+                # Um comando pode escrever exactamente o mesmo conteúdo (ex.:
+                # `uname -r > k.txt` sobre k.txt já correcto). O ctime da
+                # cópia prova que houve escrita; sem ele a validação perdia o
+                # rasto da operação e um alvo pré-existente ficava "não provado".
+                if self.baseline.get(rel) == h and self.baseline_ctime.get(rel) == st.st_ctime_ns:
                     continue
                 try:
                     fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -306,13 +414,29 @@ class WorkspaceSandbox:
                 self.conflicts.append(f"{rel}: {type(e).__name__}")
         return list(self.conflicts)
 
-    def close(self, *, sync: bool = True) -> list[str]:
+    def close(self, *, sync: bool = True, preserve_on_conflict: bool = False) -> list[str]:
         conflicts: list[str] = []
         if sync and self.mode == "rw":
             try:
                 conflicts = self.sync()
             except Exception as e:  # noqa: BLE001 - cleanup deve continuar
                 conflicts = [f"sync falhou: {type(e).__name__}"]
+        if conflicts and preserve_on_conflict:
+            # A cópia é a evidência do conflito. Fechar os FDs na mesma evita
+            # locks/fugas, mas não apagar os bytes.
+            if self.src_fd >= 0:
+                try:
+                    os.close(self.src_fd)
+                except OSError:
+                    pass
+                self.src_fd = -1
+            if self.lock_fd >= 0:
+                try:
+                    os.close(self.lock_fd)
+                except OSError:
+                    pass
+                self.lock_fd = -1
+            return conflicts
         _force_rmtree(self.root)
         if self.src_fd >= 0:
             try:

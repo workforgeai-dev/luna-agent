@@ -220,6 +220,16 @@ class AgentConfig:
         return self
 
     @property
+    def workspace_roots(self) -> tuple[Path, ...]:
+        """Raízes onde uma task pode ter o seu workspace (AUD-01).
+
+        A lista é sempre explícita: `AI_WORKSPACE_ROOTS` ou, na falta dele,
+        apenas o projecto `~/ai`. Uma configuração inválida falha fechada.
+        """
+        from .workspace_guard import roots_from_env
+        return roots_from_env()
+
+    @property
     def tasks_dir(self) -> Path:
         return self.state_root / "tasks"
 

@@ -28,6 +28,7 @@ from .logging import EventLog
 from .persistence import TaskStore
 from .runtime import AgentRuntime, ConfirmFn, ProgressFn
 from .workspace import Workspace, WorkspaceManager
+from .workspace_guard import WorkspaceError, validate_workspace
 
 _CONTROL = {"pause", "cancel"}
 
@@ -103,7 +104,14 @@ class TaskManager:
                autonomy: Autonomy = Autonomy.STANDARD, mode: str = "agent",
                title: Optional[str] = None, context: Optional[dict] = None) -> Task:
         check_request_size(request)                  # antes de criar ou guardar seja o que for
-        wd = Path(working_directory).expanduser().resolve()
+        try:
+            wd = validate_workspace(working_directory, roots=self.config.workspace_roots)
+            state_root = Path(self.config.state_root).resolve()
+            if wd == state_root or (state_root in wd.parents and
+                                    wd.relative_to(state_root).parts[0] != "projects"):
+                raise WorkspaceError(f"working_directory dentro do state root: {wd}")
+        except WorkspaceError as e:
+            raise ValueError(f"working_directory recusado: {e}") from e
         project_id = project or default_project_id(wd)
         self.workspaces.ensure(project_id)
         task = Task(request=request, working_directory=str(wd), project=project_id,

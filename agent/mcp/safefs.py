@@ -213,6 +213,22 @@ def _hash_name(parent: int, name: str) -> str:
         os.close(fd)
 
 
+def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
+    """Cria um diretório relativo ao root FD, sem seguir symlinks no caminho."""
+    parent, name = _parent(root_fd, rel, create=True)
+    try:
+        os.mkdir(name, mode, dir_fd=parent)
+    except FileExistsError:
+        st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode):
+            raise Conflict(f"novo diretório colide com não-diretório: {rel}")
+    else:
+        try:
+            os.fchmod(parent, 0o700)
+        except OSError:
+            pass
+
+
 def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
                   baseline_hash: str | None) -> None:
     """Substitui `rel` com CAS best-effort: renameat2 EXCHANGE + verificação
@@ -327,6 +343,76 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
     finally:
         os.close(parent)
 
+
+
+def symlink_at(root_fd: int, rel: str, target: str) -> None:
+    """Cria um symlink relativo ao root FD sem seguir symlinks no caminho.
+
+    O chamador valida o alvo; aqui garante-se apenas que a escrita não segue
+    componentes symlink e que não substitui um pathname existente.
+    """
+    if not target or os.path.isabs(target):
+        raise SafeFSError("symlink: alvo absoluto recusado")
+    parent, name = _parent(root_fd, rel, create=True)
+    try:
+        try:
+            os.lstat(name, dir_fd=parent)
+        except FileNotFoundError:
+            pass
+        else:
+            raise Conflict(f"symlink colide com pathname existente: {rel}")
+        os.symlink(target, name, dir_fd=parent)
+    finally:
+        os.close(parent)
+
+
+def fifo_at(root_fd: int, rel: str, baseline_hash: str | None) -> None:
+    """Substitui/cria um FIFO no source com CAS sobre o ficheiro regular que
+    ele substitui. Um FIFO é um efeito explícito do comando (ex.: mkfifo),
+    não um canal aberto para o host; a validação deve vê-lo como artefacto
+    especial em vez de o confundir com o ficheiro antigo."""
+    parent, name = _parent(root_fd, rel, create=True)
+    nonce = secrets.token_hex(8)
+    tmp = f"{SYNC_PREFIX}{nonce}"
+    exchanged = False
+    try:
+        os.mkfifo(tmp, 0o600, dir_fd=parent)
+        try:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            exists = True
+        except FileNotFoundError:
+            exists = False
+            st = None
+        if not exists:
+            if baseline_hash is not None:
+                raise Conflict(f"ficheiro externo removido: {rel}")
+            try:
+                _renameat2(parent, tmp, parent, name, _RENAME_NOREPLACE)
+            except FileExistsError:
+                raise Conflict(f"novo FIFO já existe: {rel}")
+            os.fsync(parent)
+            return
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise Conflict(f"alvo não é ficheiro regular: {rel}")
+        if st.st_nlink > 1:
+            raise Conflict(f"alvo com hardlink: {rel}")
+        if baseline_hash is None:
+            raise Conflict(f"novo FIFO colide com pathname existente: {rel}")
+        if _hash_name(parent, name) != baseline_hash:
+            raise Conflict(f"conflito externo: {rel}")
+        _renameat2(parent, tmp, parent, name, _RENAME_EXCHANGE)
+        exchanged = True
+        if _hash_name(parent, tmp) != baseline_hash:
+            raise Conflict(f"conflito externo após exchange: {rel}")
+        os.unlink(tmp, dir_fd=parent)
+        exchanged = False
+        os.fsync(parent)
+    except Exception:
+        if not exchanged:
+            _unlink_quiet(parent, tmp)
+        raise
+    finally:
+        os.close(parent)
 
 def open_root(path) -> int:
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)

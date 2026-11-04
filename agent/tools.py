@@ -145,7 +145,7 @@ class ToolContext:
                 and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             from . import runtime_exec
             self.lease_id = runtime_exec.issue_lease(
-                task_id="internal", tool="*", network="loopback",
+                task_id="internal", tool="*", network="none",
                 privileged=True, ttl=3600, max_uses=64)
 
     def resolve(self, path: str) -> Path:
@@ -391,12 +391,45 @@ _HTTP_EGRESS_TOOLS = frozenset({
 })
 
 
+def _loopback_proxy_allowlist(cmd: str) -> tuple[tuple[str, ...], tuple[int, ...], bool] | None:
+    """Allowlist HTTP(S) para um `run` loopback mediado por P1-B.
+
+    Só aceita comandos que `_so_loopback` prova como leitura de um serviço
+    local e cujos URLs têm host/porta explícitos. Um `python -c`/socket raw
+    não é convertível para HTTP_PROXY e fica sem egress.
+    """
+    if not _loopback_explicito(cmd):
+        return None
+    urls = re.findall(r'[a-z][a-z0-9+.\-]*://[^\s;|&<>"\')]+', cmd, re.I)
+    if not urls:
+        return None
+    hosts: list[str] = []
+    ports: list[int] = []
+    for raw in urls:
+        try:
+            u = urlsplit(raw)
+            if u.scheme.lower() not in ("http", "https") or not u.hostname:
+                return None
+            if not (_e_loopback_literal(u.hostname)
+                    or u.hostname.lower() == "localhost"):
+                return None
+            hosts.append(u.hostname.lower().rstrip("."))
+            ports.append(u.port or (443 if u.scheme.lower() == "https" else 80))
+        except ValueError:
+            return None
+    if not hosts or not ports:
+        return None
+    return tuple(dict.fromkeys(hosts)), tuple(sorted(set(ports))), True
+
+
 def egress_para_passo(spec, args: dict, risco: RiskLevel) -> tuple[tuple[str, ...], tuple[int, ...], bool] | None:
     """Allowlist P1-B para sectools HTTP capazes de usar HTTP(S)_PROXY.
 
     Ferramentas raw/DNS (nmap, masscan, etc.) devolvem None e continuam
     recusadas: o P1-B não é um proxy transparente.
     """
+    if getattr(spec, "name", "") == "run":
+        return _loopback_proxy_allowlist(str((args or {}).get("command", "")))
     if getattr(spec, "name", "") not in _HTTP_EGRESS_TOOLS or risco != RiskLevel.EXTERNAL:
         return None
     raw = str((args or {}).get("url") or (args or {}).get("target") or "").strip()
@@ -421,9 +454,9 @@ def network_para_passo(spec, args: dict, risco: RiskLevel) -> bool:
     """P0-B: a ÚNICA regra que liga rede a um `run`, partilhada por runtime e
     equipa. Não lê um argumento `network` do modelo; deriva da classificação da
     policy: EXTERNAL (já sujeita a confirmação/allow_external) ou leitura
-    loopback provada. Continua a ser um grant por COMANDO: todos os processos
-    dessa string partilham o netns do host. Para apertar mais seria preciso um
-    proxy/allowlist de egress, que não existe."""
+    loopback provada. O grant não abre o netns do host: o RuntimeExecutor
+    executa com `--unshare-net` e, quando há rede, usa o P1-B EgressProxy com
+    a allowlist ligada à lease. Continua a ser um grant por COMANDO."""
     return bool(
         getattr(spec, "name", "") == "run"
         and (risco == RiskLevel.EXTERNAL
@@ -1206,9 +1239,11 @@ def _bwrap_base(exe: str, *, network: bool = False) -> list[str]:
     # excepção de rede explícita omite apenas esta flag (ver ToolContext.network).
     flags = [exe, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
              "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-             "--hostname", "luna-sandbox", "--new-session", "--die-with-parent"]
-    if not network:
-        flags.append("--unshare-net")
+             "--hostname", "luna-sandbox", "--unshare-net",
+             "--new-session", "--die-with-parent"]
+    # `network` mantém-se na assinatura por compatibilidade, mas este caminho
+    # legado já não concede netns do host. A execução de produção usa o
+    # RuntimeExecutor/P1-B.
     return flags
 
 
@@ -1222,42 +1257,59 @@ def _sandbox_reason() -> str:
 
 
 def _probe_isolation(exe: str) -> tuple[bool, str]:
-    """Verifica o mecanismo REAL, não a presença do binário. Confirma que o
-    processo vê mount/PID/net namespaces distintos do pai e que não consegue
-    escrever em /tmp (raiz read-only). Um bwrap presente mas sem userns falha
-    aqui — e falhar aqui significa recusar execução, nunca cair para o host."""
-    try:
-        hn = os.stat("/proc/self/ns/net").st_ino
-        hm = os.stat("/proc/self/ns/mnt").st_ino
-        hp = os.stat("/proc/self/ns/pid").st_ino
-    except OSError as e:
-        return False, f"probe não conseguiu ler os namespaces: {type(e).__name__}"
+    """Prova a root mínima real, através do mesmo `build_argv` do executor.
+
+    Distingue sandbox indisponível/recusado de uma propriedade violada. Não
+    usa `_bwrap_base`/`--ro-bind / /`: essa sonda antiga não provava a root
+    mínima.
+    """
+    from .mcp.sandbox import build_argv
+    import tempfile as _tempfile
+    home = Path.home().resolve()
+    py = shutil.which("python3") or "/usr/bin/python3"
     codigo = (
         "import os, sys\n"
-        f"h = ({hn}, {hm}, {hp})\n"
-        "n = (os.stat('/proc/self/ns/net').st_ino, "
-        "os.stat('/proc/self/ns/mnt').st_ino, "
-        "os.stat('/proc/self/ns/pid').st_ino)\n"
-        "if n[0] == h[0]: sys.exit(11)\n"
-        "if n[1] == h[1]: sys.exit(12)\n"
-        "if n[2] == h[2]: sys.exit(13)\n"
-        f"p = '/tmp/luna-sandbox-probe-{os.getpid()}'\n"
+        "def bad(n):\n"
+        "    print(f'LUNA_P2_VIOLATION:{n}', flush=True); sys.exit(20 + n)\n"
+        "if os.path.exists('/etc/shadow'): bad(1)\n"
+        f"if os.path.exists({str(home)!r}): bad(2)\n"
+        "if os.path.exists('/sys'): bad(3)\n"
+        "if os.path.exists('/run/user'): bad(4)\n"
+        "if not os.path.isdir('/workspace'): bad(5)\n"
+        "if os.environ.get('HOME') != '/home/luna': bad(6)\n"
+        "if os.environ.get('TMPDIR') != '/tmp': bad(7)\n"
         "try:\n"
-        "    open(p, 'w').write('x')\n"
+        "    open('/workspace/p2-probe', 'w').write('x')\n"
+        "    bad(8)\n"
         "except OSError:\n"
-        "    sys.exit(0)\n"
-        "sys.exit(14)\n")
-    try:
-        r = subprocess.run(_bwrap_base(exe, network=False) + ["python3", "-c", codigo],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=10)
-    except subprocess.TimeoutExpired:
-        return False, "probe timeout (10s)"
-    except (OSError, subprocess.SubprocessError) as e:
-        return False, f"probe não arrancou: {type(e).__name__}"
-    if r.returncode == 0:
-        return True, f"{_SANDBOX_MECHANISM} verificado (mount/pid/net ns + raiz ro)"
-    return False, f"probe falhou: bwrap rc={r.returncode} (userns/rede/ro-bind)"
+        "    pass\n"
+        "try:\n"
+        "    routes = open('/proc/net/route').read().splitlines()[1:]\n"
+        "except OSError:\n"
+        "    routes = []\n"
+        "if routes: bad(9)\n"
+        "print('LUNA_P2_ROOT_OK', flush=True)\n")
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/home/luna",
+           "TMPDIR": "/tmp", "LANG": "C"}
+    with _tempfile.TemporaryDirectory(prefix="luna-p2-probe-") as td:
+        try:
+            argv = build_argv([py, "-c", codigo], cwd=Path(td),
+                              workspace_mode="ro", auto_mount_args=False,
+                              network=False, isolate_net=True,
+                              workspace_source=Path(td))
+        except Exception as e:  # noqa: BLE001
+            return False, f"SANDBOX_REFUSED: {type(e).__name__}: {e}"
+        try:
+            r = subprocess.run(argv, env=env, capture_output=True, text=True,
+                               timeout=15, close_fds=True)
+        except subprocess.TimeoutExpired:
+            return False, "PROPRIEDADE_VIOLADA: probe timeout"
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, f"SANDBOX_REFUSED: probe não arrancou: {type(e).__name__}"
+    if r.returncode == 0 and "LUNA_P2_ROOT_OK" in (r.stdout or ""):
+        return True, "root mínima verificada pelo build_argv real"
+    detail = (r.stdout or r.stderr or "").strip().replace("\n", " ")[:300]
+    return False, f"PROPRIEDADE_VIOLADA: rc={r.returncode}; {detail}"
 
 
 def _sandbox_disponivel() -> bool:
@@ -1447,13 +1499,30 @@ def _run(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     # apenas da PolicyEngine. A classificação já foi feita pela policy; aqui
     # reutiliza-se a mesma função pura para escolher o modo da montagem.
     read_only_ws = classify_command(cmd, ws) == RiskLevel.READ_ONLY
-    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
-        command=cmd, cwd=ws, protected=tuple(ctx.protected),
-        network=("loopback" if rede else "none"), timeout=ctx.timeout,
-        memory_mb=ctx.memory_mb, tool=(ctx.tool_name or "run"),
-        read_only_workspace=read_only_ws, purpose="run",
-        run_mark=ctx.run_mark, lease_id=ctx.lease_id,
-        args_hash=ctx.args_hash, task_id=ctx.task_id))
+    egress = (tuple(ctx.egress_hosts), tuple(ctx.egress_ports),
+              bool(ctx.allow_loopback))
+    if rede and not egress[0]:
+        motivo = ("run com rede exige endpoint P1-B explícito; "
+                  "socket direto e rede host estão desativados")
+        ctx.emit("sandbox_refused", tool="run", reason=motivo,
+                 network=True, isolation="none")
+        return False, "", motivo
+    if egress[0]:
+        req = runtime_exec.ExecutionRequest(
+            argv=("/bin/bash", "-c", cmd), cwd=ws, protected=tuple(ctx.protected),
+            network="proxy", timeout=ctx.timeout, memory_mb=ctx.memory_mb,
+            tool=(ctx.tool_name or "run"), read_only_workspace=read_only_ws,
+            egress_hosts=egress[0], egress_ports=egress[1],
+            allow_loopback=egress[2], purpose="run", run_mark=ctx.run_mark,
+            lease_id=ctx.lease_id, args_hash=ctx.args_hash, task_id=ctx.task_id)
+    else:
+        req = runtime_exec.ExecutionRequest(
+            command=cmd, cwd=ws, protected=tuple(ctx.protected),
+            network="none", timeout=ctx.timeout, memory_mb=ctx.memory_mb,
+            tool=(ctx.tool_name or "run"), read_only_workspace=read_only_ws,
+            purpose="run", run_mark=ctx.run_mark, lease_id=ctx.lease_id,
+            args_hash=ctx.args_hash, task_id=ctx.task_id)
+    res = runtime_exec.execute(req)
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
         ctx.emit("sandbox_refused", tool="run", reason=res.refusal_reason,
                  network=bool(ctx.network), isolation="none")
@@ -1691,6 +1760,12 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         d = json.loads((res.stdout or "").strip().splitlines()[-1])
     except (json.JSONDecodeError, IndexError):
         return False, "", "duckdb: saída inesperada"
+    # read_text de um caminho ausente devolve zero linhas e exit 0 no DuckDB.
+    # Isso não é uma leitura válida: distinguir "vazio" (uma linha com conteúdo
+    # vazio) de "inacessível" (nenhuma linha) evita aceitar uma prova negativa
+    # fabricada, incluindo caminhos construídos em runtime.
+    if "read_text" in query.lower() and not d.get("rows"):
+        return False, "", "duckdb: read_text sem conteúdo (ficheiro inacessível ou ausente)"
     lines = [" | ".join(d["cols"])]
     lines += [" | ".join(str(c) for c in row) for row in d["rows"]]
     note = "" if len(d["rows"]) < 200 else "\n(truncado a 200 linhas)"
