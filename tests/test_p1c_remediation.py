@@ -18,17 +18,21 @@ from agent.taskmanager import TaskManager
 
 def test_privileged_execution_requires_lease(tmp_path):
     res = runtime_exec.execute(runtime_exec.ExecutionRequest(
-        argv=("/bin/true",), cwd=tmp_path, network="loopback", tool="audit"))
+        argv=("/bin/true",), cwd=tmp_path, network="proxy",
+        egress_hosts=("127.0.0.1",), egress_ports=(9,), tool="audit"))
     assert res.state == "SANDBOX_REFUSED"
     assert "lease" in res.refusal_reason.lower()
 
 
 def test_lease_expiry_and_revocation(tmp_path):
     lease = runtime_exec.issue_lease(task_id="t", tool="audit",
-                                     network="loopback", privileged=True, ttl=1)
+                                     network="proxy", privileged=True, ttl=1,
+                                     egress_hosts=("127.0.0.1",), egress_ports=(9,),
+                                     allow_loopback=True)
     req = runtime_exec.ExecutionRequest(
-        argv=("/bin/true",), cwd=tmp_path, network="loopback", tool="audit",
-        task_id="t", lease_id=lease)
+        argv=("/bin/true",), cwd=tmp_path, network="proxy",
+        egress_hosts=("127.0.0.1",), egress_ports=(9,), allow_loopback=True,
+        tool="audit", task_id="t", lease_id=lease)
     assert runtime_exec.execute(req).state == "OK"
     runtime_exec.revoke_lease(lease)
     assert runtime_exec.execute(req).state == "SANDBOX_REFUSED"

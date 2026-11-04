@@ -167,9 +167,14 @@ class RunConfinamentoFilesystem(unittest.TestCase):
         self.assertFalse(ok, err)
         self.assertFalse(destino.exists())
 
-    def test_leitura_absoluta_fora_continua_permitida(self):
-        ok, _, err = self._run("cat /etc/passwd")
-        self.assertTrue(ok, err)
+    def test_leitura_absoluta_fora_e_recusada(self):
+        origem = self.fora / "leitura.txt"
+        origem.write_text("conteudo\n")
+        ok, _, err = self._run(f"cat {origem}")
+        self.assertFalse(ok, err)
+        # /etc/passwd pertence à root mínima e continua legível.
+        ok2, _, err2 = self._run("cat /etc/passwd")
+        self.assertTrue(ok2, err2)
 
     # --- funcionalidade legítima DENTRO do workspace não regride ---
 

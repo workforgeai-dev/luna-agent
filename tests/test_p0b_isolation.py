@@ -180,24 +180,24 @@ def test_rede_negada_por_omissao(tmp_path):
 
 
 @pytestmark_real
-def test_excepcao_de_rede_explicita_funciona(tmp_path):
-    # o runtime só liga ctx.network após policy EXTERNAL/loopback; aqui prova-se
-    # que a excepção explícita existe e é o ÚNICO caminho com rede.
+def test_rede_direta_do_run_e_recusada(tmp_path):
+    # P1-C Fase 2: `ctx.network` sem allowlist P1-B não abre a netns do host.
+    # Um socket raw/Python não é convertível para um proxy HTTP.
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
-    srv.settimeout(5)
+    srv.settimeout(2)
     port = srv.getsockname()[1]
     try:
         ok, out, err = _run(
             tmp_path,
             "python3 -c \"import socket; "
-            f"s=socket.socket(); s.settimeout(2); print(s.connect_ex(('127.0.0.1', {port})))\"",
+            f"s=socket.socket(); s.settimeout(1); print(s.connect_ex(('127.0.0.1', {port})))\"",
             network=True)
-        assert ok, err
-        assert out.strip().splitlines()[-1] == "0"
-        conn, _ = srv.accept()
-        conn.close()
+        assert not ok
+        assert "P1-B" in err or "proxy" in err.lower()
+        with pytest.raises((socket.timeout, OSError)):
+            srv.accept()
     finally:
         srv.close()
 

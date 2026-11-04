@@ -193,7 +193,7 @@ def test_11_sandbox_continua_activo(monkeypatch, tmp_path):
     seen = []
     real = runtime_exec._sandbox
     monkeypatch.setattr(runtime_exec, "_sandbox",
-                        lambda req, cmd: seen.append(cmd) or real(req, cmd))
+                        lambda req, cmd, workspace_source=None: seen.append(cmd) or real(req, cmd, workspace_source))
     counts = {}
     for m in ALL:
         seen.clear()

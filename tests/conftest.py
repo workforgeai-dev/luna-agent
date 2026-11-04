@@ -3,9 +3,18 @@ modelos instalados no Ollama local. Sem isto, o resultado dos testes dependeria
 de `ollama list` da máquina (ex.: cy4k em falta → fallback SECURITY). Lista
 vazia = sem filtro, o comportamento determinístico de sempre. Testes que
 precisem de uma lista concreta fazem o seu próprio mock.patch por cima."""
+import os
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 import pytest
+
+# A allowlist de workspaces é obrigatória. Os testes usam temporários e o
+# próprio worktree; o ambiente de produção não herda esta configuração.
+if "AI_WORKSPACE_ROOTS" not in os.environ:
+    os.environ["AI_WORKSPACE_ROOTS"] = os.pathsep.join(
+        (tempfile.gettempdir(), str(Path(__file__).resolve().parents[1])))
 
 
 @pytest.fixture(autouse=True)

@@ -68,7 +68,9 @@ def test_args_hash_and_network_escalation_refused(tmp_path):
                                  args_hash=runtime_exec.args_hash({"x": 2})))
     assert r.state == "SANDBOX_REFUSED"
     l2 = _lease(privileged=False, network="none")
-    r2 = runtime_exec.execute(_req(tmp_path, lease_id=l2, network="loopback"))
+    r2 = runtime_exec.execute(_req(
+        tmp_path, lease_id=l2, network="proxy",
+        egress_hosts=("127.0.0.1",), egress_ports=(9,), allow_loopback=True))
     assert r2.state == "SANDBOX_REFUSED"
 
 
