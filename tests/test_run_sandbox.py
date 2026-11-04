@@ -142,16 +142,17 @@ class RunSandboxConfinamento(unittest.TestCase):
         self.assertTrue((self.ws / "a" / "b").is_dir())
 
     def test_leitura_absoluta_funciona(self):
-        ok, out, err = self._run("cat /etc/hostname")
+        ok, out, err = self._run("cat /etc/passwd")
         self.assertTrue(ok, err)
         self.assertTrue(out.strip())
 
-    def test_cp_origem_absoluta_para_workspace_funciona(self):
+    def test_cp_origem_absoluta_fora_do_workspace_e_recusado(self):
+        # P1-C Fase 2: a root mínima não expõe ficheiros arbitrários do host.
         origem = self.fora / "leitura.txt"
         origem.write_text("conteudo-a-ler\n")
         ok, _, err = self._run(f"cp {origem} copia.txt")
-        self.assertTrue(ok, err)
-        self.assertEqual((self.ws / "copia.txt").read_text(), "conteudo-a-ler\n")
+        self.assertFalse(ok, err)
+        self.assertFalse((self.ws / "copia.txt").exists())
 
     def test_rede_localhost_acessivel(self):
         # a sandbox não isola a rede: Ollama/sectools continuam a funcionar.
@@ -218,7 +219,7 @@ class RunSandboxCredenciais(unittest.TestCase):
 
     def test_leitura_nao_credencial_preservada(self):
         # a sombra é cirúrgica: leituras absolutas legítimas não regridem.
-        ok, out, err = self._run("cat /etc/hostname")
+        ok, out, err = self._run("cat /etc/passwd")
         self.assertTrue(ok, err)
         self.assertTrue(out.strip())
 

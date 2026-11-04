@@ -189,10 +189,11 @@ def test_8b_yes_continua_igual_ao_baseline_com_modo(monkeypatch, tmp_path):
 
 
 def test_11_sandbox_continua_activo(monkeypatch, tmp_path):
+    from agent import runtime_exec
     seen = []
-    real = tools._sandbox_argv
-    monkeypatch.setattr(tools, "_sandbox_argv",
-                        lambda cmd, ws, **kw: seen.append(cmd) or real(cmd, ws, **kw))
+    real = runtime_exec._sandbox
+    monkeypatch.setattr(runtime_exec, "_sandbox",
+                        lambda req, cmd: seen.append(cmd) or real(req, cmd))
     counts = {}
     for m in ALL:
         seen.clear()

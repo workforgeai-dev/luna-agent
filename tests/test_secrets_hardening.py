@@ -346,7 +346,7 @@ class TestRunRelativeEscapeConfinement(unittest.TestCase):
         from agent.tools import _run
         with tempfile.TemporaryDirectory() as ws:
             # caminho absoluto fora do workspace: permitido (OPS lê /proc, /etc...)
-            ok, out, err = _run({"command": "cat /etc/hostname"}, self._ctx(ws))
+            ok, out, err = _run({"command": "cat /etc/passwd"}, self._ctx(ws))
             self.assertTrue(ok, err)
 
 

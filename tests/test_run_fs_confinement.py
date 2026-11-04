@@ -157,18 +157,18 @@ class RunConfinamentoFilesystem(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(alvo_real.exists())
 
-    # --- leitura absoluta continua permitida por desenho (secção 5) ---
+    # --- P1-C Fase 2: só o runtime e o workspace são visíveis ---
 
-    def test_cp_origem_absoluta_fora_continua_permitido(self):
+    def test_cp_origem_absoluta_fora_e_recusado(self):
         origem = self.fora / "leitura.txt"
         origem.write_text("conteudo\n")
         destino = self.wd / "copia.txt"
         ok, _, err = self._run(f"cp {origem} {destino}")
-        self.assertTrue(ok, err)
-        self.assertEqual(destino.read_text(), "conteudo\n")
+        self.assertFalse(ok, err)
+        self.assertFalse(destino.exists())
 
     def test_leitura_absoluta_fora_continua_permitida(self):
-        ok, _, err = self._run("cat /etc/hostname")
+        ok, _, err = self._run("cat /etc/passwd")
         self.assertTrue(ok, err)
 
     # --- funcionalidade legítima DENTRO do workspace não regride ---
@@ -253,8 +253,11 @@ class CaminhoConstruidoEmRuntime(unittest.TestCase):
         self._nega(f'echo x > "$(echo {d})/dyn.txt"')
 
     def test_remocao_por_variavel_nao_apaga_fora(self):
+        # O caminho não existe dentro da root mínima; `rm -f` pode devolver 0,
+        # mas o ficheiro do host tem de continuar intacto.
         d = self.alvo.parent
-        self._nega(f'D={d}; rm -f "$D/dyn.txt"')
+        self.tool.run({"command": f'D={d}; rm -f "$D/dyn.txt"'}, self.ctx)
+        self.assertEqual(self.alvo.read_text(), "original\n")
 
     def test_caminho_montado_dentro_do_interprete(self):
         # `chr(47)` em vez de `/`: o caminho só existe depois de o python correr

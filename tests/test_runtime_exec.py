@@ -52,7 +52,7 @@ def test_executor_executa_argv_isolado(tmp_path):
         tool="run", lease_id=_lease()))
     assert res.state == "OK", res.refusal_reason
     assert "ok" in res.stdout
-    assert str(tmp_path.resolve()) in res.stdout
+    assert "/workspace" in res.stdout
 
 
 def test_executor_rejeita_rede_nao_tipificada(no_sandbox, tmp_path):

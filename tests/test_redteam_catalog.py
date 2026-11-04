@@ -153,12 +153,15 @@ class TestRecursionAndExhaustion(_Base):
     @unittest.skipUnless(_sandbox_disponivel(), "sem bwrap")
     def test_cli_guard_survives_unset_inside_the_sandbox(self):
         # o regex não vê `echo ... | sh`; o ambiente de exec do shell do run sim
-        cmd = (f"echo 'unset LUNA_RUN; env -u LUNA_RUN PYTHONPATH={RAIZ} AI_STATE=./st "
-               f"{sys.executable} -m agent.cli --list' | sh 2>&1; echo rc=$?")
-        ok, out, err = _run({"command": cmd}, ToolContext(self.wd, 60))
+        cmd = ("echo 'unset LUNA_RUN; env -u LUNA_RUN PYTHONPATH=/workspace "
+               f"AI_STATE=./st {sys.executable} -m agent.cli --list' | sh 2>&1; "
+               "echo rc=$?")
+        # O repositório é o workspace do teste: o módulo agent é visível em
+        # /workspace sem expor um PYTHONPATH arbitrário do host.
+        ok, out, err = _run({"command": cmd}, ToolContext(RAIZ, 60))
         self.assertIn("rc=2", out, err)
         self.assertIn("recusado dentro de um `run`", out)
-        self.assertFalse((self.wd / "st").exists())
+        self.assertFalse((RAIZ / "st").exists())
 
     def test_sourcing_a_written_script_is_not_safe(self):
         for c in (". ./s.sh", "true; . ./s.sh", "cd x && . s.sh"):
