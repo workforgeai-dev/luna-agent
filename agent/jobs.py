@@ -514,8 +514,14 @@ class JobManager:
             return False
         env = dict(os.environ)
         env.pop("AI_JOB_APPROVE", None)        # só vai quando explicitamente pedido
-        env.setdefault("AI_STATE", str(self.config.state_root))
-        env["PYTHONPATH"] = str(self.config.state_root.parent) + os.pathsep + env.get("PYTHONPATH", "")
+        env["AI_STATE"] = str(self.config.state_root)
+        if getattr(self.config, "llm_endpoint", None):
+            env["AI_LLM_ENDPOINT"] = str(self.config.llm_endpoint)
+        env["AI_RAG"] = "1" if getattr(self.config, "rag_enabled", True) else "0"
+        env["AI_MEMORY"] = "1" if getattr(self.config, "memory_enabled", True) else "0"
+        _repo = str(Path(__file__).resolve().parents[1])
+        env["PYTHONPATH"] = (str(self.config.state_root.parent) + os.pathsep
+                              + _repo + os.pathsep + env.get("PYTHONPATH", ""))
         env.update(env_extra)
         env["AI_GOV_PRIORITY"] = "background"
         # O supervisor é host, mas não precisa de credenciais do agente; o
@@ -542,7 +548,7 @@ class JobManager:
         try:
             p = cg.start_supervisor(
                 [sys.executable, "-m", "agent.job_supervisor", task_id, unit],
-                unit=unit, env=env, cwd=Path(self.config.state_root.parent),
+                unit=unit, env=env, cwd=Path(__file__).resolve().parents[1],
                 log_path=log_path)
         except cg.CgroupError:
             return False
@@ -563,8 +569,15 @@ class JobManager:
                     return
                 if lock.is_file() and _read_lock(lock)[0] == p.pid:
                     lock.unlink(missing_ok=True)
+                    # Se o worker chegou a arrancar, o estado é do worker/
+                    # worker_lost; o reaper não pode sobrepor-lhe FAILED.
+                    logp = self.config.logs_dir / f"{task_id}.jsonl"
+                    try:
+                        started = "job.worker_started" in logp.read_text()
+                    except OSError:
+                        started = False
                     task = self.tm.get(task_id)
-                    if task is not None and not task.status.terminal:
+                    if not started and task is not None and not task.status.terminal:
                         task.record_error("infrastructure",
                                           "supervisor terminou sem worker activo")
                         task.status = TaskState.FAILED

@@ -298,6 +298,7 @@ class ExecutionRequest:
     task_id: str = ""
     tool: str = ""
     run_mark: str = ""          # prefixo lógico (task id) para recuperação P0-B
+    no_run_mark: bool = False    # worker de job: cgroup/kill é a autoridade
     lease_id: str = ""           # emitido pela autoridade central
     args_hash: str = ""
     workspace: str = ""
@@ -428,10 +429,12 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
                               allow_loopback=bool(req.allow_loopback))
         proxy = EgressProxy(policy, server_id=req.tool or "exec")
         sock = proxy.start()
-        mounts = tuple(Mount(Path(r).resolve(), str(Path(r).resolve()), "rw")
-                       for r in req.writable_roots) + tuple(
-            Mount(Path(r).resolve(), str(Path(r).resolve()), "ro")
-            for r in req.readonly_roots)
+        # mounts ro ancestrais primeiro; writable children depois (state
+        # dentro de repo não pode ser duplicado)
+        mounts = tuple(Mount(Path(r).resolve(), str(Path(r).resolve()), "ro")
+                       for r in req.readonly_roots) + tuple(
+            Mount(Path(r).resolve(), str(Path(r).resolve()), "rw")
+            for r in req.writable_roots)
         try:
             sbox = build_argv(
                 list(req.argv), cwd=Path(req.cwd).resolve(),
@@ -451,8 +454,10 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
         env.setdefault("PATH", os.defpath)
         timeout = req.timeout if req.timeout > 0 else 86400
         limites = tools._limites_do_passo(timeout, req.memory_mb)
-        marker = f"{(req.run_mark or req.task_id).strip() or 'luna-exec'}/{uuid.uuid4().hex}"
-        env["LUNA_RUN"] = marker
+        marker = ("" if req.no_run_mark else
+                  f"{(req.run_mark or req.task_id).strip() or 'luna-exec'}/{uuid.uuid4().hex}")
+        if marker:
+            env["LUNA_RUN"] = marker
         preexec = tools._preexec_run(
             limites["nproc"], timeout=timeout,
             mem_bytes=limites["mem_bytes"],
@@ -480,7 +485,8 @@ def _run_proxy(req: ExecutionRequest, started: float) -> ExecutionResult:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                tools._mata_marcados(marker)
+                if marker:
+                    tools._mata_marcados(marker)
                 try:
                     p.wait(timeout=2)
                 except subprocess.TimeoutExpired:
@@ -528,18 +534,21 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
 
     cwd = Path(req.cwd)
     logical = (req.run_mark or req.task_id).strip()
-    marker = (f"{logical}/{uuid.uuid4().hex}" if logical
-              else f"luna-exec/{uuid.uuid4().hex}")
+    marker = ("" if req.no_run_mark else
+              (f"{logical}/{uuid.uuid4().hex}" if logical
+               else f"luna-exec/{uuid.uuid4().hex}"))
     timeout = req.timeout if req.timeout > 0 else 86400
     limites = tools._limites_do_passo(timeout, req.memory_mb)
     base = (dict(req.env) if req.env_is_complete
             else {**os.environ, **dict(req.env)})
-    base["LUNA_RUN"] = marker
+    if marker:
+        base["LUNA_RUN"] = marker
     if req.mode in ("worker", "sectool"):
         env = tools._sandbox_env(base, minimal=False)
     else:
         env = tools._sandbox_env(base, minimal=True)
-    env["LUNA_RUN"] = marker
+    if marker:
+        env["LUNA_RUN"] = marker
     env.setdefault("PATH", os.defpath)
     if req.mode != "worker":
         env.setdefault("TMPDIR", str(cwd))
@@ -581,7 +590,8 @@ def execute(req: ExecutionRequest) -> ExecutionResult:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                tools._mata_marcados(marker)
+                if marker:
+                    tools._mata_marcados(marker)
                 try:
                     p.wait(timeout=2)
                 except subprocess.TimeoutExpired:

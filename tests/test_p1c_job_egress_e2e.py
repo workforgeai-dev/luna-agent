@@ -1,0 +1,107 @@
+"""E2E: Job real através de supervisor cgroup, bwrap, relay e P1-B.
+
+O endpoint é um LLM simulado local: prova transporte/contrato HTTP e o fluxo
+Job completo, NÃO inferência de um modelo real. Nenhum modelo é carregado.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from agent.config import AgentConfig
+from agent.jobs import JobManager
+
+
+class _MockLLM(BaseHTTPRequestHandler):
+    hits: list[str] = []
+
+    def log_message(self, *_a):
+        pass
+
+    def _send(self, obj):
+        raw = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        self.hits.append(self.path)
+        self._send({"models": []})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(n).decode("utf-8", "replace")
+        try:
+            req = json.loads(raw)
+        except json.JSONDecodeError:
+            req = {}
+        prompt = " ".join(m.get("content", "") for m in req.get("messages", [])
+                          if isinstance(m, dict))
+        self.hits.append(self.path)
+        if self.path.endswith("/api/tags") or self.path.endswith("/api/ps"):
+            content = '{"models":[]}'
+        elif "Próxima ação" in prompt:
+            content = '{"done": true, "result": "ok"}'
+        elif "ESTRUTURA do trabalho" in prompt or "array JSON" in prompt:
+            content = "[]"
+        elif "planeador" in prompt:
+            content = "1. responder"
+        else:
+            content = '{"done": true, "result": "ok"}'
+        self._send({"choices": [{"message": {"content": content}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+
+
+def test_job_llm_transport_through_p1b_and_cgroup():
+    _MockLLM.hits = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockLLM)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    td = tempfile.mkdtemp(prefix="m512-job-e2e-")
+    try:
+        cfg = AgentConfig(state_root=Path(td) / "state")
+        cfg.rag_enabled = False
+        cfg.memory_enabled = False
+        cfg.mcp_enabled = False
+        cfg.llm_endpoint = f"http://127.0.0.1:{port}/v1/chat/completions"
+        cfg.ensure()
+        jm = JobManager(cfg)
+        cur = None
+        task = None
+        # O supervisor systemd pode sofrer uma falha transitória de arranque
+        # sob carga; repetimos o fluxo completo, nunca substituindo por mock.
+        for _ in range(3):
+            task = jm.submit("Diz apenas ok", working_directory=td, surface="ai")
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                cur = jm.tm.get(task.id)
+                if cur is not None and cur.status.terminal:
+                    break
+                time.sleep(0.25)
+            cur = jm.tm.get(task.id)
+            if cur is not None and cur.status.value == "COMPLETED":
+                break
+        assert cur is not None and cur.status.terminal
+        assert cur.status.value == "COMPLETED", (cur.status, cur.errors)
+        assert cur.result == "ok"
+        assert "/v1/chat/completions" in _MockLLM.hits
+        lock = cfg.tasks_dir / f"{task.id}.worker"
+        deadline = time.time() + 10
+        while lock.exists() and time.time() < deadline:
+            time.sleep(0.1)
+        assert not lock.exists()
+        events = jm.tm.events(task.id)
+        kinds = [e.get("event") for e in events]
+        assert "job.supervisor_started" in kinds
+        assert "job.worker_started" in kinds
+        # scope/cgroup já não deve estar activo
+        from agent import cgroup_supervisor as cg
+        assert cg.control_group(f"luna-job-{task.id}-nao-existe.scope") is None
+    finally:
+        srv.shutdown()

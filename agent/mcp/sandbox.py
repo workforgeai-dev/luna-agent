@@ -201,7 +201,7 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
 _NET_WRAPPER = (
     "ip link set lo up 2>/dev/null || exit 71\n"
     "exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all "
-    "/bin/sh -c 'python3 -c \"$LUNA_RELAY_CODE\" & exec python3 -c \"$LUNA_SERVER_CODE\"'\n"
+    "/bin/sh -c 'python3 -c \"$LUNA_RELAY_CODE\" & sleep 0.2; exec python3 -c \"$LUNA_SERVER_CODE\"'\n"
 )
 
 RELAY_CODE = r'''

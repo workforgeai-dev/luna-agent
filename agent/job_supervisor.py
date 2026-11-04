@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     pid = os.getpid()
     # O JobManager escreve o lock depois de o scope ficar activo; o
     # supervisor pode acordar primeiro. Espera curta pela unit certa.
-    for _ in range(100):
+    for _ in range(600):
         if lock.is_file() and _read_unit(lock) == (unit or ""):
             break
         time.sleep(0.05)
@@ -129,11 +129,13 @@ def main(argv: list[str] | None = None) -> int:
             argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
             cwd=cwd, env=env, env_is_complete=True,
             network=network, mode="worker",
-            writable_roots=(state,), readonly_roots=(state.parent,),
+            writable_roots=(state,),
+            readonly_roots=(Path(__file__).resolve().parents[1],),
             egress_hosts=egress_hosts, egress_ports=egress_ports,
             allow_loopback=allow_loopback,
             timeout=7 * 24 * 3600,
             task_id=task_id, tool="jobs", purpose="job-worker",
+            no_run_mark=True,
             lease_id=lease_id))
         if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR",
                          "TIMEOUT", "EXIT_NONZERO"):
