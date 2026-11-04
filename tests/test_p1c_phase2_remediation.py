@@ -836,3 +836,19 @@ def test_lease_workspace_declarado_diferente_do_cwd(tmp_path):
         timeout=5, tool="run", task_id="t", lease_id=lid))
     assert res.state == "SANDBOX_REFUSED"
     assert "workspace" in res.refusal_reason.lower()
+
+def test_lease_request_fingerprint_impede_alterar_argv(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    lease = runtime_exec.issue_lease(
+        task_id="t", tool="audit", network="none", privileged=False,
+        ttl=60, max_uses=2, workspace=str(ws.resolve()),
+        args_hash=runtime_exec.args_hash({"x": 1}))
+    base = dict(cwd=ws, timeout=5, tool="audit", task_id="t",
+                lease_id=lease, params={"x": 1})
+    first = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        **{**base, "argv": ("/bin/true",)}))
+    assert first.state == "OK", first.refusal_reason
+    second = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        **{**base, "argv": ("/bin/false",)}))
+    assert second.state == "SANDBOX_REFUSED"
+    assert "diferente" in second.refusal_reason.lower()

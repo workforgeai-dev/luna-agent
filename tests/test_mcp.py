@@ -51,7 +51,7 @@ class TestTransport(unittest.TestCase):
         (Path(self.tmp) / "f.txt").write_text("conteúdo fixture")
         os.environ["ECHO_FIXTURE_DIR"] = self.tmp
         self.client = StdioClient(["python3", ECHO], env={**os.environ},
-                                  cwd=self.tmp)
+                                  cwd=self.tmp, allow_host_spawn=True)
 
     def tearDown(self):
         try:
@@ -100,7 +100,8 @@ class TestFailureModes(unittest.TestCase):
                 if m.get('id') is not None:
                     sys.stdout.write('isto não é json valido\\n'); sys.stdout.flush()
         """)
-        c = StdioClient(cmd, env={**os.environ}, request_timeout=2, init_timeout=2)
+        c = StdioClient(cmd, env={**os.environ}, request_timeout=2,
+                             init_timeout=2, allow_host_spawn=True)
         c.start()
         with self.assertRaises((McpTimeout, McpProcessDied)):
             c.initialize()
@@ -111,7 +112,8 @@ class TestFailureModes(unittest.TestCase):
             for line in sys.stdin:
                 pass   # nunca responde
         """)
-        c = StdioClient(cmd, env={**os.environ}, request_timeout=1, init_timeout=1)
+        c = StdioClient(cmd, env={**os.environ}, request_timeout=1,
+                             init_timeout=1, allow_host_spawn=True)
         c.start()
         with self.assertRaises(McpTimeout):
             c.initialize()
@@ -121,7 +123,8 @@ class TestFailureModes(unittest.TestCase):
         cmd = _script(self.tmp, "dead.py", """
             sys.exit(3)
         """)
-        c = StdioClient(cmd, env={**os.environ}, startup_timeout=2)
+        c = StdioClient(cmd, env={**os.environ}, startup_timeout=2,
+                             allow_host_spawn=True)
         with self.assertRaises(McpProcessDied):
             c.start()
             c.initialize()
@@ -139,7 +142,9 @@ class TestFailureModes(unittest.TestCase):
                     print(json.dumps({'jsonrpc':'2.0','id':rid,'result':{'tools':[]}}),flush=True)
         """)
         errs = []
-        c = StdioClient(cmd, env={**os.environ}, stderr_cb=errs.append, init_timeout=3, request_timeout=3)
+        c = StdioClient(cmd, env={**os.environ}, stderr_cb=errs.append,
+                             init_timeout=3, request_timeout=3,
+                             allow_host_spawn=True)
         c.start(); c.initialize()
         self.assertEqual(c.server_info.get("name"), "noisy")
         self.assertEqual(c.list_tools(), [])
@@ -157,7 +162,9 @@ class TestFailureModes(unittest.TestCase):
                     print(json.dumps({'jsonrpc':'2.0','id':99999,'result':{'tools':[]}}),flush=True)
         """)
         notes = []
-        c = StdioClient(cmd, env={**os.environ}, stderr_cb=notes.append, request_timeout=1, init_timeout=3)
+        c = StdioClient(cmd, env={**os.environ}, stderr_cb=notes.append,
+                             request_timeout=1, init_timeout=3,
+                             allow_host_spawn=True)
         c.start(); c.initialize()
         with self.assertRaises(McpTimeout):
             c.list_tools()
@@ -176,7 +183,9 @@ class TestFailureModes(unittest.TestCase):
                 elif rid is not None:
                     print(json.dumps({'jsonrpc':'2.0','id':rid,'result':{'child':child.pid}}),flush=True)
         """)
-        c = StdioClient(cmd, env={**os.environ}, init_timeout=3, request_timeout=3, shutdown_timeout=2)
+        c = StdioClient(cmd, env={**os.environ}, init_timeout=3,
+                             request_timeout=3, shutdown_timeout=2,
+                             allow_host_spawn=True)
         c.start(); info = c.initialize()
         child_pid = info["serverInfo"]["pid"]
         self.assertTrue(_pid_alive(child_pid))

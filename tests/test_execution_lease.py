@@ -133,7 +133,7 @@ def test_consume_current_lease_is_atomic(tmp_path):
 def test_mcp_requires_lease_and_consumes(tmp_path):
     from agent.mcp.client import McpProcessDied, StdioClient
     runtime_exec._disable_test_leases()
-    c = StdioClient(["cat"], env={}, isolate=False)
+    c = StdioClient(["cat"], env={}, isolate=False, allow_host_spawn=True)
     try:
         with pytest.raises(McpProcessDied):
             c.start()
@@ -141,12 +141,12 @@ def test_mcp_requires_lease_and_consumes(tmp_path):
         c.stop()
     lid = _lease(tool="mcp", max_uses=1)
     with runtime_exec.lease_context(lid):
-        c1 = StdioClient(["cat"], env={}, isolate=False)
+        c1 = StdioClient(["cat"], env={}, isolate=False, allow_host_spawn=True)
         c1.start()
         c1.stop()
     # max_uses=1: a mesma lease já não pode iniciar outro servidor
     with runtime_exec.lease_context(lid):
-        c2 = StdioClient(["cat"], env={}, isolate=False)
+        c2 = StdioClient(["cat"], env={}, isolate=False, allow_host_spawn=True)
         with pytest.raises(McpProcessDied):
             c2.start()
         c2.stop()
