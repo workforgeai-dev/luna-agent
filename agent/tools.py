@@ -147,7 +147,7 @@ class ToolContext:
                 and __import__("agent.runtime_exec", fromlist=["x"])._test_lease_mode()):
             from . import runtime_exec
             self.lease_id = runtime_exec.issue_lease(
-                task_id="internal", tool="*", network="none",
+                task_id="*", tool="*", network="none",
                 privileged=True, ttl=3600, max_uses=64)
 
     def resolve(self, path: str) -> Path:

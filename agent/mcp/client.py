@@ -118,7 +118,7 @@ class StdioClient:
             if ("pytest" in __import__("sys").modules
                     and runtime_exec._test_lease_mode()):
                 lid = runtime_exec.issue_lease(
-                    task_id="internal", tool="mcp", network="none",
+                    task_id="*", tool="*", network="none",
                     privileged=False, ttl=60, max_uses=64)
                 try:
                     with runtime_exec.lease_context(lid):

@@ -115,7 +115,7 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 120, no_net: bool = False) ->
         res = runtime_exec.execute(runtime_exec.ExecutionRequest(
             argv=tuple(cmd), cwd=ws, timeout=timeout,
             protected=tuple(tools._protected_state_dirs()), tool="validation",
-            lease_id=lease, purpose="validation"))
+            task_id="internal", lease_id=lease, purpose="validation"))
     finally:
         runtime_exec.revoke_lease(lease)
     if res.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
@@ -2940,7 +2940,7 @@ def _ffprobe(path: Path) -> dict | None:
             argv=("ffprobe", "-v", "error", "-print_format", "json",
                   "-show_format", "-show_streams", str(path)),
             cwd=path.parent.resolve(), timeout=60, tool="validation",
-            lease_id=lease, purpose="validation:ffprobe"))
+            task_id="internal", lease_id=lease, purpose="validation:ffprobe"))
     finally:
         runtime_exec.revoke_lease(lease)
     if res.state != "OK":

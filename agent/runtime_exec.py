@@ -249,9 +249,9 @@ def consume_current_lease(*, tool: Optional[str] = None,
             return "lease não autoriza perfil privilegiado"
         effective_task = current_task() if task_id is None else task_id
         effective_tool = current_tool() if tool is None else tool
-        if effective_task and lease.task_id not in ("*", effective_task):
+        if lease.task_id != "*" and (not effective_task or lease.task_id != effective_task):
             return "lease de outra task"
-        if effective_tool and lease.tool not in ("*", effective_tool):
+        if lease.tool != "*" and (not effective_tool or lease.tool != effective_tool):
             return "lease de outra tool"
         if lease.workspace and lease.workspace != workspace:
             return "lease de outro workspace"
@@ -330,9 +330,9 @@ def _verify_lease(req: "ExecutionRequest") -> str:
         return "lease com perfil de rede diferente"
     if (req.network != "none" or req.mode in ("worker", "sectool")) and not lease.privileged:
         return "lease não autoriza perfil privilegiado"
-    if lease.task_id not in ("*", req.task_id) if req.task_id else False:
+    if lease.task_id != "*" and (not req.task_id or lease.task_id != req.task_id):
         return "lease de outra task"
-    if lease.tool not in ("*", req.tool) if req.tool else False:
+    if lease.tool != "*" and (not req.tool or lease.tool != req.tool):
         return "lease de outra tool"
     actual_workspace = str(Path(req.cwd).resolve())
     if req.workspace and str(Path(req.workspace).expanduser().resolve()) != actual_workspace:
