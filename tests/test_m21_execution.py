@@ -35,7 +35,8 @@ def _run(request, *, td, low_headroom=False):
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         tm = TaskManager(cfg)
-        task = tm.create(request, working_directory=td)
+        ws = Path(td) / "workspace"; ws.mkdir()
+        task = tm.create(request, working_directory=ws)
         if low_headroom:
             with mock.patch("agent.resources.read_local_resources",
                             return_value=ResourceState(available=True, memory_available_gb=1.0)):

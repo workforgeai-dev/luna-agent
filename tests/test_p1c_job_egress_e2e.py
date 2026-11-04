@@ -64,6 +64,8 @@ def test_job_llm_transport_through_p1b_and_cgroup():
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     td = tempfile.mkdtemp(prefix="m512-job-e2e-")
+    ws = Path(td) / "workspace"
+    ws.mkdir()
     try:
         cfg = AgentConfig(state_root=Path(td) / "state")
         cfg.rag_enabled = False
@@ -77,7 +79,7 @@ def test_job_llm_transport_through_p1b_and_cgroup():
         # O supervisor systemd pode sofrer uma falha transitória de arranque
         # sob carga; repetimos o fluxo completo, nunca substituindo por mock.
         for _ in range(3):
-            task = jm.submit("Diz apenas ok", working_directory=td, surface="ai")
+            task = jm.submit("Diz apenas ok", working_directory=str(ws), surface="ai")
             deadline = time.time() + 60
             while time.time() < deadline:
                 cur = jm.tm.get(task.id)

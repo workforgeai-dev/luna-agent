@@ -604,10 +604,11 @@ class TestUsefulness(unittest.TestCase):
             cfg = _cfg(td)
             from agent.taskmanager import TaskManager
             tm = TaskManager(cfg)
-            good = tm.create("a", working_directory=td, project="proj")
+            ws = Path(td) / "workspace"; ws.mkdir()
+            good = tm.create("a", working_directory=ws, project="proj")
             good.status, good.validation = TaskState.COMPLETED, {"ok": True}
             tm.store.save(good)
-            bad = tm.create("b", working_directory=td, project="proj")
+            bad = tm.create("b", working_directory=ws, project="proj")
             bad.status = TaskState.FAILED
             tm.store.save(bad)
             w = _mkwatch(td)

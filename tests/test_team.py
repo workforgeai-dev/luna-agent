@@ -1449,10 +1449,12 @@ class TestBackgroundJobIntegration(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def _submit_no_worker(self, **kw):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            return self.jm.submit("pedido de teste", working_directory=self.td.name, **kw)
+            return self.jm.submit("pedido de teste", working_directory=self.ws, **kw)
 
     def test_background_job_threads_team_mode_into_task_context(self):
         t = self._submit_no_worker(surface="ai", team_mode=True)
@@ -1654,6 +1656,8 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
         self.addCleanup(self.td.cleanup)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def test_real_user_task_runs_through_full_team_pipeline(self):
         cfg = AgentConfig(state_root=Path(self.td.name) / "state")
@@ -1663,7 +1667,7 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         tm = TaskManager(cfg)
         task = tm.create(
             "Explica em 2 frases o que é uma SQL injection e como a mitigar.",
-            working_directory=self.td.name,
+            working_directory=self.ws,
             # team_force=1: este teste exercita deliberadamente o pipeline de
             # equipa ponta-a-ponta (missão M8) — sem isto, missão M16's
             # adaptive planner pode decidir SINGLE em AUTO para um pedido

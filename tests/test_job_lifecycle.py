@@ -142,13 +142,15 @@ class TestJobLifecycleRecovery(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
 
     def _mk_running_job_with_lock(self, pid: int, identity):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("job de teste", working_directory=self.td.name,
+            t = self.jm.submit("job de teste", working_directory=self.ws,
                                surface="hack", forced_cap="SECURITY")
         t.status = TaskState.RUNNING
         t.steps = [Step(n=1, description="passo em curso", status=StepStatus.RUNNING)]
@@ -241,7 +243,7 @@ class TestJobLifecycleRecovery(unittest.TestCase):
         import io
         from agent import jobs as jobs_mod
         with mock.patch.object(JobManager, "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("job pausável", working_directory=self.td.name)
+            t = self.jm.submit("job pausável", working_directory=self.ws)
         self.jm.pause(t.id)
         lancados, out = [], io.StringIO()
         with mock.patch.object(jobs_mod, "AgentConfig", return_value=self.cfg), \
@@ -276,7 +278,7 @@ class TestJobLifecycleRecovery(unittest.TestCase):
         _reap_dead(pid)
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
             t = self.jm.submit("segredo-super-secreto-nao-deve-vazar-AKIA1234567890ABCD",
-                               working_directory=self.td.name)
+                               working_directory=self.ws)
         t.status = TaskState.RUNNING
         self.jm.tm.store.save(t)
         (self.cfg.tasks_dir / f"{t.id}.worker").write_text(f"{pid}:{identity or ''}")
@@ -302,7 +304,7 @@ class TestJobLifecycleRecovery(unittest.TestCase):
         t1 = self._mk_running_job_with_lock(pid, identity)
         self.jm.show(t1.id)                        # resolve t1 para FAILED, liberta lock
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t2 = self.jm.submit("job seguinte, limpo", working_directory=self.td.name)
+            t2 = self.jm.submit("job seguinte, limpo", working_directory=self.ws)
         lock2 = self.cfg.tasks_dir / f"{t2.id}.worker"
         self.assertFalse(lock2.is_file())           # submit não cria lock (só o worker real cria)
         self.assertTrue(_acquire_worker_lock(lock2))  # novo job adquire o SEU lock sem obstáculo
@@ -318,7 +320,7 @@ class TestJobLifecycleRecovery(unittest.TestCase):
             raise RuntimeError("falha normal do modelo/tool")
 
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("job que falha a sério", working_directory=self.td.name)
+            t = self.jm.submit("job que falha a sério", working_directory=self.ws)
         orig = (rt_mod.make_plan, rt_mod.next_action)
         rt_mod.make_plan = lambda llm, request, context: ["passo"]
         rt_mod.next_action = acao
@@ -340,7 +342,7 @@ class TestJobLifecycleRecovery(unittest.TestCase):
         rt_mod.next_action = lambda llm, request, plan, registry, history, **kw: next(actions)
         try:
             with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-                t = self.jm.submit("job simples", working_directory=self.td.name)
+                t = self.jm.submit("job simples", working_directory=self.ws)
             self.assertEqual(self.jm.run_worker(t.id), 0)
         finally:
             rt_mod.make_plan, rt_mod.next_action = orig

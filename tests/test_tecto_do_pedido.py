@@ -53,10 +53,11 @@ def test_conta_caracteres_nao_bytes():
 def test_create_recusa_sem_guardar_nada():
     with tempfile.TemporaryDirectory() as td:
         tm = TaskManager(AgentConfig(state_root=Path(td) / "state").ensure())
+        ws = Path(td) / "workspace"; ws.mkdir()
         with pytest.raises(RequestTooLarge):
-            tm.create(GRANDE, working_directory=td)
+            tm.create(GRANDE, working_directory=ws)
         assert tm.list(include_archived=True) == []
-        t = tm.create("cria a.txt com o texto olá", working_directory=td)
+        t = tm.create("cria a.txt com o texto olá", working_directory=ws)
         assert [x.id for x in tm.list()] == [t.id]
 
 

@@ -219,17 +219,19 @@ class TestJobs(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
 
     def _mk_job(self, text="gera um vídeo longo"):
-        return self.jm.tm.create(text, working_directory=self.td.name,
+        return self.jm.tm.create(text, working_directory=self.ws,
                                  context={"surface": "content", "job": 1})
 
     def test_job_metadata_distinguishes(self):
         j = self._mk_job()
-        self.jm.tm.create("task normal", working_directory=self.td.name)
+        self.jm.tm.create("task normal", working_directory=self.ws)
         ids = [t.id for t in self.jm.list()]
         self.assertIn(j.id, ids)
         self.assertEqual(len(ids), 1)             # só jobs, não tasks normais
@@ -353,7 +355,7 @@ class TestJobs(unittest.TestCase):
         os.environ["AI_JOB_APPROVE"] = "1"
         try:
             with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-                self.jm.submit("tarefa", working_directory=self.td.name, surface="content")
+                self.jm.submit("tarefa", working_directory=self.ws, surface="content")
             capturado = {}
 
             def fake_popen(cmd, env=None, **kw):
@@ -393,7 +395,7 @@ class TestJobs(unittest.TestCase):
     def test_submit_defers_execution(self):
         """submit cria o job e NÃO corre inline (worker desanexado)."""
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("gera vídeo", working_directory=self.td.name, surface="content")
+            t = self.jm.submit("gera vídeo", working_directory=self.ws, surface="content")
         self.assertEqual(t.status.value, "QUEUED")     # devolve já; chat livre
         self.assertEqual(t.context.get("surface"), "content")
         self.assertEqual(t.context.get("job"), 1)

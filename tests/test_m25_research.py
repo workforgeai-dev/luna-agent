@@ -1018,8 +1018,10 @@ class TestAdversarial(unittest.TestCase):
 class TestProactiveIntegration(unittest.TestCase):
 
     def _watch(self, td, cfg, **kw):
+        ws = Path(td) / "workspace"
+        ws.mkdir(exist_ok=True)
         base = dict(watch_id="revalida", type="RESEARCH", action="refresh_research",
-                    project="demo", root=td, scope=Scope.PROJECT, target="kernel",
+                    project="demo", root=str(ws), scope=Scope.PROJECT, target="kernel",
                     authority="PREPARE", interval_s=1, cooldown_s=0)
         base.update(kw)
         w = W.validate_watch(W.Watch(**base))

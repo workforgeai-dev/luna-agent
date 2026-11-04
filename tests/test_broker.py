@@ -155,8 +155,9 @@ def test_runtime_persists_exec_plan_and_surface():
             cfg.mcp_enabled = False
             cfg.rag_enabled = False
             tm = TaskManager(cfg)
+            ws = Path(td) / "workspace"; ws.mkdir()
             task = tm.create("lê o calc.py e diz qual é o bug",
-                             working_directory=td, context={"surface": "ai"})
+                             working_directory=ws, context={"surface": "ai"})
             done = tm.run(task, confirm=lambda step, decision: True)
             # opevo ops_log: ficheiro nomeado e nada verificado ("ok") não conclui
             assert done.status == TaskState.INCOMPLETE
@@ -198,7 +199,8 @@ def test_runtime_uses_forced_cap_from_context():
             cfg.mcp_enabled = False
             cfg.rag_enabled = False
             tm = TaskManager(cfg)
-            task = tm.create("audita este projecto", working_directory=td,
+            ws = Path(td) / "workspace"; ws.mkdir()
+            task = tm.create("audita este projecto", working_directory=ws,
                              context={"forced_cap": "SECURITY", "surface": "hack"})
             with mock.patch("agent.world.snapshot",
                             return_value=_snap_with_headroom(50.0)):
@@ -294,7 +296,8 @@ def test_catalog_drives_model_in_real_runtime():
                 cfg.mcp_enabled = False
                 cfg.rag_enabled = False
                 tm = TaskManager(cfg)
-                task = tm.create("qual é a capital de Portugal?", working_directory=td)
+                ws = Path(td) / "workspace"; ws.mkdir()
+                task = tm.create("qual é a capital de Portugal?", working_directory=ws)
                 done = tm.run(task, confirm=lambda step, decision: True)
                 assert done.model == "catalog-runtime-proof:1b", (
                     f"catalog desligado do broker: esperava modelo do catálogo, veio {done.model!r}")
@@ -342,7 +345,8 @@ def test_catalog_model_reaches_real_llm_call():
             cfg.mcp_enabled = False
             cfg.rag_enabled = False
             tm = TaskManager(cfg)
-            task = tm.create("qual é a capital de Portugal?", working_directory=td)
+            ws = Path(td) / "workspace"; ws.mkdir()
+            task = tm.create("qual é a capital de Portugal?", working_directory=ws)
             tm.run(task, confirm=lambda step, decision: True)
 
     assert calls, "LLM.complete nunca foi chamado"

@@ -77,7 +77,8 @@ def test_job_supervisor_uses_host_pid_and_cleans_lock(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(repo))
     cfg = AgentConfig(state_root=tmp_path / "state").ensure()
     tm = TaskManager(cfg)
-    task = tm.create("job terminal", working_directory=str(tmp_path),
+    ws = tmp_path / "workspace"; ws.mkdir()
+    task = tm.create("job terminal", working_directory=str(ws),
                      context={"job": 1})
     task.status = TaskState.COMPLETED
     tm.store.save(task)
@@ -114,7 +115,8 @@ def test_job_cancel_terminates_host_worker_and_confirms(tmp_path):
     import subprocess
     cfg = AgentConfig(state_root=tmp_path / "state").ensure()
     tm = TaskManager(cfg)
-    task = tm.create("cancelável", working_directory=str(tmp_path),
+    ws = tmp_path / "workspace"; ws.mkdir()
+    task = tm.create("cancelável", working_directory=str(ws),
                      context={"job": 1})
     task.status = TaskState.RUNNING
     tm.store.save(task)

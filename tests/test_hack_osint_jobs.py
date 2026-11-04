@@ -26,13 +26,15 @@ class TestForcedCapThreading(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
 
     def test_submit_threads_forced_cap_into_context(self):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("audita este lab", working_directory=self.td.name,
+            t = self.jm.submit("audita este lab", working_directory=self.ws,
                                surface="hack", forced_cap="SECURITY")
         self.assertEqual(t.context.get("forced_cap"), "SECURITY")
         self.assertEqual(t.context.get("surface"), "hack")
@@ -42,7 +44,7 @@ class TestForcedCapThreading(unittest.TestCase):
         """Sem --cap explícito, o job continua a auto-detectar a capability
         (mesmo comportamento do caminho síncrono sem --cap)."""
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("pedido normal", working_directory=self.td.name)
+            t = self.jm.submit("pedido normal", working_directory=self.ws)
         self.assertEqual(t.context.get("forced_cap"), "")
 
     def test_runtime_reads_same_forced_cap_key(self):
@@ -50,7 +52,7 @@ class TestForcedCapThreading(unittest.TestCase):
         AgentRuntime.run() consulta para forçar route() — mesma fonte, sem
         segundo mecanismo de confirmação/routing."""
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("investiga esta organização", working_directory=self.td.name,
+            t = self.jm.submit("investiga esta organização", working_directory=self.ws,
                                surface="osint", forced_cap="OSINT")
         from agent.routing import route
         r = route(t.request, forced=t.context.get("forced_cap", ""))
@@ -131,6 +133,8 @@ class TestJobShowProgress(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
@@ -138,7 +142,7 @@ class TestJobShowProgress(unittest.TestCase):
     def test_show_includes_per_step_breakdown(self):
         from agent.contracts import Step, StepStatus
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            t = self.jm.submit("investigação em 2 passos", working_directory=self.td.name,
+            t = self.jm.submit("investigação em 2 passos", working_directory=self.ws,
                                surface="osint", forced_cap="OSINT")
         t.steps = [Step(n=1, description="entity discovery", status=StepStatus.DONE),
                   Step(n=2, description="source collection", status=StepStatus.RUNNING)]
@@ -227,17 +231,19 @@ class TestCrossSurfaceSameInfra(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
 
     def test_hack_osint_and_content_jobs_share_manager_and_store(self):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            h = self.jm.submit("hack job", working_directory=self.td.name,
+            h = self.jm.submit("hack job", working_directory=self.ws,
                                surface="hack", forced_cap="SECURITY")
-            o = self.jm.submit("osint job", working_directory=self.td.name,
+            o = self.jm.submit("osint job", working_directory=self.ws,
                                surface="osint", forced_cap="OSINT")
-            c = self.jm.submit("content job", working_directory=self.td.name,
+            c = self.jm.submit("content job", working_directory=self.ws,
                                surface="content")
         ids = {t.id for t in self.jm.list()}
         self.assertEqual({h.id, o.id, c.id}, ids)          # mesma fila (JobManager.list)
@@ -248,9 +254,9 @@ class TestCrossSurfaceSameInfra(unittest.TestCase):
 
     def test_cancel_is_the_same_mechanism_for_hack_and_content(self):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
-            h = self.jm.submit("hack job cancelável", working_directory=self.td.name,
+            h = self.jm.submit("hack job cancelável", working_directory=self.ws,
                                surface="hack", forced_cap="SECURITY")
-            c = self.jm.submit("content job cancelável", working_directory=self.td.name,
+            c = self.jm.submit("content job cancelável", working_directory=self.ws,
                                surface="content")
         self.assertEqual(self.jm.cancel(h.id).status.value, "CANCELLED")
         self.assertEqual(self.jm.cancel(c.id).status.value, "CANCELLED")
@@ -269,6 +275,8 @@ class TestBackgroundPolicyUnchanged(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
@@ -281,10 +289,10 @@ class TestBackgroundPolicyUnchanged(unittest.TestCase):
         # de sequer chegar a CONFIRM. Este teste verifica especificamente o
         # limite de confirmação, não a pré-condição — por isso o alvo tem de
         # existir mesmo.
-        (Path(self.td.name) / "x.txt").write_text("temp")
+        (self.ws / "x.txt").write_text("temp")
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda self_, tid, env=None: None):
             j = self.jm.submit("hack: limpa ficheiros temporários do lab",
-                               working_directory=self.td.name, surface="hack",
+                               working_directory=self.ws, surface="hack",
                                forced_cap="SECURITY")
 
         def acao(llm, request, plan, registry, history, **kw):

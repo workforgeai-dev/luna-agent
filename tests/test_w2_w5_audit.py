@@ -210,13 +210,15 @@ class TestW5WorkerLostNaoEEvidenciaNegativa(unittest.TestCase):
         self.cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         self.cfg.rag_enabled = False
         self.jm = JobManager(self.cfg)
+        self.ws = Path(self.td.name) / "workspace"
+        self.ws.mkdir()
 
     def tearDown(self):
         self.td.cleanup()
 
     def _lost(self):
         with mock.patch.object(type(self.jm), "_spawn_worker", lambda s, tid, env=None: None):
-            t = self.jm.submit(PEDIDO, working_directory=self.td.name)
+            t = self.jm.submit(PEDIDO, working_directory=self.ws)
         establish_goal(t, Route(intent="CODING", capabilities=["CODING"],
                                 matched=["projeto"], forced=False))
         t.status = TaskState.RUNNING

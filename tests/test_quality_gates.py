@@ -124,11 +124,12 @@ class TestVeredicto(unittest.TestCase):
         from agent.config import AgentConfig
         from agent.taskmanager import TaskManager
         from unittest import mock
-        (self.wd / "falso.mp3").write_text("nao e audio")
+        ws = self.wd / "workspace"; ws.mkdir(exist_ok=True)
+        (ws / "falso.mp3").write_text("nao e audio")
         cfg = AgentConfig(state_root=self.wd / "state")
         cfg.rag_enabled = False
         tm = TaskManager(cfg)
-        t = tm.create("converte", working_directory=str(self.wd))
+        t = tm.create("converte", working_directory=str(ws))
         pendentes = [{"thought": "converter", "tool": "media_convert",
                       "args": {"path": "x.wav", "out": "falso.mp3"}}]
 
@@ -226,10 +227,11 @@ class TestSondaNaoDesculpaConteudo(unittest.TestCase):
         from agent.taskmanager import TaskManager
         with tempfile.TemporaryDirectory() as td:
             wd = Path(td)
+            ws = wd / "workspace"; ws.mkdir()
             cfg = AgentConfig(state_root=wd / "state")
             cfg.rag_enabled = False
             tm = TaskManager(cfg)
-            t = tm.create("converte", working_directory=str(wd))
+            t = tm.create("converte", working_directory=str(ws))
             pendentes = [{"thought": "tenta", "tool": "run", "args": {"command": "false"}},
                          {"thought": "converte", "tool": "media_convert",
                           "args": {"path": "x.wav", "out": "falso.mp3"}}]

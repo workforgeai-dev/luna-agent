@@ -202,13 +202,31 @@ def test_run_outra_porta_local_falha(tmp_path):
         srv.shutdown()
 
 
-def test_udp_e_socket_direto_sem_rede_falham(tmp_path):
-    ws = _ws(tmp_path)
-    code = ("import socket; s=socket.socket(); s.settimeout(1); "
-            "print(s.connect_ex(('127.0.0.1',9)))")
-    res = _run(["/usr/bin/python3", "-c", code], ws)
-    assert res.state == "OK"
-    assert res.stdout.strip() != "0"
+def test_tcp_direto_sem_rede_nao_alcanca_servidor_ativo(tmp_path):
+    # Prova que o servidor está ativo no host antes de exigir a recusa no
+    # sandbox. connect_ex para uma porta fechada também seria não-zero e não
+    # provaria ausência de rede.
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(0.7)
+    port = srv.getsockname()[1]
+    try:
+        control = socket.create_connection(("127.0.0.1", port), timeout=1)
+        conn, _ = srv.accept()
+        conn.close(); control.close()
+        ws = _ws(tmp_path)
+        code = ("import socket; s=socket.socket(); s.settimeout(1); "
+                f"print(s.connect_ex(('127.0.0.1',{port})))")
+        res = _run(["/usr/bin/python3", "-c", code], ws)
+        assert res.state == "OK"
+        assert res.stdout.strip() != "0"
+        with pytest.raises(socket.timeout):
+            c, _ = srv.accept()
+            c.close()
+    finally:
+        srv.close()
 
 
 def test_perfil_loopback_direto_ja_nao_existe(tmp_path):
@@ -482,3 +500,229 @@ def test_taskmanager_recusa_state_root_explicito(tmp_path):
         assert "state root" in str(e)
     else:
         raise AssertionError("TaskManager aceitou o state root")
+
+
+def test_cwd_ancestral_do_state_nao_expoe_state(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    (state / "authorization").mkdir(parents=True)
+    secret = state / "authorization" / "scope.key"
+    secret.write_text("FAKE-HMAC-STATE-SECRET\n")
+    monkeypatch.setenv("AI_STATE", str(state))
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    res = _run(["/bin/cat", "state/authorization/scope.key"], tmp_path)
+    assert res.state == "INVALID", res.refusal_reason
+    assert "FAKE-HMAC-STATE-SECRET" not in res.stdout
+
+
+def test_copy_privada_nao_contem_state_protegido(tmp_path):
+    from agent.mcp.workspace import WorkspaceSandbox
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "scope.key").write_text("FAKE\n")
+    ws = WorkspaceSandbox.create(tmp_path, "ro", roots=(tmp_path,),
+                                 exclude=(state,))
+    try:
+        assert not (ws.root / "state").exists()
+    finally:
+        ws.close(sync=False)
+
+
+def test_build_argv_com_copia_nao_monta_state_real(tmp_path):
+    from agent.mcp.sandbox import build_argv
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "scope.key").write_text("FAKE\n")
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    argv = build_argv(["/bin/true"], cwd=tmp_path, workspace_source=copy,
+                      protected=(state,), auto_mount_args=False)
+    for i, arg in enumerate(argv):
+        if arg == "--ro-bind" and i + 1 < len(argv):
+            assert argv[i + 1] != str(state.resolve())
+
+
+def test_taskmanager_recusa_cwd_ancestral_do_state(tmp_path):
+    from agent.config import AgentConfig
+    from agent.taskmanager import TaskManager
+    cfg = AgentConfig(state_root=tmp_path / "state").ensure()
+    tm = TaskManager(cfg)
+    with pytest.raises(ValueError):
+        tm.create("teste", working_directory=tmp_path)
+
+
+def test_workspace_sandbox_recusa_ancestral_trocado_por_symlink(tmp_path, monkeypatch):
+    from agent.mcp import workspace as W
+    from agent.mcp.workspace import WorkspaceError
+    allowed = tmp_path / "allowed"
+    safe = allowed / "safe"
+    (safe / "ssl").mkdir(parents=True)
+    (safe / "ssl" / "local.txt").write_text("local\n")
+    source = safe / "ssl"
+    original = W.validate_workspace
+    swapped = {"done": False}
+
+    def patched(path, *, roots=None):
+        out = original(path, roots=roots)
+        if not swapped["done"]:
+            swapped["done"] = True
+            safe.rename(allowed / "safe-old")
+            (allowed / "safe").symlink_to("/etc", target_is_directory=True)
+        return out
+
+    monkeypatch.setattr(W, "validate_workspace", patched)
+    with pytest.raises(WorkspaceError):
+        W.WorkspaceSandbox.create(source, "ro", roots=(allowed,))
+
+
+def test_workspace_sandbox_copia_continua_no_fd_apos_troca_de_ancestral(tmp_path, monkeypatch):
+    from agent.mcp import workspace as W
+    allowed = tmp_path / "allowed"
+    safe = allowed / "safe"
+    (safe / "ssl").mkdir(parents=True)
+    (safe / "ssl" / "local.txt").write_text("local\n")
+    source = safe / "ssl"
+    swapped = {"done": False}
+    real_open = W.safefs.open_root_beneath
+
+    def patched_open(path, roots):
+        fd = real_open(path, roots)
+        if not swapped["done"]:
+            swapped["done"] = True
+            safe.rename(allowed / "safe-old")
+            (allowed / "safe").symlink_to("/etc", target_is_directory=True)
+        return fd
+
+    monkeypatch.setattr(W.safefs, "open_root_beneath", patched_open)
+    ws = W.WorkspaceSandbox.create(source, "ro", roots=(allowed,))
+    try:
+        assert (ws.root / "local.txt").read_text() == "local\n"
+        assert not (ws.root / "openssl.cnf").exists()
+    finally:
+        ws.close(sync=False)
+
+
+def test_cwd_state_direct_descendant_symlink_and_dotdot_fail_closed(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    tasks = state / "tasks"
+    tasks.mkdir(parents=True)
+    (tasks / "t.json").write_text("KEEP\n")
+    (state / "authorization").mkdir()
+    (state / "authorization" / "scope.key").write_text("MARKER\n")
+    link = tmp_path / "state-link"
+    link.symlink_to(state, target_is_directory=True)
+    monkeypatch.setenv("AI_STATE", str(state))
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    cases = [state, tasks, state / "authorization", link, tmp_path / "state" / ".." / "state"]
+    for cwd in cases:
+        res = _run(["/bin/cat", "authorization/scope.key"], cwd, protected=(state,))
+        assert res.state in ("INVALID", "SANDBOX_REFUSED"), (cwd, res.state, res.refusal_reason)
+        assert "MARKER" not in res.stdout
+
+
+def test_other_project_is_not_visible_from_projects_workspace(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    p1 = state / "projects" / "p1"
+    p2 = state / "projects" / "p2"
+    p1.mkdir(parents=True)
+    p2.mkdir(parents=True)
+    (p2 / "secret.txt").write_text("OTHER-PROJECT-SECRET\n")
+    monkeypatch.setenv("AI_STATE", str(state))
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(tmp_path))
+    for arg in ("../p2/secret.txt", str(p2 / "secret.txt")):
+        res = _run(["/bin/cat", arg], p1, protected=(state,))
+        assert "OTHER-PROJECT-SECRET" not in res.stdout, (arg, res.state, res.refusal_reason)
+
+
+def test_legacy_confine_refuses_ancestor_of_protected(tmp_path):
+    from agent import tools
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "scope.key").write_text("MARKER\n")
+    sbox, reason = tools._confine("cat state/scope.key", tmp_path, (state,))
+    assert sbox is None
+    assert "ancestral" in reason
+
+
+def test_lease_nao_pode_ser_reutilizada_por_outro_workspace(tmp_path):
+    ws1 = tmp_path / "one"; ws1.mkdir()
+    ws2 = tmp_path / "two"; ws2.mkdir()
+    h = runtime_exec.args_hash({"op": "job"})
+    lease = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, workspace=str(ws1.resolve()), args_hash=h)
+    req = runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=ws2, workspace=str(ws2.resolve()),
+        args_hash=h, timeout=5, tool="run", task_id="t", lease_id=lease)
+    res = runtime_exec.execute(req)
+    assert res.state == "SANDBOX_REFUSED"
+    assert "workspace" in res.refusal_reason.lower()
+
+
+def test_lease_nao_pode_ser_reutilizada_com_args_diferentes(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    h = runtime_exec.args_hash({"op": "job"})
+    lease = runtime_exec.issue_lease(
+        task_id="t", tool="run", network="none", privileged=False,
+        ttl=60, max_uses=2, workspace=str(ws.resolve()), args_hash=h)
+    req = runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=ws, workspace=str(ws.resolve()),
+        args_hash="outro", timeout=5, tool="run", task_id="t", lease_id=lease)
+    res = runtime_exec.execute(req)
+    assert res.state == "SANDBOX_REFUSED"
+    assert "argument" in res.refusal_reason.lower()
+
+
+def test_lease_revogada_nao_executa(tmp_path):
+    ws = tmp_path / "ws"; ws.mkdir()
+    lease = runtime_exec.issue_lease(task_id="t", tool="run", network="none",
+                                     privileged=False, ttl=60, max_uses=2)
+    runtime_exec.revoke_lease(lease)
+    res = runtime_exec.execute(runtime_exec.ExecutionRequest(
+        argv=("/bin/true",), cwd=ws, timeout=5, tool="run",
+        task_id="t", lease_id=lease))
+    assert res.state == "SANDBOX_REFUSED"
+    assert "revogada" in res.refusal_reason.lower()
+
+
+def test_workspace_sandbox_recusa_ancestral_redireccionado_para_state(tmp_path, monkeypatch):
+    from agent.mcp import workspace as W
+    from agent.mcp.workspace import WorkspaceError
+    state = tmp_path / "state"
+    (state / "secret").mkdir(parents=True)
+    (state / "secret" / "scope.key").write_text("FAKE\n")
+    safe = tmp_path / "safe"
+    (safe / "sub").mkdir(parents=True)
+    (safe / "sub" / "local.txt").write_text("local\n")
+    source = safe / "sub"
+    original = W.validate_workspace
+    swapped = {"done": False}
+
+    def patched(path, *, roots=None):
+        out = original(path, roots=roots)
+        if not swapped["done"]:
+            swapped["done"] = True
+            safe.rename(tmp_path / "safe-old")
+            (tmp_path / "safe").symlink_to(state, target_is_directory=True)
+        return out
+
+    monkeypatch.setattr(W, "validate_workspace", patched)
+    with pytest.raises(WorkspaceError):
+        W.WorkspaceSandbox.create(source, "ro", roots=(tmp_path,))
+
+
+def test_build_argv_sem_copia_privada_recusa_ancestral_de_protected(tmp_path):
+    from agent.mcp.sandbox import SandboxError, build_argv
+    state = tmp_path / "state"
+    state.mkdir()
+    with pytest.raises(SandboxError):
+        build_argv(["/bin/true"], cwd=tmp_path, protected=(state,),
+                   auto_mount_args=False)
+
+
+def test_build_argv_com_copia_igual_ao_cwd_recusa_ancestral(tmp_path):
+    from agent.mcp.sandbox import SandboxError, build_argv
+    state = tmp_path / "state"
+    state.mkdir()
+    with pytest.raises(SandboxError):
+        build_argv(["/bin/true"], cwd=tmp_path, workspace_source=tmp_path,
+                   protected=(state,), auto_mount_args=False)
