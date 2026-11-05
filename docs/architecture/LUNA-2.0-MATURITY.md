@@ -128,6 +128,14 @@
   Regressões: `test_sync_refuses_replaced_source_root` e
   `test_sync_detects_root_replaced_during_writeback`. Grupo relevante: **70 passed**.
   MEDIUM-03/MEDIUM-04/EVID-01 permanecem abertos.
+- **MEDIUM-03/04 corrigidos:** `McpManager._workspace(server)` é a identidade única
+  (lease, guarda, sandbox, write-back); lease de outro workspace é recusada. O
+  write-back MCP é imediato após cada invoke de escrita; conflito devolve falha e o
+  servidor reinicia com baseline fresco. Testes: `test_lease_da_task_nao_autoriza_write_no_server_cwd`,
+  `test_conflito_externo_nao_e_sobrescrito` (atualizado ao requisito),
+  `test_drop_sem_sync_nao_descarta_write_confirmado`. Grupo MCP/Phase A: **79 passed**
+  (5 falhas ambientais de rede MCP). WRITE-02 continua aberto.
+
 
 
 - **Suite integral (worktree):** `8358 passed, 24 failed, 75 skipped, 3470 subtests,
