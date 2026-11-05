@@ -5916,3 +5916,13 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   benchmark mínimo `benchmarks/model_gateway_benchmark.py`.
 - Live: Ollama CPU-only 11435, `qwen3-vl:8b`, inferência OK; reasoning consome o
   orçamento em JSON/long-context (limitação real registada).
+
+### Fase 4.1 — contract hardening do gateway (2026-11-05)
+
+- `caps()` deriva JSON/TOOLS de schema/tools; evidência verificada antes do dispatch.
+- Truncagem vira `LLMError(kind=truncated)`; runtime/team INCOMPLETE; planner/executor
+  não vêem texto cortado como completo.
+- `temperature=None` omite o campo; validação finita [0,2], sem TypeError.
+- `last_inference` thread-local, limpo no reset/troca de task; eventos duráveis ficam.
+- Suite: 8496 passed/12 failed/73 skipped/3473 subtests, 971.30s EXIT 1; 12 falhas
+  ambientais iguais às anteriores. Dirigidos 217+199 verdes.

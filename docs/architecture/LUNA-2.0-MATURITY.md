@@ -196,3 +196,21 @@
 - **Não-objectivos:** providers cloud, streaming real, contagem exacta de tokens
   e troca automática de modelo por benchmark.
 - **Docs:** `docs/architecture/LUNA-2.0-MODEL-GATEWAY.md`.
+
+## Fase 4.1 — Model Gateway contract hardening (2026-11-05)
+
+- **JSON/tools:** `InferenceRequest.caps()` deriva `JSON`/`TOOLS` de
+  `json_schema`/`tools`; o caller não pode omitir a capability. Evidência
+  DECLARED/STALE/UNSUPPORTED/UNKNOWN falha antes do dispatch; fallback respeita.
+- **Truncagem:** `LLM.complete` levanta `LLMError(kind="truncated")`; `run()`
+  marca `INCOMPLETE` com evento `llm.truncated`; team idem; sem retry; planner e
+  next_action não recebem texto cortado como plano.
+- **Temperatura:** `None` omite o campo (default do provider); valores finitos
+  `[0,2]`; NaN/±inf/bool/string rejeitados sem `TypeError`.
+- **Estado:** `last_inference` thread-local, limpo em `reset_telemetry` e
+  `set_task_id`; falhas/timeouts substituem o resultado anterior; eventos
+  duráveis não são apagados.
+- **Testes:** gateway 83; dirigido 217; planner/executive/team 199; suite
+  integral `8496 passed, 12 failed, 73 skipped, 3473 subtests`, 971.30 s,
+  EXIT 1 (as mesmas 12 falhas ambientais). Gate sujeito a auditoria independente.
+- **Docs:** `docs/architecture/LUNA-2.0-PHASE4.1-EVIDENCE.md`.

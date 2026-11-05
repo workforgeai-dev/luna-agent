@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -219,9 +220,19 @@ class InferenceRequest:
     request_id: str = ""
 
     def caps(self) -> tuple[Capability, ...]:
+        """Capabilities autoritativas do pedido.
+
+        `json_schema` e `tools` não são apenas payload: exigem JSON/TOOLS. A
+        derivação é feita AQUI, num único ponto, para que nenhum caller possa
+        omitir a capability e saltar a evidência do modelo.
+        """
         out = []
         for c in self.required_capabilities:
             out.append(c if isinstance(c, Capability) else Capability(str(c).upper()))
+        if self.json_schema is not None:
+            out.append(Capability.JSON)
+        if self.tools is not None:
+            out.append(Capability.TOOLS)
         return tuple(dict.fromkeys(out))
 
 
@@ -920,8 +931,13 @@ class ModelGateway:
         for m in req.messages:
             if not isinstance(m, dict) or "role" not in m:
                 raise ValueError("cada mensagem precisa de role")
-        if not (0.0 <= float(req.temperature) <= 2.0):
-            raise ValueError("temperature fora de [0,2]")
+        if req.temperature is not None:
+            if isinstance(req.temperature, bool) or not isinstance(
+                    req.temperature, (int, float)):
+                raise ValueError("temperature tem de ser numérica ou None")
+            t = float(req.temperature)
+            if not math.isfinite(t) or not (0.0 <= t <= 2.0):
+                raise ValueError("temperature fora de [0,2] ou não finita")
         if req.max_input_tokens is not None and req.max_input_tokens <= 0:
             raise ValueError("max_input_tokens inválido")
         if req.max_output_tokens is not None and req.max_output_tokens <= 0:
@@ -943,6 +959,10 @@ class ModelGateway:
             raise ValueError("privacy inválida")
         if req.timeout_s is not None and req.timeout_s <= 0:
             raise ValueError("timeout inválido")
+        if req.json_schema is not None and not isinstance(req.json_schema, dict):
+            raise ValueError("json_schema tem de ser um objecto")
+        if req.tools is not None and not isinstance(req.tools, list):
+            raise ValueError("tools tem de ser uma lista")
         try:
             req.caps()
         except ValueError as e:

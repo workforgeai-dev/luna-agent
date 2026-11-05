@@ -100,6 +100,22 @@ def _depende_do_mundo(task) -> bool:
     return False
 
 
+def record_model_error(task, err: "LLMError", log) -> None:
+    """Converte uma falha de inferência num estado terminal explícito.
+
+    Truncagem é INCOMPLETE (não é sucesso nem refutação); as restantes falhas
+    de modelo continuam FAILED. A verificação/autoridade não é tocada aqui.
+    """
+    if err.kind == "truncated":
+        task.status = TaskState.INCOMPLETE
+        task.record_error("model", str(err))
+        log.emit("llm.truncated", error=str(err)[:300])
+    else:
+        task.status = TaskState.FAILED
+        task.record_error("model", str(err))
+        log.emit("task.failed", error=str(err))
+
+
 class AgentRuntime:
     def __init__(self, config: AgentConfig, confirm: ConfirmFn,
                  progress: Optional[ProgressFn] = None,
@@ -680,9 +696,7 @@ class AgentRuntime:
                         task, log, floor_incomplete=bool(giveup) or bool(budget_stop),
                         budget_stop=bool(budget_stop))
         except LLMError as e:
-            task.status = TaskState.FAILED
-            task.record_error("model", str(e))
-            log.emit("task.failed", error=str(e))
+            record_model_error(task, e, log)
         except Exception as e:  # noqa: BLE001 - qualquer falha inesperada (ex.: em
             # next_action() durante um passo posterior do loop) marca a TASK como
             # FAILED em vez de derrubar o processo `ai`/worker inteiro com um

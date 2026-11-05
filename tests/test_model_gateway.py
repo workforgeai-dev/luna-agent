@@ -135,14 +135,18 @@ def _json_dispatch(**kw):
 
 
 def test_json_schema_required_em_falta_falha():
-    g = mk(dispatch=_json_dispatch)
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.JSON: rec(Evidence.VERIFIED)})],
+           dispatch=_json_dispatch)
     r = g.complete(req(json_schema={"type": "object", "required": ["id"]}))
     assert r.status == Status.FAILED and "obrigatório" in r.error
     assert r.trusted is False
 
 
 def test_json_invalido_nao_e_sucesso():
-    g = mk(dispatch=lambda **kw: ProviderResponse(text="não é json"))
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.JSON: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(text="não é json"))
     r = g.complete(req(json_schema={"type": "object"}))
     assert r.status == Status.FAILED and r.error_category == "invalid_output"
 
@@ -417,13 +421,17 @@ def test_resposta_truncada_nao_e_sucesso_implicito():
 
 def test_tool_calls_validos_sao_propostas_nao_execucao():
     calls = ({"name": "write_file", "arguments": {"path": "/etc/x"}},)
-    g = mk(dispatch=lambda **kw: ProviderResponse(text="", tool_calls=calls))
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.TOOLS: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(text="", tool_calls=calls))
     r = g.complete(req(tools=[{"type": "function", "function": {"name": "write_file"}}]))
     assert r.ok and r.tool_calls == calls and r.trusted is False
 
 
 def test_tool_calls_malformados_falham():
-    g = mk(dispatch=lambda **kw: ProviderResponse(text="", tool_calls=({"x": 1},)))
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.TOOLS: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(text="", tool_calls=({"x": 1},)))
     r = g.complete(req(tools=[{"type": "function", "function": {"name": "x"}}]))
     assert r.status == Status.FAILED and "tool_calls" in r.error
 
@@ -660,6 +668,336 @@ def test_llm_expoe_truncagem_do_ultimo_resultado(monkeypatch):
         return "corte", {"completion_tokens": 999, "total_tokens": 1000}
 
     monkeypatch.setattr(llm, "_complete_direct", fake_direct)
-    llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert e.value.kind == "truncated"
     assert llm.last_inference() is not None
     assert llm.last_inference().truncated is True
+
+
+# ---------------------------------------------------------------------------
+# 4.1 — Finding 1: json_schema/tools derivam capabilities
+# ---------------------------------------------------------------------------
+
+
+def test_json_schema_deriva_json_sem_required_capabilities():
+    called = []
+    g = mk(dispatch=lambda **kw: called.append(1) or ProviderResponse(text="{}"))
+    r = g.complete(req(required_capabilities=(), json_schema={"type": "object"}))
+    assert r.status == Status.REJECTED and called == []
+
+    g2 = mk(models=[spec(caps={Capability.TEXT: rec(),
+                               Capability.JSON: rec(Evidence.VERIFIED)})],
+            dispatch=lambda **kw: ProviderResponse(text="{}"))
+    r2 = g2.complete(req(required_capabilities=(), json_schema={"type": "object"}))
+    assert r2.ok and r2.structured == {}
+
+
+def test_json_schema_declared_stale_unsupported_rejeitados():
+    for ev in (Evidence.DECLARED, Evidence.STALE, Evidence.UNSUPPORTED, Evidence.UNKNOWN):
+        g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                                  Capability.JSON: CapabilityRecord(ev, "test")})],
+               dispatch=lambda **kw: ProviderResponse(text="{}"))
+        r = g.complete(req(json_schema={"type": "object"}))
+        assert r.status == Status.REJECTED, ev
+
+
+def test_tools_deriva_tools_sem_required_capabilities():
+    calls = ({"name": "read_file", "arguments": {"path": "x"}},)
+    g = mk(dispatch=lambda **kw: ProviderResponse(text="", tool_calls=calls))
+    r = g.complete(req(required_capabilities=(), tools=[{"type": "function"}]))
+    assert r.status == Status.REJECTED
+
+    g2 = mk(models=[spec(caps={Capability.TEXT: rec(),
+                               Capability.TOOLS: rec(Evidence.VERIFIED)})],
+            dispatch=lambda **kw: ProviderResponse(text="", tool_calls=calls))
+    r2 = g2.complete(req(required_capabilities=(), tools=[{"type": "function"}]))
+    assert r2.ok and r2.tool_calls == calls
+
+
+def test_tools_stale_rejeitados_e_fallback_nao_escolhe_modelo_sem_capability():
+    calls = []
+
+    def d(**kw):
+        calls.append(kw["model"])
+        raise ProviderError("down", kind="server")
+
+    models = [spec("texto", status="PRIMARY"),
+              spec("comtools", status="SECONDARY",
+                   caps={Capability.TEXT: rec(), Capability.TOOLS: rec(Evidence.VERIFIED)})]
+    g = mk(models=models, dispatch=d)
+    r = g.complete(req(required_capabilities=(), tools=[{"type": "function"}],
+                       allow_fallback=True))
+    assert not r.ok and calls == ["comtools"]
+
+    g2 = mk(models=[spec("stale", caps={Capability.TEXT: rec(),
+                                        Capability.TOOLS: CapabilityRecord(
+                                            Evidence.STALE, "test")})])
+    assert g2.complete(req(tools=[{"type": "function"}])).status == Status.REJECTED
+
+
+def test_model_hint_no_catalogo_nao_contorna_json():
+    g = mk(models=[spec("semjson", caps={Capability.TEXT: rec()})])
+    r = g.complete(req(model_hint="semjson", required_capabilities=(),
+                       json_schema={"type": "object"}))
+    assert r.status == Status.REJECTED
+
+
+# ---------------------------------------------------------------------------
+# 4.1 — Finding 2: truncagem chega ao planner/executor
+# ---------------------------------------------------------------------------
+
+
+def test_llm_truncagem_json_e_tool_nao_e_sucesso(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-trunc-json", governor_enabled=False)
+    llm = LLM(cfg)
+
+    def fake_direct_json(model, messages, **kw):
+        return '{"a": 1', {"completion_tokens": 999, "total_tokens": 1000}
+
+    monkeypatch.setattr(llm, "_complete_direct", fake_direct_json)
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert e.value.kind == "truncated"
+
+    def fake_direct_tool(model, messages, **kw):
+        return '{"tool_calls": [{"name": "write_file", "arguments": {}}]}', {
+            "completion_tokens": 999, "total_tokens": 1000}
+
+    monkeypatch.setattr(llm, "_complete_direct", fake_direct_tool)
+    with pytest.raises(LLMError) as e2:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert e2.value.kind == "truncated"
+
+
+def test_planner_e_next_action_nao_tratam_truncagem_como_plano(monkeypatch):
+    from agent.model_gateway import InferenceResult
+    from agent.planner import make_plan, next_action
+
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-trunc-plan", governor_enabled=False)
+    llm = LLM(cfg)
+
+    def truncated(req):
+        return InferenceResult(request_id="r", task_id="", status=Status.COMPLETED,
+                               text="1. passo cortado", truncated=True)
+
+    monkeypatch.setattr(llm._gateway, "complete", truncated)
+    with pytest.raises(LLMError) as e:
+        make_plan(llm, "faz x", {})
+    assert e.value.kind == "truncated"
+    with pytest.raises(LLMError) as e2:
+        next_action(llm, "faz x", ["passo"], {}, [])
+    assert e2.value.kind == "truncated"
+
+
+def test_runtime_truncagem_vira_incomplete_nunca_completed():
+    from agent.contracts import Task, TaskState
+    from agent.runtime import record_model_error
+
+    class Log:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, event, **kw):
+            self.events.append((event, kw))
+
+    task = Task(request="x", working_directory="/tmp")
+    log = Log()
+    record_model_error(task, LLMError("cortado", kind="truncated"), log)
+    assert task.status == TaskState.INCOMPLETE
+    assert any(e[0] == "llm.truncated" for e in log.events)
+    task2 = Task(request="x", working_directory="/tmp")
+    record_model_error(task2, LLMError("down", kind="unreachable"), log)
+    assert task2.status == TaskState.FAILED
+
+
+def test_complete_resilient_nao_faz_retry_de_truncagem(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-trunc-retry", governor_enabled=False)
+    llm = LLM(cfg)
+    calls = []
+
+    def only_truncated(messages, task="general", **kw):
+        calls.append(1)
+        raise LLMError("cortado", kind="truncated")
+
+    monkeypatch.setattr(llm, "complete", only_truncated)
+    with pytest.raises(LLMError) as e:
+        llm.complete_resilient([{"role": "user", "content": "x"}])
+    assert e.value.kind == "truncated" and len(calls) == 1
+
+
+def test_resultado_valido_seguinte_nao_herda_truncagem(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-trunc-next", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("corte", {
+                            "completion_tokens": 1, "total_tokens": 1000}))
+    with pytest.raises(LLMError):
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=1)
+    assert llm.last_inference().truncated is True
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("completo", {"total_tokens": 2}))
+    assert llm.complete([{"role": "user", "content": "x"}]) == "completo"
+    assert llm.last_inference().truncated is False
+
+
+# ---------------------------------------------------------------------------
+# 4.1 — Finding 3: temperatura
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("temp", [None, 0.0, 0.7, 2.0])
+def test_temperature_validos_incluindo_none(temp):
+    seen = {}
+
+    def d(**kw):
+        seen["temperature"] = kw["temperature"]
+        return ProviderResponse(text="x")
+
+    r = mk(dispatch=d).complete(req(temperature=temp))
+    assert r.ok and seen["temperature"] == temp
+
+
+@pytest.mark.parametrize("temp", [-0.1, 2.1, float("nan"), float("inf"),
+                                 float("-inf"), "0.2", True])
+def test_temperature_invalidos_falham_sem_typeerror(temp):
+    called = []
+    r = mk(dispatch=lambda **kw: called.append(1) or ProviderResponse(text="x")).complete(
+        req(temperature=temp))
+    assert r.status == Status.REJECTED and called == []
+    assert "temperature" in r.error
+
+
+def test_llm_temperature_none_omite_campo_do_payload(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-temp", governor_enabled=False)
+    llm = LLM(cfg)
+    captured = {}
+
+    class Resp:
+        def read(self):
+            return b'{"choices":[{"message":{"content":"ok"}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        captured["body"] = json.loads(req.data.decode())
+        return Resp()
+
+    monkeypatch.setattr("agent.llm.urllib.request.urlopen", fake_urlopen)
+    assert llm.complete([{"role": "user", "content": "x"}], temperature=None) == "ok"
+    assert "temperature" not in captured["body"]
+
+
+def test_llm_temperature_invalida_vira_llmerror_nao_typeerror(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-temp2", governor_enabled=False)
+    with pytest.raises(LLMError) as e:
+        LLM(cfg).complete([{"role": "user", "content": "x"}], temperature="hot")
+    assert e.value.kind == "rejected"
+
+
+# ---------------------------------------------------------------------------
+# 4.1 — Finding 4: estado de inferência
+# ---------------------------------------------------------------------------
+
+
+def test_reset_limpa_last_inference_e_preserva_eventos(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-reset", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("ok", {"total_tokens": 1}))
+    llm.complete([{"role": "user", "content": "x"}])
+    assert llm.last_inference() is not None
+    records_before = len(llm._gateway.records())
+    llm.reset_telemetry()
+    assert llm.last_inference() is None
+    assert len(llm._gateway.records()) == records_before
+
+
+def test_falha_nao_expoe_sucesso_anterior(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-fail", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("ok", {"total_tokens": 1}))
+    llm.complete([{"role": "user", "content": "x"}])
+    def boom(model, messages, **kw):
+        raise LLMError("down", kind="unreachable")
+    monkeypatch.setattr(llm, "_complete_direct", boom)
+    with pytest.raises(LLMError):
+        llm.complete([{"role": "user", "content": "x"}])
+    assert llm.last_inference().status == Status.FAILED
+
+
+def test_set_task_id_limpa_estado_anterior(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-task", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("ok", {"total_tokens": 1}))
+    llm.set_task_id("t1")
+    llm.complete([{"role": "user", "content": "x"}])
+    assert llm.last_inference().task_id == "t1"
+    llm.set_task_id("t2")
+    assert llm.last_inference() is None
+    llm.complete([{"role": "user", "content": "x"}])
+    assert llm.last_inference().task_id == "t2"
+
+
+def test_last_inference_e_thread_local_sob_concorrencia(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-thread", governor_enabled=False)
+    llm = LLM(cfg)
+
+    def direct(model, messages, **kw):
+        name = threading.current_thread().name
+        time.sleep(0.05)
+        return f"resposta-{name}", {"total_tokens": 1}
+
+    monkeypatch.setattr(llm, "_complete_direct", direct)
+    barrier = threading.Barrier(2)
+    seen = {}
+
+    def run():
+        barrier.wait(timeout=5)
+        llm.complete([{"role": "user", "content": "x"}])
+        seen[threading.current_thread().name] = llm.last_inference().text
+
+    ts = [threading.Thread(target=run, name=f"w{i}") for i in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert seen == {"w0": "resposta-w0", "w1": "resposta-w1"}
+
+
+def test_fallback_nao_repoe_budget_da_task():
+    calls = []
+
+    def d(**kw):
+        calls.append(kw["model"])
+        if kw["model"] == "m1":
+            raise ProviderError("down", kind="server")
+        return ProviderResponse(text="ok", usage={"total_tokens": 5})
+
+    g = mk(models=[spec("m1"), spec("m2")], dispatch=d,
+           limits=GatewayLimits(max_total_tokens_per_task=100))
+    g.set_task_limits("t", max_total_tokens=100)
+    r = g.complete(req(task_id="t", allow_fallback=True, max_output_tokens=5))
+    assert r.ok and r.attempts == 2 and calls == ["m1", "m2"]
+    assert r.budget_remaining is not None and r.budget_remaining < 100
+
+
+def test_truncated_tool_proposal_nao_e_executado(monkeypatch):
+    executed = []
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-trunc-tool", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: (
+                            '{"tool_calls":[{"name":"write_file","arguments":{}}]}',
+                            {"completion_tokens": 999, "total_tokens": 1000}))
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert e.value.kind == "truncated"
+    # nenhum executor é chamado pelo gateway/LLM
+    assert executed == []

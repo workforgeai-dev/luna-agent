@@ -57,6 +57,12 @@ Campos: `messages`, `task_id`, `required_capabilities`, `model_hint`,
 `json_schema`, `tools`, `privacy` (`local_only` default), `allow_fallback`,
 `max_fallbacks`, `cancel_check`, `request_id`.
 
+`caps()` é a autoridade única sobre capabilities requeridas: `json_schema`
+acrescenta `JSON` e `tools` acrescenta `TOOLS`, mesmo que o caller omita
+`required_capabilities`. Não há forma de pedir schema/tools sem passar pelo gate
+de evidência. `temperature=None` significa **omitir o campo** e usar o default do
+provider; valores numéricos têm de ser finitos e estar em `[0,2]`.
+
 Validação: mensagens não vazias com `role`; temperatura `[0,2]`; limites positivos
 e **nunca acima dos limites duros**; capability conhecida; `privacy` conhecida;
 `task_id` ligado ao gateway quando aplicável.
@@ -130,7 +136,9 @@ como tal.
   budget contabilizado por tentativa; sem fallback externo automático.
 - Estados de falha explícitos; resposta vazia, JSON inválido, schema falhado ou
   `tool_calls` malformados nunca são `COMPLETED`. `finish_reason=length` marca
-  `truncated=True`, que não é evidência de conclusão da task.
+  `truncated=True`; `LLM.complete` levanta `LLMError(kind="truncated")` e o
+  runtime/team traduzem para `INCOMPLETE`, nunca `COMPLETED`. Não há retry
+  automático de truncagem.
 - Provider externo: `AI_LLM_ALLOW_EXTERNAL=1` **e** `privacy=external_allowed` **e**
   adapter externo; sem adapter, recusa. Não há fallback local↔cloud silencioso.
 
@@ -142,7 +150,8 @@ requeridas/evidência, razão de seleção, candidatos/rejeições, latência, t
 (usage e estimativa), tentativas/fallbacks, truncagem, categoria de erro, budget.
 **Nunca** inclui prompts, respostas, mensagens, documentos ou segredos. O
 resultado continua `trusted=False`; evidência de inferência é distinta da
-verificação da task.
+verificação da task. `last_inference` é thread-local e é limpo no reset/troca de
+task; a fonte durável é o registry de eventos do gateway.
 
 ## 7. Ameaças e invariantes
 

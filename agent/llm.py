@@ -95,7 +95,9 @@ class LLM:
         # ser o `_complete_direct` (mesmo HTTP/governor/budget), pelo que não há
         # um segundo caminho de rede nem uma segunda autoridade.
         self._task_id = ""
-        self._last_inference = None
+        # Thread-local: numa instância partilhada por workers, `last_inference`
+        # nunca pode atribuir o resultado de uma thread a outra.
+        self._last_inference_local = threading.local()
         self._inference: list[dict] = []
         self._gateway = ModelGateway(
             config=self.config,
@@ -109,11 +111,13 @@ class LLM:
         self._fallbacks = []
         self._inference = []
         self._admitted = 0
+        self._last_inference_local.value = None
         self._gateway.reset_task(self._task_id)
 
     def set_task_id(self, task_id: str) -> None:
         """Identidade usada no orçamento/observabilidade do gateway."""
         self._task_id = str(task_id or "")
+        self._last_inference_local.value = None
         self._gateway.bind_task(self._task_id)
 
     def set_task_budget(self, *, max_tokens: Optional[int] = None,
@@ -130,8 +134,13 @@ class LLM:
         return self._gateway.summary(self._task_id)
 
     def last_inference(self):
-        """Último InferenceResult (metadados; inclui truncated/status)."""
-        return self._last_inference
+        """Último InferenceResult DESTA thread (inclui truncated/status).
+
+        Não é a fonte autoritativa de auditoria: os eventos/registry do gateway
+        continuam a ser a fonte durável. É diagnóstico thread-local para evitar
+        atribuição cruzada entre workers concorrentes.
+        """
+        return getattr(self._last_inference_local, "value", None)
 
     def _gateway_dispatch(self, *, model: str, messages: list[dict],
                           temperature: float, max_tokens: Optional[int],
@@ -214,7 +223,8 @@ class LLM:
         }.get(task, self.config.model_general)
 
     def complete(self, messages: list[dict], task: str = "general",
-                 temperature: float = 0.2, max_tokens: Optional[int] = None,
+                 temperature: Optional[float] = 0.2,
+                 max_tokens: Optional[int] = None,
                  no_think: bool = True, timeout: Optional[float] = None) -> str:
         """Inferência através do Model Gateway (Fase 4).
 
@@ -246,19 +256,28 @@ class LLM:
             cancel_check=self.cancel_check,
         )
         res = self._gateway.complete(req)
-        self._last_inference = res
+        self._last_inference_local.value = res
         if not res.ok:
             self._record(task, res.model or model, t0, ok=False, usage=None)
             raise LLMError(
                 f"model gateway: {res.error or res.status.value}",
                 kind=res.llm_kind, status=res.provider_status,
             )
+        if res.truncated:
+            # Uma resposta cortada não é uma resposta completa. Falhar aqui
+            # impede que planner/executor a tratem como output válido; o run()
+            # converte `kind=truncated` em INCOMPLETE, nunca COMPLETED.
+            self._record(task, res.model or model, t0, ok=False, usage=res.usage)
+            raise LLMError(
+                "inferência truncada pelo limite de output; resultado incompleto",
+                kind="truncated",
+            )
         self._record(task, res.model or model, t0, ok=True,
                      usage=res.usage if isinstance(res.usage, dict) else None)
         return res.text
 
     def _complete_direct(self, model: str, messages: list[dict], *,
-                         temperature: float = 0.2,
+                         temperature: Optional[float] = 0.2,
                          max_tokens: Optional[int] = None,
                          no_think: bool = True,
                          timeout: Optional[float] = None) -> tuple[str, Optional[dict]]:
@@ -276,8 +295,11 @@ class LLM:
             "model": model,
             "messages": messages,
             "stream": False,
-            "temperature": temperature,
         }
+        # None = omitir e deixar o default do provider; um valor numérico é
+        # validado no gateway antes de chegar aqui.
+        if temperature is not None:
+            body["temperature"] = temperature
         if max_tokens:
             body["max_tokens"] = max_tokens
         num_ctx = int(os.environ.get("AI_NUM_CTX", "8192"))

@@ -1430,8 +1430,8 @@ class TeamCoordinator:
                 self._sub_stop(sub, "INCOMPLETE", "action_budget")
         except LLMError as e:
             with self._lock:
-                if e.kind == "budget_exhausted":
-                    self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
+                if e.kind in ("budget_exhausted", "truncated"):
+                    self._sub_stop(sub, "INCOMPLETE", e.kind)
                 else:
                     # fallback L4.4 esgotado (ou erro não recuperável): a folha
                     # falha visivelmente; as outras subtarefas continuam
