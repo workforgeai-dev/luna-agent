@@ -138,6 +138,6 @@ HEAD final de testes: `8398 passed, 32 skipped, 3473 subtests, 845.57s, EXIT 0`.
 
 ## 13. Validação real e suite limpa
 
-- Teste real multiagente: `1 passed em 796.99 s`, modelo `qwen3-vl:30b-a3b`, CPU-only, endpoint 11435, `size_vram=0`, 9 mensagens incluindo DECISION.
+- Teste real multiagente: `1 passed em 545.57 s`, modelo `qwen3-vl:30b-a3b`, CPU-only, endpoint 11435, `size_vram=0`, 9 mensagens incluindo DECISION.
 - Suite limpa: `8399 passed, 32 skipped, 3473 subtests, 721.55 s, EXIT 0`.
-- A suite com `AI_MODEL_*`/`AI_GOVERNOR` globais não é uma regressão válida: altera fixtures de placement L4/L5. Fica documentada como contaminação de ambiente.
+- A suite com overrides globais de modelo/workspace foi contaminada; não é usada como gate nem como evidência. A suite limpa é a evidência: `8399 passed, 32 skipped, 3473 subtests, 721.55s, EXIT 0`.

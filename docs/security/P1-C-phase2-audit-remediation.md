@@ -465,9 +465,10 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - **Endpoint:** `http://127.0.0.1:11435/v1/chat/completions` (instância Ollama separada, CPU-only).
 - **Configuração:** `OLLAMA_VULKAN=0`, `OLLAMA_IGPU_ENABLE=0`, `OLLAMA_MODELS=/var/lib/ollama`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=10m`.
 - **Modelo:** `qwen3-vl:30b-a3b`, 31.1B, Q4_K_M, 20.05 GB; `size_vram=0` durante a execução.
-- **Teste individual:** `TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline` — **1 passed em 796.99 s**.
+- **Teste individual:** `TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline` — **1 passed em 545.57 s**.
 - **Estado da task:** `INCOMPLETE` honesto; `errors=[]`; 8 passos; 9 mensagens: PLANNER STATUS, 2 SPECIALIST FINDING, CRITIC QUESTION, COORDINATOR REQUEST_REVIEW, SPECIALIST EVIDENCE, VERIFIER VALIDATION/EVIDENCE, SYNTHESIZER DECISION. `done.result` não vazio (asserção do teste passou).
 - **Correção descoberta:** `doc_read`/docling corria com `cwd=path.parent`; o check de workspace exigia igualdade exacta com a lease. Passou a permitir apenas descendentes do workspace autorizado; `documents` envia `workspace` real, `params` e task/tool coerentes.
 - **Suite limpa, sem endpoint LLM:** `8399 passed, 32 skipped, 3473 subtests, 721.55s, EXIT 0`.
-- **Suite com overrides globais de modelo:** 112 falhas em testes L4/L5 que fixam placement/modelo; é contaminação do harness, não regressão do código. Não é usada como gate.
-- **Recursos:** Ollama CPU sem VRAM; instância própria terminada após o teste.
+- **Suite com overrides globais de modelo/workspace:** foi contaminada por overrides de placement e allowlist; não é usada como gate e não tem log preservado como evidência. A suite limpa é a evidência de regressão.
+- **Recursos:** Ollama CPU sem VRAM (`size_vram=0`); instância própria terminada após o teste.
+- **Log live:** `/tmp/opencode/m520-live-team-final.txt`; **log Ollama:** `/tmp/opencode/ollama-cpu-final.log`.

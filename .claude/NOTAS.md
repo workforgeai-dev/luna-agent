@@ -5812,7 +5812,7 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 
 ## Missão 5.22 — validação LLM real (2026-11-05)
 
-- Modelo real `qwen3-vl:30b-a3b` em Ollama CPU-only 11435, `size_vram=0`; teste real `1 passed` em 796.99 s, `INCOMPLETE` honesto, 9 mensagens com `DECISION`.
+- Modelo real `qwen3-vl:30b-a3b` em Ollama CPU-only 11435, `size_vram=0`; teste real `1 passed` em 545.57 s, `INCOMPLETE` honesto, 9 mensagens com `DECISION`.
 - Correção: docling em subdiretório aceita `cwd` descendente do workspace da lease; `params`/workspace alinhados.
 - Suite limpa: `8399 passed, 32 skipped, 3473 subtests, 721.55 s, EXIT 0`.
-- Suite com overrides globais de modelo: 112 falhas de fixtures L4/L5, não regressão; não usada como gate.
+- Suite com overrides globais de modelo/workspace: contaminada; não usada como gate. Evidência de regressão é a suite limpa 8399/32/EXIT0.
