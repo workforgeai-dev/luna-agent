@@ -20,7 +20,12 @@ from ..workspace_guard import roots_from_env, validate_workspace
 from .client import McpError, McpProcessDied, McpTimeout, StdioClient
 from .egress import EgressError, EgressProxy, parse_egress
 from .registry import McpRegistry, McpServerSpec, classify_tool_risk
-from .workspace import WorkspaceError, WorkspaceSandbox, gc_workspaces
+from .workspace import (
+    WorkspaceBinding,
+    WorkspaceError,
+    WorkspaceSandbox,
+    gc_workspaces,
+)
 
 
 class NormalizedTool:
@@ -55,6 +60,9 @@ class McpManager:
         working_directory: Optional[Path] = None,
         isolate: bool = True,
         egress_allow_private: bool = False,
+        workspace_roots: Optional[tuple[Path, ...]] = None,
+        state_roots: Optional[tuple[Path, ...]] = None,
+        task_id: str = "",
     ):
         self.registry = registry or McpRegistry()
         self.log = event_log
@@ -63,10 +71,24 @@ class McpManager:
         # SÓ testes: permite destinos loopback/private no proxy. Nunca vem do
         # overlay/CLI; produção fica em False.
         self.egress_allow_private = bool(egress_allow_private)
+        # MEDIUM-03: quando o runtime cria o manager para uma task, estas são
+        # as roots autorizadas. Ficam fixas; o ambiente nunca as substitui.
+        self._bound_roots = (
+            tuple(Path(r).expanduser().resolve() for r in workspace_roots)
+            if workspace_roots is not None
+            else None
+        )
+        self._bound_state_roots = (
+            tuple(Path(r).expanduser().resolve() for r in state_roots)
+            if state_roots is not None
+            else ()
+        )
+        self._bound_task_id = task_id or ""
         self._clients: dict[str, StdioClient] = {}
         self._egress: dict[str, EgressProxy] = {}
         self._workspaces: dict[str, WorkspaceSandbox] = {}
         self._ws_roots: dict[str, tuple[Path, ...]] = {}
+        self._ws_bindings: dict[str, WorkspaceBinding] = {}
         self._gc_removed = gc_workspaces(limit=20)
         if self._gc_removed and self.log:
             self._emit("mcp.workspace_gc", removed=self._gc_removed[:20])
@@ -77,30 +99,115 @@ class McpManager:
 
     # -- ciclo de vida -----------------------------------------------------
     def _workspace(self, server: McpServerSpec) -> Path:
-        """Identidade única do workspace MCP: autorização, sandbox e write-back."""
-        return Path(server.cwd or self.wd).resolve()
+        """Pathname configurado do workspace MCP, sem resolver symlinks.
+
+        A resolução é feita por `WorkspaceBinding.create`, que valida o
+        componente final com lstat antes de fixar o inode autorizado. Resolver
+        aqui esconderia uma troca por symlink entre autorização e uso.
+        """
+        return Path(server.cwd or self.wd)
+
+    def _binding(
+        self,
+        server: McpServerSpec,
+        *,
+        roots: Optional[tuple[Path, ...]] = None,
+        state_roots: Optional[tuple[Path, ...]] = None,
+        task_id: str = "",
+    ) -> WorkspaceBinding:
+        """Constrói/verifica a identidade autorizada desta operação.
+
+        Com um manager ligado a uma task, as roots e a task do manager são a
+        autoridade; roots diferentes são recusadas, não substituídas. Sem
+        ligação (CLI/transporte directo), roots explícitas continuam a ser
+        obrigatórias quando há task_id; o fallback de ambiente fica limitado a
+        operações sem task e é sempre anunciado no event log.
+        """
+        from .. import runtime_exec
+
+        if self._bound_roots is not None:
+            if roots is not None:
+                canon = tuple(Path(r).expanduser().resolve() for r in roots)
+                if canon != self._bound_roots:
+                    raise WorkspaceError(
+                        "roots do pedido não coincidem com as roots autorizadas"
+                    )
+                roots_eff = self._bound_roots
+            else:
+                roots_eff = self._bound_roots
+            eff_task = task_id or runtime_exec.current_task()
+            if self._bound_task_id and eff_task and eff_task != self._bound_task_id:
+                raise WorkspaceError("task diferente do workspace autorizado")
+            task_eff = self._bound_task_id or eff_task
+            sr = (
+                tuple(Path(r).expanduser().resolve() for r in state_roots)
+                if state_roots is not None
+                else self._bound_state_roots
+            )
+            if state_roots is not None and sr != self._bound_state_roots:
+                raise WorkspaceError(
+                    "state roots do pedido não coincidem com a autorização"
+                )
+        else:
+            if roots is None:
+                if task_id:
+                    raise WorkspaceError("raízes de workspace ausentes")
+                roots_eff = tuple(Path(r).resolve() for r in roots_from_env())
+                self._emit(
+                    "mcp.legacy_env_roots",
+                    roots=[str(r) for r in roots_eff],
+                    task_id=task_id,
+                )
+            else:
+                roots_eff = tuple(Path(r).expanduser().resolve() for r in roots)
+            task_eff = task_id
+            sr = (
+                tuple(Path(r).expanduser().resolve() for r in state_roots)
+                if state_roots is not None
+                else ()
+            )
+        return WorkspaceBinding.create(
+            self._workspace(server),
+            roots_eff,
+            task_id=task_eff,
+            state_roots=sr,
+        )
 
     def _client(
         self,
         server: McpServerSpec,
-        roots: tuple[Path, ...] | None = None,
-        state_roots: tuple[Path, ...] | None = None,
+        binding: WorkspaceBinding,
     ) -> StdioClient:
         c = self._clients.get(server.id)
+        old_binding = self._ws_bindings.get(server.id)
         if (
             c
             and c.proc
             and c.proc.poll() is None
-            and self._ws_roots.get(server.id) == roots
+            and old_binding == binding
         ):
             return c
         if c is not None:
-            # processo morreu ou as roots autorizadas mudaram: descartar a
-            # cópia/proxy antes de criar outra. Nunca reutilizar um sandbox
-            # construído com authorized roots diferentes (MEDIUM-03).
+            if old_binding is not None and old_binding != binding:
+                if self._bound_roots is not None or old_binding.task_id:
+                    # Uma operação já autorizada não muda de workspace/task a
+                    # meio. Reutilizar a cópia antiga exporia o workspace
+                    # anterior; recriar em silêncio esconderia a divergência.
+                    raise McpError(
+                        "identidade do workspace MCP mudou entre operações; "
+                        "servidor recusado"
+                    )
+                # Transição legacy (descoberta sem roots explícitas para um
+                # invoke com roots): descartar a cópia sem write-back.
+                self._emit(
+                    "mcp.binding_replaced",
+                    mcp_id=server.id,
+                    reason="roots explícitas substituem fallback legacy",
+                )
             self._clients.pop(server.id, None)
             self._ws_roots.pop(server.id, None)
             old = self._workspaces.pop(server.id, None)
+            self._ws_bindings.pop(server.id, None)
             if old is not None:
                 old.close(sync=False)
             oldeg = self._egress.pop(server.id, None)
@@ -128,10 +235,10 @@ class McpManager:
         )
         try:
             ws = WorkspaceSandbox.create(
-                self._workspace(server),
+                binding.workspace,
                 server.workspace_mode,
-                roots=roots,
-                state_roots=state_roots,
+                roots=binding.roots,
+                state_roots=binding.state_roots,
             )
         except (WorkspaceError, OSError) as e:
             motivo = f"workspace isolado indisponível: {e}"
@@ -219,7 +326,8 @@ class McpManager:
             ws.close(sync=False)
             raise
         self._workspaces[server.id] = ws
-        self._ws_roots[server.id] = roots
+        self._ws_roots[server.id] = binding.roots
+        self._ws_bindings[server.id] = binding
         self._emit(
             "mcp.initialized",
             mcp_id=server.id,
@@ -239,6 +347,9 @@ class McpManager:
                 pass
             self._clients.pop(sid, None)
             self._ws_roots.pop(sid, None)
+            # A identidade autorizada sobrevive ao shutdown: reutilizar o
+            # manager depois não pode aceitar outro inode no mesmo pathname.
+            binding = self._ws_bindings.get(sid)
             eg = self._egress.pop(sid, None)
             if eg is not None:
                 try:
@@ -247,8 +358,19 @@ class McpManager:
                     pass
             ws = self._workspaces.pop(sid, None)
             if ws is not None:
+                do_sync = ws.mode == "rw"
+                if do_sync and binding is not None:
+                    try:
+                        binding.verify()
+                    except WorkspaceError as e:
+                        do_sync = False
+                        self._emit(
+                            "mcp.workspace_conflict",
+                            mcp_id=sid,
+                            conflicts=[f"write-back recusado: {e}"],
+                        )
                 try:
-                    conflicts = ws.close(sync=(ws.mode == "rw"))
+                    conflicts = ws.close(sync=do_sync)
                     if conflicts:
                         self._emit(
                             "mcp.workspace_conflict",
@@ -273,9 +395,9 @@ class McpManager:
         out: list[NormalizedTool] = []
         for s in servers:
             try:
-                c = self._client(s)
+                c = self._client(s, self._binding(s))
                 raw = c.list_tools()
-            except (McpError, OSError) as e:
+            except (McpError, OSError, WorkspaceError) as e:
                 self._emit("mcp.tool_failed", mcp_id=s.id, error=f"discover: {e}"[:200])
                 continue
             for t in raw:
@@ -297,7 +419,9 @@ class McpManager:
         return out
 
     # -- invocação (com guarda de scope/path) ------------------------------
-    def _guard_paths(self, server: McpServerSpec, arguments: dict) -> Optional[str]:
+    def _guard_paths(
+        self, server: McpServerSpec, arguments: dict, base: Path | None = None
+    ) -> Optional[str]:
         """Impede que uma tool MCP saia do working_directory da task. Devolve motivo
         de recusa ou None. Só para servidores marcados path_confined.
 
@@ -307,7 +431,7 @@ class McpManager:
         Recorre recursivamente por dict e list (fecha os bypasses de aninhamento)."""
         if not server.path_confined:
             return None
-        base = self._workspace(server)
+        base = base or self._workspace(server)
 
         def check(v) -> Optional[str]:
             if isinstance(v, str):
@@ -352,7 +476,7 @@ class McpManager:
         server = self.registry.get(mcp_id)
         if server is None or not server.enabled:
             return False, "", f"MCP '{mcp_id}' não registado/ativo"
-        if task_id and not workspace_roots:
+        if task_id and not workspace_roots and self._bound_roots is None:
             self._emit(
                 "mcp.tool_denied",
                 mcp_id=mcp_id,
@@ -361,12 +485,28 @@ class McpManager:
                 reason="roots ausentes",
             )
             return False, "", "raízes de workspace ausentes: MCP recusado"
-        roots = tuple(Path(r).resolve() for r in (workspace_roots or roots_from_env()))
         try:
-            validate_workspace(
-                self._workspace(server), roots=roots, state_roots=state_roots
+            binding = self._binding(
+                server,
+                roots=workspace_roots,
+                state_roots=state_roots,
+                task_id=task_id,
             )
-        except GuardError as e:
+            # Revalidar o inode autorizado antes de consumir a lease ou tocar
+            # no filesystem: um workspace substituído entre a autorização e a
+            # execução falha fechado.
+            binding.verify()
+            stored = self._ws_bindings.get(mcp_id)
+            if stored is not None and stored != binding:
+                if self._bound_roots is not None or stored.task_id:
+                    raise WorkspaceError(
+                        "workspace substituído: identidade mudou desde a autorização"
+                    )
+                # Transição legacy: uma autorização explícita mais restrita
+                # pode substituir o fallback de ambiente, mas a cópia antiga é
+                # descartada sem write-back.
+                self._drop(mcp_id, sync=False)
+        except (WorkspaceError, GuardError, OSError) as e:
             self._emit(
                 "mcp.tool_denied",
                 mcp_id=mcp_id,
@@ -379,11 +519,14 @@ class McpManager:
         # servidor: um cliente MCP já iniciado não é uma autorização permanente.
         from .. import runtime_exec
 
-        workspace = str(self._workspace(server))
+        workspace = str(binding.workspace)
         lease_tool = f"{mcp_id}__{tool}"
         lease_args = runtime_exec.args_hash(dict(arguments or {}))
         lease_err = runtime_exec.consume_current_lease(
-            tool=lease_tool, args_hash=lease_args, workspace=workspace
+            tool=lease_tool,
+            task_id=(task_id or None),
+            args_hash=lease_args,
+            workspace=workspace,
         )
         if lease_err:
             # Testes directos de transporte não passam pelo RuntimeExecutor.
@@ -419,7 +562,7 @@ class McpManager:
                 )
                 return False, "", f"lease de execução recusada: {lease_err}"
         # guarda de path/scope ANTES de qualquer spawn ou chamada
-        reason = self._guard_paths(server, arguments)
+        reason = self._guard_paths(server, arguments, binding.workspace)
         if reason:
             self._emit(
                 "mcp.tool_denied",
@@ -435,12 +578,30 @@ class McpManager:
         last = ""
         for i in range(attempts):
             try:
-                c = self._client(server, roots, state_roots)
+                c = self._client(server, binding)
                 res = c.call_tool(tool, arguments, timeout=timeout)
                 ok, out, err = self._unwrap(res)
                 if ok and not read_only:
                     ws = self._workspaces.get(mcp_id)
                     if ws is not None and ws.mode == "rw":
+                        try:
+                            # A identidade tem de continuar a ser a autorizada
+                            # no momento exacto do write-back.
+                            binding.verify()
+                        except WorkspaceError as e:
+                            self._drop(mcp_id, sync=False)
+                            self._emit(
+                                "mcp.tool_failed",
+                                mcp_id=mcp_id,
+                                tool=tool,
+                                task_id=task_id,
+                                status="workspace_changed",
+                            )
+                            return (
+                                False,
+                                out,
+                                f"write-back recusado: {e}",
+                            )
                         try:
                             conflicts = ws.sync()
                         except Exception as e:  # noqa: BLE001
@@ -518,6 +679,8 @@ class McpManager:
     def _drop(self, mcp_id: str, *, sync: bool = False) -> None:
         c = self._clients.pop(mcp_id, None)
         self._ws_roots.pop(mcp_id, None)
+        # Preservar a identidade autorizada para a próxima operação (MEDIUM-03).
+        binding = self._ws_bindings.get(mcp_id)
         if c:
             try:
                 c.stop()
@@ -531,8 +694,19 @@ class McpManager:
                 pass
         ws = self._workspaces.pop(mcp_id, None)
         if ws is not None:
+            do_sync = bool(sync and ws.mode == "rw")
+            if do_sync and binding is not None:
+                try:
+                    binding.verify()
+                except WorkspaceError as e:
+                    do_sync = False
+                    self._emit(
+                        "mcp.workspace_conflict",
+                        mcp_id=mcp_id,
+                        conflicts=[f"write-back recusado: {e}"],
+                    )
             try:
-                conflicts = ws.close(sync=(sync and ws.mode == "rw"))
+                conflicts = ws.close(sync=do_sync)
                 if conflicts:
                     self._emit(
                         "mcp.workspace_conflict",
@@ -575,8 +749,12 @@ class McpManager:
         egress_socket = None
         ws = None
         try:
+            binding = self._binding(s)
             ws = WorkspaceSandbox.create(
-                Path(s.cwd or self.wd).resolve(), s.workspace_mode
+                binding.workspace,
+                s.workspace_mode,
+                roots=binding.roots,
+                state_roots=binding.state_roots,
             )
             if s.network:
                 policy = parse_egress(s.egress, network=True)

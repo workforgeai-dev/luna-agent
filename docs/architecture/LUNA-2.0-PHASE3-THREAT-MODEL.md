@@ -68,9 +68,9 @@
 | WRITE-01 | MEDIUM (integridade) | fechado | diretório removido na cópia continuava no source | `sync` criava diretórios mas não removia baseline ausentes | `rmdir_at` relativo a FD, só vazio; conteúdo externo -> conflito |
 | JOB-01 | MEDIUM (cleanup) | fechado | scope Job residual após saída do systemd-run | `_reaper` retornava com scope activo | cleanup `cg.kill` do scope próprio |
 | JOB-02 | LOW (TOCTOU) | fechado | reaper podia matar scope novo de resume | lock lido após wait | capture PID/starttime; só limpa se o lock ainda é do supervisor |
-| MEDIUM-03 | MEDIUM (autorização) | fechado | `McpManager` autorizava em `self.wd` e escrevia em `server.cwd` | duas identidades de workspace | `_workspace(server)` único para lease, guarda, sandbox e write-back; lease de outro workspace é recusada |
-| MEDIUM-04 | MEDIUM (durabilidade) | fechado | write-back MCP diferido podia ser descartado em `_drop`/restart após sucesso | sync só no fecho, conflitos só em evento | sync imediato após invoke de escrita; conflito devolve falha; servidor reinicia com baseline fresco |
-| WRITE-02 | MEDIUM (recuperação) | **aberto** | crash depois do exchange deixa o conteúdo novo aplicado no source sem checkpoint | o write-back não tem journal write-ahead nem rollback ligado à confirmação do checkpoint | demonstrado por `test_crash_after_exchange_never_reports_success_and_preserves_both`; recuperação posterior não consegue distinguir "task completou a escrita" de "crash a meio". Mitigação atual: o worker que morre não reporta sucesso; o operador vê artefactos `.luna-sync-*`/`.luna-artifact-*` retidos. Não há rollback automático. |
+| MEDIUM-03 | MEDIUM (autorização) | fechado no âmbito testado | `McpManager._workspace(server)` podia divergir das roots do request; descoberta/health usavam `roots_from_env` | `WorkspaceBinding` liga task, roots canónicas, inode e fingerprint; manager de runtime nasce ligado a `(wd,)`; roots/task/inode diferentes falham fechado; descoberta/health usam a mesma ligação |
+| MEDIUM-04 | MEDIUM (durabilidade) | fechado | write-back MCP diferido podia ser descartado em `_drop`/restart após sucesso | sync só no fecho, conflitos só em evento | sync imediato após invoke de escrita; conflito devolve falha; servidor reinicia com baseline fresco; shutdown revalida a identidade antes do sync |
+| WRITE-02 | MEDIUM (recuperação) | mitigado, não transacional | crash depois do exchange deixa o conteúdo novo aplicado no source sem checkpoint | o write-back não tem journal write-ahead nem rollback ligado à confirmação do checkpoint | receipt `.luna-writeback-*` durável antes de qualquer mutação, com workspace/dev/ino; abertura recusa receipt pendente; GC retém artefactos enquanto o receipt existe. Sem replay/rollback automático. |
 | WRITE-03 | LOW (limitação) | documentado | escrita de um escritor externo por FD antigo, depois do exchange, perde-se no inode desligado | substituição por rename é atómica para o pathname, não para FDs abertos | caracterizado em `test_external_fd_write_after_exchange_is_lost_documented_limitation`; não é conflito detectável. Atomicidade universal contra escritor não cooperativo continua NOT VERIFIED. |
 | INFO-01 | LOW | aberto | crash durante remoção de temp/cleanup e cancelamento/timeout a meio do `sync` não têm injeção dedicada | `sync` é síncrono e não aceita cancelamento | coberto apenas por crash nos pontos de commit; documentado como lacuna de teste. |
 
@@ -111,21 +111,28 @@ meio de uma syscall; cancelamento/timeout a meio do `sync` não é injetado (INF
 - Baseline `31ec974` para WRITE-01: o teste de remoção de diretório falha
   (`dir` continua no source).
 
-## Gate Fase A
+## Gate Fase A (estado após hardening MEDIUM-03/A2/A3/A4)
 
-- Autorização/lease/boundary: **VERIFIED** nos caminhos testados.
+- Autorização/lease/boundary: **VERIFIED** nos caminhos testados. O manager ligado a
+  uma task usa uma `WorkspaceBinding` imutável (task, roots, inode, fingerprint); a
+  sandbox, a guarda, a lease e o write-back verificam a mesma identidade.
 - Integridade de ficheiros/diretórios: **VERIFIED** para os cenários cobertos.
-- Crash/recovery: **PARTIALLY VERIFIED**; WRITE-02 aberto (efeito aplicado sem
-  checkpoint). Não há journal transacional.
+- Crash/recovery: **PARTIALLY VERIFIED**. WRITE-02 está mitigado por receipt durável
+  write-ahead com identidade de workspace; a abertura falha fechada e não há replay
+  automático. Não é uma transação multi-ficheiro e não há rollback automático.
 - Atomicidade universal contra escritor externo não cooperativo: **NOT VERIFIED**;
   CAS limita a janela e preserva conflito, mas não é transação universal.
-- `openat2` fallback: **VERIFIED** para traversal/symlink/ancestral nos testes; a
-  equivalência não cobre todos os erros de syscall.
+- `openat2` fallback: **VERIFIED** para `ENOSYS`/`EINVAL`/`E2BIG`, traversal, symlink,
+  `EPERM` e descritor inválido nos testes; não é uma prova de equivalência para todos
+  os erros de syscall.
 - Fuzzing: **PARTIALLY VERIFIED** (campanha determinística curta, não contínua).
-- Cleanup: **VERIFIED** para Jobs e cópias privadas.
+- Cleanup: **VERIFIED** para Jobs, cópias privadas e GC concorrente; o GC retém
+  artefactos enquanto existe um receipt de write-back pendente.
+- Suite integral: ver evidência final. Uma suite com exit 1 não é verde; falhas de
+  ambiente têm de ser classificadas e aceites pelo auditor independente.
 
-**Conclusão da fase:** PARTIAL. O gate não fecha enquanto WRITE-02 (ou a sua aceitação
-explícita como limitação) não for tratado. Não integrar na main.
+**Conclusão da fase:** PARTIAL até auditoria independente do HEAD exato. O gate não
+fecha por auto-declaração do implementador.
 
 ## Adenda pós-auditoria independente (base `b835a5e` → HEAD)
 
@@ -157,17 +164,17 @@ o fim do sync e o checkpoint continua coberta pela recuperação de passo RUNNIN
 
 ## Matriz de rastreabilidade (Fase A final)
 
-| Requisito / finding | Invariante | Implementação | Teste | Estado |
+| Requisito / finding | Invariante | Implementação | Teste de regressão / adversariais | Estado |
 |---|---|---|---|---|
 | HIGH-01 | artefactos de recuperação não chegam à task | `workspace._copy` exclui `.luna-*` | `test_recovery_artifacts_are_not_exposed_to_the_task` | fechado |
-| HIGH-02 | root substituído não recebe sucesso | `sync._root_matches` início/fim | `test_sync_refuses_replaced_source_root`, `..._during_writeback` | fechado |
+| HIGH-02 | root substituído não recebe sucesso | `sync._root_matches` início/fim | `test_sync_refuses_replaced_source_root`, `test_sync_detects_root_replaced_during_writeback` | fechado |
 | MEDIUM-02 | criar diretório não altera o pai | `safefs.ensure_dir` chmod no novo dir | `test_sync_new_directory_preserves_source_parent_mode` | fechado |
-| MEDIUM-03 | lease/guard/sandbox/write-back na mesma identidade | `_workspace(server)` + `workspace_roots`/`state_roots` do `ToolContext`; roots ausentes/mismatch falham fechado | `test_lease_da_task_nao_autoriza_write_no_server_cwd`, `test_roots_do_request_nao_sao_substituidas_pelo_env` | fechado no âmbito testado |
-| MEDIUM-04 | write confirmado é durável; conflito falha | sync imediato por invoke; `_drop` não descarta; conflito devolve falha | `test_rw_..._imediatamente`, `test_drop_sem_sync_nao_descarta_write_confirmado`, `test_conflito_externo...` | fechado |
-| WRITE-02 | crash não é sucesso; recovery idempotente/fail-closed | receipt `.luna-writeback-*` write-ahead; abertura recusa receipt pendente | 4 testes de crash + `test_successful_sync_removes_receipt` | mitigado, não transacional |
-| A2 fault injection | pontos críticos cobertos | subprocessos reais com `os._exit` | antes/depois do exchange, temp, delete, recovery/GC | parcial (cancel/timeout ausentes) |
-| A3 fallback/erros | ENOSYS/EINVAL e concorrência | fallback dirfd + validação de erro | `test_openat2_syscall_errors_fall_back_or_fail_closed`, `test_concurrent_same_target_exactly_one_wins` | parcial (timeout/cancel ausentes) |
-| A4 openat2 | fallback não reduz segurança | `_OPENAT2=False` exercita `_open_dir`/`_parent` | testes de fallback e symlink component | parcial (equivalência total não provada) |
-| WRITE-03 | FD antigo após exchange | limitação de rename | teste de caracterização | documentado |
-| INFO-01 | cancel/timeout a meio do sync | não injetado | — | aberto/documentado |
+| MEDIUM-03 | autorização, sandbox e write-back no mesmo workspace/task/inode | `WorkspaceBinding` + manager ligado em `runtime.py`; `_binding` recusa roots/task diferentes; `binding.verify()` antes da lease e do sync | `test_binding_rejeita_root_extra_do_pedido`, `test_binding_rejeita_task_diferente`, `test_binding_rejeita_workspace_substituido`, `test_binding_rejeita_workspace_trocado_por_symlink`, `test_binding_sobrevive_a_drop_e_shutdown`, `test_binding_recusa_workspace_fora_das_roots_no_write`, `test_binding_roots_invalidas_falham_fechado`, `test_discovery_com_manager_ligado_nao_usa_env`, `test_shutdown_nao_faz_writeback_se_workspace_mudou`, `test_roots_do_request_nao_sao_substituidas_pelo_env` | fechado no âmbito testado |
+| MEDIUM-04 | write confirmado é durável; conflito falha | sync imediato por invoke; `_drop`/shutdown revalidam binding; conflito devolve falha | `test_rw_escreve_na_copia_e_sincroniza_no_fecho`, `test_conflito_externo_nao_e_sobrescrito`, `test_drop_sem_sync_nao_descarta_write_confirmado`, `test_shutdown_nao_faz_writeback_se_workspace_mudou` | fechado |
+| WRITE-02 | crash não é sucesso; recovery fail-closed/idempotente | receipt write-ahead com workspace/dev/ino; abertura recusa pendente; GC retém evidência | `test_crash_after_exchange...`, `test_crash_before_exchange...`, `test_crash_after_marker...`, `test_crash_during_post_exchange_cleanup...`, `test_crash_after_cleanup_before_receipt_end...`, `test_sigkill_during_exchange...`, `test_recovery_after_interrupted_writeback_is_idempotent`, `test_concurrent_recovery_attempts_fail_closed`, `test_receipt_is_bound_to_workspace_identity` | mitigado, não transacional |
+| A2 fault injection | crash nos pontos de commit não produz falso sucesso | subprocessos reais (`os._exit`/SIGKILL) e estado do source inspeccionado | testes acima + `test_crash_after_temp...`, `test_crash_after_delete_rename...`, `test_renameat2_unsupported...` | parcial: timeout MCP coberto; cancelamento a meio do `sync` não tem injeção dedicada (INFO-01); terminação de supervisor fica no âmbito Jobs |
+| A3 fallback/erros | fallback não enfraquece confinamento e falha fechado | `_openat2_dir` cai para travessia NOFOLLOW em ENOSYS/EINVAL/E2BIG; EPERM/EBADF propagam | `test_open_root_beneath_falls_back_on_enosys_einval`, `test_fallback_eperm_does_not_write_or_leave_artifacts`, `test_fallback_closed_fd_fails_closed`, `test_fallback_descriptor_anchors_identity_after_path_replace`, `test_fallback_symlink_component_cannot_escape`, `test_openat2_syscall_errors_fall_back_or_fail_closed`, testes `_fallback_openat2_*` | verificado nos erros injetados; equivalência total não provada |
+| A4 concorrência | overlap real não perde dados nem aceita lease alheia | barrier/threads, sandbox por operação, CAS, binding e lease por invoke | `test_concurrent_same_target_exactly_one_wins`, `test_two_sandboxes_same_target_second_is_conflict`, `test_two_concurrent_sandboxes_do_not_delete_each_other`, `test_distinct_workspaces_do_not_cross_write`, `test_restart_while_another_operation_completed_is_conflict`, `test_competing_cleanup_never_removes_active_sandbox`, `test_concurrent_recovery_attempts_fail_closed`, `test_lease_de_outra_task_e_recusada`, `test_lease_expirada_e_recusada`, `test_timeout_nao_faz_writeback_nem_reporta_sucesso` | verificado nos cenários testados; todas as combinações não estão cobertas |
+| WRITE-03 | FD antigo após exchange | limitação de rename | `test_external_fd_write_after_exchange_is_lost_documented_limitation` | documentado |
+| INFO-01 | cancelamento/timeout a meio do `sync` | não há cancel cooperativo dentro do `sync`; SIGKILL e timeout MCP cobertos | `test_sigkill_during_exchange...`, `test_timeout_nao_faz_writeback...` | parcial/documentado |
 

@@ -247,11 +247,18 @@ def _hash_name(parent: int, name: str) -> str:
         os.close(fd)
 
 
-def begin_writeback(root_fd: int) -> str:
+def begin_writeback(
+    root_fd: int,
+    *,
+    workspace: str = "",
+    identity: tuple[int, int] | None = None,
+) -> str:
     """Regista duravelmente que um write-back começou (WRITE-02).
 
     O receipt fica no source até o sync terminar. Se o processo morrer, a
-    próxima abertura encontra-o e falha fechada; não há replay automático.
+    próxima abertura encontra-o e falha fechada; não há replay automático. A
+    identidade do workspace/inode fica no próprio receipt para que a recuperação
+    distinga "este workspace" de um receipt copiado ou de outro directório.
     """
     name = f"{WRITEBACK_PREFIX}{secrets.token_hex(8)}.json"
     data = json.dumps(
@@ -261,6 +268,9 @@ def begin_writeback(root_fd: int) -> str:
             "kind": "writeback",
             "pid": os.getpid(),
             "started": time.time(),
+            "workspace": workspace,
+            "dev": identity[0] if identity else None,
+            "ino": identity[1] if identity else None,
         }
     ).encode()
     fd = os.open(
@@ -291,6 +301,34 @@ def pending_writebacks(root_fd: int) -> list[str]:
         return sorted(e.name for e in it if e.name.startswith(WRITEBACK_PREFIX))
 
 
+def pending_writeback_records(root_fd: int) -> list[dict | None]:
+    """Conteúdo dos receipts pendentes; None quando ilegível.
+
+    Um receipt ilegível continua a bloquear a abertura (fail closed); a lista
+    existe para validar a identidade gravada, nunca para a aceitar como prova
+    de conclusão.
+    """
+    out: list[dict | None] = []
+    for name in pending_writebacks(root_fd):
+        data = None
+        try:
+            fd = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=root_fd
+            )
+            try:
+                with os.fdopen(fd, "rb") as f:
+                    data = json.loads(f.read(8192))
+            except (OSError, ValueError, UnicodeDecodeError):
+                data = None
+        except OSError:
+            data = None
+        if not isinstance(data, dict):
+            out.append(None)
+            continue
+        out.append(data)
+    return out
+
+
 def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
     """Cria um diretório relativo ao root FD, sem seguir symlinks no caminho."""
     parent, name = _parent(root_fd, rel, create=True)
@@ -305,6 +343,9 @@ def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
             os.chmod(name, mode & 0o777, dir_fd=parent, follow_symlinks=False)
         except (OSError, NotImplementedError):
             pass
+        # A criação do diretório é um efeito do write-back: torná-la durável
+        # antes de o sync poder devolver sucesso.
+        os.fsync(parent)
 
 
 def atomic_update(
@@ -440,6 +481,7 @@ def symlink_at(root_fd: int, rel: str, target: str) -> None:
         else:
             raise Conflict(f"symlink colide com pathname existente: {rel}")
         os.symlink(target, name, dir_fd=parent)
+        os.fsync(parent)
     finally:
         os.close(parent)
 
@@ -513,7 +555,11 @@ def _openat2_dir(root_fd: int, rel: str) -> int:
         if fd >= 0:
             return fd
         err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err), rel)
+        if err not in (errno.ENOSYS, errno.EINVAL, errno.E2BIG):
+            raise OSError(err, os.strerror(err), rel)
+        # Kernel sem openat2 utilizável (ENOSYS/EINVAL/E2BIG): cair para a
+        # travessia componente-a-componente com O_NOFOLLOW, ancorada no mesmo
+        # root FD. A confinação não depende de o openat2 existir.
     # Fallback sem openat2: traversal componente-a-componente, NOFOLLOW.
     fd = os.dup(root_fd)
     try:
@@ -714,6 +760,31 @@ def gc_artifacts(
 
     if not os.path.isdir(root):
         _gc_stop(result, "not_directory")
+        result.duration = clock() - start
+        return result
+    # Um receipt de write-back pendente significa recuperação por resolver. O
+    # GC não pode apagar markers/temps que são a evidência dessa recuperação.
+    try:
+        rfd = os.open(
+            root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        )
+        try:
+            pending = pending_writebacks(rfd)
+        finally:
+            os.close(rfd)
+    except OSError:
+        pending = []
+    if pending:
+        result.reason = "writeback_pending"
+        result.retained.append(f"{pending[0]}: write-back pendente")
+        result.findings.append(
+            {
+                "path": os.path.join(root, pending[0]),
+                "state": "writeback_pending",
+                "action": "retain",
+                "reason": "recuperação por resolver",
+            }
+        )
         result.duration = clock() - start
         return result
     if limits_hit():

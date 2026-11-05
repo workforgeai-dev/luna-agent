@@ -5877,3 +5877,24 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **INFO-01 (LOW):** cancelamento/timeout a meio do `sync` sem injeção dedicada.
 - Fase A = PARTIAL; gate não fecha. Não integrar.
 
+
+### Fase A — hardening final MEDIUM-03/A2/A3/A4 (2026-11-05)
+
+- **MEDIUM-03:** `WorkspaceBinding` (task + roots canónicas + dev/ino + fingerprint);
+  manager de runtime ligado a `(wd,)`; `invoke` recusa roots/task/inode/symlink
+  divergentes; `discover`/`health` deixam de usar `AI_WORKSPACE_ROOTS` quando ligados;
+  `_drop`/`shutdown` preservam a identidade e revalidam antes do sync.
+- **WRITE-02:** receipt write-ahead com workspace/dev/ino; abertura recusa receipt
+  pendente ou de outro workspace; GC retém artefactos enquanto o receipt existe;
+  `ensure_dir`/`symlink_at` fsync do pai. Continua mitigação, não transação.
+- **A2/A3/A4:** crash após marker/cleanup/fim do receipt, SIGKILL, recuperação
+  idempotente/concorrente; ENOSYS/EINVAL/E2BIG/EPERM/FD fechado/identity anchoring;
+  leases expirada/de outra task; timeout MCP sem write-back; restart/GC concorrentes.
+- **Suite integrada:** 8413 passed, 12 failed, 71 skipped, 3473 subtests, 986.69s,
+  EXIT 1 (`/tmp/opencode/luna2-phaseA-full-4.txt`). 12/12 falhas reproduzidas na base
+  `3a070e0` isoladas (venv no sandbox, rede MCP/bwrap, systemd). Nenhuma regressão.
+- **Dirigidos:** 162 passed + 4 falhas ambientais; regressão P1-C/team/jobs/leases:
+  276 passed. Stress concorrente 200x: 189 um vencedor, 11 dois conflitos, 0 dois
+  sucessos, 0 conteúdo inválido.
+- **Gate:** não auto-declarado. Falta revisão de segurança e auditoria independente do
+  HEAD exato; suite integral continua vermelha.

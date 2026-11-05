@@ -128,27 +128,42 @@
   Regressões: `test_sync_refuses_replaced_source_root` e
   `test_sync_detects_root_replaced_during_writeback`. Grupo relevante: **70 passed**.
   MEDIUM-03/MEDIUM-04/EVID-01 permanecem abertos.
-- **MEDIUM-03/04 corrigidos:** `McpManager._workspace(server)` é a identidade única
-  (lease, guarda, sandbox, write-back); lease de outro workspace é recusada. O
-  write-back MCP é imediato após cada invoke de escrita; conflito devolve falha e o
-  servidor reinicia com baseline fresco. Testes: `test_lease_da_task_nao_autoriza_write_no_server_cwd`,
-  `test_conflito_externo_nao_e_sobrescrito` (atualizado ao requisito),
-  `test_drop_sem_sync_nao_descarta_write_confirmado`. Grupo MCP/Phase A: **79 passed**
-  (5 falhas ambientais de rede MCP). MEDIUM-03 fechado no âmbito testado: as roots do
-  `ToolContext` são passadas ao manager e ao sandbox; roots ausentes ou mismatch falham
-  fechado. A2/A3 acrescentam crash antes do exchange, concorrência real no mesmo alvo e
-  injeção ENOSYS/EINVAL. Grupo dirigido: **134 passed**. WRITE-02 mitigado por receipt
-  write-ahead `.luna-writeback-*`: crash deixa receipt e a abertura seguinte falha
-  fechada até resolução manual; sem replay automático. A janela pós-sync/pré-checkpoint
-  continua coberta pela recuperação de passo RUNNING (FAILED, nunca COMPLETED).
+- **MEDIUM-03/04 (hardening final):** o manager de runtime nasce ligado à task e às
+  roots `(wd,)`; cada servidor tem uma `WorkspaceBinding` imutável (task, roots
+  canónicas, `dev/ino`, fingerprint). `invoke` recusa roots diferentes, task diferente,
+  workspace substituído ou trocado por symlink, e revalida o inode antes da lease e do
+  write-back. `discover_tools`/`health` usam a mesma ligação e deixam de consultar
+  `AI_WORKSPACE_ROOTS` quando o manager está ligado. `_drop`/`shutdown_all` preservam
+  a identidade autorizada. O write-back MCP continua imediato após cada invoke de
+  escrita; conflito devolve falha; `shutdown` não sincroniza se o workspace mudou.
+- **WRITE-02 (mitigado, não transacional):** o receipt `.luna-writeback-*` é durável
+  antes de qualquer mutação e regista workspace/`dev`/`ino`; a abertura recusa qualquer
+  receipt pendente (mesmo de outro workspace) e o GC retém markers/temps enquanto o
+  receipt existir. Não há replay/rollback automático; a resolução é manual e
+  idempotente.
+- **A2/A3/A4:** adicionados crash após marker, durante cleanup pós-exchange, antes do
+  fim do receipt, SIGKILL antes do exchange, recuperação idempotente e concorrente;
+  fallback `ENOSYS`/`EINVAL` em `open_root_beneath`, `EPERM`, FD fechado, identity
+  anchoring e symlink component; timeout MCP sem write-back, lease expirada/de outra
+  task, restart concorrente, GC concorrente. Ver matriz em
+  `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`.
+- **Limites preservados:** não há transação multi-ficheiro, não há atomicidade universal
+  contra escritor externo, cancelamento cooperativo dentro de `sync` não existe
+  (INFO-01), e a suite integral com exit 1 não é verde.
 
 
 
-- **Suite integral (worktree):** `8358 passed, 24 failed, 75 skipped, 3470 subtests,
-  685.21s, EXIT 1` (`/tmp/luna2-phaseA-full-1.txt`, SHA-256
-  `9294057c0dfa45c0c0d57c6484138370194f2f740186dc77bca3bf214aebd816`). As 24 falhas
-  são de ambiente (systemd/cgroup, modelos de transcrição/RAG, sandbox MCP/bwrap), não
-  dos caminhos de write-back; a suite dirigida da Fase A passou 14/14. Sem suite
-  integral verde, a fase não pode ser VERIFIED.
+- **Suite integral (worktree, HEAD final de código):** `8413 passed, 12 failed,
+  71 skipped, 3473 subtests, 986.69s, EXIT 1`
+  (`/tmp/opencode/luna2-phaseA-full-4.txt`, SHA-256
+  `b67d81f7bc6b5649f17ae56eab230e5bafdb8faa8afaddec2157ed566cef838d`).
+- **Classificação das 12 falhas:** 12/12 falham também na base `3a070e0`, isoladas,
+  com a mesma assinatura (`/tmp/opencode/luna2-phaseA-failure-classification.json`).
+  São ambiente: 5 por `sys.executable` da venv não montado no sandbox (rc=127),
+  5 por rede MCP/bwrap com o mesmo venv no wrapper (rc=1), 2 por `systemd-run`/scope
+  indisponível (task `QUEUED`). Nenhuma é regressão da Fase A, mas a suite continua
+  **exit 1** e não é verde.
+- **Gate:** PARTIAL/IMPLEMENTED_NOT_FULLY_VERIFIED até o auditor independente decidir
+  sobre a excepção de ambiente e aprovar o HEAD exato.
 
 

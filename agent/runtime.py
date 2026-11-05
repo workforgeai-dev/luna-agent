@@ -325,7 +325,10 @@ class AgentRuntime:
             if self.config.mcp_enabled:
                 manager = McpManager(registry=McpRegistry(Path(self.config.mcp_registry_path)),
                                      event_log=log, working_directory=wd,
-                                     isolate=self.config.mcp_isolate)
+                                     isolate=self.config.mcp_isolate,
+                                     workspace_roots=(wd,),
+                                     state_roots=(self.config.state_root,),
+                                     task_id=task.id)
                 self.registry = build_combined_registry(self.local_registry, manager)
                 task.mcp = [s.id for s in manager.registry.enabled()]
             else:

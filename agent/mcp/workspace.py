@@ -39,6 +39,126 @@ class WorkspaceError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class WorkspaceBinding:
+    """Identidade imutável de um workspace MCP autorizado.
+
+    Liga, no mesmo objecto, a task, a raiz canónica, o inode do directório e o
+    conjunto de roots que autorizou a operação. O sandbox, a guarda de paths, o
+    write-back e a lease verificam esta identidade; nenhum deles re-resolve o
+    workspace por conta própria (MEDIUM-03).
+    """
+
+    task_id: str
+    workspace: Path
+    roots: tuple[Path, ...]
+    state_roots: tuple[Path, ...]
+    dev: int
+    ino: int
+    fingerprint: str
+
+    @staticmethod
+    def _stat_dir(path: Path) -> tuple[int, int]:
+        """Abre sem seguir symlink e devolve o inode efectivo do directório."""
+        fd = os.open(
+            str(path),
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+        )
+        try:
+            st = os.fstat(fd)
+        finally:
+            os.close(fd)
+        if not stat.S_ISDIR(st.st_mode):
+            raise WorkspaceError(f"workspace não é directório: {path}")
+        return st.st_dev, st.st_ino
+
+    @classmethod
+    def create(
+        cls,
+        workspace: Path,
+        roots: tuple[Path, ...],
+        *,
+        task_id: str = "",
+        state_roots: tuple[Path, ...] = (),
+    ) -> "WorkspaceBinding":
+        if not roots:
+            raise WorkspaceError("sem raízes de workspace autorizadas")
+        try:
+            roots = tuple(Path(r).expanduser().resolve(strict=True) for r in roots)
+        except OSError as e:
+            raise WorkspaceError(f"raiz autorizada inválida: {e}") from e
+        for r in roots:
+            if not r.is_dir():
+                raise WorkspaceError(f"raiz autorizada não é directório: {r}")
+        p = Path(workspace).expanduser()
+        if not p.is_absolute():
+            raise WorkspaceError(f"workspace não absoluto: {workspace}")
+        # lstat do componente final: um symlink no lugar do workspace não é a
+        # identidade autorizada, mesmo que aponte para dentro das roots.
+        try:
+            st = os.lstat(p)
+        except OSError as e:
+            raise WorkspaceError(f"workspace inexistente/inacessível: {p}") from e
+        if stat.S_ISLNK(st.st_mode):
+            raise WorkspaceError(f"workspace é symlink: {p}")
+        try:
+            resolved = p.resolve(strict=True)
+        except OSError as e:
+            raise WorkspaceError(f"workspace não resolvido: {p}") from e
+        try:
+            validate_workspace(resolved, roots=roots, state_roots=state_roots)
+        except GuardError as e:
+            raise WorkspaceError(f"workspace recusado: {e}") from e
+        dev, ino = cls._stat_dir(resolved)
+        sr = tuple(Path(r).expanduser().resolve() for r in state_roots)
+        raw = json.dumps(
+            {
+                "task_id": task_id,
+                "workspace": str(resolved),
+                "roots": [str(r) for r in roots],
+                "state_roots": [str(r) for r in sr],
+                "dev": dev,
+                "ino": ino,
+            },
+            sort_keys=True,
+        )
+        return cls(
+            task_id=task_id,
+            workspace=resolved,
+            roots=roots,
+            state_roots=sr,
+            dev=dev,
+            ino=ino,
+            fingerprint=hashlib.sha256(raw.encode()).hexdigest(),
+        )
+
+    def verify(self) -> None:
+        """Falha fechado se o workspace deixou de ser o inode autorizado."""
+        try:
+            st = os.lstat(self.workspace)
+        except OSError as e:
+            raise WorkspaceError(
+                f"workspace autorizado desapareceu: {self.workspace}"
+            ) from e
+        if stat.S_ISLNK(st.st_mode):
+            raise WorkspaceError("workspace autorizado substituído por symlink")
+        try:
+            dev, ino = self._stat_dir(self.workspace)
+        except OSError as e:
+            raise WorkspaceError(f"workspace autorizado inacessível: {e}") from e
+        if (dev, ino) != (self.dev, self.ino):
+            raise WorkspaceError(
+                "workspace autorizado substituído (inode diferente); "
+                "autorização invalidada"
+            )
+        try:
+            validate_workspace(
+                self.workspace, roots=self.roots, state_roots=self.state_roots
+            )
+        except GuardError as e:
+            raise WorkspaceError(f"workspace autorizado deixou de ser válido: {e}") from e
+
+
 MAX_FILES = 20000
 MAX_BYTES = 512 * 1024 * 1024
 MAX_DEPTH = 64
@@ -249,6 +369,26 @@ class WorkspaceSandbox:
                 )
                 pending = safefs.pending_writebacks(ws.src_fd)
                 if pending:
+                    # O receipt é prova de uma operação interrompida. Se a
+                    # identidade gravada não for a deste workspace, ainda é
+                    # motivo de recusa: nunca se interpreta um receipt ambíguo
+                    # como sucesso nem se apaga evidência de outro workspace.
+                    st = os.fstat(ws.src_fd)
+                    for rec in safefs.pending_writeback_records(ws.src_fd):
+                        if not rec:
+                            continue
+                        if rec.get("workspace") not in (None, str(source)):
+                            raise WorkspaceError(
+                                f"receipt de outro workspace ({pending[0]}); "
+                                "resolução manual necessária"
+                            )
+                        if rec.get("dev") is not None and (
+                            rec.get("dev"), rec.get("ino")
+                        ) != (st.st_dev, st.st_ino):
+                            raise WorkspaceError(
+                                f"receipt com identidade de inode diferente "
+                                f"({pending[0]}); resolução manual necessária"
+                            )
                     raise WorkspaceError(
                         f"write-back interrompido ({pending[0]}); "
                         "resolução manual necessária"
@@ -460,7 +600,12 @@ class WorkspaceSandbox:
             return list(self.conflicts)
 
         try:
-            receipt = safefs.begin_writeback(self.src_fd)
+            st_src = os.fstat(self.src_fd)
+            receipt = safefs.begin_writeback(
+                self.src_fd,
+                workspace=str(self.source),
+                identity=(st_src.st_dev, st_src.st_ino),
+            )
         except OSError:
             self.conflicts.append("write-back receipt indisponível")
             return list(self.conflicts)
@@ -560,7 +705,7 @@ class WorkspaceSandbox:
                 except safefs.Conflict as e:
                     self.conflicts.append(str(e))
                 except (OSError, safefs.SafeFSError) as e:
-                    self.conflicts.append(f"{rel}: {type(e).__name__}")
+                    self.conflicts.append(f"{rel}: {type(e).__name__}: {e}")
         for rel in set(self.baseline) - present:
             copy_path = self.root / rel
             if copy_path.exists() or copy_path.is_symlink():

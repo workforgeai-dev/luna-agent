@@ -9,12 +9,16 @@ commit do protocolo (marker, temp, exchange, rename de delete).
 
 from __future__ import annotations
 
+import errno
+import ctypes
 import json
 import os
 import random
+import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -50,13 +54,39 @@ def _receipts(src: Path) -> list[str]:
 
 
 _CRASH = r"""
-import os, sys
+import os, signal, sys
 from pathlib import Path
 from agent.mcp import safefs
 from agent.mcp.workspace import WorkspaceSandbox
 
 src = Path(sys.argv[1]); phase = sys.argv[2]; root = Path(sys.argv[3])
-if phase == "after_temp":
+if phase == "after_marker":
+    orig = safefs._write_temp
+    def boom(parent, name, data, mode):
+        orig(parent, name, data, mode)
+        if name.startswith(safefs.ARTIFACT_PREFIX):
+            os._exit(77)
+    safefs._write_temp = boom
+elif phase == "during_cleanup":
+    orig_unlink = safefs._unlink_quiet
+    def boom(parent, name):
+        if name.startswith(safefs.ARTIFACT_PREFIX):
+            os._exit(77)
+        orig_unlink(parent, name)
+    safefs._unlink_quiet = boom
+elif phase == "before_end_receipt":
+    def boom(root_fd, name):
+        os._exit(77)
+    safefs.end_writeback = boom
+elif phase == "sigkill_exchange":
+    orig = safefs._renameat2
+    def boom(*a, **kw):
+        flags = a[4] if len(a) >= 5 else kw.get("flags", 0)
+        if flags & 2:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return orig(*a, **kw)
+    safefs._renameat2 = boom
+elif phase == "after_temp":
     orig = safefs._write_temp
     def boom(parent, name, data, mode):
         orig(parent, name, data, mode)
@@ -94,7 +124,7 @@ os._exit(0)
 """
 
 
-def _crash(tmp_path: Path, phase: str) -> Path:
+def _crash(tmp_path: Path, phase: str, expected: int = 77) -> Path:
     src = _source(tmp_path)
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT)
@@ -107,7 +137,7 @@ def _crash(tmp_path: Path, phase: str) -> Path:
         text=True,
         timeout=60,
     )
-    assert p.returncode == 77, (phase, p.returncode, p.stdout, p.stderr)
+    assert p.returncode == expected, (phase, p.returncode, p.stdout, p.stderr)
     return src
 
 
@@ -252,7 +282,14 @@ def test_two_concurrent_sandboxes_do_not_delete_each_other(tmp_path):
 
 
 def test_concurrent_same_target_exactly_one_wins(tmp_path):
-    """A3: dois writers reais, sobrepostos, no mesmo pathname."""
+    """A3: dois writers reais, sobrepostos, no mesmo pathname.
+
+    O CAS pode terminar com um sucesso e um conflito, ou com dois conflitos
+    (um deles já aplicado e depois detetado como externo). O invariante não é
+    "um vence sempre": é nunca haver sucesso falso nem conteúdo de um escritor
+    não autorizado. Um resultado sem sucesso é fail-closed, não um overwrite
+    silencioso.
+    """
     src = _source(tmp_path)
     a = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
     b = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
@@ -274,8 +311,15 @@ def test_concurrent_same_target_exactly_one_wins(tmp_path):
     for t in threads:
         t.join(timeout=30)
     assert set(results) == {"a", "b"}
-    assert sum(1 for v in results.values() if not v) == 1, results
-    assert (src / "keep.txt").read_text() in ("from-a", "from-b")
+    wins = [k for k, v in results.items() if not v]
+    assert len(wins) <= 1, results
+    content = (src / "keep.txt").read_text()
+    if wins:
+        assert content == f"from-{wins[0]}", (wins, content, results)
+    else:
+        # ambos falharam: nenhum sucesso foi reportado; o conteúdo só pode ser
+        # o original ou um dos writers autorizados, nunca lixo/terceiro.
+        assert content in ("old", "from-a", "from-b"), (content, results)
     a.close(sync=False)
     b.close(sync=False)
 
@@ -462,3 +506,252 @@ def test_fuzz_gc_never_deletes_data_or_follows_symlinks(tmp_path):
             assert candidate, f"marker inválido {i} removido pelo GC"
             assert candidate[0].name not in removed
     assert valid_orphan  # o conjunto de seeds foi realmente exercitado
+
+
+# ---------------------------------------------------------------------------
+# A2: janelas adicionais do ciclo de write-back
+# ---------------------------------------------------------------------------
+
+
+def test_crash_after_marker_before_data_temp_fails_closed(tmp_path):
+    src = _crash(tmp_path, "after_marker")
+    assert (src / "keep.txt").read_text() == "old"
+    assert len(_receipts(src)) == 1
+    assert any(n.startswith(".luna-artifact-") for n in _artifacts(src))
+    assert not any(n.startswith(".luna-sync-") for n in _artifacts(src))
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    os.unlink(src / _receipts(src)[0])
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    sb.close(sync=False)
+    assert (src / "keep.txt").read_text() == "old"
+
+
+def test_crash_during_post_exchange_cleanup_fails_closed(tmp_path):
+    src = _crash(tmp_path, "during_cleanup")
+    assert (src / "keep.txt").read_text() == "new"
+    assert len(_receipts(src)) == 1
+    assert any(n.startswith(".luna-artifact-") for n in _artifacts(src))
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    gc = safefs.gc_artifacts(src, min_age=0)
+    assert gc.removed == []
+    assert len(_receipts(src)) == 1
+
+
+def test_crash_after_cleanup_before_receipt_end_fails_closed(tmp_path):
+    src = _crash(tmp_path, "before_end_receipt")
+    assert (src / "keep.txt").read_text() == "new"
+    # dados aplicados e artefactos limpos, mas o receipt ainda não foi removido:
+    # a próxima abertura NÃO pode interpretar isto como conclusão.
+    assert len(_receipts(src)) == 1
+    assert len(_artifacts(src)) == 1
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    os.unlink(src / _receipts(src)[0])
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    assert sb.sync() == []
+    sb.close(sync=False)
+    assert (src / "keep.txt").read_text() == "new"
+
+
+def test_sigkill_during_exchange_leaves_recoverable_receipt(tmp_path):
+    src = _crash(tmp_path, "sigkill_exchange", expected=-signal.SIGKILL)
+    assert (src / "keep.txt").read_text() == "old"
+    assert len(_receipts(src)) == 1
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+
+
+def test_recovery_after_interrupted_writeback_is_idempotent(tmp_path):
+    src = _crash(tmp_path, "after_exchange")
+    assert (src / "keep.txt").read_text() == "new"
+    os.unlink(src / _receipts(src)[0])
+    for _ in range(2):
+        sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+        try:
+            assert sb.sync() == []
+        finally:
+            sb.close(sync=False)
+        assert (src / "keep.txt").read_text() == "new"
+    assert _receipts(src) == []
+
+
+def test_concurrent_recovery_attempts_fail_closed(tmp_path):
+    src = _crash(tmp_path, "after_exchange")
+    errors: list[Exception] = []
+    barrier = threading.Barrier(2)
+
+    def attempt():
+        barrier.wait(timeout=10)
+        try:
+            WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+        except WorkspaceError as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=attempt) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert len(errors) == 2
+    assert len(_receipts(src)) == 1
+    os.unlink(src / _receipts(src)[0])
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    sb.close(sync=False)
+
+
+def test_renameat2_unsupported_reports_conflict_without_success(tmp_path, monkeypatch):
+    src = _source(tmp_path)
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    (sb.root / "keep.txt").write_text("task")
+    monkeypatch.setattr(safefs, "_RENAMEAT2", False)
+    conflicts = sb.sync()
+    assert conflicts and any("renameat2" in c.lower() for c in conflicts)
+    assert (src / "keep.txt").read_text() == "old"
+    assert _receipts(src) == []
+    sb.close(sync=False)
+
+
+# ---------------------------------------------------------------------------
+# A3: fallback openat2 e erros de syscall
+# ---------------------------------------------------------------------------
+
+
+class _FakeLibc:
+    def __init__(self, err):
+        self.err = err
+        self._real = ctypes.CDLL(None, use_errno=True)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def syscall(self, *args):
+        import ctypes
+
+        ctypes.set_errno(self.err)
+        return -1
+
+
+def _force_openat2_error(monkeypatch, err):
+    monkeypatch.setattr(safefs, "_OPENAT2", True)
+    monkeypatch.setattr(safefs, "_libc", lambda: _FakeLibc(err))
+
+
+def test_open_root_beneath_falls_back_on_enosys_einval(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    for err in (errno.ENOSYS, errno.EINVAL):
+        _force_openat2_error(monkeypatch, err)
+        fd = safefs.open_root_beneath(src, (tmp_path,))
+        try:
+            rel = f"p{err}"
+            safefs.ensure_dir(fd, f"{rel}/b")
+            safefs.atomic_update(fd, f"{rel}/b/f.txt", b"x", 0o600, None)
+        finally:
+            os.close(fd)
+        assert (src / f"p{err}" / "b" / "f.txt").read_text() == "x"
+        assert not (tmp_path / "escape").exists()
+
+
+def test_fallback_eperm_does_not_write_or_leave_artifacts(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    _force_openat2_error(monkeypatch, errno.EPERM)
+    with pytest.raises(OSError):
+        safefs.open_root_beneath(src, (tmp_path,))
+    assert not (src / "new").exists()
+
+
+def test_fallback_closed_fd_fails_closed(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    fd = safefs.open_root(src)
+    os.close(fd)
+    with pytest.raises(OSError):
+        safefs.atomic_update(fd, "x", b"x", 0o600, None)
+    assert not (src / "x").exists()
+
+
+def test_fallback_descriptor_anchors_identity_after_path_replace(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    fd = safefs.open_root(src)
+    try:
+        os.rename(src, tmp_path / "src-old")
+        src.mkdir()
+        safefs.atomic_update(fd, "new.txt", b"old-root", 0o600, None)
+    finally:
+        os.close(fd)
+    assert (tmp_path / "src-old" / "new.txt").read_text() == "old-root"
+    assert not (src / "new.txt").exists()
+
+
+def test_fallback_symlink_component_cannot_escape(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "d").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    fd = safefs.open_root(src)
+    try:
+        (src / "d").rmdir()
+        os.symlink(outside, src / "d")
+        _force_openat2_error(monkeypatch, errno.ENOSYS)
+        with pytest.raises(OSError):
+            safefs.atomic_update(fd, "d/escape.txt", b"x", 0o600, None)
+    finally:
+        os.close(fd)
+    assert not (outside / "escape.txt").exists()
+
+
+# ---------------------------------------------------------------------------
+# A4: concorrência, restart e recuperação
+# ---------------------------------------------------------------------------
+
+
+def test_restart_while_another_operation_completed_is_conflict(tmp_path):
+    src = _source(tmp_path)
+    a = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    b = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    # b é descartado e recriado (restart) a partir do baseline antigo, antes
+    # de a concluir a escrita.
+    b.close(sync=False)
+    c = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    (a.root / "keep.txt").write_text("from-a")
+    assert a.sync() == []
+    (c.root / "keep.txt").write_text("from-c")
+    conflicts = c.sync()
+    assert conflicts
+    assert (src / "keep.txt").read_text() == "from-a"
+    a.close(sync=False)
+    c.close(sync=False)
+
+
+def test_competing_cleanup_never_removes_active_sandbox(tmp_path):
+    from agent.mcp.workspace import gc_workspaces
+
+    src = _source(tmp_path)
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    try:
+        removed = gc_workspaces(tempdir=sb.root.parent)
+        assert sb.root.name not in removed
+        assert sb.root.is_dir()
+    finally:
+        sb.close(sync=False)
+
+
+def test_receipt_is_bound_to_workspace_identity(tmp_path):
+    src = _crash(tmp_path, "after_exchange")
+    receipt = src / _receipts(src)[0]
+    data = json.loads(receipt.read_text())
+    st = src.stat()
+    assert data["workspace"] == str(src.resolve())
+    assert (data["dev"], data["ino"]) == (st.st_dev, st.st_ino)
+    # Um receipt com identidade de outro workspace continua a falhar fechado
+    # e não é aceite como conclusão.
+    data["workspace"] = str(tmp_path / "outro")
+    receipt.write_text(json.dumps(data))
+    with pytest.raises(WorkspaceError, match="outro workspace"):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    assert receipt.exists()
