@@ -491,6 +491,22 @@ class WorkspaceSandbox:
                 self.conflicts.append(str(e))
             except (OSError, safefs.SafeFSError) as e:
                 self.conflicts.append(f"{rel}: {type(e).__name__}")
+        # Diretórios baseline que deixaram de existir na cópia e ficaram
+        # vazios no source são uma remoção de output explícita. Só se remove
+        # o diretório vazio; um conteúdo externo é conflito e fica intacto.
+        for rel_dir in sorted(self.baseline_dirs, key=lambda r: r.count(os.sep),
+                              reverse=True):
+            cp = self.root / rel_dir
+            if cp.exists() or cp.is_symlink():
+                continue                     # diretório ainda presente na cópia
+            try:
+                safefs.rmdir_at(self.src_fd, rel_dir)
+            except FileNotFoundError:
+                continue
+            except safefs.Conflict as e:
+                self.conflicts.append(str(e))
+            except OSError as e:
+                self.conflicts.append(f"{rel_dir}: {type(e).__name__}")
         return list(self.conflicts)
 
     def close(self, *, sync: bool = True, preserve_on_conflict: bool = False) -> list[str]:

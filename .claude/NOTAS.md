@@ -5854,3 +5854,10 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   `supervisor_pid` antes do wait para não matar scope de um resume (TOCTOU).
 - E2E 5/5 com sucesso e falha; suite final `8406 passed, 32 skipped, 3473 subtests,
   741.37s, EXIT 0`. Log 5x: `/tmp/opencode/luna2-job-e2e-5x.txt`.
+
+### Fase 3 — write-back adversarial
+
+- WRITE-01 corrigido: remoção de diretórios vazios no source via `rmdir_at` FD-relative;
+  conteúdo externo -> conflito. Teste baseline `31ec974` falha (1 failed), atual passa.
+- Matriz/inventário em `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`; ADR 0003.
+- Full atual: `8411 passed, 32 skipped, 3473 subtests, 749.80s, EXIT 0`.

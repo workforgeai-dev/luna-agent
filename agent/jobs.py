@@ -558,6 +558,7 @@ class JobManager:
             return False
 
         supervisor_pid = p.pid
+        supervisor_identity = _proc_start_identity(supervisor_pid) or ""
 
         def _reaper():
             # Se o supervisor morrer antes de entrar no seu finally (import
@@ -571,9 +572,12 @@ class JobManager:
                 # ainda pertence ao supervisor que acabou. Um resume pode ter
                 # reescrito o lock com um scope novo; matar esse scope seria
                 # uma corrida TOCTOU mesmo dentro do mesmo job.
-                owns_lock = (lock.is_file()
-                             and _read_lock(lock)[0] == supervisor_pid)
-                unit = _read_unit(lock) if owns_lock else ""
+                lock_pid, lock_identity, lock_unit = (
+                    _parse_lock(lock) if lock.is_file() else (0, None, ""))
+                owns_lock = (lock_pid == supervisor_pid
+                             and (not supervisor_identity
+                                  or lock_identity == supervisor_identity))
+                unit = lock_unit if owns_lock else ""
                 if unit and cg.active(unit):
                     ok_cleanup, evidence = cg.kill(unit, timeout=5.0)
                     EventLog(self.config.logs_dir, task_id).emit(

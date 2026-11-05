@@ -473,6 +473,23 @@ def stat_at(root_fd: int, rel: str):
         os.close(parent)
 
 
+def rmdir_at(root_fd: int, rel: str) -> None:
+    """Remove um diretório vazio relativo ao root FD, sem symlinks.
+
+    Não faz remoção recursiva: se o diretório tiver conteúdo externo, devolve
+    Conflict/OSError; o chamador preserva o original e regista conflito.
+    """
+    parent, name = _parent(root_fd, rel, create=False)
+    try:
+        st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode):
+            raise Conflict(f"alvo não é diretório: {rel}")
+        os.rmdir(name, dir_fd=parent)
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
 def open_root(path) -> int:
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
 
