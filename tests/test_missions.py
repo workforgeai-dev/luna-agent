@@ -268,3 +268,38 @@ def test_compensation_outside_mission_does_not_run(config, tmp_path):
     r = sim.rollback_transaction(step, mission=_mission(config, spec="objective=x;tools=write_file,delete;ttl=1h"), **kw)
     assert r["rolled_back"], r["reason"]
     assert not fpath.exists()
+
+def test_task_creation_binds_mission_snapshot(config, tmp_path, monkeypatch):
+    task = __import__("agent.contracts", fromlist=["Task"]).Task(
+        request="x", working_directory=str(tmp_path))
+    task.context = {"mission_bound": True, "mission": None}
+    assert m.resolve_for_task(task, config) is None
+    active = _mission(config)
+    m.save(active, config); m.set_active(active.mission_id, config)
+    m.bind_task(task, config)
+    # Trocar a missão activa não muda a autoridade desta task.
+    other = _mission(config, spec="objective=outra;tools=list_dir;ttl=1h")
+    m.save(other, config); m.set_active(other.mission_id, config)
+    got = m.resolve_for_task(task, config)
+    assert got is not None and got.mission_id == active.mission_id
+    # Snapshot adulterado falha fechado (missão expirada), não cai para baseline.
+    task.context["mission"] = dict(task.context["mission"])
+    task.context["mission"]["objective"] = "adulterado"
+    got = m.resolve_for_task(task, config)
+    assert got is not None and got.is_expired()
+
+def test_taskmanager_binds_active_mission_and_preserves_after_switch(config, tmp_path):
+    from agent.contracts import Task
+    from agent.taskmanager import TaskManager
+    ws = tmp_path / "ws"; ws.mkdir()
+    mission = _mission(config, spec="objective=task-bound;tools=list_dir,read_file;ttl=1h")
+    m.save(mission, config)
+    m.set_active(mission.mission_id, config)
+    tm = TaskManager(config)
+    task = tm.create("t", working_directory=str(ws))
+    assert task.context["mission_bound"] is True
+    assert task.context["mission"]["mission_id"] == mission.mission_id
+    other = _mission(config, spec="objective=other;tools=write_file;ttl=1h")
+    m.save(other, config); m.set_active(other.mission_id, config)
+    got = m.resolve_for_task(task, config)
+    assert got is not None and got.mission_id == mission.mission_id

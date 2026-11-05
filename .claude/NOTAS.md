@@ -5816,3 +5816,14 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Correção: docling em subdiretório aceita `cwd` descendente do workspace da lease; `params`/workspace alinhados.
 - Suite limpa: `8399 passed, 32 skipped, 3473 subtests, 721.55 s, EXIT 0`.
 - Suite com overrides globais de modelo/workspace: contaminada; não usada como gate. Evidência de regressão é a suite limpa 8399/32/EXIT0.
+
+## LUNA 2.0 — Fase 1 (2026-11-05)
+
+- Worktree isolado `evolution/luna-2.0-architecture` a partir de `31ec974`; P1-C preservada.
+- Especificação: `docs/architecture/LUNA-2.0-SPEC.md`, `LUNA-2.0-MATURITY.md`; ADRs 0001/0002.
+- Primeira melhoria: `MissionSpec` assinada ligada ao checkpoint da task no `TaskManager.create`;
+  `missions.resolve_for_task`; troca de missão activa não altera authority de task existente;
+  snapshot adulterado falha fechado. Testes em `tests/test_missions.py`.
+- Próximo: snapshot de controlo/observabilidade; sem alargar autonomia.
+
+- Fase 2 parcial: `agent/control.py`/`agent/control_cli.py`; `ai control status|tasks` é read-only, sem assinaturas/segredos e sem autoridade. Testes em `tests/test_control_plane.py`.

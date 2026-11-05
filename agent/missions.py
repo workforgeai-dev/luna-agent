@@ -305,6 +305,56 @@ def build_from_cli(spec_str: str, *, config, scope_id: str = "", budget_id: str 
 
 
 # ---------------------------------------------------------------------------
+# Ligação da missão à task (snapshot imutável no checkpoint)
+# ---------------------------------------------------------------------------
+def bind_task(task, config) -> Optional["MissionSpec"]:
+    """Liga a missão activa à task no momento da criação.
+
+    O checkpoint da task guarda a MissionSpec assinada; trocar a missão activa
+    noutra sessão não muda a autoridade de uma task já criada. Tasks antigas
+    sem `mission_bound` mantêm o fallback de sessão (compatibilidade).
+    """
+    mission = load_active(config)
+    if not isinstance(task.context, dict):
+        task.context = {}
+    task.context["mission_bound"] = True
+    task.context["mission"] = mission.to_dict() if mission is not None else None
+    return mission
+
+
+def _invalid_binding_mission() -> MissionSpec:
+    # Missão impossível: expirada e sem tools. Faz o gate parar a task em vez
+    # de voltar silenciosamente à policy mais ampla.
+    return MissionSpec(
+        mission_id="INVALID-BINDING", objective="invalid mission binding",
+        allowed_tools=frozenset(), data_scope="", parent_mission="",
+        created_at=0.0, expires_at=0.0, fingerprint="", signature="")
+
+
+def resolve_for_task(task, config) -> Optional[MissionSpec]:
+    """Missão efectiva de uma execução.
+
+    - task criada pelo TaskManager: snapshot assinado (ou ausência explícita);
+    - task legada/directa: missão activa da sessão, como antes.
+
+    Um snapshot presente mas inválido/adulterado devolve uma missão expirada
+    artificial: falha fechado, nunca promove para a policy de baseline.
+    """
+    ctx = task.context if isinstance(task.context, dict) else {}
+    if not ctx.get("mission_bound"):
+        return load_active(config)
+    raw = ctx.get("mission")
+    if not raw:
+        return None
+    try:
+        mission = MissionSpec.from_dict(dict(raw))
+        ok, _ = mission.verify(scope_key(config))
+    except (KeyError, TypeError, ValueError):
+        return _invalid_binding_mission()
+    return mission if ok else _invalid_binding_mission()
+
+
+# ---------------------------------------------------------------------------
 # Persistência durável + sessão activa (ai session begin/end/verify)
 # ---------------------------------------------------------------------------
 _ID_OK = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")

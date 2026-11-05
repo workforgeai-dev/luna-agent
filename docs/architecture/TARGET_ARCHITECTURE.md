@@ -81,3 +81,9 @@ directamente com o interior de outro.
 tests/ (2602+) por PR · benchmark_m24..m33 por missão · next_generation_benchmark
 (qualidade) · bench_model.sh (modelos, PRIMARY exige) · [alvo: runner único L0-L5,
 nunca self-assigned].
+
+---
+
+**LUNA 2.0:** este documento é histórico (2026-09-21). A especificação corrente, com
+mission binding, monólito modular, Model Gateway, maturidade e fases, está em
+`docs/architecture/LUNA-2.0-SPEC.md`; decisões em `docs/adr/`.

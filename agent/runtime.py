@@ -236,7 +236,7 @@ class AgentRuntime:
         # self._mission=None, ou seja fallback à baseline policy+scope. É seguro:
         # a Mission é um overlay que SÓ estreita; a sua ausência nunca concede
         # mais do que a policy e o scope já permitiam.
-        self._mission = missions.load_active(self.config)
+        self._mission = missions.resolve_for_task(task, self.config)
         if self._mission is not None:
             log.emit("mission.active", **self._mission.audit_fields())
         # L4.5: `_budget_exhausted` é estado de UM run (um crash pode deixá-lo

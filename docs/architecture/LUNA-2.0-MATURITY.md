@@ -1,0 +1,44 @@
+# LUNA 2.0 — Matriz de maturidade e execução
+
+**Baseline:** P1-C Fase 2 (`31ec974`, código `74ac16b`).
+**Estado:** Fase 1 em curso.
+
+| Subsistema | Estado atual | Evidência | Próximo gate |
+|---|---|---|---|
+| Task lifecycle / checkpoint | Implementado e testado | `TaskManager`, `TaskStore`, testes | snapshot de controlo |
+| AuthorizationScope | Implementado e testado | `authorization.py`, `test_authorization*` | fuzz de scope |
+| Mission | Implementado; binding adicionado | `missions.py`, `test_missions*` | auditoria de snapshot |
+| Policy | Implementado e testado | `policy.py`, redteam | revisão adversarial |
+| Runtime executor / P1-C | Implementado e testado | `runtime_exec.py`, suite P1-C | fallback openat2 |
+| Leases / fingerprint | Implementado e testado | `test_execution_lease`, P1-C | MCP path audit |
+| Sandbox / network | Implementado e testado | `runtime_exec`, `test_p1ab_sandbox` | cgroups/Landlock conforme host |
+| Write-back | Implementado com limites | `test_p1a*` | transação adversarial |
+| Verification / false COMPLETED | Implementado e testado | `validation.py`, mercados de estado | benchmark de falsos positivos |
+| Team / delegation | Implementado e testado | `team.py`, L5 | avaliação de benefício real |
+| Memory / RAG / documents | Implementado; Qdrant externo | `memory*`, `knowledge.py` | proveniência/obsolescência |
+| Model gateway | Implementado como `LLM` + catálogo/broker | `llm.py`, L4 | fachada/capabilities explícitas |
+| Resource governor | Implementado e testado | `governor.py`, L4.5 | métricas reais |
+| Observability | EventLog/stores + snapshot `ai control` read-only | `control.py`, `doctor` | métricas agregadas |
+| Session / teardown | Mission begin/end/verify; sem teardown de host | `session_cli.py` | verificação de limpeza sem operações destrutivas |
+| Benchmarks L0–L5 | Benchmarks por missão; sem runner único | `benchmark_m*` | runner congelado |
+| UI/approval surface | CLI + team progress | `cli.py` | estado/evidência unificados |
+
+## Fases
+
+- **Fase 1 (feita):** especificação, ADRs, binding de missão à task e regressões.
+- **Fase 2 (parcial, feita):** snapshot de controlo read-only (`task`, missão ligada,
+  budget, validação, passos, erros redigidos) e `ai control status|tasks`; sem alterar
+  autoridade. Falta métricas agregadas e teardown verificável.
+- **Fase 3:** hardening de execução e write-back com testes adversariais.
+- **Fase 4:** Model Gateway/capabilities explícitas e métricas.
+- **Fase 5:** Knowledge Plane com proveniência e obsolescência.
+- **Fase 6:** avaliação de especialistas/delegação com benchmark.
+- **Fase 7:** UI/approval, runner L0–L5, auditoria final.
+
+## Regras
+
+1. Nenhuma fase altera P1-C, main ou consolidação.
+2. Todo o código novo tem teste que falha no baseline, quando aplicável.
+3. A suite limpa é obrigatória; live LLM é uma evidência separada.
+4. Nenhuma autonomia nova sem policy/scope/mission e verificação.
+5. Um gate falhado bloqueia a fase, não o projeto inteiro.

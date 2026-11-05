@@ -27,6 +27,7 @@ from .contracts import (Autonomy, Task, TaskState, check_request_size, is_valid_
 from .logging import EventLog
 from .persistence import TaskStore
 from .runtime import AgentRuntime, ConfirmFn, ProgressFn
+from . import missions
 from .workspace import Workspace, WorkspaceManager
 from .workspace_guard import WorkspaceError, validate_workspace
 
@@ -121,6 +122,11 @@ class TaskManager:
                     workspace_id=project_id, title=title or _title_from(request),
                     autonomy=autonomy, mode=mode, status=TaskState.QUEUED,
                     context=dict(context or {}))
+        # A missão activa fica ligada à task NESTE instante (missão assinada no
+        # checkpoint); trocá-la depois não altera a autoridade desta task.
+        # Um contexto importado/retomado com binding explícito é preservado.
+        if not task.context.get("mission_bound"):
+            missions.bind_task(task, self.config)
         self.store.save(task)
         EventLog(self.config.logs_dir, task.id).emit(
             "task.created", request=request[:200], project=project_id, wd=str(wd),
