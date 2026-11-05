@@ -225,8 +225,8 @@ def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
             raise Conflict(f"novo diretório colide com não-diretório: {rel}")
     else:
         try:
-            os.fchmod(parent, 0o700)
-        except OSError:
+            os.chmod(name, mode & 0o777, dir_fd=parent, follow_symlinks=False)
+        except (OSError, NotImplementedError):
             pass
 
 

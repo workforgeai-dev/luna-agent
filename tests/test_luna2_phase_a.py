@@ -6,6 +6,7 @@ correr `finally`/cleanup. O estado persistente é depois inspeccionado pelo pai.
 Isto não substitui um SIGKILL a meio de uma syscall, mas cobre os pontos de
 commit do protocolo (marker, temp, exchange, rename de delete).
 """
+
 from __future__ import annotations
 
 import json
@@ -35,12 +36,14 @@ def _source(tmp_path: Path) -> Path:
 
 
 def _artifacts(src: Path) -> list[str]:
-    return sorted(p.name for p in src.iterdir()
-                  if p.name.startswith((".luna-sync-", ".luna-delete-",
-                                        ".luna-artifact-")))
+    return sorted(
+        p.name
+        for p in src.iterdir()
+        if p.name.startswith((".luna-sync-", ".luna-delete-", ".luna-artifact-"))
+    )
 
 
-_CRASH = r'''
+_CRASH = r"""
 import os, sys
 from pathlib import Path
 from agent.mcp import safefs
@@ -72,24 +75,30 @@ else:
     (sb.root / "keep.txt").write_text("new")
 sb.sync()
 os._exit(0)
-'''
+"""
 
 
 def _crash(tmp_path: Path, phase: str) -> Path:
     src = _source(tmp_path)
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT)
-    p = subprocess.run([sys.executable, "-c", _CRASH, str(src), phase,
-                        str(tmp_path)], cwd=str(ROOT), env=env,
-                       capture_output=True, text=True, timeout=60)
+    p = subprocess.run(
+        [sys.executable, "-c", _CRASH, str(src), phase, str(tmp_path)],
+        check=False,
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert p.returncode == 77, (phase, p.returncode, p.stdout, p.stderr)
     return src
 
 
 def test_crash_after_exchange_never_reports_success_and_preserves_both(tmp_path):
     src = _crash(tmp_path, "after_exchange")
-    assert (src / "keep.txt").read_text() == "new"       # commit já visível
-    assert len(_artifacts(src)) == 2                     # marker + temp antigo
+    assert (src / "keep.txt").read_text() == "new"  # commit já visível
+    assert len(_artifacts(src)) == 2  # marker + temp antigo
     gc = safefs.gc_artifacts(src, min_age=0)
     assert gc.complete
     assert gc.removed == []
@@ -178,8 +187,10 @@ def test_two_concurrent_sandboxes_do_not_delete_each_other(tmp_path):
     (a.root / "a.txt").write_text("a")
     (b.root / "b.txt").write_text("b")
     out: dict[str, list[str]] = {}
-    threads = [threading.Thread(target=lambda k, w: out.__setitem__(k, w.sync()),
-                                args=(k, w)) for k, w in (("a", a), ("b", b))]
+    threads = [
+        threading.Thread(target=lambda k, w: out.__setitem__(k, w.sync()), args=(k, w))
+        for k, w in (("a", a), ("b", b))
+    ]
     for t in threads:
         t.start()
     for t in threads:
@@ -206,8 +217,10 @@ def test_two_sandboxes_same_target_second_is_conflict(tmp_path):
 
 
 def test_distinct_workspaces_do_not_cross_write(tmp_path):
-    s1 = tmp_path / "w1"; s1.mkdir()
-    s2 = tmp_path / "w2"; s2.mkdir()
+    s1 = tmp_path / "w1"
+    s1.mkdir()
+    s2 = tmp_path / "w2"
+    s2.mkdir()
     a = WorkspaceSandbox.create(s1, "rw", roots=(tmp_path,))
     b = WorkspaceSandbox.create(s2, "rw", roots=(tmp_path,))
     (a.root / "only1.txt").write_text("1")
@@ -226,8 +239,11 @@ def _fallback(monkeypatch):
 
 def test_fallback_openat2_blocks_symlinked_component(tmp_path, monkeypatch):
     _fallback(monkeypatch)
-    src = tmp_path / "src"; src.mkdir(); (src / "d").mkdir()
-    outside = tmp_path / "outside"; outside.mkdir()
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "d").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
     sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
     (sb.root / "d" / "new.txt").write_text("x")
     (src / "d").rmdir()
@@ -253,9 +269,12 @@ def test_fallback_openat2_rejects_traversal(tmp_path, monkeypatch):
 
 def test_fallback_openat2_symlink_root_swap_is_refused(tmp_path, monkeypatch):
     _fallback(monkeypatch)
-    src = tmp_path / "src"; src.mkdir(); (src / "f.txt").write_text("x")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "f.txt").write_text("x")
     # alvo fora da raiz autorizada (tmp_path), não apenas fora de src
-    outside = tmp_path.parent / f"{tmp_path.name}-outside"; outside.mkdir()
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
     try:
         os.rename(src, tmp_path / "real")
         os.symlink(outside, src)
@@ -267,7 +286,8 @@ def test_fallback_openat2_symlink_root_swap_is_refused(tmp_path, monkeypatch):
 
 
 def test_fuzz_paths_never_escape_root(tmp_path):
-    src = tmp_path / "src"; src.mkdir()
+    src = tmp_path / "src"
+    src.mkdir()
     fd = safefs.open_root(src)
     rng = random.Random(20261105)
     comps = ["a", "b", "..", ".", "", "x", "ünïcode", "a" * 250, "sub"]
@@ -293,17 +313,25 @@ def test_fuzz_paths_never_escape_root(tmp_path):
 
 
 def test_fuzz_gc_never_deletes_data_or_follows_symlinks(tmp_path):
-    src = tmp_path / "src"; src.mkdir()
-    outside = tmp_path / "outside"; outside.write_text("keep")
+    src = tmp_path / "src"
+    src.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_text("keep")
     rng = random.Random(20261105)
     kinds: list[str] = []
     for i in range(120):
         name = f".luna-artifact-{i}-{rng.randrange(10**6)}.json"
         kind = rng.choice(["sync", "delete", "foreign", "bad"])
         kinds.append(kind)
-        payload = {"tool": safefs.ARTIFACT_TOOL, "version": safefs.ARTIFACT_VERSION,
-                   "kind": kind, "temp": f".luna-sync-{i}",
-                   "target": "../outside", "created": 0, "pid": 1}
+        payload = {
+            "tool": safefs.ARTIFACT_TOOL,
+            "version": safefs.ARTIFACT_VERSION,
+            "kind": kind,
+            "temp": f".luna-sync-{i}",
+            "target": "../outside",
+            "created": 0,
+            "pid": 1,
+        }
         (src / name).write_text(json.dumps(payload))
     (src / ".luna-sync-orphan").write_text("data")
     (src / ".luna-delete-orphan").write_text("data")
@@ -315,7 +343,7 @@ def test_fuzz_gc_never_deletes_data_or_follows_symlinks(tmp_path):
     removed = {Path(p).name for p in gc.removed}
     assert removed
     assert all(name.startswith(".luna-artifact-") for name in removed)
-    assert outside.read_text() == "keep"          # symlink não seguido
+    assert outside.read_text() == "keep"  # symlink não seguido
     assert (src / ".luna-sync-orphan").read_text() == "data"
     assert (src / ".luna-delete-orphan").read_text() == "data"
     # markers com identidade inválida (foreign/bad) têm de sobreviver ao GC

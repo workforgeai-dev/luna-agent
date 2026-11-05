@@ -256,6 +256,12 @@ class WorkspaceSandbox:
                     name = entry.name
                     if name in (MARKER, LOCK):
                         continue
+                    # Artefactos de recuperação do write-back pertencem ao
+                    # source, não à task: copiá-los deixaria a task apagá-los
+                    # e o sync removê-los-ia como baseline (HIGH-01).
+                    if name.startswith((safefs.ARTIFACT_PREFIX, safefs.SYNC_PREFIX,
+                                        safefs.DELETE_PREFIX)):
+                        continue
                     rel = f"{rel_dir}/{name}" if rel_dir else name
                     p = self.source / rel
                     st = entry.stat(follow_symlinks=False)

@@ -124,3 +124,29 @@ meio de uma syscall; cancelamento/timeout a meio do `sync` não é injetado (INF
 
 **Conclusão da fase:** PARTIAL. O gate não fecha enquanto WRITE-02 (ou a sua aceitação
 explícita como limitação) não for tratado. Não integrar na main.
+
+## Adenda pós-auditoria independente (base `b835a5e` → HEAD)
+
+A auditoria independente encontrou dois defeitos não identificados pelo implementador,
+ambos corrigidos com regressões próprias em `tests/test_luna2_phase_a_findings.py`:
+
+- **HIGH-01 (corrigido):** `.luna-artifact-*`/`.luna-sync-*`/`.luna-delete-*` do source
+  eram copiados para o workspace da task; se a task os apagasse, o `sync` removia-os
+  como baseline, destruindo a evidência de recuperação. `WorkspaceSandbox._copy` passou
+  a excluí-los. Regressão: `test_recovery_artifacts_are_not_exposed_to_the_task`.
+- **MEDIUM-02 (corrigido):** `ensure_dir` fazia `fchmod` no **pai** em vez de aplicar o
+  modo ao diretório novo, alterando metadata do workspace original. Agora aplica
+  `chmod(name, mode, dir_fd=parent, follow_symlinks=False)` ao novo diretório.
+  Regressão: `test_sync_new_directory_preserves_source_parent_mode`.
+- **LOW-01 (corrigido):** o texto acima dizia “depois do marker”; a injeção real é
+  depois do temp de dados, do exchange e do rename de delete. Crash entre marker e temp
+  e antes do exchange não está injetado (permanece em INFO-01).
+- **LOW-03 (corrigido):** `test_fallback_actually_traverses_and_refuses_symlink_component`
+  exercita `_openat2_dir`/`_parent` com `_OPENAT2=False`, não apenas recusas de
+  `_parts`/allowlist.
+
+Estado: suites dirigidas `tests/test_luna2_phase_a.py` +
+`tests/test_luna2_phase_a_findings.py` = **18 passed**, 0.57 s; grupo write-back/GC =
+**68 passed**, exit 0; `ruff check`/`ruff format --check` verdes. O gate continua
+**PARTIAL**: WRITE-02 aberto e suite integral não verde (24 falhas de ambiente).
+

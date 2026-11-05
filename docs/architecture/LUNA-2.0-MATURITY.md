@@ -118,6 +118,12 @@
   continua NOT VERIFIED; fuzzing PARTIALLY VERIFIED (campanha curta).
 - **Evidência:** `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`; log da suite nova
   e da suite integral no relatório da missão.
+- **Pós-auditoria independente:** HIGH-01 corrigido (artefactos `.luna-*` excluídos da
+  cópia) e MEDIUM-02 corrigido (`ensure_dir` aplica o modo ao diretório novo, não ao
+  pai); 4 regressões em `tests/test_luna2_phase_a_findings.py`. Suites A+findings:
+  **18 passed**; grupo write-back/GC: **68 passed**, exit 0; ruff verde. Gate continua
+  **PARTIAL** (WRITE-02 aberto; suite integral com 24 falhas de ambiente).
+
 - **Suite integral (worktree):** `8358 passed, 24 failed, 75 skipped, 3470 subtests,
   685.21s, EXIT 1` (`/tmp/luna2-phaseA-full-1.txt`, SHA-256
   `9294057c0dfa45c0c0d57c6484138370194f2f740186dc77bca3bf214aebd816`). As 24 falhas
