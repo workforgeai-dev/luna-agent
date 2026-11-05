@@ -64,3 +64,15 @@
 - Este facto limita o gate de regressão da Fase 1: o código de autoridade está coberto
   pelo grupo dirigido, mas a suite final pós-LOW não é verde. A fase seguinte deve
   estabilizar a limpeza de scopes antes de avançar.
+
+## Job lifecycle stabilization (2026-11-05)
+
+- Causa raiz demonstrada: o `_reaper` do `JobManager` fazia `return` quando o processo
+  `systemd-run` terminava mas o scope `luna-job-*` ainda estava activo. O scope ficava
+  residual; execuções seguintes podiam ficar `QUEUED`/presas.
+- Correção: o reaper mata o scope próprio (`cg.kill`, com evidência `job.scope_cleanup`)
+  antes de decidir sobre o lock/task. Não toca em scopes de outros jobs.
+- Regressões: e2e de sucesso verifica que a unit real fica inactiva; novo e2e de falha
+  do LLM (`test_job_scope_is_cleaned_after_llm_failure`) verifica cleanup após FAILED.
+- Repetições do e2e: **5/5 pass** em execução isolada sequencial.
+- Suite integral final: `8406 passed, 32 skipped, 3473 subtests, 747.23s, EXIT 0`.

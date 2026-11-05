@@ -5839,3 +5839,11 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Control snapshot agora expõe limites de budget e redige validation/scope_block.
 - Dirigidos: `269 passed` (`/tmp/opencode/luna2-targeted-2.txt`).
 - Full inicial: `8404 passed, 32 skipped, EXIT 0`; reexecução pós-LOW: uma falha e2e de Job por scopes de teste presos no systemd. Não avançar para Fase 3 sem estabilizar a limpeza.
+
+### Job lifecycle stabilization — Fase 2 (2026-11-05)
+
+- Causa: `_reaper` retornava com scope activo após saída do systemd-run; scopes residuais
+  (`luna-job-*`) deixavam jobs seguintes em fila.
+- Fix: cleanup idempotente do scope próprio no reaper, com evento `job.scope_cleanup`;
+  testes de sucesso e falha verificam ausência de unit activa.
+- E2E repetido 5/5; suite integral `8406 passed, 32 skipped, 3473 subtests, 747.23s, EXIT 0`.

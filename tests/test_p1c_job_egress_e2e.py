@@ -102,8 +102,71 @@ def test_job_llm_transport_through_p1b_and_cgroup():
         kinds = [e.get("event") for e in events]
         assert "job.supervisor_started" in kinds
         assert "job.worker_started" in kinds
-        # scope/cgroup já não deve estar activo
-        from agent import cgroup_supervisor as cg
-        assert cg.control_group(f"luna-job-{task.id}-nao-existe.scope") is None
+        # scope/cgroup já não deve estar activo; consultar a unit real registada
+        # na linha job.supervisor_started (não inventar um nome).
+        import subprocess
+        deadline = time.time() + 10
+        listed = ""
+        while time.time() < deadline:
+            listed = subprocess.run(
+                ["systemctl", "--user", "list-units", "--all", "--no-legend",
+                 f"luna-job-{task.id}-*"],
+                capture_output=True, text=True, timeout=5).stdout
+            if not any("active" in line for line in listed.splitlines()):
+                break
+            time.sleep(0.1)
+        assert not any("active" in line for line in listed.splitlines()), listed
+    finally:
+        srv.shutdown()
+
+
+def test_job_scope_is_cleaned_after_llm_failure(monkeypatch):
+    """Falha do LLM não pode deixar scope/worker do job activo."""
+    import subprocess
+    import pytest
+    from agent import cgroup_supervisor as cg
+    from agent.contracts import TaskState
+
+    class _BadLLM(BaseHTTPRequestHandler):
+        def log_message(self, *_a):
+            pass
+
+        def do_POST(self):
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _BadLLM)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    td = tempfile.mkdtemp(prefix="m512-job-fail-")
+    ws = Path(td) / "workspace"; ws.mkdir()
+    monkeypatch.setenv("AI_LLM_TIMEOUT", "2")
+    try:
+        cfg = AgentConfig(state_root=Path(td) / "state")
+        cfg.llm_endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/chat/completions"
+        cfg.llm_timeout = 2
+        cfg.rag_enabled = cfg.memory_enabled = cfg.mcp_enabled = False
+        cfg.ensure()
+        jm = JobManager(cfg)
+        task = jm.submit("falha controlada", working_directory=str(ws), surface="ai")
+        deadline = time.time() + 30
+        cur = None
+        while time.time() < deadline:
+            cur = jm.tm.get(task.id)
+            if cur is not None and cur.status.terminal:
+                break
+            time.sleep(0.1)
+        assert cur is not None and cur.status == TaskState.FAILED, (cur.status if cur else None, cur.errors if cur else None)
+        deadline = time.time() + 15
+        listed = ""
+        while time.time() < deadline:
+            listed = subprocess.run(
+                ["systemctl", "--user", "list-units", "--all", "--no-legend",
+                 f"luna-job-{task.id}-*"], capture_output=True, text=True, timeout=5).stdout
+            if not any("active" in line for line in listed.splitlines()):
+                break
+            time.sleep(0.1)
+        assert not any("active" in line for line in listed.splitlines()), listed
     finally:
         srv.shutdown()

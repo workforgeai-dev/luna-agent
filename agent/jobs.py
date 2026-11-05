@@ -566,8 +566,15 @@ class JobManager:
                 return
             try:
                 unit = _read_unit(lock) if lock.is_file() else ""
+                # Se o cliente systemd-run terminou mas o scope continua activo,
+                # o supervisor deixou descendentes/worker órfãos. O scope é
+                # nosso (lido do lock), pelo que o cleanup é obrigatório — o
+                # `return` anterior deixava scopes residuais.
                 if unit and cg.active(unit):
-                    return
+                    ok_cleanup, evidence = cg.kill(unit, timeout=5.0)
+                    EventLog(self.config.logs_dir, task_id).emit(
+                        "job.scope_cleanup", unit=unit, ok=ok_cleanup,
+                        **{k: v for k, v in evidence.items() if k != "unit"})
                 if lock.is_file() and _read_lock(lock)[0] == p.pid:
                     lock.unlink(missing_ok=True)
                     # Se o worker chegou a arrancar, o estado é do worker/
