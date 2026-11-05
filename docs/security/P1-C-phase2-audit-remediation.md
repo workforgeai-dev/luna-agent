@@ -459,3 +459,15 @@ ser mantidas como falha/INCONCLUSIVE até serem estabilizadas numa base limpa.
 - Foram adicionados testes determinísticos do contrato HTTP do LLM: endpoint ausente (`unreachable`), resposta inválida, `choices` vazio e resposta válida. Não usam Ollama/modelo.
 - **Suite final (HEAD b110ea6):** `8398 passed, 32 skipped, 3473 subtests, 845.57s, EXIT 0`, sem exclusões; 5 warnings de fork.
 - O teste real de equipa ficou skipped com razão classificada (`NOT AVAILABLE: Ollama...`) porque o endpoint não estava disponível; a integração real não é declarada verificada.
+
+## 21. Validação LLM real (2026-11-05)
+
+- **Endpoint:** `http://127.0.0.1:11435/v1/chat/completions` (instância Ollama separada, CPU-only).
+- **Configuração:** `OLLAMA_VULKAN=0`, `OLLAMA_IGPU_ENABLE=0`, `OLLAMA_MODELS=/var/lib/ollama`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=10m`.
+- **Modelo:** `qwen3-vl:30b-a3b`, 31.1B, Q4_K_M, 20.05 GB; `size_vram=0` durante a execução.
+- **Teste individual:** `TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline` — **1 passed em 796.99 s**.
+- **Estado da task:** `INCOMPLETE` honesto; `errors=[]`; 8 passos; 9 mensagens: PLANNER STATUS, 2 SPECIALIST FINDING, CRITIC QUESTION, COORDINATOR REQUEST_REVIEW, SPECIALIST EVIDENCE, VERIFIER VALIDATION/EVIDENCE, SYNTHESIZER DECISION. `done.result` não vazio (asserção do teste passou).
+- **Correção descoberta:** `doc_read`/docling corria com `cwd=path.parent`; o check de workspace exigia igualdade exacta com a lease. Passou a permitir apenas descendentes do workspace autorizado; `documents` envia `workspace` real, `params` e task/tool coerentes.
+- **Suite limpa, sem endpoint LLM:** `8399 passed, 32 skipped, 3473 subtests, 721.55s, EXIT 0`.
+- **Suite com overrides globais de modelo:** 112 falhas em testes L4/L5 que fixam placement/modelo; é contaminação do harness, não regressão do código. Não é usada como gate.
+- **Recursos:** Ollama CPU sem VRAM; instância própria terminada após o teste.

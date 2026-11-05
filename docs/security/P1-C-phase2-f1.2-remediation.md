@@ -135,3 +135,9 @@ F1.2: 8 passed; F1.1: 11 passed; P1-C phase2: 59 passed; MCP: 81 passed.
 ## 12. Suite final
 
 HEAD final de testes: `8398 passed, 32 skipped, 3473 subtests, 845.57s, EXIT 0`. O teste real de equipa ficou skipped por endpoint Ollama indisponível; os testes de contrato HTTP são determinísticos e não usam modelo.
+
+## 13. Validação real e suite limpa
+
+- Teste real multiagente: `1 passed em 796.99 s`, modelo `qwen3-vl:30b-a3b`, CPU-only, endpoint 11435, `size_vram=0`, 9 mensagens incluindo DECISION.
+- Suite limpa: `8399 passed, 32 skipped, 3473 subtests, 721.55 s, EXIT 0`.
+- A suite com `AI_MODEL_*`/`AI_GOVERNOR` globais não é uma regressão válida: altera fixtures de placement L4/L5. Fica documentada como contaminação de ambiente.
