@@ -36,6 +36,24 @@ class AgentConfig:
     tool_timeout: int = int(os.environ.get("AI_TOOL_TIMEOUT", "120"))
     max_steps: int = int(os.environ.get("AI_MAX_STEPS", "36"))
     llm_timeout: int = int(os.environ.get("AI_LLM_TIMEOUT", "300"))
+    # Fase 4: fronteira de inferência. Externo é deny-by-default; o operador
+    # tem de autorizar explicitamente (config E env) e o pedido tem de declarar
+    # privacy=external_allowed. O gateway aplica limites duros por pedido/task.
+    llm_allow_external: bool = os.environ.get("AI_LLM_ALLOW_EXTERNAL", "0") == "1"
+    gateway_max_input_tokens: int = int(os.environ.get("AI_GATEWAY_MAX_INPUT_TOKENS", "65536"))
+    gateway_max_output_tokens: int = int(os.environ.get("AI_GATEWAY_MAX_OUTPUT_TOKENS", "8192"))
+    gateway_max_total_tokens: int = int(os.environ.get("AI_GATEWAY_MAX_TOTAL_TOKENS", "500000"))
+    gateway_max_calls: int = int(os.environ.get("AI_GATEWAY_MAX_CALLS", "200"))
+    gateway_deadline_s: float = float(os.environ.get("AI_GATEWAY_DEADLINE_S", "300"))
+    gateway_max_concurrency: int = int(os.environ.get("AI_GATEWAY_MAX_CONCURRENCY", "8"))
+    gateway_max_per_model: int = int(os.environ.get("AI_GATEWAY_MAX_PER_MODEL", "4"))
+    gateway_max_fallbacks: int = int(os.environ.get("AI_GATEWAY_MAX_FALLBACKS", "1"))
+    gateway_evidence_path: Path | None = field(
+        default_factory=lambda: (
+            _env_path("AI_MODEL_EVIDENCE", Path()) if os.environ.get("AI_MODEL_EVIDENCE")
+            else None
+        )
+    )
     # missão M17: orçamentos do controlador de execução de longo horizonte —
     # nunca um segundo max_steps, orçamento COMPLEMENTAR (replans/falhas
     # consecutivas), mesma convenção de env var dos limites acima.

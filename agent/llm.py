@@ -22,6 +22,9 @@ import urllib.error
 from typing import Optional
 
 from .config import AgentConfig
+from .model_gateway import (
+    Capability, GatewayLimits, InferenceRequest, ModelGateway, ProviderResponse,
+)
 
 
 class LLMError(RuntimeError):
@@ -88,11 +91,50 @@ class LLM:
         # L5: observador de chamadas DESTA thread (proveniência do modelo por
         # subtarefa). Só metadados; nunca escolhe modelo nem toca no budget.
         self._call_observer = threading.local()
+        # Fase 4: toda a inferência passa pelo gateway. O dispatch continua a
+        # ser o `_complete_direct` (mesmo HTTP/governor/budget), pelo que não há
+        # um segundo caminho de rede nem uma segunda autoridade.
+        self._task_id = ""
+        self._inference: list[dict] = []
+        self._gateway = ModelGateway(
+            config=self.config,
+            dispatch=self._gateway_dispatch,
+            emit=self._gateway_emit,
+            limits=GatewayLimits.from_config(self.config),
+        )
 
     def reset_telemetry(self) -> None:
         self._telemetry = []
         self._fallbacks = []
+        self._inference = []
         self._admitted = 0
+        self._gateway.reset_task(self._task_id)
+
+    def set_task_id(self, task_id: str) -> None:
+        """Identidade usada no orçamento/observabilidade do gateway."""
+        self._task_id = str(task_id or "")
+        self._gateway.bind_task(self._task_id)
+
+    def set_task_budget(self, *, max_tokens: Optional[int] = None,
+                        max_calls: Optional[int] = None) -> None:
+        """Limites duros adicionais do TaskBudget; nunca aumentam os defaults."""
+        self._gateway.set_task_limits(
+            self._task_id, max_total_tokens=max_tokens, max_calls=max_calls)
+
+    def _gateway_emit(self, rec: dict) -> None:
+        # Só metadados (sem prompts/respostas/conteúdo).
+        self._inference.append(rec)
+
+    def inference_summary(self) -> dict:
+        return self._gateway.summary(self._task_id)
+
+    def _gateway_dispatch(self, *, model: str, messages: list[dict],
+                          temperature: float, max_tokens: Optional[int],
+                          no_think: bool, timeout: float) -> ProviderResponse:
+        text, usage = self._complete_direct(
+            model, messages, temperature=temperature, max_tokens=max_tokens,
+            no_think=no_think, timeout=timeout)
+        return ProviderResponse(text=text, usage=usage)
 
     def _record(self, task: str, model: str, t0: float, *, ok: bool,
                 usage: Optional[dict]) -> None:
@@ -168,8 +210,60 @@ class LLM:
 
     def complete(self, messages: list[dict], task: str = "general",
                  temperature: float = 0.2, max_tokens: Optional[int] = None,
-                 no_think: bool = True) -> str:
+                 no_think: bool = True, timeout: Optional[float] = None) -> str:
+        """Inferência através do Model Gateway (Fase 4).
+
+        O gateway valida o pedido, aplica limites duros, regista seleção e
+        metadados e devolve um resultado não confiável. A compatibilidade com
+        o contrato antigo mantém-se: o modelo é o `model_for(task)` explícito do
+        operador e os erros continuam a ser `LLMError` com o mesmo `kind`.
+        """
         model = self.model_for(task)
+        cap = _TASK_CAPABILITY.get(task)
+        required = ()
+        if cap:
+            cap_enum = {
+                "GENERAL": Capability.TEXT, "CODING": Capability.TEXT,
+                "SECURITY": Capability.TEXT, "VISION": Capability.VISION,
+                "HEAVY": Capability.TEXT,
+            }.get(cap)
+            if cap_enum is not None:
+                required = (cap_enum,)
+        t0 = time.monotonic()
+        out_max = max_tokens if max_tokens is not None else self._gateway.limits.max_output_tokens
+        req = InferenceRequest(
+            messages=list(messages), task_id=self._task_id,
+            required_capabilities=required, model_hint=model,
+            max_output_tokens=out_max,
+            timeout_s=timeout if timeout is not None else float(self.config.llm_timeout),
+            temperature=temperature, no_think=no_think,
+            privacy="local_only", allow_fallback=False,
+            cancel_check=self.cancel_check,
+        )
+        res = self._gateway.complete(req)
+        if not res.ok:
+            self._record(task, res.model or model, t0, ok=False, usage=None)
+            raise LLMError(
+                f"model gateway: {res.error or res.status.value}",
+                kind=res.llm_kind, status=res.provider_status,
+            )
+        self._record(task, res.model or model, t0, ok=True,
+                     usage=res.usage if isinstance(res.usage, dict) else None)
+        return res.text
+
+    def _complete_direct(self, model: str, messages: list[dict], *,
+                         temperature: float = 0.2,
+                         max_tokens: Optional[int] = None,
+                         no_think: bool = True,
+                         timeout: Optional[float] = None) -> tuple[str, Optional[dict]]:
+        """Adapter Ollama/OpenAI-compatible. Não escolhe modelo nem autoriza."""
+        from . import governor as _gov
+        if not _gov.is_local(self.config.llm_endpoint) and not self.config.llm_allow_external:
+            raise LLMError(
+                "provider externo desativado; AI_LLM_ALLOW_EXTERNAL=1 e "
+                "privacy=external_allowed são obrigatórios",
+                kind="rejected",
+            )
         body: dict = {
             "model": model,
             "messages": messages,
@@ -178,86 +272,59 @@ class LLM:
         }
         if max_tokens:
             body["max_tokens"] = max_tokens
-        # limite de contexto por pedido: sem isto, servidores com default alto
-        # (ex.: vram-based 262k no Ollama 0.34) alocam KV cache enorme e podem
-        # OOM-kilar o serviço. 8192 cobre planner/executor com folga;
-        # AI_NUM_CTX permite override explícito.
-        # MEDIDO (Ollama 0.35, 2026-09-29 e 2026-10-07): /v1/chat/completions
-        # IGNORA options.num_ctx; o ctx servido é OLLAMA_CONTEXT_LENGTH (32768).
-        # Só tem efeito noutros servidores OpenAI-compatíveis que o respeitem.
         num_ctx = int(os.environ.get("AI_NUM_CTX", "8192"))
         body["options"] = {"num_ctx": num_ctx}
-        # desliga o raciocínio (qwen3.x) -> saída limpa e mais rápida no planner.
         if no_think:
             body["reasoning_effort"] = "none"
         data = json.dumps(body).encode()
         req = urllib.request.Request(
             self.config.llm_endpoint, data=data,
             headers={"Content-Type": "application/json"}, method="POST")
-        from . import governor as _gov
+        to = float(timeout if timeout is not None else self.config.llm_timeout)
         gov = _gov.for_config(self.config)
-        t0 = time.monotonic()
         try:
             if gov is None:
-                with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
+                with urllib.request.urlopen(req, timeout=to) as resp:
                     payload = json.loads(resp.read().decode())
             else:
-                # Admissão central ANTES do HTTP: reserva o modelo no ledger
-                # partilhado entre processos até a resposta chegar. A espera na
-                # fila não consome llm_timeout (o relógio HTTP só arranca aqui).
-                with gov.admit(model, ctx=num_ctx, priority=self.config.governor_priority,
+                with gov.admit(model, ctx=num_ctx,
+                               priority=self.config.governor_priority,
                                cancel=self.cancel_check) as adm:
                     self._call_observer.gov_wait_s = adm["waited_s"]
-                    with urllib.request.urlopen(req, timeout=self.config.llm_timeout) as resp:
+                    with urllib.request.urlopen(req, timeout=to) as resp:
                         payload = json.loads(resp.read().decode())
         except _gov.AdmissionError as e:
-            self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(str(e), kind="cancelled" if e.kind == "cancelled"
                            else "resource_unavailable") from e
         except urllib.error.HTTPError as e:
-            self._record(task, model, t0, ok=False, usage=None)
             kind = "missing" if e.code == 404 else ("server" if e.code >= 500 else "rejected")
             raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}",
                            kind=kind, status=e.code) from e
         except urllib.error.URLError as e:
-            self._record(task, model, t0, ok=False, usage=None)
             kind = "timeout" if isinstance(e.reason, TimeoutError) else "unreachable"
             raise LLMError(f"LLM indisponível em {self.config.llm_endpoint}: {e}",
                            kind=kind) from e
         except TimeoutError as e:
-            # Timeout de LEITURA (servidor aceitou a ligação mas demora a
-            # responder — ex.: modelo grande a carregar para VRAM) sai de
-            # urlopen como TimeoutError nu, fora de URLError. Sem este ramo
-            # escapava à classificação .kind que A2 anuncia.
-            self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(f"LLM sem resposta (timeout de leitura) em "
                            f"{self.config.llm_endpoint}: {e}", kind="timeout") from e
         except (json.JSONDecodeError, ValueError) as e:
-            self._record(task, model, t0, ok=False, usage=None)
             raise LLMError(f"resposta LLM inválida: {e}") from e
-        self._record(task, model, t0, ok=True,
-                     usage=payload.get("usage") if isinstance(payload, dict) else None)
+        usage = payload.get("usage") if isinstance(payload, dict) else None
         try:
             msg = payload["choices"][0]["message"] or {}
         except (KeyError, IndexError, TypeError) as e:
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}") from e
         content = msg.get("content")
-        # Ollama pode devolver content=None com tool_calls no mensaje: esse caso
-        # NÃO é erro de transporte — é o modelo a pedir uma tool. Sinaliza-se ao
-        # planner (que decide como reagir) em vez de falhar a task toda.
         if content is None and msg.get("tool_calls"):
-            return json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
+            return json.dumps({"tool_calls": msg["tool_calls"]},
+                              ensure_ascii=False), usage
         if not isinstance(content, str):
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}")
-        # reasoning/"thinking" nunca é conteúdo: modelos tipo qwen3/cy4k podem
-        # devolver <think>...</think> no campo content (ou aberto quando o stream
-        # é truncado por num_predict). Remove-se sempre — o que chega ao planner,
-        # chat, artifacts e memória é apenas a resposta final.
         content = _re.sub(r"<think>.*?</think>", "", content, flags=_re.S)
         content = _re.sub(r"<think>.*\Z", "", content, flags=_re.S)
-        return content
+        return content, usage
 
     def _placement_gate(self):
         """Gate de fallback por omissão (LLM usado FORA do runtime): o próximo

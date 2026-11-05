@@ -190,6 +190,8 @@ class AgentRuntime:
             self.store.save(task)
             return task
         self.llm.reset_telemetry()   # §21.5: telemetria por task (instância partilhada)
+        if hasattr(self.llm, "set_task_id"):
+            self.llm.set_task_id(task.id)  # Fase 4: orçamento/observabilidade do gateway
         wd = Path(task.working_directory).resolve()
         # L3 pré-flight: carrega e VALIDA o AuthorizationScope da task (assinatura
         # HMAC + ligação à task + expiry) UMA vez, antes de qualquer execução.
@@ -230,6 +232,15 @@ class AgentRuntime:
             task.context.pop("budget_block", None)
             self._budget = _budget_load.budget
             self._budget_tracker = _budget_mod.BudgetTracker(self._budget, self.config)
+            _remaining_tokens = (
+                None if self._budget.max_tokens is None
+                else max(0, self._budget.max_tokens - self._budget.consumed_tokens))
+            _remaining_calls = (
+                None if self._budget.max_llm_calls is None
+                else max(0, self._budget.max_llm_calls - self._budget.consumed_llm_calls))
+            if hasattr(self.llm, "set_task_budget"):
+                self.llm.set_task_budget(max_tokens=_remaining_tokens,
+                                         max_calls=_remaining_calls)
             log.emit("budget.active", **self._budget.audit_fields())
         # Mission pré-flight: missão ligada à task no checkpoint (ou fallback de
         # sessão para tasks antigas/directas). É VERIFICADA por assinatura.
@@ -856,6 +867,8 @@ class AgentRuntime:
             # guarda prompts nem respostas. Emitido no fim, cobre planning +
             # execução + qualquer chamada de post-processing.
             log.emit("llm.telemetry", **self.llm.telemetry_summary())
+            if hasattr(self.llm, "inference_summary"):
+                log.emit("llm.inference", **self.llm.inference_summary())
             # L4.1: dobra o consumo final deste run no ledger assinado, mesmo
             # quando a task termina DENTRO do budget — garante que um resume vê o
             # consumo cumulativo real (planning + execução + post-processing) e

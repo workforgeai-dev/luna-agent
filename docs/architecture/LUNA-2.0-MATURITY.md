@@ -169,3 +169,30 @@
   sobre a excepção de ambiente e aprovar o HEAD exato.
 
 
+
+## Fase 4 — Model Gateway e capabilities explícitas (2026-11-05)
+
+- **Estado:** implementado; verificação dirigida e integração live local em CPU.
+  Gate final sujeito a auditoria independente; suite integral ainda com as 12
+  falhas ambientais conhecidas.
+- **Fronteira:** `agent/model_gateway.py` (contratos tipados, catálogo/evidência,
+  seleção determinística, budgets, concorrência, timeout/cancelamento, validação
+  de output e observabilidade). `LLM` continua o adaptador HTTP; `LLM.complete`
+  atravessa o gateway sem criar um segundo caminho de rede/autoridade.
+- **Capabilities:** TEXT/VISION/EMBEDDINGS/MULTILINGUAL podem ser DECLARED;
+  JSON/TOOLS/STREAMING/LONG_CONTEXT/DETERMINISTIC exigem VERIFIED. Unknown/STALE
+  nunca são suportados; evidência é ligada a digest e fica STALE se o modelo mudar.
+- **Budgets:** limites duros por pedido e por task, integrados com o `TaskBudget`
+  assinado; concorrência global/por modelo; fallback limitado; sem reset por
+  retry/fallback.
+- **Privacidade:** provider externo deny-by-default; exige
+  `AI_LLM_ALLOW_EXTERNAL=1`, `privacy=external_allowed` e adapter externo. Não há
+  fallback local↔cloud silencioso.
+- **Integração live:** Ollama CPU-only em `127.0.0.1:11435`, modelo
+  `qwen3-vl:8b` (8.8B, Q4_K_M, digest `901cae73...`), `TEXT`/`VISION` reportados
+  por `/api/show`; inferência através do gateway passou. O modelo de reasoning
+  esgota o orçamento em prompts JSON/longos com 512 tokens — registado como
+  limitação de capability, não como sucesso.
+- **Não-objectivos:** providers cloud, streaming real, contagem exacta de tokens
+  e troca automática de modelo por benchmark.
+- **Docs:** `docs/architecture/LUNA-2.0-MODEL-GATEWAY.md`.

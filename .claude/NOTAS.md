@@ -5900,3 +5900,19 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   `WorkspaceError`; manager apanha `GuardError` como defesa; regressão adicionada.
 - **Gate:** não auto-declarado. Falta revisão de segurança e auditoria independente do
   HEAD exato; suite integral continua vermelha.
+
+### Fase 4 — Model Gateway (2026-11-05)
+
+- Novo `agent/model_gateway.py`: contratos `InferenceRequest/Result`, `ModelSpec`,
+  `CapabilityRecord`, `Selection`, budgets duros, concorrência, timeout/cancelamento,
+  validação JSON/schema/tool_calls, observabilidade sem prompts.
+- `LLM.complete` passa pelo gateway com model_hint do slot; `_complete_direct` é o
+  adaptador local. `runtime` liga task_id e emite `llm.inference`; TaskBudget impõe
+  tokens/calls restantes via `set_task_budget`.
+- Catálogo: mapeamento explícito; JSON/TOOLS/STREAMING/LONG_CONTEXT/DETERMINISTIC
+  exigem evidência VERIFIED; overlay `AI_MODEL_EVIDENCE` é digest-bound e STALE se
+  o modelo mudar. Probe `/api/show`/`/api/tags` não carrega modelo.
+- Testes: `tests/test_model_gateway.py` (48), live opt-in `test_model_gateway_live.py`;
+  benchmark mínimo `benchmarks/model_gateway_benchmark.py`.
+- Live: Ollama CPU-only 11435, `qwen3-vl:8b`, inferência OK; reasoning consome o
+  orçamento em JSON/long-context (limitação real registada).
