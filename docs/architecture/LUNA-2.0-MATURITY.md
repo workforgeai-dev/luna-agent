@@ -42,3 +42,11 @@
 3. A suite limpa é obrigatória; live LLM é uma evidência separada.
 4. Nenhuma autonomia nova sem policy/scope/mission e verificação.
 5. Um gate falhado bloqueia a fase, não o projeto inteiro.
+
+## Evidência Fase 1 (worktree isolado)
+
+- Suite limpa: `8404 passed, 32 skipped, 3473 subtests, 734.83s, EXIT 0`
+  (`/tmp/opencode/luna2-full-clean-1.txt`).
+- Testes dirigidos de missão/control/taskmanager/team/runtime/leases/MCP/P1-C: `268 passed`.
+- Snapshot: `ai control status <task_id> --json` e `ai control tasks --limit N`;
+  não inclui assinaturas, chave HMAC, prompts ou respostas.

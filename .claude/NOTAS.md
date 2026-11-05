@@ -5827,3 +5827,9 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Próximo: snapshot de controlo/observabilidade; sem alargar autonomia.
 
 - Fase 2 parcial: `agent/control.py`/`agent/control_cli.py`; `ai control status|tasks` é read-only, sem assinaturas/segredos e sem autoridade. Testes em `tests/test_control_plane.py`.
+
+### Evidência LUNA 2.0 — Fase 1
+
+- Suite limpa no worktree: `8404 passed, 32 skipped, 3473 subtests, 734.83s, EXIT 0`.
+- Dirigidos: `268 passed` (missão, control, taskmanager, team, runtime, leases, MCP, P1-C).
+- Hash do log: `7e1280d4473cf1c5b2e627e073b331398b1dddba1266641559d1c492e66273ad`.
