@@ -10,9 +10,9 @@ real, alteração de policy/scope/executor/sandbox ou merge.
 
 | Comando | Resultado | Log |
 |---|---|---|
-| `pytest tests/test_model_gateway.py -q` | **49 passed** | ver §6 |
+| `pytest tests/test_model_gateway.py -q` | **54 passed** | ver §6 |
 | `pytest tests/test_llm_contract.py tests/test_llm_telemetry.py tests/test_governor.py tests/test_model_failure_fallback.py tests/test_freeze_a2_vision_fallback.py tests/test_broker.py tests/test_l4_2_placement.py tests/test_l4_3_replanning.py tests/test_l4_4_fallback.py tests/test_l4_5_integrity.py tests/test_runtime_exec.py tests/test_runtime_robustness.py tests/test_team.py tests/test_missions_runtime.py -q` | **418 passed, 1 skipped** | `/tmp/opencode/phase4-directed-1.txt` |
-| `pytest -q` (suite integral, HEAD final) | **8463 passed, 12 failed, 72 skipped, 3473 subtests**, 1000.40 s, **EXIT 1** | `/tmp/opencode/phase4-full-2.txt` (SHA-256 `18521fb1...3a9`) |
+| `pytest -q` (suite integral, HEAD final) | **8467 passed, 12 failed, 73 skipped, 3473 subtests**, 957.40 s, **EXIT 1** | `/tmp/opencode/phase4-full-3.txt` (SHA-256 `e4d574f604d619841d477a54273995b9f35c1488a952545bf97b1b97a003898f`) |
 | Live opt-in `AI_GATEWAY_LIVE=1 ... pytest tests/test_model_gateway_live.py -q -s` | **1 passed** (Ollama CPU-only, `qwen3-vl:8b`) | `/tmp/opencode/phase4-live-ollama.txt` |
 | Probe real `python -m agent.model_gateway probe qwen3-vl:8b` | OK; digest/context/capabilities | `/tmp/opencode/phase4-probe-vl8b.json` |
 | Seleção real `select TEXT --max-input 1000 --max-output 256` | `qwen3.6:35b-a3b`; rejeições explicadas | `/tmp/opencode/phase4-select-text.json` |
@@ -39,7 +39,7 @@ Nenhuma é regressão da Fase 4. A suite continua **exit 1**.
 - `agent/config.py`: limites do gateway e `llm_allow_external` (default false).
 - `agent/runtime.py`: liga `task_id`, limites restantes do `TaskBudget` e emite
   `llm.inference` por task.
-- `tests/test_model_gateway.py` (49), `tests/test_model_gateway_live.py` (opt-in),
+- `tests/test_model_gateway.py` (54), `tests/test_model_gateway_live.py` (opt-in),
   `benchmarks/model_gateway_benchmark.py`.
 - `docs/architecture/LUNA-2.0-MODEL-GATEWAY.md`.
 

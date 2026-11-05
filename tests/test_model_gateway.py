@@ -615,3 +615,51 @@ def test_summary_por_task_nao_mistura_tasks():
     assert g.summary()["calls"] == 2
     assert g.summary("a")["calls"] == 1
     assert g.summary("b")["calls"] == 1
+
+
+def test_deadline_do_pedido_nao_excede_limite_duro():
+    g = mk(limits=GatewayLimits(deadline_s=30))
+    now = time.monotonic()
+    g._budget.begin("t", 1, 1, 1e9)
+    assert g._budget._state["t"]["deadline"] - now <= 31
+
+
+def test_hint_fora_catalogo_nao_contorna_evidencia_verified():
+    g = mk()
+    r = g.complete(req(model_hint="fora:1b",
+                       required_capabilities=(Capability.JSON,),
+                       json_schema={"type": "object"}))
+    assert r.status == Status.REJECTED and "não prova JSON" in r.error
+
+
+def test_budget_remaining_usa_override_da_task():
+    g = mk(limits=GatewayLimits(max_total_tokens_per_task=1000))
+    g.set_task_limits("t", max_total_tokens=20)
+    r = g.complete(req(task_id="t", max_output_tokens=1))
+    assert r.ok and r.budget_remaining is not None and r.budget_remaining <= 20
+
+
+def test_adapter_local_recusa_externo_mesmo_com_flag(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-test-state4",
+                      llm_endpoint="http://203.0.113.9/v1/chat/completions",
+                      llm_allow_external=True, governor_enabled=False)
+    llm = LLM(cfg)
+    called = []
+    monkeypatch.setattr("agent.llm.urllib.request.urlopen",
+                        lambda *a, **k: called.append(1))
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}])
+    assert e.value.kind == "rejected" and called == []
+
+
+def test_llm_expoe_truncagem_do_ultimo_resultado(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-test-state5", governor_enabled=False)
+    llm = LLM(cfg)
+
+    def fake_direct(model, messages, **kw):
+        return "corte", {"completion_tokens": 999, "total_tokens": 1000}
+
+    monkeypatch.setattr(llm, "_complete_direct", fake_direct)
+    llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert llm.last_inference() is not None
+    assert llm.last_inference().truncated is True

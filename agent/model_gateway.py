@@ -493,7 +493,8 @@ class _Budget:
         with self._lock:
             st = self._state.setdefault(task_id, {
                 "tokens": 0, "calls": 0,
-                "deadline": now + (timeout_s or self.limits.deadline_s),
+                "deadline": now + min(
+                    timeout_s or self.limits.deadline_s, self.limits.deadline_s),
             })
             if now > st["deadline"]:
                 raise BudgetError("deadline da task esgotado", kind="timeout")
@@ -519,7 +520,10 @@ class _Budget:
             st = self._state[res["task_id"]]
             actual = res["input"] if actual_total is None else max(0, int(actual_total))
             st["tokens"] = max(0, st["tokens"] - res["reserved"] + actual)
-            return max(0, self.limits.max_total_tokens_per_task - st["tokens"])
+            lim = self._overrides.get(res["task_id"], {}).get("tokens")
+            if lim is None:
+                lim = self.limits.max_total_tokens_per_task
+            return max(0, lim - st["tokens"])
 
     def remaining(self, task_id: str) -> int:
         with self._lock:
@@ -602,6 +606,14 @@ class ModelGateway:
         if req.model_hint:
             spec = by_id.get(req.model_hint)
             if spec is None:
+                for c in required:
+                    minimum = CAPABILITY_CONTRACT[c]["min_evidence"]
+                    if _EVIDENCE_RANK[minimum] >= _EVIDENCE_RANK[Evidence.VERIFIED]:
+                        raise GatewayError(
+                            f"modelo explícito fora do catálogo não prova {c.value} "
+                            f"({minimum.value})",
+                            category="selection",
+                        )
                 ev = {c.value: Evidence.UNKNOWN.value for c in required}
                 return Selection(
                     selected=req.model_hint, candidates=(req.model_hint,),

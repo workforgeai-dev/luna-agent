@@ -95,6 +95,7 @@ class LLM:
         # ser o `_complete_direct` (mesmo HTTP/governor/budget), pelo que não há
         # um segundo caminho de rede nem uma segunda autoridade.
         self._task_id = ""
+        self._last_inference = None
         self._inference: list[dict] = []
         self._gateway = ModelGateway(
             config=self.config,
@@ -127,6 +128,10 @@ class LLM:
 
     def inference_summary(self) -> dict:
         return self._gateway.summary(self._task_id)
+
+    def last_inference(self):
+        """Último InferenceResult (metadados; inclui truncated/status)."""
+        return self._last_inference
 
     def _gateway_dispatch(self, *, model: str, messages: list[dict],
                           temperature: float, max_tokens: Optional[int],
@@ -241,6 +246,7 @@ class LLM:
             cancel_check=self.cancel_check,
         )
         res = self._gateway.complete(req)
+        self._last_inference = res
         if not res.ok:
             self._record(task, res.model or model, t0, ok=False, usage=None)
             raise LLMError(
@@ -258,10 +264,12 @@ class LLM:
                          timeout: Optional[float] = None) -> tuple[str, Optional[dict]]:
         """Adapter Ollama/OpenAI-compatible. Não escolhe modelo nem autoriza."""
         from . import governor as _gov
-        if not _gov.is_local(self.config.llm_endpoint) and not self.config.llm_allow_external:
+        if not _gov.is_local(self.config.llm_endpoint):
+            # Este adaptador é estritamente local. Um endpoint externo exige
+            # um adapter externo explícito (dispatch_external), não este.
             raise LLMError(
-                "provider externo desativado; AI_LLM_ALLOW_EXTERNAL=1 e "
-                "privacy=external_allowed são obrigatórios",
+                "adapter local recusa endpoint externo; provider externo "
+                "requer adapter autorizado",
                 kind="rejected",
             )
         body: dict = {
