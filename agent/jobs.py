@@ -557,6 +557,8 @@ class JobManager:
             cg.kill(unit)
             return False
 
+        supervisor_pid = p.pid
+
         def _reaper():
             # Se o supervisor morrer antes de entrar no seu finally (import
             # partido, OOM, sinal), o lock não pode ficar a fingir worker vivo.
@@ -565,17 +567,19 @@ class JobManager:
             except Exception:
                 return
             try:
-                unit = _read_unit(lock) if lock.is_file() else ""
-                # Se o cliente systemd-run terminou mas o scope continua activo,
-                # o supervisor deixou descendentes/worker órfãos. O scope é
-                # nosso (lido do lock), pelo que o cleanup é obrigatório — o
-                # `return` anterior deixava scopes residuais.
+                # A unit é lida DEPOIS do wait, mas só pode ser limpa se o lock
+                # ainda pertence ao supervisor que acabou. Um resume pode ter
+                # reescrito o lock com um scope novo; matar esse scope seria
+                # uma corrida TOCTOU mesmo dentro do mesmo job.
+                owns_lock = (lock.is_file()
+                             and _read_lock(lock)[0] == supervisor_pid)
+                unit = _read_unit(lock) if owns_lock else ""
                 if unit and cg.active(unit):
                     ok_cleanup, evidence = cg.kill(unit, timeout=5.0)
                     EventLog(self.config.logs_dir, task_id).emit(
                         "job.scope_cleanup", unit=unit, ok=ok_cleanup,
                         **{k: v for k, v in evidence.items() if k != "unit"})
-                if lock.is_file() and _read_lock(lock)[0] == p.pid:
+                if owns_lock:
                     lock.unlink(missing_ok=True)
                     # Se o worker chegou a arrancar, o estado é do worker/
                     # worker_lost; o reaper não pode sobrepor-lhe FAILED.

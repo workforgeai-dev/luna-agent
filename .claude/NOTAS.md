@@ -5847,3 +5847,10 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Fix: cleanup idempotente do scope próprio no reaper, com evento `job.scope_cleanup`;
   testes de sucesso e falha verificam ausência de unit activa.
 - E2E repetido 5/5; suite integral `8406 passed, 32 skipped, 3473 subtests, 747.23s, EXIT 0`.
+
+### Fecho do gate Job/Fase 2
+
+- `_reaper` passou a matar o scope próprio e só depois liberta o lock; guarda
+  `supervisor_pid` antes do wait para não matar scope de um resume (TOCTOU).
+- E2E 5/5 com sucesso e falha; suite final `8406 passed, 32 skipped, 3473 subtests,
+  741.37s, EXIT 0`. Log 5x: `/tmp/opencode/luna2-job-e2e-5x.txt`.

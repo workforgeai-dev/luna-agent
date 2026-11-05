@@ -76,3 +76,19 @@
   do LLM (`test_job_scope_is_cleaned_after_llm_failure`) verifica cleanup após FAILED.
 - Repetições do e2e: **5/5 pass** em execução isolada sequencial.
 - Suite integral final: `8406 passed, 32 skipped, 3473 subtests, 747.23s, EXIT 0`.
+
+## Gate Fase 2 fechado
+
+- **Causa raiz:** `_reaper` devolvia sem cleanup quando o `systemd-run` terminava mas o
+  scope `luna-job-*` ainda estava activo; scopes residuais deixavam jobs seguintes em
+  `QUEUED`.
+- **Correção:** cleanup explícito do scope próprio com `cg.kill`, evento
+  `job.scope_cleanup`; só actua se o lock ainda pertence ao supervisor antigo
+  (`supervisor_pid` capturado antes do `wait`), evitando TOCTOU com um resume.
+- **Regressões:** e2e de sucesso verifica unit inactiva; novo e2e de falha do LLM
+  verifica limpeza após `FAILED`.
+- **Repetições:** 5/5 (`2 passed` cada), log `/tmp/opencode/luna2-job-e2e-5x.txt`,
+  hash `fc51c1cc9f2fc373be6f3f4928afa5ede01483a1044a47d481110e8a38739597`.
+- **Suite final:** `8406 passed, 32 skipped, 3473 subtests, 741.37s, EXIT 0`
+  (`/tmp/opencode/luna2-full-clean-5.txt`).
+- **Gate Fase 3:** pode fechar; não há scopes residuais após os runs.
