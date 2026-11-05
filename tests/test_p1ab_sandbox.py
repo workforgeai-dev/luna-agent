@@ -834,6 +834,58 @@ def test_lease_da_task_nao_autoriza_write_no_server_cwd(tmp_path):
         mgr.shutdown_all()
 
 
+def test_roots_do_request_nao_sao_substituidas_pelo_env(tmp_path, monkeypatch):
+    """MEDIUM-03: a sandbox usa as roots do request, nunca as do ambiente."""
+    ws_task = tmp_path / "task"
+    ws_task.mkdir()
+    ws_other = tmp_path / "other"
+    ws_other.mkdir()
+    (ws_other / "a.txt").write_text("a")
+    reg_path = tmp_path / "registry.json"
+    spec = {
+        "command": [sys.executable, str(_script(tmp_path))],
+        "enabled": True,
+        "network": False,
+        "risk_profile": "TRUSTED_LOCAL",
+        "workspace_mode": "ro",
+        "cwd": str(ws_other),
+    }
+    reg_path.write_text(json.dumps({"servers": {"p1": spec}}))
+    mgr = McpManager(
+        registry=McpRegistry(overlay_path=reg_path), working_directory=ws_task
+    )
+    monkeypatch.setenv("AI_WORKSPACE_ROOTS", str(ws_other))
+    try:
+        # sem roots do request: falha fechada, mesmo com task_id
+        ok, _, err = mgr.invoke(
+            "p1", "read", {"path": "/workspace/a.txt"}, read_only=True, task_id="t1"
+        )
+        assert not ok and "raízes" in err.lower()
+        # roots do request não incluem server.cwd: falha fechada
+        ok, _, err = mgr.invoke(
+            "p1",
+            "read",
+            {"path": "/workspace/a.txt"},
+            read_only=True,
+            task_id="t1",
+            workspace_roots=(ws_task,),
+        )
+        assert not ok and "workspace" in err.lower()
+        # roots exatas: a sandbox é construída apenas com ws_other
+        ok, out, err = mgr.invoke(
+            "p1",
+            "read",
+            {"path": "/workspace/a.txt"},
+            read_only=True,
+            task_id="t1",
+            workspace_roots=(ws_other,),
+        )
+        assert ok and out == "a", err
+        assert mgr._ws_roots["p1"] == (ws_other.resolve(),)
+    finally:
+        mgr.shutdown_all()
+
+
 def test_crash_sem_writeback_descarta_copia(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()

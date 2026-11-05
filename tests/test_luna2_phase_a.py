@@ -66,12 +66,22 @@ if phase == "after_temp":
 elif phase == "after_exchange" or phase == "after_delete_rename":
     orig = safefs._renameat2
     def boom(*a, **kw):
-        orig(*a, **kw)
         flags = a[4] if len(a) >= 5 else kw.get("flags", 0)
+        if phase == "before_exchange" and flags & 2:
+            os._exit(77)
+        orig(*a, **kw)
         if phase == "after_exchange" and flags & 2:
             os._exit(77)
         if phase == "after_delete_rename" and flags == 1:
             os._exit(77)
+    safefs._renameat2 = boom
+elif phase == "before_exchange":
+    orig = safefs._renameat2
+    def boom(*a, **kw):
+        flags = a[4] if len(a) >= 5 else kw.get("flags", 0)
+        if flags & 2:
+            os._exit(77)
+        return orig(*a, **kw)
     safefs._renameat2 = boom
 
 sb = WorkspaceSandbox.create(src, "rw", roots=(root,))
@@ -163,6 +173,18 @@ def test_successful_sync_removes_receipt(tmp_path):
     assert _receipts(src) == []
 
 
+def test_crash_before_exchange_leaves_source_untouched_and_fails_closed(tmp_path):
+    src = _crash(tmp_path, "before_exchange")
+    assert (src / "keep.txt").read_text() == "old"
+    assert len(_receipts(src)) == 1
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    os.unlink(src / _receipts(src)[0])
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    sb.close(sync=False)
+    assert (src / "keep.txt").read_text() == "old"
+
+
 def test_external_hash_change_before_exchange_is_conflict_and_preserved(tmp_path):
     src = _source(tmp_path)
     sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
@@ -227,6 +249,66 @@ def test_two_concurrent_sandboxes_do_not_delete_each_other(tmp_path):
     assert (src / "b.txt").read_text() == "b"
     a.close(sync=False)
     b.close(sync=False)
+
+
+def test_concurrent_same_target_exactly_one_wins(tmp_path):
+    """A3: dois writers reais, sobrepostos, no mesmo pathname."""
+    src = _source(tmp_path)
+    a = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    b = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    (a.root / "keep.txt").write_text("from-a")
+    (b.root / "keep.txt").write_text("from-b")
+    barrier = threading.Barrier(2)
+    results: dict[str, list[str]] = {}
+
+    def run(key, ws):
+        barrier.wait(timeout=10)
+        results[key] = ws.sync()
+
+    threads = [
+        threading.Thread(target=run, args=("a", a)),
+        threading.Thread(target=run, args=("b", b)),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert set(results) == {"a", "b"}
+    assert sum(1 for v in results.values() if not v) == 1, results
+    assert (src / "keep.txt").read_text() in ("from-a", "from-b")
+    a.close(sync=False)
+    b.close(sync=False)
+
+
+def test_openat2_syscall_errors_fall_back_or_fail_closed(tmp_path, monkeypatch):
+    """A3: ENOSYS/EINVAL ativam fallback; erro não recuperável falha fechado."""
+    import ctypes
+    import errno
+
+    src = tmp_path / "src"
+    src.mkdir()
+    fd = safefs.open_root(src)
+
+    class _FakeLibc:
+        def __init__(self, err):
+            self.err = err
+
+        def syscall(self, *args):
+            ctypes.set_errno(self.err)
+            return -1
+
+    monkeypatch.setattr(safefs, "_OPENAT2", True)
+    try:
+        for err in (errno.ENOSYS, errno.EINVAL):
+            monkeypatch.setattr(safefs, "_libc", lambda e=err: _FakeLibc(e))
+            safefs.ensure_dir(fd, f"p{err}/d")
+            assert (src / f"p{err}" / "d").is_dir()
+        monkeypatch.setattr(safefs, "_libc", lambda: _FakeLibc(errno.EACCES))
+        with pytest.raises(OSError):
+            safefs.ensure_dir(fd, "blocked/d")
+        assert not (src / "blocked").exists()
+    finally:
+        os.close(fd)
 
 
 def test_two_sandboxes_same_target_second_is_conflict(tmp_path):

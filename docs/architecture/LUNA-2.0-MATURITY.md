@@ -134,10 +134,13 @@
   servidor reinicia com baseline fresco. Testes: `test_lease_da_task_nao_autoriza_write_no_server_cwd`,
   `test_conflito_externo_nao_e_sobrescrito` (atualizado ao requisito),
   `test_drop_sem_sync_nao_descarta_write_confirmado`. Grupo MCP/Phase A: **79 passed**
-  (5 falhas ambientais de rede MCP). WRITE-02 mitigado por receipt write-ahead
-  `.luna-writeback-*`: crash deixa receipt e a abertura seguinte falha fechada até
-  resolução manual; sem replay automático. A janela pós-sync/pré-checkpoint continua
-  coberta pela recuperação de passo RUNNING (FAILED, nunca COMPLETED).
+  (5 falhas ambientais de rede MCP). MEDIUM-03 fechado no âmbito testado: as roots do
+  `ToolContext` são passadas ao manager e ao sandbox; roots ausentes ou mismatch falham
+  fechado. A2/A3 acrescentam crash antes do exchange, concorrência real no mesmo alvo e
+  injeção ENOSYS/EINVAL. Grupo dirigido: **134 passed**. WRITE-02 mitigado por receipt
+  write-ahead `.luna-writeback-*`: crash deixa receipt e a abertura seguinte falha
+  fechada até resolução manual; sem replay automático. A janela pós-sync/pré-checkpoint
+  continua coberta pela recuperação de passo RUNNING (FAILED, nunca COMPLETED).
 
 
 

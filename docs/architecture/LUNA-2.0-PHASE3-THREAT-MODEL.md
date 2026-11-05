@@ -147,12 +147,27 @@ ambos corrigidos com regressões próprias em `tests/test_luna2_phase_a_findings
   exercita `_openat2_dir`/`_parent` com `_OPENAT2=False`, não apenas recusas de
   `_parts`/allowlist.
 
-Estado: suites dirigidas `tests/test_luna2_phase_a.py` +
-`tests/test_luna2_phase_a_findings.py` e write-back/GC/MCP = **130 passed** (5 falhas
-ambientais de rede MCP). WRITE-02 está **mitigado por fail-closed**: `sync` escreve um
-receipt `.luna-writeback-*` durável antes de qualquer mutação e só o remove no fim;
-após crash, `WorkspaceSandbox.create` recusa o workspace até resolução manual, sem
-replay automático nem falso sucesso. Não há rollback automático multi-ficheiro; a
-janela entre o fim do sync e o checkpoint continua coberta pela recuperação de passo
-RUNNING (FAILED, nunca COMPLETED). Gate continua **PARTIAL** até auditoria final.
+Estado: suites dirigidas e write-back/GC/MCP = **134 passed** (5 falhas ambientais de
+rede MCP). WRITE-02 está **mitigado por fail-closed**: `sync` escreve um receipt
+`.luna-writeback-*` durável antes de qualquer mutação e só o remove no fim; após crash,
+`WorkspaceSandbox.create` recusa o workspace até resolução manual, sem replay
+automático nem falso sucesso. Não há rollback automático multi-ficheiro; a janela entre
+o fim do sync e o checkpoint continua coberta pela recuperação de passo RUNNING
+(FAILED, nunca COMPLETED). Gate continua **PARTIAL** até auditoria final.
+
+## Matriz de rastreabilidade (Fase A final)
+
+| Requisito / finding | Invariante | Implementação | Teste | Estado |
+|---|---|---|---|---|
+| HIGH-01 | artefactos de recuperação não chegam à task | `workspace._copy` exclui `.luna-*` | `test_recovery_artifacts_are_not_exposed_to_the_task` | fechado |
+| HIGH-02 | root substituído não recebe sucesso | `sync._root_matches` início/fim | `test_sync_refuses_replaced_source_root`, `..._during_writeback` | fechado |
+| MEDIUM-02 | criar diretório não altera o pai | `safefs.ensure_dir` chmod no novo dir | `test_sync_new_directory_preserves_source_parent_mode` | fechado |
+| MEDIUM-03 | lease/guard/sandbox/write-back na mesma identidade | `_workspace(server)` + `workspace_roots`/`state_roots` do `ToolContext`; roots ausentes/mismatch falham fechado | `test_lease_da_task_nao_autoriza_write_no_server_cwd`, `test_roots_do_request_nao_sao_substituidas_pelo_env` | fechado no âmbito testado |
+| MEDIUM-04 | write confirmado é durável; conflito falha | sync imediato por invoke; `_drop` não descarta; conflito devolve falha | `test_rw_..._imediatamente`, `test_drop_sem_sync_nao_descarta_write_confirmado`, `test_conflito_externo...` | fechado |
+| WRITE-02 | crash não é sucesso; recovery idempotente/fail-closed | receipt `.luna-writeback-*` write-ahead; abertura recusa receipt pendente | 4 testes de crash + `test_successful_sync_removes_receipt` | mitigado, não transacional |
+| A2 fault injection | pontos críticos cobertos | subprocessos reais com `os._exit` | antes/depois do exchange, temp, delete, recovery/GC | parcial (cancel/timeout ausentes) |
+| A3 fallback/erros | ENOSYS/EINVAL e concorrência | fallback dirfd + validação de erro | `test_openat2_syscall_errors_fall_back_or_fail_closed`, `test_concurrent_same_target_exactly_one_wins` | parcial (timeout/cancel ausentes) |
+| A4 openat2 | fallback não reduz segurança | `_OPENAT2=False` exercita `_open_dir`/`_parent` | testes de fallback e symlink component | parcial (equivalência total não provada) |
+| WRITE-03 | FD antigo após exchange | limitação de rename | teste de caracterização | documentado |
+| INFO-01 | cancel/timeout a meio do sync | não injetado | — | aberto/documentado |
 

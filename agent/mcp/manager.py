@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Optional
 
 from ..contracts import RiskLevel
+from ..workspace_guard import WorkspaceError as GuardError
+from ..workspace_guard import roots_from_env, validate_workspace
 from .client import McpError, McpProcessDied, McpTimeout, StdioClient
 from .egress import EgressError, EgressProxy, parse_egress
 from .registry import McpRegistry, McpServerSpec, classify_tool_risk
@@ -64,6 +66,7 @@ class McpManager:
         self._clients: dict[str, StdioClient] = {}
         self._egress: dict[str, EgressProxy] = {}
         self._workspaces: dict[str, WorkspaceSandbox] = {}
+        self._ws_roots: dict[str, tuple[Path, ...]] = {}
         self._gc_removed = gc_workspaces(limit=20)
         if self._gc_removed and self.log:
             self._emit("mcp.workspace_gc", removed=self._gc_removed[:20])
@@ -77,13 +80,26 @@ class McpManager:
         """Identidade única do workspace MCP: autorização, sandbox e write-back."""
         return Path(server.cwd or self.wd).resolve()
 
-    def _client(self, server: McpServerSpec) -> StdioClient:
+    def _client(
+        self,
+        server: McpServerSpec,
+        roots: tuple[Path, ...] | None = None,
+        state_roots: tuple[Path, ...] | None = None,
+    ) -> StdioClient:
         c = self._clients.get(server.id)
-        if c and c.proc and c.proc.poll() is None:
+        if (
+            c
+            and c.proc
+            and c.proc.poll() is None
+            and self._ws_roots.get(server.id) == roots
+        ):
             return c
         if c is not None:
-            # processo morreu: descartar cópia/proxy antes de criar outro
+            # processo morreu ou as roots autorizadas mudaram: descartar a
+            # cópia/proxy antes de criar outra. Nunca reutilizar um sandbox
+            # construído com authorized roots diferentes (MEDIUM-03).
             self._clients.pop(server.id, None)
+            self._ws_roots.pop(server.id, None)
             old = self._workspaces.pop(server.id, None)
             if old is not None:
                 old.close(sync=False)
@@ -111,7 +127,12 @@ class McpManager:
             workspace_mode=server.workspace_mode,
         )
         try:
-            ws = WorkspaceSandbox.create(self._workspace(server), server.workspace_mode)
+            ws = WorkspaceSandbox.create(
+                self._workspace(server),
+                server.workspace_mode,
+                roots=roots,
+                state_roots=state_roots,
+            )
         except (WorkspaceError, OSError) as e:
             motivo = f"workspace isolado indisponível: {e}"
             self._emit("mcp.workspace_failed", mcp_id=server.id, reason=motivo[:200])
@@ -198,6 +219,7 @@ class McpManager:
             ws.close(sync=False)
             raise
         self._workspaces[server.id] = ws
+        self._ws_roots[server.id] = roots
         self._emit(
             "mcp.initialized",
             mcp_id=server.id,
@@ -216,6 +238,7 @@ class McpManager:
             except Exception:  # noqa: BLE001 - cleanup nunca deve rebentar
                 pass
             self._clients.pop(sid, None)
+            self._ws_roots.pop(sid, None)
             eg = self._egress.pop(sid, None)
             if eg is not None:
                 try:
@@ -323,10 +346,35 @@ class McpManager:
         read_only: bool = False,
         task_id: str = "",
         timeout: Optional[float] = None,
+        workspace_roots: Optional[tuple[Path, ...]] = None,
+        state_roots: Optional[tuple[Path, ...]] = None,
     ) -> tuple[bool, str, str]:
         server = self.registry.get(mcp_id)
         if server is None or not server.enabled:
             return False, "", f"MCP '{mcp_id}' não registado/ativo"
+        if task_id and not workspace_roots:
+            self._emit(
+                "mcp.tool_denied",
+                mcp_id=mcp_id,
+                tool=tool,
+                task_id=task_id,
+                reason="roots ausentes",
+            )
+            return False, "", "raízes de workspace ausentes: MCP recusado"
+        roots = tuple(Path(r).resolve() for r in (workspace_roots or roots_from_env()))
+        try:
+            validate_workspace(
+                self._workspace(server), roots=roots, state_roots=state_roots
+            )
+        except GuardError as e:
+            self._emit(
+                "mcp.tool_denied",
+                mcp_id=mcp_id,
+                tool=tool,
+                task_id=task_id,
+                reason=f"workspace: {e}"[:200],
+            )
+            return False, "", f"workspace não autorizado: {e}"
         # A lease é consumida em CADA invoke, não apenas no arranque do
         # servidor: um cliente MCP já iniciado não é uma autorização permanente.
         from .. import runtime_exec
@@ -387,7 +435,7 @@ class McpManager:
         last = ""
         for i in range(attempts):
             try:
-                c = self._client(server)
+                c = self._client(server, roots, state_roots)
                 res = c.call_tool(tool, arguments, timeout=timeout)
                 ok, out, err = self._unwrap(res)
                 if ok and not read_only:
@@ -469,6 +517,7 @@ class McpManager:
 
     def _drop(self, mcp_id: str, *, sync: bool = False) -> None:
         c = self._clients.pop(mcp_id, None)
+        self._ws_roots.pop(mcp_id, None)
         if c:
             try:
                 c.stop()
