@@ -6,6 +6,7 @@ O_NOFOLLOW)` e nunca resolve um pathname completo. O rename é relativo ao
 directory FD do pai, pelo que trocar o pathname depois da abertura não redireciona
 a escrita.
 """
+
 from __future__ import annotations
 
 import ctypes
@@ -28,6 +29,7 @@ ARTIFACT_VERSION = 1
 ARTIFACT_PREFIX = ".luna-artifact-"
 SYNC_PREFIX = ".luna-sync-"
 DELETE_PREFIX = ".luna-delete-"
+WRITEBACK_PREFIX = ".luna-writeback-"
 _RESOLVE_NO_SYMLINKS = 0x04
 _RESOLVE_BENEATH = 0x08
 
@@ -41,8 +43,11 @@ class Conflict(SafeFSError):
 
 
 class _OpenHow(ctypes.Structure):
-    _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64),
-                ("resolve", ctypes.c_uint64)]
+    _fields_ = [
+        ("flags", ctypes.c_uint64),
+        ("mode", ctypes.c_uint64),
+        ("resolve", ctypes.c_uint64),
+    ]
 
 
 def _libc():
@@ -67,8 +72,13 @@ def _renameat2(src_fd: int, src: str, dst_fd: int, dst: str, flags: int) -> None
     if not renameat2_supported():
         raise SafeFSError("renameat2 indisponível: write-back recusado")
     fn = _libc().renameat2
-    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                   ctypes.c_char_p, ctypes.c_uint]
+    fn.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
     fn.restype = ctypes.c_int
     rc = fn(src_fd, os.fsencode(src), dst_fd, os.fsencode(dst), flags)
     if rc != 0:
@@ -86,10 +96,12 @@ def openat2_supported() -> bool:
     try:
         d = os.open("/tmp", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            how = _OpenHow(os.O_RDONLY | os.O_CLOEXEC, 0,
-                           _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS)
-            fd = _libc().syscall(_SYS_OPENAT2, d, b".", ctypes.byref(how),
-                                 ctypes.sizeof(how))
+            how = _OpenHow(
+                os.O_RDONLY | os.O_CLOEXEC, 0, _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS
+            )
+            fd = _libc().syscall(
+                _SYS_OPENAT2, d, b".", ctypes.byref(how), ctypes.sizeof(how)
+            )
             if fd >= 0:
                 os.close(fd)
                 _OPENAT2 = True
@@ -113,11 +125,19 @@ def _parts(rel: str) -> list[str]:
 
 def _open_dir(parent_fd: int, name: str) -> int:
     if openat2_supported():
-        how = _OpenHow(os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, 0,
-                       _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS)
+        how = _OpenHow(
+            os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,
+            0,
+            _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS,
+        )
         for _ in range(3):
-            fd = _libc().syscall(_SYS_OPENAT2, parent_fd, os.fsencode(name),
-                                 ctypes.byref(how), ctypes.sizeof(how))
+            fd = _libc().syscall(
+                _SYS_OPENAT2,
+                parent_fd,
+                os.fsencode(name),
+                ctypes.byref(how),
+                ctypes.sizeof(how),
+            )
             if fd >= 0:
                 return fd
             e = ctypes.get_errno()
@@ -126,8 +146,11 @@ def _open_dir(parent_fd: int, name: str) -> int:
             if e not in (errno.ENOSYS, errno.EINVAL, errno.E2BIG):
                 raise OSError(e, os.strerror(e), name)
             break
-    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                   dir_fd=parent_fd)
+    return os.open(
+        name,
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+        dir_fd=parent_fd,
+    )
 
 
 def _parent(root_fd: int, rel: str, *, create: bool) -> tuple[int, str]:
@@ -166,8 +189,7 @@ def _hash_fd(fd: int) -> str:
 def hash_at(root_fd: int, rel: str) -> str:
     parent, name = _parent(root_fd, rel, create=False)
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     dir_fd=parent)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
         try:
             return _hash_fd(fd)
         finally:
@@ -177,10 +199,18 @@ def hash_at(root_fd: int, rel: str) -> str:
 
 
 def _write_marker(parent: int, name: str, *, kind: str, temp: str, rel: str) -> None:
-    data = json.dumps({
-        "tool": ARTIFACT_TOOL, "version": ARTIFACT_VERSION, "kind": kind,
-        "temp": temp, "target": rel, "created": time.time(), "pid": os.getpid(),
-    }, ensure_ascii=True).encode()
+    data = json.dumps(
+        {
+            "tool": ARTIFACT_TOOL,
+            "version": ARTIFACT_VERSION,
+            "kind": kind,
+            "temp": temp,
+            "target": rel,
+            "created": time.time(),
+            "pid": os.getpid(),
+        },
+        ensure_ascii=True,
+    ).encode()
     _write_temp(parent, name, data, 0o600)
 
 
@@ -192,8 +222,12 @@ def _unlink_quiet(parent: int, name: str) -> None:
 
 
 def _write_temp(parent: int, name: str, data: bytes, mode: int) -> None:
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                 0o600, dir_fd=parent)
+    fd = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o600,
+        dir_fd=parent,
+    )
     try:
         view = memoryview(data)
         while view:
@@ -206,12 +240,55 @@ def _write_temp(parent: int, name: str, data: bytes, mode: int) -> None:
 
 
 def _hash_name(parent: int, name: str) -> str:
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                 dir_fd=parent)
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
     try:
         return _hash_fd(fd)
     finally:
         os.close(fd)
+
+
+def begin_writeback(root_fd: int) -> str:
+    """Regista duravelmente que um write-back começou (WRITE-02).
+
+    O receipt fica no source até o sync terminar. Se o processo morrer, a
+    próxima abertura encontra-o e falha fechada; não há replay automático.
+    """
+    name = f"{WRITEBACK_PREFIX}{secrets.token_hex(8)}.json"
+    data = json.dumps(
+        {
+            "tool": ARTIFACT_TOOL,
+            "version": ARTIFACT_VERSION,
+            "kind": "writeback",
+            "pid": os.getpid(),
+            "started": time.time(),
+        }
+    ).encode()
+    fd = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o600,
+        dir_fd=root_fd,
+    )
+    try:
+        view = memoryview(data)
+        while view:
+            n = os.write(fd, view)
+            view = view[n:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.fsync(root_fd)
+    return name
+
+
+def end_writeback(root_fd: int, name: str) -> None:
+    os.unlink(name, dir_fd=root_fd)
+    os.fsync(root_fd)
+
+
+def pending_writebacks(root_fd: int) -> list[str]:
+    with os.scandir(root_fd) as it:
+        return sorted(e.name for e in it if e.name.startswith(WRITEBACK_PREFIX))
 
 
 def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
@@ -230,8 +307,9 @@ def ensure_dir(root_fd: int, rel: str, mode: int = 0o700) -> None:
             pass
 
 
-def atomic_update(root_fd: int, rel: str, data: bytes, mode: int,
-                  baseline_hash: str | None) -> None:
+def atomic_update(
+    root_fd: int, rel: str, data: bytes, mode: int, baseline_hash: str | None
+) -> None:
     """Substitui `rel` com CAS best-effort: renameat2 EXCHANGE + verificação
     do inode antigo. Escritores não cooperativos por FD antigo podem perder
     uma escrita depois do unlink; essa limitação é documentada."""
@@ -335,7 +413,7 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
             try:
                 _renameat2(parent, trash, parent, name, _RENAME_NOREPLACE)
             except Exception:
-                pass                      # preserva trash, não apaga externo
+                pass  # preserva trash, não apaga externo
             raise
     except Exception:
         if not moved:
@@ -343,7 +421,6 @@ def atomic_delete(root_fd: int, rel: str, baseline_hash: str) -> None:
         raise
     finally:
         os.close(parent)
-
 
 
 def symlink_at(root_fd: int, rel: str, target: str) -> None:
@@ -415,15 +492,24 @@ def fifo_at(root_fd: int, rel: str, baseline_hash: str | None) -> None:
     finally:
         os.close(parent)
 
+
 def _openat2_dir(root_fd: int, rel: str) -> int:
     """Abre um directory relativo ao root FD sem symlinks nem fuga."""
     if not rel or rel == ".":
         return os.dup(root_fd)
     if openat2_supported():
-        how = _OpenHow(os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, 0,
-                       _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS)
-        fd = _libc().syscall(_SYS_OPENAT2, root_fd, os.fsencode(rel),
-                             ctypes.byref(how), ctypes.sizeof(how))
+        how = _OpenHow(
+            os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,
+            0,
+            _RESOLVE_BENEATH | _RESOLVE_NO_SYMLINKS,
+        )
+        fd = _libc().syscall(
+            _SYS_OPENAT2,
+            root_fd,
+            os.fsencode(rel),
+            ctypes.byref(how),
+            ctypes.sizeof(how),
+        )
         if fd >= 0:
             return fd
         err = ctypes.get_errno()
@@ -432,8 +518,11 @@ def _openat2_dir(root_fd: int, rel: str) -> int:
     fd = os.dup(root_fd)
     try:
         for comp in _parts(rel):
-            nfd = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                          dir_fd=fd)
+            nfd = os.open(
+                comp,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=fd,
+            )
             os.close(fd)
             fd = nfd
         return fd
@@ -491,7 +580,9 @@ def rmdir_at(root_fd: int, rel: str) -> None:
 
 
 def open_root(path) -> int:
-    return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    return os.open(
+        str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
 
 
 @dataclass
@@ -558,20 +649,30 @@ def _gc_stop(result: GCResult, reason: str) -> None:
         result.reason = reason
 
 
-def _gc_retain(result: GCResult, path: str, state: str, reason: str,
-               *, refused: bool = False) -> None:
+def _gc_retain(
+    result: GCResult, path: str, state: str, reason: str, *, refused: bool = False
+) -> None:
     name = os.path.basename(path)
     result.retained.append(f"{name}: {reason}")
     if refused:
         result.refused.append(f"{name}: {reason}")
-    result.findings.append({"path": path, "state": state, "action": "retain",
-                            "reason": reason})
+    result.findings.append(
+        {"path": path, "state": state, "action": "retain", "reason": reason}
+    )
 
 
-def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
-                 max_seconds: float | None = 5.0, max_entries: int = 10000,
-                 max_dirs: int = 1000, max_depth: int = 32,
-                 cancel=None, clock=time.monotonic) -> GCResult:
+def gc_artifacts(
+    root,
+    *,
+    min_age: float = 30 * 24 * 3600,
+    limit: int = 100,
+    max_seconds: float | None = 5.0,
+    max_entries: int = 10000,
+    max_dirs: int = 1000,
+    max_depth: int = 32,
+    cancel=None,
+    clock=time.monotonic,
+) -> GCResult:
     """GC conservador e limitado de markers `.luna-artifact-*.json`.
 
     Contrato:
@@ -626,8 +727,9 @@ def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
         if limits_hit():
             break
         try:
-            dfd = os.open(dirpath, os.O_RDONLY | os.O_DIRECTORY |
-                          os.O_NOFOLLOW | os.O_CLOEXEC)
+            dfd = os.open(
+                dirpath, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
         except OSError:
             _gc_stop(result, "read_error")
             continue
@@ -662,15 +764,23 @@ def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
                 break
             path = os.path.join(dirpath, name)
             if is_dir:
-                if (name.startswith(ARTIFACT_PREFIX)
-                        or name.startswith(SYNC_PREFIX)
-                        or name.startswith(DELETE_PREFIX)):
-                    _gc_retain(result, path, "unexpected_directory",
-                               "directório inesperado", refused=True)
+                if (
+                    name.startswith(ARTIFACT_PREFIX)
+                    or name.startswith(SYNC_PREFIX)
+                    or name.startswith(DELETE_PREFIX)
+                ):
+                    _gc_retain(
+                        result,
+                        path,
+                        "unexpected_directory",
+                        "directório inesperado",
+                        refused=True,
+                    )
                     continue
                 if is_link:
-                    _gc_retain(result, path, "symlink", "symlink não seguido",
-                               refused=True)
+                    _gc_retain(
+                        result, path, "symlink", "symlink não seguido", refused=True
+                    )
                     continue
                 if depth + 1 > max_depth:
                     _gc_stop(result, "max_depth")
@@ -679,78 +789,107 @@ def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
                 subdirs.append((path, depth + 1))
                 continue
             if is_link:
-                if name.startswith(ARTIFACT_PREFIX) or name.startswith(SYNC_PREFIX) \
-                        or name.startswith(DELETE_PREFIX):
-                    _gc_retain(result, path, "symlink", "symlink não seguido",
-                               refused=True)
+                if (
+                    name.startswith(ARTIFACT_PREFIX)
+                    or name.startswith(SYNC_PREFIX)
+                    or name.startswith(DELETE_PREFIX)
+                ):
+                    _gc_retain(
+                        result, path, "symlink", "symlink não seguido", refused=True
+                    )
                 continue
             if not is_file:
-                if name.startswith(ARTIFACT_PREFIX) or name.startswith(SYNC_PREFIX) \
-                        or name.startswith(DELETE_PREFIX):
-                    _gc_retain(result, path, "special_file",
-                               "ficheiro especial", refused=True)
+                if (
+                    name.startswith(ARTIFACT_PREFIX)
+                    or name.startswith(SYNC_PREFIX)
+                    or name.startswith(DELETE_PREFIX)
+                ):
+                    _gc_retain(
+                        result, path, "special_file", "ficheiro especial", refused=True
+                    )
                 continue
             if name.startswith(SYNC_PREFIX) or name.startswith(DELETE_PREFIX):
-                _gc_retain(result, path, "unmarked_data",
-                           "dados sem marker", refused=True)
+                _gc_retain(
+                    result, path, "unmarked_data", "dados sem marker", refused=True
+                )
                 continue
             if not (name.startswith(ARTIFACT_PREFIX) and name.endswith(".json")):
                 continue
             try:
                 st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
             except OSError:
-                _gc_retain(result, path, "stat_error", "stat falhou",
-                           refused=True)
+                _gc_retain(result, path, "stat_error", "stat falhou", refused=True)
                 continue
-            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
-                    or st.st_uid != os.getuid()):
-                _gc_retain(result, path, "invalid_identity",
-                           "tipo/owner/nlink", refused=True)
+            if (
+                not stat.S_ISREG(st.st_mode)
+                or st.st_nlink != 1
+                or st.st_uid != os.getuid()
+            ):
+                _gc_retain(
+                    result, path, "invalid_identity", "tipo/owner/nlink", refused=True
+                )
                 continue
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                             dir_fd=dfd)
+                fd = os.open(
+                    name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd
+                )
                 with os.fdopen(fd, "rb") as f:
                     marker_data = json.loads(f.read(4096))
             except (OSError, ValueError, UnicodeDecodeError):
-                _gc_retain(result, path, "invalid_marker", "marker inválido",
-                           refused=True)
+                _gc_retain(
+                    result, path, "invalid_marker", "marker inválido", refused=True
+                )
                 continue
-            if (not isinstance(marker_data, dict)
-                    or marker_data.get("tool") != ARTIFACT_TOOL
-                    or marker_data.get("version") != ARTIFACT_VERSION
-                    or marker_data.get("kind") not in ("sync", "delete")):
-                _gc_retain(result, path, "invalid_marker",
-                           "identidade inválida", refused=True)
+            if (
+                not isinstance(marker_data, dict)
+                or marker_data.get("tool") != ARTIFACT_TOOL
+                or marker_data.get("version") != ARTIFACT_VERSION
+                or marker_data.get("kind") not in ("sync", "delete")
+            ):
+                _gc_retain(
+                    result, path, "invalid_marker", "identidade inválida", refused=True
+                )
                 continue
             temp = marker_data.get("temp")
             if not isinstance(temp, str) or os.path.basename(temp) != temp:
-                _gc_retain(result, path, "invalid_marker", "temp inválido",
-                           refused=True)
+                _gc_retain(
+                    result, path, "invalid_marker", "temp inválido", refused=True
+                )
                 continue
             if not (temp.startswith(SYNC_PREFIX) or temp.startswith(DELETE_PREFIX)):
-                _gc_retain(result, path, "invalid_marker",
-                           "temp de tipo desconhecido", refused=True)
+                _gc_retain(
+                    result,
+                    path,
+                    "invalid_marker",
+                    "temp de tipo desconhecido",
+                    refused=True,
+                )
                 continue
             try:
                 os.stat(temp, dir_fd=dfd, follow_symlinks=False)
-                _gc_retain(result, path, "conflict_recoverable",
-                           "dados recuperáveis presentes", refused=True)
+                _gc_retain(
+                    result,
+                    path,
+                    "conflict_recoverable",
+                    "dados recuperáveis presentes",
+                    refused=True,
+                )
                 continue
             except FileNotFoundError:
                 pass
             except OSError:
-                _gc_retain(result, path, "stat_error", "stat do temp falhou",
-                           refused=True)
+                _gc_retain(
+                    result, path, "stat_error", "stat do temp falhou", refused=True
+                )
                 continue
             age = now_wall - st.st_mtime
             if age < 0 or st.st_mtime > now_wall + 60:
-                _gc_retain(result, path, "unknown_age",
-                           "idade desconhecida", refused=True)
+                _gc_retain(
+                    result, path, "unknown_age", "idade desconhecida", refused=True
+                )
                 continue
             if age < min_age:
-                _gc_retain(result, path, "active_or_recent", "recente",
-                           refused=True)
+                _gc_retain(result, path, "active_or_recent", "recente", refused=True)
                 continue
             if len(result.removed) >= limit:
                 _gc_stop(result, "max_removals")
@@ -761,28 +900,42 @@ def gc_artifacts(root, *, min_age: float = 30 * 24 * 3600, limit: int = 100,
             try:
                 st2 = os.stat(name, dir_fd=dfd, follow_symlinks=False)
             except OSError:
-                _gc_retain(result, path, "replaced", "pathname mudou",
-                           refused=True)
+                _gc_retain(result, path, "replaced", "pathname mudou", refused=True)
                 continue
-            ident = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns,
-                     st.st_nlink, st.st_uid)
-            ident2 = (st2.st_dev, st2.st_ino, st2.st_size, st2.st_mtime_ns,
-                      st2.st_nlink, st2.st_uid)
+            ident = (
+                st.st_dev,
+                st.st_ino,
+                st.st_size,
+                st.st_mtime_ns,
+                st.st_nlink,
+                st.st_uid,
+            )
+            ident2 = (
+                st2.st_dev,
+                st2.st_ino,
+                st2.st_size,
+                st2.st_mtime_ns,
+                st2.st_nlink,
+                st2.st_uid,
+            )
             if ident != ident2:
-                _gc_retain(result, path, "replaced", "pathname mudou",
-                           refused=True)
+                _gc_retain(result, path, "replaced", "pathname mudou", refused=True)
                 continue
             try:
                 os.unlink(name, dir_fd=dfd)
                 result.removed.append(path)
-                result.findings.append({"path": path, "state": "orphan_marker",
-                                        "action": "remove",
-                                        "reason": "marker sem dados e antigo"})
+                result.findings.append(
+                    {
+                        "path": path,
+                        "state": "orphan_marker",
+                        "action": "remove",
+                        "reason": "marker sem dados e antigo",
+                    }
+                )
             except FileNotFoundError:
                 pass
             except OSError:
-                _gc_retain(result, path, "unlink_error", "unlink falhou",
-                           refused=True)
+                _gc_retain(result, path, "unlink_error", "unlink falhou", refused=True)
         os.close(dfd)
         if not halt:
             for item in reversed(subdirs):

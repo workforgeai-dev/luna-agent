@@ -148,7 +148,11 @@ ambos corrigidos com regressões próprias em `tests/test_luna2_phase_a_findings
   `_parts`/allowlist.
 
 Estado: suites dirigidas `tests/test_luna2_phase_a.py` +
-`tests/test_luna2_phase_a_findings.py` = **18 passed**, 0.57 s; grupo write-back/GC =
-**68 passed**, exit 0; `ruff check`/`ruff format --check` verdes. O gate continua
-**PARTIAL**: WRITE-02 aberto e suite integral não verde (24 falhas de ambiente).
+`tests/test_luna2_phase_a_findings.py` e write-back/GC/MCP = **130 passed** (5 falhas
+ambientais de rede MCP). WRITE-02 está **mitigado por fail-closed**: `sync` escreve um
+receipt `.luna-writeback-*` durável antes de qualquer mutação e só o remove no fim;
+após crash, `WorkspaceSandbox.create` recusa o workspace até resolução manual, sem
+replay automático nem falso sucesso. Não há rollback automático multi-ficheiro; a
+janela entre o fim do sync e o checkpoint continua coberta pela recuperação de passo
+RUNNING (FAILED, nunca COMPLETED). Gate continua **PARTIAL** até auditoria final.
 

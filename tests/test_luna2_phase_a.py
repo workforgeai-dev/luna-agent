@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from agent.mcp import safefs
-from agent.mcp.workspace import WorkspaceSandbox
+from agent.mcp.workspace import WorkspaceError, WorkspaceSandbox
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCHANGE = 2
@@ -39,8 +39,14 @@ def _artifacts(src: Path) -> list[str]:
     return sorted(
         p.name
         for p in src.iterdir()
-        if p.name.startswith((".luna-sync-", ".luna-delete-", ".luna-artifact-"))
+        if p.name.startswith(
+            (".luna-sync-", ".luna-delete-", ".luna-artifact-", ".luna-writeback-")
+        )
     )
+
+
+def _receipts(src: Path) -> list[str]:
+    return [n for n in _artifacts(src) if n.startswith(".luna-writeback-")]
 
 
 _CRASH = r"""
@@ -95,45 +101,66 @@ def _crash(tmp_path: Path, phase: str) -> Path:
     return src
 
 
-def test_crash_after_exchange_never_reports_success_and_preserves_both(tmp_path):
+def test_crash_after_exchange_never_reports_success_and_fails_closed(tmp_path):
     src = _crash(tmp_path, "after_exchange")
-    assert (src / "keep.txt").read_text() == "new"  # commit já visível
-    assert len(_artifacts(src)) == 2  # marker + temp antigo
+    assert (src / "keep.txt").read_text() == "new"
+    assert len(_receipts(src)) == 1
+    assert len(_artifacts(src)) == 3  # receipt + marker + temp antigo
     gc = safefs.gc_artifacts(src, min_age=0)
     assert gc.complete
     assert gc.removed == []
-    assert (src / "keep.txt").read_text() == "new"
-    # recuperação posterior não repete a escrita nem apaga os dados antigos
+    # WRITE-02: crash deixa receipt; a próxima abertura falha fechada.
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    receipt = _receipts(src)[0]
+    os.unlink(src / receipt)  # resolução manual explícita
     sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
     assert sb.sync() == []
     sb.close(sync=False)
     assert (src / "keep.txt").read_text() == "new"
-    assert len(_artifacts(src)) == 2
 
 
-def test_crash_after_temp_leaves_source_untouched(tmp_path):
+def test_crash_after_temp_leaves_source_untouched_and_fails_closed(tmp_path):
     src = _crash(tmp_path, "after_temp")
     assert (src / "keep.txt").read_text() == "old"
-    assert len(_artifacts(src)) == 2
+    assert len(_receipts(src)) == 1
     gc = safefs.gc_artifacts(src, min_age=0)
     assert gc.removed == []
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    os.unlink(src / _receipts(src)[0])
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    sb.close(sync=False)
     assert (src / "keep.txt").read_text() == "old"
 
 
-def test_crash_after_delete_rename_preserves_trash_and_is_not_repeated(tmp_path):
+def test_crash_after_delete_rename_preserves_trash_and_fails_closed(tmp_path):
     src = _crash(tmp_path, "after_delete_rename")
     assert not (src / "victim.txt").exists()
     assert (src / "keep.txt").read_text() == "old"
     trash = [n for n in _artifacts(src) if n.startswith(".luna-delete-")]
     assert len(trash) == 1
+    assert len(_receipts(src)) == 1
     for _ in range(2):
         gc = safefs.gc_artifacts(src, min_age=0)
         assert gc.removed == []
         assert (src / trash[0]).read_text() == "old-victim"
+    with pytest.raises(WorkspaceError):
+        WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    os.unlink(src / _receipts(src)[0])
     sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
     assert sb.sync() == []
     sb.close(sync=False)
     assert not (src / "victim.txt").exists()
+
+
+def test_successful_sync_removes_receipt(tmp_path):
+    src = _source(tmp_path)
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    (sb.root / "keep.txt").write_text("new")
+    assert sb.sync() == []
+    sb.close(sync=False)
+    assert _receipts(src) == []
 
 
 def test_external_hash_change_before_exchange_is_conflict_and_preserved(tmp_path):

@@ -134,7 +134,10 @@
   servidor reinicia com baseline fresco. Testes: `test_lease_da_task_nao_autoriza_write_no_server_cwd`,
   `test_conflito_externo_nao_e_sobrescrito` (atualizado ao requisito),
   `test_drop_sem_sync_nao_descarta_write_confirmado`. Grupo MCP/Phase A: **79 passed**
-  (5 falhas ambientais de rede MCP). WRITE-02 continua aberto.
+  (5 falhas ambientais de rede MCP). WRITE-02 mitigado por receipt write-ahead
+  `.luna-writeback-*`: crash deixa receipt e a abertura seguinte falha fechada até
+  resolução manual; sem replay automático. A janela pós-sync/pré-checkpoint continua
+  coberta pela recuperação de passo RUNNING (FAILED, nunca COMPLETED).
 
 
 

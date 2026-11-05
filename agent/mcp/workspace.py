@@ -247,6 +247,12 @@ class WorkspaceSandbox:
                     roots=allowed_roots,
                     state_roots=state_roots,
                 )
+                pending = safefs.pending_writebacks(ws.src_fd)
+                if pending:
+                    raise WorkspaceError(
+                        f"write-back interrompido ({pending[0]}); "
+                        "resolução manual necessária"
+                    )
             except safefs.SafeFSError as e:
                 raise WorkspaceError(f"abertura segura do workspace falhou: {e}") from e
             ws._copy(max_files, max_bytes, max_depth)
@@ -285,6 +291,7 @@ class WorkspaceSandbox:
                             safefs.ARTIFACT_PREFIX,
                             safefs.SYNC_PREFIX,
                             safefs.DELETE_PREFIX,
+                            safefs.WRITEBACK_PREFIX,
                         )
                     ):
                         continue
@@ -451,6 +458,12 @@ class WorkspaceSandbox:
         if not _root_matches():
             self.conflicts.append("workspace source root mudou: write-back recusado")
             return list(self.conflicts)
+
+        try:
+            receipt = safefs.begin_writeback(self.src_fd)
+        except OSError:
+            self.conflicts.append("write-back receipt indisponível")
+            return list(self.conflicts)
         # Diretórios vazios criados pela execução também são output. Criar
         # primeiro os pais; a validação de conflito continua a ser por inode.
         link_dirs: list[Path] = []
@@ -576,6 +589,10 @@ class WorkspaceSandbox:
                 self.conflicts.append(str(e))
             except OSError as e:
                 self.conflicts.append(f"{rel_dir}: {type(e).__name__}")
+        try:
+            safefs.end_writeback(self.src_fd, receipt)
+        except OSError:
+            self.conflicts.append("write-back receipt não removido")
         if not _root_matches():
             self.conflicts.append("workspace source root mudou durante o write-back")
         return list(self.conflicts)
