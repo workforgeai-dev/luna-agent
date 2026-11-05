@@ -123,6 +123,12 @@
   pai); 4 regressões em `tests/test_luna2_phase_a_findings.py`. Suites A+findings:
   **18 passed**; grupo write-back/GC: **68 passed**, exit 0; ruff verde. Gate continua
   **PARTIAL** (WRITE-02 aberto; suite integral com 24 falhas de ambiente).
+- **HIGH-02 corrigido:** `WorkspaceSandbox.sync` revalida `dev/ino` do source root
+  contra `fstat(src_fd)` no início e no fim; root renomeado/substituído falha fechado.
+  Regressões: `test_sync_refuses_replaced_source_root` e
+  `test_sync_detects_root_replaced_during_writeback`. Grupo relevante: **70 passed**.
+  MEDIUM-03/MEDIUM-04/EVID-01 permanecem abertos.
+
 
 - **Suite integral (worktree):** `8358 passed, 24 failed, 75 skipped, 3470 subtests,
   685.21s, EXIT 1` (`/tmp/luna2-phaseA-full-1.txt`, SHA-256

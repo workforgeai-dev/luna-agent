@@ -13,6 +13,7 @@ deteção de conflitos por SHA-256/inode/ctime. Symlinks internos e FIFOs
 validados são sincronizados; alvos externos, hardlinks e tipos não suportados
 falham fechados. Crash/timeout descartam a cópia.
 """
+
 from __future__ import annotations
 
 import fcntl
@@ -27,7 +28,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import safefs
-from ..workspace_guard import WorkspaceError as GuardError, roots_from_env, validate_workspace
+from ..workspace_guard import (
+    WorkspaceError as GuardError,
+    roots_from_env,
+    validate_workspace,
+)
 
 
 class WorkspaceError(RuntimeError):
@@ -110,9 +115,9 @@ def gc_workspaces(limit: int = 100, *, tempdir: Path | None = None) -> list[str]
             try:
                 fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                continue                     # workspace activo
+                continue  # workspace activo
             except OSError:
-                continue                     # flock indisponível/não suportado
+                continue  # flock indisponível/não suportado
             # lock adquirido: owner não está vivo; revalidar marker/uid
             if _read_marker(root) is None:
                 continue
@@ -157,12 +162,18 @@ class WorkspaceSandbox:
     gc_result: safefs.GCResult | None = None
 
     @classmethod
-    def create(cls, source: Path, mode: str = "rw", *,
-               max_files: int = MAX_FILES, max_bytes: int = MAX_BYTES,
-               max_depth: int = MAX_DEPTH,
-               exclude: tuple[Path, ...] = (),
-               roots: tuple[Path, ...] | None = None,
-               state_roots: tuple[Path, ...] | None = None) -> "WorkspaceSandbox":
+    def create(
+        cls,
+        source: Path,
+        mode: str = "rw",
+        *,
+        max_files: int = MAX_FILES,
+        max_bytes: int = MAX_BYTES,
+        max_depth: int = MAX_DEPTH,
+        exclude: tuple[Path, ...] = (),
+        roots: tuple[Path, ...] | None = None,
+        state_roots: tuple[Path, ...] | None = None,
+    ) -> "WorkspaceSandbox":
         try:
             source = validate_workspace(source, roots=roots, state_roots=state_roots)
         except GuardError as e:
@@ -201,21 +212,29 @@ class WorkspaceSandbox:
             else:
                 ex_set.add(x)
         ex = tuple(sorted(ex_set))
-        ws = cls(source=source, mode=mode, root=root, gc_result=gc_result,
-                 excluded=ex)
+        ws = cls(source=source, mode=mode, root=root, gc_result=gc_result, excluded=ex)
         try:
             # lock primeiro: GC nunca remove um workspace com lock activo
-            ws.lock_fd = os.open(root / LOCK,
-                                 os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                                 0o600)
+            ws.lock_fd = os.open(
+                root / LOCK,
+                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+            )
             fcntl.flock(ws.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            marker = {"tool": PREFIX, "version": 1, "pid": os.getpid(),
-                      "started": time.time(), "nonce": os.urandom(16).hex(),
-                      "mode": mode, "source": str(source)}
+            marker = {
+                "tool": PREFIX,
+                "version": 1,
+                "pid": os.getpid(),
+                "started": time.time(),
+                "nonce": os.urandom(16).hex(),
+                "mode": mode,
+                "source": str(source),
+            }
             with open(root / MARKER, "x", encoding="utf-8") as f:
                 json.dump(marker, f)
-            allowed_roots = tuple(Path(r).resolve() for r in
-                                  (roots or roots_from_env()))
+            allowed_roots = tuple(
+                Path(r).resolve() for r in (roots or roots_from_env())
+            )
             try:
                 ws.src_fd = safefs.open_root_beneath(source, allowed_roots)
                 # Validar o inode efectivamente aberto, não o pathname que
@@ -223,9 +242,11 @@ class WorkspaceSandbox:
                 # resolvido para o objecto real; a cópia só começa se este
                 # objecto continuar a passar a allowlist e as regras de
                 # credenciais/state.
-                validate_workspace(Path(f"/proc/self/fd/{ws.src_fd}"),
-                                    roots=allowed_roots,
-                                    state_roots=state_roots)
+                validate_workspace(
+                    Path(f"/proc/self/fd/{ws.src_fd}"),
+                    roots=allowed_roots,
+                    state_roots=state_roots,
+                )
             except safefs.SafeFSError as e:
                 raise WorkspaceError(f"abertura segura do workspace falhou: {e}") from e
             ws._copy(max_files, max_bytes, max_depth)
@@ -259,8 +280,13 @@ class WorkspaceSandbox:
                     # Artefactos de recuperação do write-back pertencem ao
                     # source, não à task: copiá-los deixaria a task apagá-los
                     # e o sync removê-los-ia como baseline (HIGH-01).
-                    if name.startswith((safefs.ARTIFACT_PREFIX, safefs.SYNC_PREFIX,
-                                        safefs.DELETE_PREFIX)):
+                    if name.startswith(
+                        (
+                            safefs.ARTIFACT_PREFIX,
+                            safefs.SYNC_PREFIX,
+                            safefs.DELETE_PREFIX,
+                        )
+                    ):
                         continue
                     rel = f"{rel_dir}/{name}" if rel_dir else name
                     p = self.source / rel
@@ -278,14 +304,18 @@ class WorkspaceSandbox:
                         continue
                     if stat.S_ISDIR(st.st_mode):
                         child_fd = os.open(
-                            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                            dir_fd=parent_fd)
+                            name,
+                            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                            dir_fd=parent_fd,
+                        )
                         try:
                             dst.mkdir(parents=True, exist_ok=True)
                             os.chmod(dst, 0o700)
                             self.baseline_dirs.add(rel)
                             if depth + 1 > max_depth:
-                                raise WorkspaceError("workspace excedeu profundidade máxima")
+                                raise WorkspaceError(
+                                    "workspace excedeu profundidade máxima"
+                                )
                             _walk(child_fd, rel, depth + 1)
                         finally:
                             os.close(child_fd)
@@ -295,11 +325,14 @@ class WorkspaceSandbox:
                         continue
                     if st.st_nlink > 1:
                         raise WorkspaceError(
-                            f"workspace contém hardlink (st_nlink={st.st_nlink}): {rel}")
+                            f"workspace contém hardlink (st_nlink={st.st_nlink}): {rel}"
+                        )
                     n += 1
                     total += st.st_size
                     if n > max_files or total > max_bytes:
-                        raise WorkspaceError("workspace excedeu limites de ficheiros/bytes")
+                        raise WorkspaceError(
+                            "workspace excedeu limites de ficheiros/bytes"
+                        )
                     self.baseline_inodes[rel] = st.st_ino
                     self._copy_file_at(parent_fd, name, dst, st)
                     self.baseline_ctime[rel] = dst.lstat().st_ctime_ns
@@ -308,8 +341,9 @@ class WorkspaceSandbox:
         _walk(self.src_fd, "", 0)
 
     def _copy_file_at(self, parent_fd: int, name: str, dst: Path, st) -> None:
-        src_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                         dir_fd=parent_fd)
+        src_fd = os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd
+        )
         try:
             fst = os.fstat(src_fd)
             if not stat.S_ISREG(fst.st_mode) or fst.st_nlink != 1:
@@ -330,7 +364,11 @@ class WorkspaceSandbox:
     def _copy_symlink(self, src: Path, dst: Path, *, target: str | None = None) -> None:
         try:
             target = os.readlink(src) if target is None else target
-            resolved = (src.parent / target).resolve() if not os.path.isabs(target) else Path(target).resolve()
+            resolved = (
+                (src.parent / target).resolve()
+                if not os.path.isabs(target)
+                else Path(target).resolve()
+            )
             resolved.relative_to(self.source)
         except (OSError, ValueError):
             # Alvo externo/loop: não se segue nem se expõe o host. Mantém-se
@@ -380,7 +418,9 @@ class WorkspaceSandbox:
             safefs.symlink_at(self.src_fd, rel, cur)
             self.symlinks[rel] = cur
         except (OSError, ValueError, safefs.SafeFSError, safefs.Conflict) as e:
-            self.conflicts.append(f"symlink novo/alterado recusado: {rel}: {type(e).__name__}")
+            self.conflicts.append(
+                f"symlink novo/alterado recusado: {rel}: {type(e).__name__}"
+            )
 
     def _target(self, rel: str) -> Path:
         t = self.source / rel
@@ -398,6 +438,19 @@ class WorkspaceSandbox:
         self.conflicts = []
         if self.src_fd < 0:
             return ["workspace source fd fechado"]
+
+        def _root_matches() -> bool:
+            """O pathname actual ainda aponta para o inode capturado no create?"""
+            try:
+                fd_st = os.fstat(self.src_fd)
+                path_st = os.stat(self.source, follow_symlinks=False)
+            except OSError:
+                return False
+            return (fd_st.st_dev, fd_st.st_ino) == (path_st.st_dev, path_st.st_ino)
+
+        if not _root_matches():
+            self.conflicts.append("workspace source root mudou: write-back recusado")
+            return list(self.conflicts)
         # Diretórios vazios criados pela execução também são output. Criar
         # primeiro os pais; a validação de conflito continua a ser por inode.
         link_dirs: list[Path] = []
@@ -436,8 +489,7 @@ class WorkspaceSandbox:
                 self.conflicts.append(f"ficheiro externo removido: {rel}")
                 blocked.add(rel)
                 continue
-            if (not stat.S_ISREG(st.st_mode) or st.st_ino != ino
-                    or st.st_nlink != 1):
+            if not stat.S_ISREG(st.st_mode) or st.st_ino != ino or st.st_nlink != 1:
                 self.conflicts.append(f"inode externo substituído: {rel}")
                 blocked.add(rel)
         present: set[str] = set()
@@ -458,7 +510,9 @@ class WorkspaceSandbox:
                     try:
                         safefs.fifo_at(self.src_fd, rel, self.baseline.get(rel))
                     except (OSError, safefs.SafeFSError, safefs.Conflict) as e:
-                        self.conflicts.append(f"FIFO recusado: {rel}: {type(e).__name__}")
+                        self.conflicts.append(
+                            f"FIFO recusado: {rel}: {type(e).__name__}"
+                        )
                     continue
                 if not stat.S_ISREG(st.st_mode):
                     self.conflicts.append(f"tipo especial não sincronizado: {rel}")
@@ -471,7 +525,10 @@ class WorkspaceSandbox:
                 # `uname -r > k.txt` sobre k.txt já correcto). O ctime da
                 # cópia prova que houve escrita; sem ele a validação perdia o
                 # rasto da operação e um alvo pré-existente ficava "não provado".
-                if self.baseline.get(rel) == h and self.baseline_ctime.get(rel) == st.st_ctime_ns:
+                if (
+                    self.baseline.get(rel) == h
+                    and self.baseline_ctime.get(rel) == st.st_ctime_ns
+                ):
                     continue
                 try:
                     fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -480,8 +537,13 @@ class WorkspaceSandbox:
                             data = f.read()
                     finally:
                         pass
-                    safefs.atomic_update(self.src_fd, rel, data,
-                                         stat.S_IMODE(st.st_mode), self.baseline.get(rel))
+                    safefs.atomic_update(
+                        self.src_fd,
+                        rel,
+                        data,
+                        stat.S_IMODE(st.st_mode),
+                        self.baseline.get(rel),
+                    )
                 except safefs.Conflict as e:
                     self.conflicts.append(str(e))
                 except (OSError, safefs.SafeFSError) as e:
@@ -500,11 +562,12 @@ class WorkspaceSandbox:
         # Diretórios baseline que deixaram de existir na cópia e ficaram
         # vazios no source são uma remoção de output explícita. Só se remove
         # o diretório vazio; um conteúdo externo é conflito e fica intacto.
-        for rel_dir in sorted(self.baseline_dirs, key=lambda r: r.count(os.sep),
-                              reverse=True):
+        for rel_dir in sorted(
+            self.baseline_dirs, key=lambda r: r.count(os.sep), reverse=True
+        ):
             cp = self.root / rel_dir
             if cp.exists() or cp.is_symlink():
-                continue                     # diretório ainda presente na cópia
+                continue  # diretório ainda presente na cópia
             try:
                 safefs.rmdir_at(self.src_fd, rel_dir)
             except FileNotFoundError:
@@ -513,9 +576,13 @@ class WorkspaceSandbox:
                 self.conflicts.append(str(e))
             except OSError as e:
                 self.conflicts.append(f"{rel_dir}: {type(e).__name__}")
+        if not _root_matches():
+            self.conflicts.append("workspace source root mudou durante o write-back")
         return list(self.conflicts)
 
-    def close(self, *, sync: bool = True, preserve_on_conflict: bool = False) -> list[str]:
+    def close(
+        self, *, sync: bool = True, preserve_on_conflict: bool = False
+    ) -> list[str]:
         conflicts: list[str] = []
         if sync and self.mode == "rw":
             try:

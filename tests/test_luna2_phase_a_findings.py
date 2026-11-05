@@ -90,3 +90,49 @@ def test_fallback_open_root_beneath_opens_relative_components(tmp_path, monkeypa
         assert stat.S_ISDIR(os.fstat(fd).st_mode)
     finally:
         os.close(fd)
+
+
+def test_sync_refuses_replaced_source_root(tmp_path):
+    """HIGH-02: root substituído antes do sync não pode reportar sucesso."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "keep.txt").write_text("old")
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    try:
+        (sb.root / "keep.txt").write_text("new")
+        os.rename(src, tmp_path / "moved")
+        src.mkdir()
+        conflicts = sb.sync()
+        assert conflicts
+        assert any("root" in c for c in conflicts)
+        assert not (src / "keep.txt").exists()
+        assert (tmp_path / "moved" / "keep.txt").read_text() == "old"
+    finally:
+        sb.close(sync=False)
+
+
+def test_sync_detects_root_replaced_during_writeback(tmp_path, monkeypatch):
+    """HIGH-02: troca do root a meio do sync não pode terminar em silêncio."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "keep.txt").write_text("old")
+    sb = WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
+    try:
+        (sb.root / "new.txt").write_text("new")
+        real = safefs.atomic_update
+        state = {"swapped": False}
+
+        def swap_after_first_write(*args, **kwargs):
+            result = real(*args, **kwargs)
+            if not state["swapped"]:
+                state["swapped"] = True
+                os.rename(src, tmp_path / "moved")
+                src.mkdir()
+            return result
+
+        monkeypatch.setattr(safefs, "atomic_update", swap_after_first_write)
+        conflicts = sb.sync()
+        assert conflicts
+        assert any("root" in c for c in conflicts)
+    finally:
+        sb.close(sync=False)
