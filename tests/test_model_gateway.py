@@ -1001,3 +1001,31 @@ def test_truncated_tool_proposal_nao_e_executado(monkeypatch):
     assert e.value.kind == "truncated"
     # nenhum executor é chamado pelo gateway/LLM
     assert executed == []
+
+
+def test_finish_reason_length_do_provider_real_vira_truncated(monkeypatch):
+    """Regressão do finding da revisão: o payload real do Ollama traz
+    finish_reason='length'; não pode ser descartado pelo adapter."""
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-finish", governor_enabled=False)
+    llm = LLM(cfg)
+
+    class Resp:
+        def read(self):
+            return json.dumps({
+                "choices": [{"message": {"content": "1. passo parcial"},
+                             "finish_reason": "length"}],
+                "usage": {"completion_tokens": 10, "total_tokens": 20},
+            }).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr("agent.llm.urllib.request.urlopen",
+                        lambda req, timeout=None: Resp())
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=8192)
+    assert e.value.kind == "truncated"
+    assert llm.last_inference().truncated is True

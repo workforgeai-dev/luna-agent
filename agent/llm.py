@@ -145,10 +145,15 @@ class LLM:
     def _gateway_dispatch(self, *, model: str, messages: list[dict],
                           temperature: float, max_tokens: Optional[int],
                           no_think: bool, timeout: float) -> ProviderResponse:
-        text, usage = self._complete_direct(
+        out = self._complete_direct(
             model, messages, temperature=temperature, max_tokens=max_tokens,
             no_think=no_think, timeout=timeout)
-        return ProviderResponse(text=text, usage=usage)
+        # Compatível com stubs antigos de 2-tuplo e com o adapter real de 3.
+        if isinstance(out, tuple) and len(out) >= 3:
+            text, usage, finish = out[0], out[1], str(out[2] or "")
+        else:
+            text, usage, finish = out[0], out[1], ""
+        return ProviderResponse(text=text, usage=usage, finish_reason=finish)
 
     def _record(self, task: str, model: str, t0: float, *, ok: bool,
                 usage: Optional[dict]) -> None:
@@ -280,7 +285,8 @@ class LLM:
                          temperature: Optional[float] = 0.2,
                          max_tokens: Optional[int] = None,
                          no_think: bool = True,
-                         timeout: Optional[float] = None) -> tuple[str, Optional[dict]]:
+                         timeout: Optional[float] = None
+                         ) -> tuple[str, Optional[dict], str]:
         """Adapter Ollama/OpenAI-compatible. Não escolhe modelo nem autoriza."""
         from . import governor as _gov
         if not _gov.is_local(self.config.llm_endpoint):
@@ -341,20 +347,22 @@ class LLM:
             raise LLMError(f"resposta LLM inválida: {e}") from e
         usage = payload.get("usage") if isinstance(payload, dict) else None
         try:
-            msg = payload["choices"][0]["message"] or {}
+            choice = payload["choices"][0]
+            msg = choice["message"] or {}
+            finish = str(choice.get("finish_reason") or "")
         except (KeyError, IndexError, TypeError) as e:
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}") from e
         content = msg.get("content")
         if content is None and msg.get("tool_calls"):
             return json.dumps({"tool_calls": msg["tool_calls"]},
-                              ensure_ascii=False), usage
+                              ensure_ascii=False), usage, finish
         if not isinstance(content, str):
             err = payload.get("error") if isinstance(payload, dict) else payload
             raise LLMError(f"resposta LLM sem conteúdo: {err}")
         content = _re.sub(r"<think>.*?</think>", "", content, flags=_re.S)
         content = _re.sub(r"<think>.*\Z", "", content, flags=_re.S)
-        return content, usage
+        return content, usage, finish
 
     def _placement_gate(self):
         """Gate de fallback por omissão (LLM usado FORA do runtime): o próximo

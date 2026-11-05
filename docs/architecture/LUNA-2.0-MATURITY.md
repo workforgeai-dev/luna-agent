@@ -210,7 +210,7 @@
 - **Estado:** `last_inference` thread-local, limpo em `reset_telemetry` e
   `set_task_id`; falhas/timeouts substituem o resultado anterior; eventos
   duráveis não são apagados.
-- **Testes:** gateway 83; dirigido 217; planner/executive/team 199; suite
-  integral `8496 passed, 12 failed, 73 skipped, 3473 subtests`, 971.30 s,
+- **Testes:** gateway 84; dirigido 218; planner/executive/team 199; suite
+  integral `8497 passed, 12 failed, 73 skipped, 3473 subtests`, 1001.66 s,
   EXIT 1 (as mesmas 12 falhas ambientais). Gate sujeito a auditoria independente.
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.1-EVIDENCE.md`.
