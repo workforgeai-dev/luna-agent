@@ -92,3 +92,8 @@
 - **Suite final:** `8406 passed, 32 skipped, 3473 subtests, 741.37s, EXIT 0`
   (`/tmp/opencode/luna2-full-clean-5.txt`).
 - **Gate Fase 3:** pode fechar; não há scopes residuais após os runs.
+
+- Hash do log da suite final (`/tmp/opencode/luna2-full-clean-5.txt`):
+  `1a67e9ed1a91dff9a47e662f262780571fe31639b790fc3ec70dab8dfaf756e3`.
+- Resíduo teórico: `owns_lock` compara PID, não starttime; no mesmo job é recuperável
+  e não cruza jobs. Fica como hardening opcional da Fase 3.
