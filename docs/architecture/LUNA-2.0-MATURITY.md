@@ -118,4 +118,11 @@
   continua NOT VERIFIED; fuzzing PARTIALLY VERIFIED (campanha curta).
 - **Evidência:** `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`; log da suite nova
   e da suite integral no relatório da missão.
+- **Suite integral (worktree):** `8358 passed, 24 failed, 75 skipped, 3470 subtests,
+  685.21s, EXIT 1` (`/tmp/luna2-phaseA-full-1.txt`, SHA-256
+  `9294057c0dfa45c0c0d57c6484138370194f2f740186dc77bca3bf214aebd816`). As 24 falhas
+  são de ambiente (systemd/cgroup, modelos de transcrição/RAG, sandbox MCP/bwrap), não
+  dos caminhos de write-back; a suite dirigida da Fase A passou 14/14. Sem suite
+  integral verde, a fase não pode ser VERIFIED.
+
 
