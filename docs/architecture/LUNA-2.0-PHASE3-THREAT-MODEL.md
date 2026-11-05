@@ -1,7 +1,8 @@
 # LUNA 2.0 — Fase 3: threat model de execução e write-back
 
-**Estado:** preparação, sem implementação de alterações de execução.
-**Base:** P1-C `31ec974`/`74ac16b` + LUNA 2.0 `fee5b07`.
+**Estado:** Fase A (fecho de lacunas residuais) — PARTIAL, com finding MEDIUM aberto.
+**Base:** P1-C `31ec974`/`74ac16b` + LUNA 2.0 `3a070e0` (código `d90c2e4`).
+**Data da revisão:** 2026-11-05.
 
 ## Ativos
 
@@ -43,69 +44,83 @@
 - Falha de cleanup não é reportada como sucesso.
 - `COMPLETED` exige evidência; falhas/limitações ficam explícitas.
 
-## Plano incremental
-
-1. inventário dos caminhos de write-back e das garantias atuais;
-2. testes adversariais que falhem no baseline;
-3. correção mínima por invariante;
-4. repetição sob concorrência, timeout e crash;
-5. auditoria independente e benchmark de integridade.
-
-Não iniciar alterações enquanto o contrato e os testes de regressão não estiverem
-definidos. Não integrar na main.
-
 ## Inventário de write-back (código real)
 
 | Caminho | Autorização | Lease / fingerprint | Boundary | Atomicidade | Concorrência | Evidência |
 |---|---|---|---|---|---|---|
 | `RuntimeExecutor._finish_workspace` → `WorkspaceSandbox.close/sync` | Policy + scope + mission | lease/request fingerprint | source FD + openat2/dirfd | CAS renameat2; conflito preserva | baseline hash/inode/ctime | P1-C, P1-A3, suites |
-| ficheiros regulares na cópia | task workspace | executor | `_parent` + `O_NOFOLLOW` | `atomic_update` | hash/CAS pós-exchange | testes P1-A3 |
-| diretórios novos | task workspace | executor | `ensure_dir` relativo a FD | mkdir/rmdir | conflito se não vazio | novo teste adversarial |
-| diretórios removidos | task workspace | executor | `rmdir_at` relativo a FD | rmdir não recursivo | conteúdo externo -> conflito | novo teste + baseline fail |
+| ficheiros regulares na cópia | task workspace | executor | `_parent` + `O_NOFOLLOW` | `atomic_update` | hash/CAS pós-exchange | testes P1-A3 + Fase A |
+| diretórios novos | task workspace | executor | `ensure_dir` relativo a FD | mkdir/rmdir | conflito se não vazio | Fase 3 + Fase A |
+| diretórios removidos | task workspace | executor | `rmdir_at` relativo a FD | rmdir não recursivo | conteúdo externo -> conflito | WRITE-01 + Fase A |
 | symlinks internos | task workspace | executor | `_sync_symlink` + `symlink_at` | sem substituir path existente | alvo externo/absoluto recusado | testes P1-A2/A3 |
 | hardlinks | task workspace | executor | copy recusa `nlink>1`; atomic recusa | CAS | inode externo -> conflito | testes P1-A2/A3 |
 | FIFO | task workspace | executor | `mkfifo` + `fifo_at` | renameat2 CAS | tipo especial -> conflito | testes P1-A3 |
-| deletes | task workspace | executor | `atomic_delete` | rename para trash + CAS | repõe/preserva em conflito | testes P1-A3 |
+| deletes | task workspace | executor | `atomic_delete` | rename para trash + CAS | repõe/preserva em conflito | testes P1-A3 + Fase A |
 | MCP servers | gestor + policy | lease por invoke | WorkspaceSandbox | mesmo write-back | conflito/no spawn | testes MCP/P1-A |
 | Jobs worker | supervisor + lease | `jobs` lease | state RO + subdirs RW | scope cleanup | scopes próprios | e2e Jobs/P1-C |
 | checkpoints/stores | TaskManager | task/checkpoint key | state root | atomic write/rename | locks | suite |
-| GC markers | operador/GC | n/a | FD traversal, sem symlink | rename/lock | preserva conflitos | P1-A3.3 |
+| GC markers | operador/GC | n/a | FD traversal, sem symlink | rename/lock | preserva conflitos | P1-A3.3 + Fase A |
 
-## Findings da Fase 3
+## Findings
 
-| ID | Severidade | Finding | Causa | Correção |
-|---|---|---|---|---|
-| WRITE-01 | MEDIUM (integridade) | diretório removido na cópia continuava no source | `sync` criava diretórios mas não removia baseline ausentes | `rmdir_at` relativo a FD, só vazio; conteúdo externo -> conflito |
-| JOB-01 | MEDIUM (cleanup) | scope Job residual após saída do systemd-run | `_reaper` retornava com scope activo | cleanup `cg.kill` do scope próprio |
-| JOB-02 | LOW (TOCTOU) | reaper podia matar scope novo de resume | lock lido após wait | captura PID/starttime e só limpa se lock ainda é do supervisor |
-| INFO | LOW | `openat2` fallback e crash journal não foram exercitados | ambiente | documentado; fail-closed onde aplicável |
+| ID | Severidade | Estado | Finding | Causa | Correção / tratamento |
+|---|---|---|---|---|---|
+| WRITE-01 | MEDIUM (integridade) | fechado | diretório removido na cópia continuava no source | `sync` criava diretórios mas não removia baseline ausentes | `rmdir_at` relativo a FD, só vazio; conteúdo externo -> conflito |
+| JOB-01 | MEDIUM (cleanup) | fechado | scope Job residual após saída do systemd-run | `_reaper` retornava com scope activo | cleanup `cg.kill` do scope próprio |
+| JOB-02 | LOW (TOCTOU) | fechado | reaper podia matar scope novo de resume | lock lido após wait | capture PID/starttime; só limpa se o lock ainda é do supervisor |
+| WRITE-02 | MEDIUM (recuperação) | **aberto** | crash depois do exchange deixa o conteúdo novo aplicado no source sem checkpoint | o write-back não tem journal write-ahead nem rollback ligado à confirmação do checkpoint | demonstrado por `test_crash_after_exchange_never_reports_success_and_preserves_both`; recuperação posterior não consegue distinguir "task completou a escrita" de "crash a meio". Mitigação atual: o worker que morre não reporta sucesso; o operador vê artefactos `.luna-sync-*`/`.luna-artifact-*` retidos. Não há rollback automático. |
+| WRITE-03 | LOW (limitação) | documentado | escrita de um escritor externo por FD antigo, depois do exchange, perde-se no inode desligado | substituição por rename é atómica para o pathname, não para FDs abertos | caracterizado em `test_external_fd_write_after_exchange_is_lost_documented_limitation`; não é conflito detectável. Atomicidade universal contra escritor não cooperativo continua NOT VERIFIED. |
+| INFO-01 | LOW | aberto | crash durante remoção de temp/cleanup e cancelamento/timeout a meio do `sync` não têm injeção dedicada | `sync` é síncrono e não aceita cancelamento | coberto apenas por crash nos pontos de commit; documentado como lacuna de teste. |
 
-## Testes adversariais
+## Fase A — fault injection e concorrência
 
-- `tests/test_luna2_writeback_adversarial.py`:
-  - diretório removido vazio -> source removido;
-  - diretório removido com conteúdo externo -> preservado/conflito;
-  - symlink externo criado após captura -> conflito;
-  - `../` relativo ao FD -> recusado;
-  - `close(sync=False)` remove cópia.
+Suite `tests/test_luna2_phase_a.py` (14 testes, 0.35 s, `14 passed`):
+
+- **Fault injection real:** o filho corre `WorkspaceSandbox.create` + `sync` reais e
+  chama `os._exit(77)` no ponto escolhido, sem `finally`/cleanup. Pontos exercitados:
+  depois do marker, depois do temp de dados, depois do exchange, depois do rename de
+  delete.
+- **Recuperação:** após cada crash, o pai verifica o source, a existência de
+  `.luna-sync-*`/`.luna-delete-*`/`.luna-artifact-*`, e corre `gc_artifacts(min_age=0)`
+  duas vezes; nenhum dado recuperável é removido e a operação não é repetida.
+- **Concorrência:** duas sandboxes no mesmo source (threads, ficheiros distintos) sem
+  remoções cruzadas; dois writers no mesmo alvo — o segundo recebe conflito CAS e o
+  conteúdo do primeiro é preservado; workspaces distintos não se cruzam.
+- **FDs externos:** alteração de hash antes do exchange -> conflito e conteúdo externo
+  preservado; rename externo -> conflito; escrita por FD antigo depois do exchange ->
+  perda documentada (WRITE-03).
+- **Fallback openat2:** `_OPENAT2=False` força a travessia componente-a-componente;
+  traversal (`../`, absoluto, `//`, `./`) recusado; componente substituído por symlink
+  -> conflito, destino externo intacto; raiz trocada por symlink para fora das roots
+  autorizadas -> recusa.
+- **Fuzzing determinístico:** 300 paths (seed `20261105`, componentes incluindo `..`,
+  vazio, Unicode, 250 chars) — zero escapes; 120 markers aleatórios (seed `20261105`)
+  — markers inválidos/foreign retidos, `.luna-sync-*`/`.luna-delete-*` sem marker
+  retidos, symlink não seguido, alvo externo intacto.
+
+Limites: não é uma campanha contínua (não há cobertura exaustiva); não houve SIGKILL a
+meio de uma syscall; cancelamento/timeout a meio do `sync` não é injetado (INFO-01).
+
+## Testes adversariais existentes
+
+- `tests/test_luna2_writeback_adversarial.py`: diretório removido vazio; conteúdo
+  externo preservado; `../` relativo ao FD recusado; symlink externo após captura;
+  `close(sync=False)` remove cópia.
 - Baseline `31ec974` para WRITE-01: o teste de remoção de diretório falha
-  (`dir` continua no source). Log e hash abaixo.
-- Regressões P1-A2/A3/GC, P1-C, leases e full suite verdes.
+  (`dir` continua no source).
 
-## Evidência
-
-- Full: `/tmp/opencode/luna2-phase3-full-1.txt` — `8411 passed, 32 skipped,
-  3473 subtests, 749.80s, EXIT 0`,
-  hash `708dc8696fa3c1e6a18caf3a5ae9fb97aebac962846f42e2eadb8fe010628139`.
-- Baseline WRITE-01: `/tmp/opencode/luna2-baseline-dir.txt` — `1 failed`,
-  hash `44de175ef0dacefbbcaf15050bd3d375d66cc2609b1a4cfc1d29270581ad63fd`.
-
-## Gate
+## Gate Fase A
 
 - Autorização/lease/boundary: **VERIFIED** nos caminhos testados.
 - Integridade de ficheiros/diretórios: **VERIFIED** para os cenários cobertos.
+- Crash/recovery: **PARTIALLY VERIFIED**; WRITE-02 aberto (efeito aplicado sem
+  checkpoint). Não há journal transacional.
 - Atomicidade universal contra escritor externo não cooperativo: **NOT VERIFIED**;
   CAS limita a janela e preserva conflito, mas não é transação universal.
-- `openat2` fallback: **PARTIALLY VERIFIED**; suite exercita dirfd, não uma falha
-  aberta do fallback.
+- `openat2` fallback: **VERIFIED** para traversal/symlink/ancestral nos testes; a
+  equivalência não cobre todos os erros de syscall.
+- Fuzzing: **PARTIALLY VERIFIED** (campanha determinística curta, não contínua).
 - Cleanup: **VERIFIED** para Jobs e cópias privadas.
+
+**Conclusão da fase:** PARTIAL. O gate não fecha enquanto WRITE-02 (ou a sua aceitação
+explícita como limitação) não for tratado. Não integrar na main.

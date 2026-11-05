@@ -97,3 +97,25 @@
   `1a67e9ed1a91dff9a47e662f262780571fe31639b790fc3ec70dab8dfaf756e3`.
 - Resíduo teórico: `owns_lock` compara PID, não starttime; no mesmo job é recuperável
   e não cruza jobs. Fica como hardening opcional da Fase 3.
+
+## Fase A — fecho das lacunas residuais (2026-11-05)
+
+- **Estado:** PARTIAL. Não fecha o gate enquanto WRITE-02 não for resolvido ou aceite.
+- **Suite nova:** `tests/test_luna2_phase_a.py`, 14 passed, 0.35 s (fault injection por
+  subprocesso com `os._exit`, concorrência/threads, FDs externos, fallback `openat2`
+  forçado, fuzzing 300 paths + 120 markers, seeds `20261105`).
+- **Fault injection:** crash depois do marker, do temp de dados, do exchange e do
+  rename de delete; o source e os artefactos são inspeccionados e o GC repetido sem
+  remover dados recuperáveis.
+- **Fallback:** com `_OPENAT2=False`, traversal, symlink component e raiz trocada para
+  fora das roots são recusados; boundary do source preservada.
+- **Findings:** WRITE-02 MEDIUM aberto (crash após exchange aplica conteúdo sem
+  checkpoint; sem journal write-ahead); WRITE-03 LOW documentado (escrita por FD antigo
+  após exchange perde-se); INFO-01 LOW (cancelamento/timeout a meio do sync sem
+  injeção dedicada).
+- **Cobertura:** autorização/lease/boundary e integridade de ficheiros/diretórios
+  VERIFIED no âmbito testado; atomicidade universal contra escritor não cooperativo
+  continua NOT VERIFIED; fuzzing PARTIALLY VERIFIED (campanha curta).
+- **Evidência:** `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`; log da suite nova
+  e da suite integral no relatório da missão.
+

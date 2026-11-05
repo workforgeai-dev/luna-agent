@@ -5861,3 +5861,19 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   conteúdo externo -> conflito. Teste baseline `31ec974` falha (1 failed), atual passa.
 - Matriz/inventário em `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`; ADR 0003.
 - Full atual: `8411 passed, 32 skipped, 3473 subtests, 749.80s, EXIT 0`.
+
+### Fase A — lacunas residuais (2026-11-05)
+
+- Branch `evolution/luna-2.0-phaseA-hardening` a partir de `3a070e0`, worktree
+  `/home/elromeu/ai-worktrees/luna-2.0-phaseA`; main/consolidação/P1-C intactas.
+- Suite nova `tests/test_luna2_phase_a.py` (14 passed): fault injection real por
+  subprocesso (`os._exit` após marker/temp/exchange/rename-delete), concorrência de
+  sandboxes, FDs externos, fallback `openat2` forçado e fuzzing determinístico
+  (300 paths + 120 markers, seed `20261105`).
+- **WRITE-02 (MEDIUM, aberto):** crash depois do exchange deixa o conteúdo aplicado no
+  source sem checkpoint. Não há journal write-ahead/rollback; recuperação posterior não
+  distingue conclusão de crash. Mitigação: não reporta sucesso e retém artefactos.
+- **WRITE-03 (LOW, documentado):** escrita externa por FD antigo após exchange perde-se.
+- **INFO-01 (LOW):** cancelamento/timeout a meio do `sync` sem injeção dedicada.
+- Fase A = PARTIAL; gate não fecha. Não integrar.
+
