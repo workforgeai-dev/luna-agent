@@ -96,7 +96,7 @@ definidos. Não integrar na main.
 
 - Full: `/tmp/opencode/luna2-phase3-full-1.txt` — `8411 passed, 32 skipped,
   3473 subtests, 749.80s, EXIT 0`,
-  hash `f4e5f5e?` (ver relatório final).
+  hash `708dc8696fa3c1e6a18caf3a5ae9fb97aebac962846f42e2eadb8fe010628139`.
 - Baseline WRITE-01: `/tmp/opencode/luna2-baseline-dir.txt` — `1 failed`,
   hash `44de175ef0dacefbbcaf15050bd3d375d66cc2609b1a4cfc1d29270581ad63fd`.
 
