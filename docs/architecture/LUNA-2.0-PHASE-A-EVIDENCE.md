@@ -19,17 +19,17 @@ não é apresentado como verde.
 | MEDIUM-04 | `agent/mcp/manager.py` | `shutdown_all`/`_drop` não fazem write-back se o workspace mudou; conflito continua a devolver falha. |
 | WRITE-02 | `agent/mcp/safefs.py`, `agent/mcp/workspace.py` | Receipt write-ahead com workspace/`dev`/`ino`; abertura recusa receipt pendente ou de outro workspace; GC retém artefactos enquanto o receipt existir. |
 | A3 | `agent/mcp/safefs.py` | `_openat2_dir` cai para travessia `O_NOFOLLOW` em `ENOSYS`/`EINVAL`/`E2BIG`; outros erros propagam. |
-| Testes | `tests/test_p1ab_sandbox.py`, `tests/test_luna2_phase_a.py` | Regressões de binding, task, inode, symlink, restart, shutdown, leases, timeout, crash/SIGKILL, recuperação concorrente, ENOSYS/EINVAL/EPERM/FD fechado, identity anchoring. |
+| Testes | `tests/test_p1ab_sandbox.py`, `tests/test_luna2_phase_a.py`, `tests/test_luna2_phase_a_findings.py` | Regressões de binding, task, inode, symlink, restart, shutdown, leases, timeout, crash/SIGKILL, recuperação concorrente, ENOSYS/EINVAL/EPERM/FD fechado, identity anchoring e LOW-1 (`GuardError` em `/proc/self/fd` embrulhado em `WorkspaceError`). |
 | Docs | `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`, `LUNA-2.0-MATURITY.md` | Matriz de rastreabilidade, limites e estado do gate. |
 
 ## 2. Comandos e resultados
 
 | Comando | Resultado | Log |
 |---|---|---|
-| `python -m pytest tests/test_luna2_phase_a.py tests/test_luna2_phase_a_findings.py -q` | 24 passed | ver §3 |
-| `python -m pytest tests/test_p1ab_sandbox.py tests/test_mcp.py tests/test_luna2_phase_a.py tests/test_luna2_phase_a_findings.py tests/test_luna2_writeback_adversarial.py tests/test_p1a3_writeback_gc.py tests/test_p1a33_bounded_gc.py -q` | **162 passed, 4 failed** (rede MCP/bwrap), 22.60 s, **EXIT 1** | `/tmp/opencode/luna2-phaseA-directed-final.txt` (SHA-256 `1e454f1c...270f69`) |
+| `python -m pytest tests/test_luna2_phase_a.py tests/test_luna2_phase_a_findings.py -q` | **40 passed** (33 + 7) | ver §3 |
+| `python -m pytest tests/test_p1ab_sandbox.py tests/test_mcp.py tests/test_luna2_phase_a.py tests/test_luna2_phase_a_findings.py tests/test_luna2_writeback_adversarial.py tests/test_p1a3_writeback_gc.py tests/test_p1a33_bounded_gc.py -q` | **163 passed, 4 failed** (rede MCP/bwrap), 22.67 s, **EXIT 1** | `/tmp/opencode/luna2-phaseA-directed-final-2.txt` (SHA-256 `8f642849...db0b`) |
 | `python -m pytest tests/test_execution_lease.py tests/test_missions.py tests/test_missions_runtime.py tests/test_p1c_minimal_root.py tests/test_p1c_phase2_remediation.py tests/test_p1c_remediation.py tests/test_runtime_exec.py tests/test_runtime_robustness.py tests/test_job_lifecycle.py tests/test_team.py -q` | **276 passed**, 88.66 s, **EXIT 0** | `/tmp/opencode/luna2-phaseA-regression-final.txt` (SHA-256 `cda8fde7...aef99`) |
-| `python -m pytest -q` (suite integral) | **8413 passed, 12 failed, 71 skipped, 3473 subtests**, 986.69 s, **EXIT 1** | `/tmp/opencode/luna2-phaseA-full-4.txt` (SHA-256 `b67d81f7...f838d`) |
+| `python -m pytest -q` (suite integral) | **8413 passed, 12 failed, 72 skipped, 3473 subtests**, 955.53 s, **EXIT 1** | `/tmp/opencode/luna2-phaseA-full-5.txt` (SHA-256 `6a0f6371...8e92`) |
 | Classificação isolada das 12 falhas (base `3a070e0` vs HEAD) | 12/12 falham em ambos, mesmas assinaturas | `/tmp/opencode/luna2-phaseA-failure-classification.json` (SHA-256 `f70f16d2...fc2b`) |
 | 4 testes de rede MCP na base `3a070e0` | 4 failed, mesma assinatura | `/tmp/opencode/luna2-phaseA-base-mcp-network.txt` |
 | 5.º teste de rede MCP na base | 1 failed, mesma assinatura | `/tmp/opencode/luna2-phaseA-base-mcp5.txt` |
@@ -74,6 +74,12 @@ não é apresentada como verde.
   depois detetado como externo). O stress de 200 execuções deu 189 vitórias únicas,
   11 casos de dois conflitos, 0 dois sucessos e 0 conteúdo inválido; nenhum sucesso
   falso foi observado. A garantia é "no máximo um sucesso", não "exatamente um vencedor".
+- `GuardError` na revalidação de `/proc/self/fd` é agora embrulhado em `WorkspaceError`
+  (LOW-1 da revisão de segurança); os `except` do manager incluem `GuardError` como
+  defesa em profundidade.
+- Uma tool que devolve `isError` depois de ter escrito deixa essas alterações na cópia;
+  um invoke RW posterior pode escrevê-las de volta. É uma limitação pré-existente do
+  modelo cópia/write-back (não é sucesso falso), documentada para o auditor.
 - Atomicidade universal contra escritor externo não cooperativo não é afirmada.
 - A suite integral com exit 1 não é uma suite verde; as falhas têm de ser classificadas
   e aceites (ou não) pelo auditor independente.

@@ -147,6 +147,8 @@
   anchoring e symlink component; timeout MCP sem write-back, lease expirada/de outra
   task, restart concorrente, GC concorrente. Ver matriz em
   `docs/architecture/LUNA-2.0-PHASE3-THREAT-MODEL.md`.
+- **LOW-1 da revisão de segurança:** `GuardError` na revalidação de `/proc/self/fd` é
+  embrulhado em `WorkspaceError`; regressão em `test_luna2_phase_a_findings.py`.
 - **Limites preservados:** não há transação multi-ficheiro, não há atomicidade universal
   contra escritor externo, cancelamento cooperativo dentro de `sync` não existe
   (INFO-01), e a suite integral com exit 1 não é verde.
@@ -154,9 +156,9 @@
 
 
 - **Suite integral (worktree, HEAD final de código):** `8413 passed, 12 failed,
-  71 skipped, 3473 subtests, 986.69s, EXIT 1`
-  (`/tmp/opencode/luna2-phaseA-full-4.txt`, SHA-256
-  `b67d81f7bc6b5649f17ae56eab230e5bafdb8faa8afaddec2157ed566cef838d`).
+  72 skipped, 3473 subtests, 955.53s, EXIT 1`
+  (`/tmp/opencode/luna2-phaseA-full-5.txt`, SHA-256
+  `6a0f637154cccc45b8fae8608069847a029fd437f26f506dba4519adad288e92`).
 - **Classificação das 12 falhas:** 12/12 falham também na base `3a070e0`, isoladas,
   com a mesma assinatura (`/tmp/opencode/luna2-phaseA-failure-classification.json`).
   São ambiente: 5 por `sys.executable` da venv não montado no sandbox (rc=127),

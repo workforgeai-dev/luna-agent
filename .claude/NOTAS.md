@@ -5896,5 +5896,7 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - **Dirigidos:** 162 passed + 4 falhas ambientais; regressão P1-C/team/jobs/leases:
   276 passed. Stress concorrente 200x: 189 um vencedor, 11 dois conflitos, 0 dois
   sucessos, 0 conteúdo inválido.
+- **LOW-1:** `GuardError` na revalidação de `/proc/self/fd` embrulhado em
+  `WorkspaceError`; manager apanha `GuardError` como defesa; regressão adicionada.
 - **Gate:** não auto-declarado. Falta revisão de segurança e auditoria independente do
   HEAD exato; suite integral continua vermelha.

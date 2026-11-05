@@ -240,7 +240,7 @@ class McpManager:
                 roots=binding.roots,
                 state_roots=binding.state_roots,
             )
-        except (WorkspaceError, OSError) as e:
+        except (WorkspaceError, GuardError, OSError) as e:
             motivo = f"workspace isolado indisponível: {e}"
             self._emit("mcp.workspace_failed", mcp_id=server.id, reason=motivo[:200])
             raise McpError(motivo) from e
@@ -397,7 +397,7 @@ class McpManager:
             try:
                 c = self._client(s, self._binding(s))
                 raw = c.list_tools()
-            except (McpError, OSError, WorkspaceError) as e:
+            except (McpError, OSError, WorkspaceError, GuardError) as e:
                 self._emit("mcp.tool_failed", mcp_id=s.id, error=f"discover: {e}"[:200])
                 continue
             for t in raw:
@@ -792,7 +792,7 @@ class McpManager:
                 isolation=c.isolation,
             )
             c.stop()
-        except (McpError, OSError, EgressError, WorkspaceError) as e:
+        except (McpError, OSError, EgressError, WorkspaceError, GuardError) as e:
             info.update(reachable=False, error=str(e)[:160])
         finally:
             if proxy is not None:

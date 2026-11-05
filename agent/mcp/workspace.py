@@ -362,11 +362,16 @@ class WorkspaceSandbox:
                 # resolvido para o objecto real; a cópia só começa se este
                 # objecto continuar a passar a allowlist e as regras de
                 # credenciais/state.
-                validate_workspace(
-                    Path(f"/proc/self/fd/{ws.src_fd}"),
-                    roots=allowed_roots,
-                    state_roots=state_roots,
-                )
+                try:
+                    validate_workspace(
+                        Path(f"/proc/self/fd/{ws.src_fd}"),
+                        roots=allowed_roots,
+                        state_roots=state_roots,
+                    )
+                except GuardError as e:
+                    raise WorkspaceError(
+                        f"abertura segura do workspace falhou: {e}"
+                    ) from e
                 pending = safefs.pending_writebacks(ws.src_fd)
                 if pending:
                     # O receipt é prova de uma operação interrompida. Se a

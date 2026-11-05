@@ -136,3 +136,24 @@ def test_sync_detects_root_replaced_during_writeback(tmp_path, monkeypatch):
         assert any("root" in c for c in conflicts)
     finally:
         sb.close(sync=False)
+
+
+def test_guard_error_on_reopened_inode_is_wrapped_as_workspace_error(
+    tmp_path, monkeypatch
+):
+    """LOW-1: a revalidação de /proc/self/fd não pode deixar GuardError cru."""
+    import agent.mcp.workspace as wsmod
+    from agent.workspace_guard import WorkspaceError as GuardError
+
+    real = wsmod.validate_workspace
+
+    def fake(path, *, roots=None, state_roots=None):
+        if str(path).startswith("/proc/self/fd/"):
+            raise GuardError("swap de ancestral detectado")
+        return real(path, roots=roots, state_roots=state_roots)
+
+    monkeypatch.setattr(wsmod, "validate_workspace", fake)
+    src = tmp_path / "src"
+    src.mkdir()
+    with pytest.raises(wsmod.WorkspaceError, match="abertura segura"):
+        wsmod.WorkspaceSandbox.create(src, "rw", roots=(tmp_path,))
