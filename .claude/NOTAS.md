@@ -5833,3 +5833,9 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Suite limpa no worktree: `8404 passed, 32 skipped, 3473 subtests, 734.83s, EXIT 0`.
 - Dirigidos: `268 passed` (missão, control, taskmanager, team, runtime, leases, MCP, P1-C).
 - Hash do log: `7e1280d4473cf1c5b2e627e073b331398b1dddba1266641559d1c492e66273ad`.
+
+### Pós-LOW Fase 1
+
+- Control snapshot agora expõe limites de budget e redige validation/scope_block.
+- Dirigidos: `269 passed` (`/tmp/opencode/luna2-targeted-2.txt`).
+- Full inicial: `8404 passed, 32 skipped, EXIT 0`; reexecução pós-LOW: uma falha e2e de Job por scopes de teste presos no systemd. Não avançar para Fase 3 sem estabilizar a limpeza.

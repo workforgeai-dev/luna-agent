@@ -50,3 +50,17 @@
 - Testes dirigidos de missão/control/taskmanager/team/runtime/leases/MCP/P1-C: `268 passed`.
 - Snapshot: `ai control status <task_id> --json` e `ai control tasks --limit N`;
   não inclui assinaturas, chave HMAC, prompts ou respostas.
+
+## Evidência após correções LOW
+
+- `tests/test_control_plane.py`: budget expõe limites; validation/scope_block são redigidos.
+- Grupo dirigido: `269 passed`; log `/tmp/opencode/luna2-targeted-2.txt`, hash
+  `80287242c3a7d20a4b79c9385c31a62fd0d69fbca55cd12002199815064a08f2`.
+- Suite inicial da Fase 1: `8404 passed, 32 skipped, 3473 subtests, 734.83s, EXIT 0`
+  (`/tmp/opencode/luna2-full-clean-1.txt`).
+- Reexecução após alterações apenas de observabilidade: `8404 passed, 1 failed` — a
+  única falha é `test_p1c_job_egress_e2e` com scopes `luna-job-*` presos no systemd de
+  testes; não é uma falha de Control Plane/missão. O e2e já passou na suite inicial.
+- Este facto limita o gate de regressão da Fase 1: o código de autoridade está coberto
+  pelo grupo dirigido, mas a suite final pós-LOW não é verde. A fase seguinte deve
+  estabilizar a limpeza de scopes antes de avançar.

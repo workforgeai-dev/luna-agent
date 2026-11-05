@@ -231,11 +231,10 @@ class AgentRuntime:
             self._budget = _budget_load.budget
             self._budget_tracker = _budget_mod.BudgetTracker(self._budget, self.config)
             log.emit("budget.active", **self._budget.audit_fields())
-        # Mission pré-flight: missão de sessão (ai session begin), VERIFICADA por
-        # assinatura. Ausência, kill-switch (AI_MISSIONS=0) ou adulteração ->
-        # self._mission=None, ou seja fallback à baseline policy+scope. É seguro:
-        # a Mission é um overlay que SÓ estreita; a sua ausência nunca concede
-        # mais do que a policy e o scope já permitiam.
+        # Mission pré-flight: missão ligada à task no checkpoint (ou fallback de
+        # sessão para tasks antigas/directas). É VERIFICADA por assinatura.
+        # Ausência/kill-switch -> None; snapshot inválido -> missão expirada
+        # artificial (fail-closed). A Mission só estreita; nunca concede.
         self._mission = missions.resolve_for_task(task, self.config)
         if self._mission is not None:
             log.emit("mission.active", **self._mission.audit_fields())

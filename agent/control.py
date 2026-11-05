@@ -2,7 +2,9 @@
 
 Não executa tools, não altera policy/scope/mission, não persiste nada. É uma
 vista derivada dos stores e dos contratos existentes, para que a UI/diagnóstico
-não tenha de duplicar a lógica de autoridade.
+não tenha de duplicar a lógica de autoridade. Não escreve estado de task,
+policy, scope ou mission (pode criar diretórios de leitura vazios ao abrir os
+stores).
 """
 from __future__ import annotations
 
@@ -35,13 +37,25 @@ def _mission_view(task, config) -> Optional[dict]:
     }
 
 
+def _redact_tree(value):
+    """Redigir strings num snapshot, preservando a forma para a UI."""
+    if isinstance(value, str):
+        return redact_secrets(value)[:1000]
+    if isinstance(value, dict):
+        return {str(k): _redact_tree(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_tree(v) for v in value]
+    return value
+
+
 def _budget_view(task) -> Optional[dict]:
     raw = (task.context or {}).get("budget")
     if not isinstance(raw, dict):
         return None
-    # Só campos operacionais; a assinatura e o ledger privado não pertencem à UI.
-    return {k: raw.get(k) for k in ("consumed", "limits", "dimensions")
-            if k in raw}
+    keys = ("consumed", "max_elapsed_seconds", "max_steps", "max_llm_calls",
+            "max_tokens", "max_replans", "max_tool_executions", "max_writes",
+            "max_network_requests")
+    return {k: raw.get(k) for k in keys if k in raw}
 
 
 def task_snapshot(config: AgentConfig, task_id: str) -> dict:
@@ -80,10 +94,10 @@ def task_snapshot(config: AgentConfig, task_id: str) -> dict:
         "mission": _mission_view(task, config),
         "scope": {
             "present": bool((task.context or {}).get("authorization_scope")),
-            "block": (task.context or {}).get("scope_block"),
+            "block": _redact_tree((task.context or {}).get("scope_block")),
         },
         "budget": _budget_view(task),
-        "validation": task.validation,
+        "validation": _redact_tree(task.validation),
         "steps": steps,
         "errors": [redact_secrets(e)[:300] for e in task.errors[-20:]],
         "events": {"count": len(events), "last_at": events[-1].get("ts") if events else None},

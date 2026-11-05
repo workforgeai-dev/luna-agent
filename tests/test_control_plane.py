@@ -23,6 +23,7 @@ def test_snapshot_of_queued_task_has_state_and_no_signature(tmp_path):
     assert snap["task"]["working_directory"] == str(ws.resolve())
     assert "signature" not in snap["mission"] if snap.get("mission") else True
     assert "scope_key" not in str(snap)
+    assert "signature" not in str(snap).lower()
 
 
 def test_snapshot_reports_bound_mission_and_survives_switch(tmp_path):
@@ -46,3 +47,18 @@ def test_recent_tasks_is_bounded(tmp_path):
     for n in range(3):
         tm.create(f"t{n}", working_directory=str(ws))
     assert len(control.recent_tasks(cfg, 2)) == 2
+
+
+def test_budget_snapshot_exposes_limits_and_redacts_validation(tmp_path):
+    cfg = _cfg(tmp_path)
+    ws = tmp_path / "ws"; ws.mkdir()
+    task = TaskManager(cfg).create("b", working_directory=str(ws))
+    task.context["budget"] = {"consumed": {"steps": 1}, "max_steps": 10,
+                              "max_tokens": 99, "signature": "do-not-expose"}
+    task.validation = {"verdict": "FAIL", "detail": "a password é SuperSecret99"}
+    TaskManager(cfg).store.save(task)
+    snap = control.task_snapshot(cfg, task.id)
+    assert snap["budget"]["max_steps"] == 10
+    assert snap["budget"]["max_tokens"] == 99
+    assert "signature" not in snap["budget"]
+    assert "SuperSecret99" not in str(snap["validation"])
