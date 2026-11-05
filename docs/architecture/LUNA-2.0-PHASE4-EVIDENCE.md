@@ -12,7 +12,7 @@ real, alteração de policy/scope/executor/sandbox ou merge.
 |---|---|---|
 | `pytest tests/test_model_gateway.py -q` | **49 passed** | ver §6 |
 | `pytest tests/test_llm_contract.py tests/test_llm_telemetry.py tests/test_governor.py tests/test_model_failure_fallback.py tests/test_freeze_a2_vision_fallback.py tests/test_broker.py tests/test_l4_2_placement.py tests/test_l4_3_replanning.py tests/test_l4_4_fallback.py tests/test_l4_5_integrity.py tests/test_runtime_exec.py tests/test_runtime_robustness.py tests/test_team.py tests/test_missions_runtime.py -q` | **418 passed, 1 skipped** | `/tmp/opencode/phase4-directed-1.txt` |
-| `pytest -q` (suite integral, código anterior ao filtro de summary por task) | **8461 passed, 12 failed, 73 skipped, 3473 subtests**, 961.63 s, **EXIT 1** | `/tmp/opencode/phase4-full-1.txt` |
+| `pytest -q` (suite integral, HEAD final) | **8463 passed, 12 failed, 72 skipped, 3473 subtests**, 1000.40 s, **EXIT 1** | `/tmp/opencode/phase4-full-2.txt` (SHA-256 `18521fb1...3a9`) |
 | Live opt-in `AI_GATEWAY_LIVE=1 ... pytest tests/test_model_gateway_live.py -q -s` | **1 passed** (Ollama CPU-only, `qwen3-vl:8b`) | `/tmp/opencode/phase4-live-ollama.txt` |
 | Probe real `python -m agent.model_gateway probe qwen3-vl:8b` | OK; digest/context/capabilities | `/tmp/opencode/phase4-probe-vl8b.json` |
 | Seleção real `select TEXT --max-input 1000 --max-output 256` | `qwen3.6:35b-a3b`; rejeições explicadas | `/tmp/opencode/phase4-select-text.json` |
