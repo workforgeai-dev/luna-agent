@@ -10,7 +10,9 @@ import json
 import urllib.error
 import urllib.request
 import uuid
+from typing import Optional
 
+from .embeddings import EmbeddingError, EmbeddingProvider, EmbeddingRequest, validate_batch
 from .knowledge import KnowledgeUnavailable, _get, _post
 
 _NS = uuid.UUID("a1c3e5f7-0000-4000-8000-000000000000")   # namespace estável p/ ids determinísticos
@@ -22,16 +24,27 @@ def stable_id(*parts: str) -> str:
 
 class QdrantWriter:
     def __init__(self, *, qdrant_url: str, embed_endpoint: str, embed_model: str,
-                 timeout: float = 8.0, dim: int = 1024):
+                 timeout: float = 8.0, dim: int = 1024,
+                 embedding_provider: Optional[EmbeddingProvider] = None):
         self.qdrant_url = qdrant_url.rstrip("/")
         self.embed_endpoint = embed_endpoint
         self.embed_model = embed_model
         self.timeout = timeout
         self.dim = dim
+        self.embedding_provider = embedding_provider
 
     def embed(self, text: str) -> list[float]:
-        d = _post(self.embed_endpoint, {"model": self.embed_model, "input": text}, self.timeout)
-        return d["embeddings"][0]
+        if self.embedding_provider is None:
+            d = _post(self.embed_endpoint,
+                      {"model": self.embed_model, "input": text}, self.timeout)
+            return d["embeddings"][0]
+        try:
+            batch = self.embedding_provider.embed(EmbeddingRequest(texts=(text,)))
+            batch = validate_batch(batch, identity=self.embedding_provider.identity(),
+                                   expected_count=1)
+            return list(batch.vectors[0])
+        except EmbeddingError as e:
+            raise KnowledgeUnavailable(f"embedding provider: {e}") from e
 
     def _req(self, method: str, path: str, body=None):
         url = f"{self.qdrant_url}{path}"

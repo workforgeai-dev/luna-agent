@@ -23,6 +23,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Optional
 
+from .embeddings import EmbeddingError, EmbeddingProvider, EmbeddingRequest, validate_batch
+
 
 # ---------------------------------------------------------------------------
 # Scopes e unidade de conhecimento
@@ -278,7 +280,8 @@ class QdrantKnowledge(KnowledgeProvider):
                  embed_model: str, sparse_url: str = "", rerank_url: str = "",
                  vector_mode: str = "hybrid", scoped: bool = False,
                  top_k: int = 6, rerank_k: int = 24, timeout: float = 8.0,
-                 max_context_chars: int = 4000):
+                 max_context_chars: int = 4000,
+                 embedding_provider: Optional[EmbeddingProvider] = None):
         self.qdrant_url = qdrant_url.rstrip("/")
         self.collection = collection
         self.embed_endpoint = embed_endpoint
@@ -291,11 +294,21 @@ class QdrantKnowledge(KnowledgeProvider):
         self.rerank_k = rerank_k
         self.timeout = timeout
         self.max_context_chars = max_context_chars
+        self.embedding_provider = embedding_provider
 
     # -- blocos ------------------------------------------------------------
     def _embed(self, text: str) -> list[float]:
-        d = _post(self.embed_endpoint, {"model": self.embed_model, "input": text}, self.timeout)
-        return d["embeddings"][0]
+        if self.embedding_provider is None:
+            d = _post(self.embed_endpoint,
+                      {"model": self.embed_model, "input": text}, self.timeout)
+            return d["embeddings"][0]
+        try:
+            batch = self.embedding_provider.embed(EmbeddingRequest(texts=(text,)))
+            batch = validate_batch(batch, identity=self.embedding_provider.identity(),
+                                   expected_count=1)
+            return list(batch.vectors[0])
+        except EmbeddingError as e:
+            raise KnowledgeUnavailable(f"embedding provider: {e}") from e
 
     def _sparse(self, text: str) -> Optional[dict]:
         """Degradar para denso puro é o contrato; derrubar a pesquisa não é.
@@ -542,8 +555,10 @@ def select_context(chunks: list[Chunk], *, max_chars: int = 4000,
 def build_knowledge(config) -> KnowledgeProvider:
     if not getattr(config, "rag_enabled", False):
         return NullKnowledge()
+    from .embeddings import build_ollama_embedding_provider
     return QdrantKnowledge(
         qdrant_url=config.qdrant_url, collection=config.rag_collection,
+        embedding_provider=build_ollama_embedding_provider(config),
         embed_endpoint=config.embed_endpoint, embed_model=config.embed_model,
         sparse_url=config.sparse_url, rerank_url=config.rerank_url,
         vector_mode=getattr(config, "rag_vector_mode", "hybrid"),

@@ -1,5 +1,13 @@
 # NOTAS — Luna
 
+## 2026-11-06 · LUNA 2.0 Phase 5B.5 embedding integration
+
+- Track A live BLOCKED: Ollama em baixo e não foi reiniciado; nenhuma chamada `/api/embed`, nenhum modelo carregado/GPU.
+- Track B: `QdrantWriter`, `QdrantKnowledge`, `DocumentStore`, `MemoryStore` e `SkillRegistry` aceitam o `OllamaEmbeddingProvider`; factories de produção passam o provider. Chamadas diretas sem provider mantêm o caminho legacy só para compatibilidade/testes.
+- `ingest_bound` continua a devolver `publication=BLOCKED`; não cria `ai_documents` nem publica documentos reais.
+- Testes: Task1–4+integração 86; integração dirigida 206 (9 skips); directed 310 (2 skips)+28 subtests; documentos 30 (11 skips por Ollama em baixo). Suite completa NOT RUN.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE5B5-EMBEDDING-INTEGRATION-EVIDENCE.md`.
+
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 4 — embedding contract
 
 - Branch `evolution/luna-2.0-phase5b5-task4-embedding-contract`, base `fdc9876` (Task 3), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`.

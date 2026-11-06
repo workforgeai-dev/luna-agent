@@ -113,14 +113,18 @@ class SkillRegistry:
 
     def __init__(self, *, qdrant_url: str, embed_endpoint: str, embed_model: str,
                 collection: str = "ai_skills", rerank_url: str = "",
-                top_k: int = 3, timeout: float = 8.0):
+                top_k: int = 3, timeout: float = 8.0,
+                embedding_provider=None):
         self.collection = collection
         self.writer = QdrantWriter(qdrant_url=qdrant_url, embed_endpoint=embed_endpoint,
-                                   embed_model=embed_model, timeout=timeout)
+                                   embed_model=embed_model, timeout=timeout,
+                                   embedding_provider=embedding_provider)
         self.reader = QdrantKnowledge(
             qdrant_url=qdrant_url, collection=collection, embed_endpoint=embed_endpoint,
             embed_model=embed_model, rerank_url=rerank_url, vector_mode="single",
-            scoped=True, top_k=top_k, timeout=timeout)
+            scoped=True, top_k=top_k, timeout=timeout,
+            embedding_provider=embedding_provider)
+        self.embedding_provider = embedding_provider
         self.top_k = top_k
 
     def add(self, skill: Skill) -> Skill:
@@ -297,7 +301,10 @@ def _uuid(project_id: str, short: str) -> str:
 def build_skill_registry(config) -> Optional["SkillRegistry"]:
     if not getattr(config, "skills_enabled", True):
         return None
+    from .embeddings import build_ollama_embedding_provider
     return SkillRegistry(
         qdrant_url=config.qdrant_url, embed_endpoint=config.embed_endpoint,
         embed_model=config.embed_model, collection=config.skills_collection,
-        rerank_url=config.rerank_url, top_k=config.skills_top_k, timeout=config.rag_timeout)
+        rerank_url=config.rerank_url, top_k=config.skills_top_k,
+        timeout=config.rag_timeout,
+        embedding_provider=build_ollama_embedding_provider(config))

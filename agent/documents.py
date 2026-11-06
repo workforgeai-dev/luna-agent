@@ -221,16 +221,20 @@ class DocumentStore:
                  config=None, authorized_roots=(), task_id: str = "",
                  limits: Optional[IngestionLimits] = None,
                  quarantine_dir: Optional[Path] = None,
-                 parser_workspace_root: Optional[Path] = None):
+                 parser_workspace_root: Optional[Path] = None,
+                 embedding_provider=None):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.writer = QdrantWriter(qdrant_url=qdrant_url, embed_endpoint=embed_endpoint,
-                                   embed_model=embed_model, timeout=timeout)
+                                   embed_model=embed_model, timeout=timeout,
+                                   embedding_provider=embedding_provider)
         self.reader = QdrantKnowledge(
             qdrant_url=qdrant_url, collection=collection, embed_endpoint=embed_endpoint,
             embed_model=embed_model, rerank_url=rerank_url, vector_mode="single",
-            scoped=True, top_k=top_k, timeout=timeout)
+            scoped=True, top_k=top_k, timeout=timeout,
+            embedding_provider=embedding_provider)
+        self.embedding_provider = embedding_provider
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
         # Phase 5B secure entry point. The legacy ingest(project_id=...) stays
@@ -923,6 +927,7 @@ class DocumentStore:
 def build_document_store(config) -> Optional["DocumentStore"]:
     if not getattr(config, "documents_enabled", True):
         return None
+    from .embeddings import build_ollama_embedding_provider
     limits = IngestionLimits(parse_timeout=config.doc_parse_timeout)
     return DocumentStore(
         qdrant_url=config.qdrant_url, embed_endpoint=config.embed_endpoint,
@@ -931,4 +936,5 @@ def build_document_store(config) -> Optional["DocumentStore"]:
         top_k=config.documents_top_k, timeout=config.rag_timeout,
         parse_timeout=config.doc_parse_timeout, config=config,
         authorized_roots=config.workspace_roots, limits=limits,
-        quarantine_dir=config.documents_dir / "quarantine")
+        quarantine_dir=config.documents_dir / "quarantine",
+        embedding_provider=build_ollama_embedding_provider(config))

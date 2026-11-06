@@ -413,3 +413,13 @@ class OllamaEmbeddingProvider:
             "status": "OK",
         })
         return batch
+
+
+def build_ollama_embedding_provider(config) -> OllamaEmbeddingProvider:
+    """Factory for the production adapter. It only constructs the adapter;
+    no model load or network call occurs until identity()/embed()."""
+    return OllamaEmbeddingProvider(
+        endpoint=str(getattr(config, "embed_endpoint", "")),
+        model=str(getattr(config, "embed_model", "")),
+        timeout=float(getattr(config, "rag_timeout", 8.0)),
+    )
