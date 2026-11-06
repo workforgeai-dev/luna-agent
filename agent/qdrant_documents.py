@@ -205,8 +205,11 @@ def identity_filter(flt: dict) -> dict:
     must = []
     for key in sorted(IDENTITY_KEYS):
         value = flt[key]
-        if value is None or str(value) == "":
-            raise InvalidFilter(f"filtro com {key} vazio")
+        if key == "schema_version":
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise InvalidFilter("schema_version do filtro inválida")
+        elif not isinstance(value, str) or not value:
+            raise InvalidFilter(f"filtro com {key} inválido")
         must.append({"key": key, "match": {"value": value}})
     return {"must": must}
 

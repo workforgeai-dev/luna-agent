@@ -34,8 +34,6 @@ from agent.qdrant_documents import (
     identity_filter,
     validate_vector,
 )
-from agent.knowledge import KnowledgeUnavailable
-
 QDRANT = "http://127.0.0.1:6333"
 
 
@@ -316,7 +314,8 @@ def test_count_and_scroll_multi_page(coll):
 def test_count_empty_and_invalid_filters(coll):
     c = client()
     assert c.count_exact(coll, identity()) == 0
-    for flt in ({}, {"project_id": "p"}):
+    for flt in ({}, {"project_id": "p"},
+                identity(schema_version="1"), identity(project_id=7)):
         with pytest.raises(QdrantDocumentError) as e:
             c.count_exact(coll, flt)
         assert e.value.code == "INVALID_FILTER"
