@@ -174,13 +174,13 @@ Task 3 suite now includes:
 
 ```text
 python -m pytest -q tests/test_documents_cli_prefix.py \
-  tests/test_doc_sheet_write.py tests/test_documents.py --disable-warnings
-38 passed, 3 failed
+  tests/test_doc_sheet_write.py tests/test_documents.py -rs --disable-warnings
+30 passed, 11 skipped in 0.44s
 ```
 
-The three failures are the pre-existing legacy Docling failures under the
-read-only `/workspace` parser path (`test_docx`, `test_pdf`,
-`test_xlsx_table_structure`), outside Task 4.
+The 11 skips are document/RAG tests that declare Ollama unavailable
+(`http://127.0.0.1:11434/api/tags`). Ollama was down after the earlier metadata
+observation and was not restarted. No live embedding call was made.
 
 ### 6.4 Full suite
 
