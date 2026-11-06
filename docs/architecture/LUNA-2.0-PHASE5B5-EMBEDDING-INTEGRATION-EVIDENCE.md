@@ -150,8 +150,9 @@ modelos/ocupar GPU.
 - A qualificação live permanece BLOCKED e não deve ser apresentada como
   integração E2E demonstrada.
 
-Revisão independente final: **pendente** no momento da escrita; será registada
-no relatório final e no HEAD entregue.
+Revisão independente final: **APPROVED** em `49dcc8f`, após fechar os findings
+MEDIUM-1 (probes redundantes) e LOW-2 (timeout do POST). A única alteração
+posterior é documental; live continua BLOCKED.
 
 ## 6. Confirmações operacionais
 
