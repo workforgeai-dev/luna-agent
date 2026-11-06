@@ -1,6 +1,6 @@
 # LUNA 2.0 — Phase 5B.5 Task 2 Evidence
 
-**Estado:** implementação concluída; revisão independente pendente.
+**Estado:** implementação concluída; revisão independente final pendente.
 **Base:** `63e2b19fde4009297abd64d2f6e50c4f534bc61f`
 **Branch:** `evolution/luna-2.0-phase5b5-task2-qdrant-client`
 **Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task2`
@@ -107,6 +107,7 @@ Qdrant collection changes.
 
 - Base: `63e2b19fde4009297abd64d2f6e50c4f534bc61f`
 - Implementation commit: `a7bb2ae7348f715d4d064b60105a07fce057b262`
+- Review-fix commit: `79a5cb14a456c7794dcc7a35ab94424ad7d95bb6`
 - Evidence commit: pending this document
 - Worktree clean after commit; no remotes/remote operations
 
@@ -131,8 +132,8 @@ tests/test_knowledge_plane_5b.py -q`:
 
 **111 passed**, 0 failed, 18.49 s, exit 0.
 
-Log: `/tmp/opencode/phase5b5-task2-targeted-final.txt`
-SHA-256: `dd746f2a53c94e07fcc7d9b5c3e5cb73b2d56fe888c63a25fd20b357c6387634`
+Log: `/tmp/opencode/phase5b5-task2-targeted-final2.txt`
+SHA-256: `ccf31d7fae1ce43517d610cd425aa4e3a4c1e8bf05a57e521ab1a7e97df41fa4`
 
 ### Real Qdrant cleanup
 
@@ -164,10 +165,11 @@ models/occupying GPU. The historical 5B-R baseline is 8610 passed, 12 failed,
 - Real Qdrant tested on 1.19.1 single-node; cluster consistency not covered.
 - Full suite not re-run due model/GPU restriction.
 - Independent security review pending exact HEAD.
+- LOW finding from review corrected: `identity_filter` now validates string fields and integer `schema_version`; invalid types are `INVALID_FILTER`, never an empty successful filter.
 
 ## 8. Evidence hashes
 
-- Directed regression log: `dd746f2a53c94e07fcc7d9b5c3e5cb73b2d56fe888c63a25fd20b357c6387634`
+- Directed regression log: `ccf31d7fae1ce43517d610cd425aa4e3a4c1e8bf05a57e521ab1a7e97df41fa4`
 - Implementation commit: `a7bb2ae7348f715d4d064b60105a07fce057b262`
 - v2 schema checksum remains: `2f824cfd5bd25475ab4d74284612dcf102892e773526d5a64a2285ff43fed0bd`
 - v1 checksum remains: `fbc994635020cc168d6380e828a25de451b9a2173b7c32a5c49bf6a5028cbb41`
