@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass
 
 from .embeddings import (
+    MAX_BATCH,
     EmbeddingError,
     EmbeddingModelIdentity,
     EmbeddingProvider,
@@ -98,23 +99,33 @@ class PublicationOrchestrator:
 
     def _embed_chunks(self, binding, chunk_rows):
         identity = self._identity()
-        texts = tuple(text for _row, text, _ct in chunk_rows)
-        try:
-            batch = self.embedding_provider.embed(EmbeddingRequest(
-                texts=texts, task_id=str(getattr(binding, "task_id", "")),
-                timeout_s=self.embedding_timeout))
-            batch = validate_batch(batch, identity=identity,
-                                   expected_count=len(texts))
-        except EmbeddingError as e:
-            raise OrchestrationError(f"embedding falhou fechado: {e}") from e
-        expected_hashes = tuple(
-            hashlib.sha256(text.encode("utf-8")).hexdigest()
-            for _row, text, _ct in chunk_rows)
-        if batch.input_hashes != expected_hashes:
-            raise OrchestrationError("provider devolveu hashes de input divergentes")
-        self.model = batch.identity
-        return [(row, text, ct, vector)
-                for (row, text, ct), vector in zip(chunk_rows, batch.vectors)]
+        result = []
+        # The provider batch limit is below the publication point limit. Split
+        # deterministically and revalidate the identity for every batch; no
+        # document is published from a single unbounded request.
+        for start in range(0, len(chunk_rows), MAX_BATCH):
+            part = chunk_rows[start:start + MAX_BATCH]
+            texts = tuple(text for _row, text, _ct in part)
+            try:
+                batch = self.embedding_provider.embed(EmbeddingRequest(
+                    texts=texts,
+                    task_id=str(getattr(binding, "task_id", "")),
+                    timeout_s=self.embedding_timeout, max_batch=MAX_BATCH))
+                batch = validate_batch(batch, identity=identity,
+                                       expected_count=len(texts))
+            except EmbeddingError as e:
+                raise OrchestrationError(f"embedding falhou fechado: {e}") from e
+            expected_hashes = tuple(
+                hashlib.sha256(text.encode("utf-8")).hexdigest()
+                for _row, text, _ct in part)
+            if batch.input_hashes != expected_hashes:
+                raise OrchestrationError("provider devolveu hashes de input divergentes")
+            if batch.identity.fingerprint() != identity.fingerprint():
+                raise OrchestrationError("identidade de embedding mudou entre batches")
+            result.extend((row, text, ct, vector)
+                          for (row, text, ct), vector in zip(part, batch.vectors))
+        self.model = identity
+        return result
 
     def _chunk_rows(self, binding, version_id: str):
         rows = self.store.chunks_for_version(binding, version_id)

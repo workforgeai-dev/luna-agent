@@ -67,6 +67,9 @@ published point payload.
   NaN/Inf rejected, non-zero norm;
 - `validate_batch`: identity fingerprint match, exact count, input-hash count,
   every vector validated;
+- publication batches are split at the provider limit and the identity is
+  revalidated for every batch, so documents above 32 chunks remain publishable
+  without a single unbounded request;
 - no silent fallback, no dimension coercion, no caller-supplied digest.
 
 `OllamaEmbeddingProvider`:
@@ -122,7 +125,7 @@ Fencing, MAC, recovery and compensation remain the Task 3 implementation.
 
 ```text
 python -m pytest -q tests/test_embeddings_5b5_task4.py --disable-warnings
-11 passed
+12 passed
 ```
 
 Covers valid identity, empty/excess input, missing model, invalid digest, wrong
@@ -141,7 +144,7 @@ python -m pytest -q \
   tests/test_embeddings_5b5_task4.py \
   tests/test_embeddings_5b5_task4_live_metadata.py \
   --disable-warnings
-82 passed, 1 skipped in 83.65s
+83 passed, 1 skipped in 81.47s
 ```
 
 ```text
@@ -158,7 +161,7 @@ python -m pytest -q \
   tests/test_closeout_authority.py \
   tests/test_completion_single_authority.py \
   tests/test_audit_20260928_policy.py --disable-warnings
-310 passed, 2 skipped, 28 subtests passed in 47.70s
+310 passed, 2 skipped, 28 subtests passed in 47.32s
 ```
 
 Task 3 suite now includes:

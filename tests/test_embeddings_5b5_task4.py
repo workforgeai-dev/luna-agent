@@ -216,3 +216,36 @@ def test_identity_must_match_batch_and_status():
                    IdentityStatus.INCOMPATIBLE):
         with pytest.raises(EmbeddingModelUnknown):
             EmbeddingModelIdentity("bge-m3", DIGEST, status=status).validate()
+
+
+def test_orchestrator_splits_publication_batches_at_provider_limit():
+    from agent.embeddings import EmbeddingBatch, EmbeddingModelIdentity, IdentityStatus
+    from agent.publication import PublicationOrchestrator
+
+    ident = EmbeddingModelIdentity(
+        "bge-m3", DIGEST, status=IdentityStatus.PROVIDER_REPORTED,
+        provider="test", observed_model="bge-m3")
+
+    class Provider:
+        def __init__(self):
+            self.sizes = []
+        def identity(self):
+            return ident
+        def embed(self, request):
+            self.sizes.append(len(request.texts))
+            return EmbeddingBatch(
+                vectors=tuple(tuple(VEC) for _ in request.texts),
+                identity=ident,
+                input_hashes=tuple(hashlib.sha256(t.encode()).hexdigest()
+                                   for t in request.texts),
+                latency_ms=0, batch_size=len(request.texts))
+
+    p = Provider()
+    orch = PublicationOrchestrator(None, None, embedding_provider=p,
+                                   collection="ai_documents")
+    class B:
+        task_id = "t"
+    rows = [(object(), f"text-{i}", "text") for i in range(33)]
+    out = orch._embed_chunks(B(), rows)
+    assert len(out) == 33
+    assert p.sizes == [32, 1]

@@ -25,6 +25,7 @@ CONTRACT_VERSION = "embedding-v1"
 MAX_BATCH = 32
 MAX_INPUT_BYTES = 24_000
 MAX_RESPONSE = 8 * 1024 * 1024
+MAX_TOTAL_BYTES = MAX_BATCH * MAX_INPUT_BYTES
 
 
 class EmbeddingError(RuntimeError):
@@ -360,6 +361,13 @@ class OllamaEmbeddingProvider:
             if size > self.max_input_bytes:
                 raise EmbeddingError("input de embedding acima do limite de bytes")
             total_bytes += size
+        if total_bytes > MAX_TOTAL_BYTES:
+            raise EmbeddingError("batch de embedding acima do limite total de bytes")
+        if request.cancel_check is not None and request.cancel_check():
+            raise EmbeddingCancelled("embedding cancelado antes do pedido")
+        now = time.monotonic()
+        if request.deadline is not None and now >= request.deadline:
+            raise EmbeddingTimeout("deadline de embedding já expirado")
         before = self.identity()
         if request.cancel_check is not None and request.cancel_check():
             raise EmbeddingCancelled("embedding cancelado antes do pedido")
