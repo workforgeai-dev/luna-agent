@@ -5,16 +5,23 @@ never treats a Qdrant acknowledgement as proof: after every upsert it performs a
 separate count/scroll/payload/vector verification, then finalizes in one SQLite
 transaction under the Task-1 fence/generation checks.
 
-No live embedding endpoint is assumed. The caller supplies an embedding
-function and a ModelIdentity; deterministic vectors are used in tests.
+The embedding provider is the authority for the observed model identity and
+the vectors. Callers cannot supply a trusted model_digest. Live inference is
+not assumed; tests use a deterministic test-only provider.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Callable
 
+from .embeddings import (
+    EmbeddingError,
+    EmbeddingModelIdentity,
+    EmbeddingProvider,
+    EmbeddingRequest,
+    validate_batch,
+)
 from .knowledge_store import KnowledgeStore, PublicationStateError
 from .qdrant_documents import (
     QdrantDocuments,
@@ -24,23 +31,12 @@ from .qdrant_documents import (
 )
 
 
+# Backwards-compatible name used by the Task 3 tests and callers.
+ModelIdentity = EmbeddingModelIdentity
+
+
 class OrchestrationError(RuntimeError):
     pass
-
-
-@dataclass(frozen=True)
-class ModelIdentity:
-    model_id: str
-    model_digest: str
-    dim: int = 1024
-
-    def validate(self) -> None:
-        if not self.model_id or len(self.model_id) > 100:
-            raise OrchestrationError("model_id inválido")
-        if not self.model_digest or len(self.model_digest) > 200:
-            raise OrchestrationError("model_digest inválido")
-        if not isinstance(self.dim, int) or self.dim != 1024:
-            raise OrchestrationError("model dim tem de ser 1024")
 
 
 @dataclass(frozen=True)
@@ -71,15 +67,17 @@ def _hash_obj(obj) -> str:
 
 class PublicationOrchestrator:
     def __init__(self, store: KnowledgeStore, client: QdrantDocuments, *,
-                 embedding_fn: Callable[[str], list[float]],
-                 model_identity: ModelIdentity,
+                 embedding_provider: EmbeddingProvider,
                  collection: str = "ai_documents", schema_version: int = 1,
-                 page_size: int = 256, max_points: int = 2000):
-        model_identity.validate()
+                 page_size: int = 256, max_points: int = 2000,
+                 embedding_timeout: float = 8.0):
         self.store = store
         self.client = client
-        self.embedding_fn = embedding_fn
-        self.model = model_identity
+        self.embedding_provider = embedding_provider
+        self.model: EmbeddingModelIdentity | None = None
+        self.embedding_timeout = float(embedding_timeout)
+        if self.embedding_timeout <= 0:
+            raise OrchestrationError("timeout de embedding inválido")
         self.collection = collection
         self.schema_version = int(schema_version)
         self.page_size = int(page_size)
@@ -87,6 +85,36 @@ class PublicationOrchestrator:
         if (self.page_size < 1 or self.page_size > 2000
                 or self.max_points < 1 or self.max_points > 2000):
             raise OrchestrationError("limites de publicação inválidos")
+
+    def _identity(self) -> EmbeddingModelIdentity:
+        try:
+            identity = self.embedding_provider.identity()
+            identity.validate()
+        except EmbeddingError as e:
+            raise OrchestrationError(f"identidade de embedding inválida: {e}") from e
+        if identity.dim != 1024:
+            raise OrchestrationError("dimensão de embedding incompatível com ai_documents")
+        return identity
+
+    def _embed_chunks(self, binding, chunk_rows):
+        identity = self._identity()
+        texts = tuple(text for _row, text, _ct in chunk_rows)
+        try:
+            batch = self.embedding_provider.embed(EmbeddingRequest(
+                texts=texts, task_id=str(getattr(binding, "task_id", "")),
+                timeout_s=self.embedding_timeout))
+            batch = validate_batch(batch, identity=identity,
+                                   expected_count=len(texts))
+        except EmbeddingError as e:
+            raise OrchestrationError(f"embedding falhou fechado: {e}") from e
+        expected_hashes = tuple(
+            hashlib.sha256(text.encode("utf-8")).hexdigest()
+            for _row, text, _ct in chunk_rows)
+        if batch.input_hashes != expected_hashes:
+            raise OrchestrationError("provider devolveu hashes de input divergentes")
+        self.model = batch.identity
+        return [(row, text, ct, vector)
+                for (row, text, ct), vector in zip(chunk_rows, batch.vectors)]
 
     def _chunk_rows(self, binding, version_id: str):
         rows = self.store.chunks_for_version(binding, version_id)
@@ -120,10 +148,10 @@ class PublicationOrchestrator:
             out.append((row, text, item.get("content_type", "text")))
         return out
 
-    def _manifest(self, binding, doc, ver, chunks) -> PublicationManifest:
+    def _manifest(self, binding, doc, ver, chunks,
+                  identity: EmbeddingModelIdentity) -> PublicationManifest:
         points = []
-        for row, text, content_type in chunks:
-            vector = self.embedding_fn(text)
+        for row, text, content_type, vector in chunks:
             payload = {
                 "project_id": binding.project_id,
                 "scope": doc["scope"],
@@ -138,8 +166,11 @@ class PublicationOrchestrator:
                 "page": row["page"],
                 "section": str(row["section"] or ""),
                 "content_type": str(content_type),
-                "model_id": self.model.model_id,
-                "model_digest": self.model.model_digest,
+                "model_id": identity.model_id,
+                "model_digest": identity.model_digest,
+                "embedding_contract_version": identity.contract_version,
+                "embedding_normalization": identity.normalization,
+                "embedding_pooling": identity.pooling,
                 "schema_version": self.schema_version,
                 "publication_run_id": "pre-run",
                 "state": "PENDING",
@@ -306,7 +337,8 @@ class PublicationOrchestrator:
         # Schema is checked before any durable publication intent. No
         # automatic collection creation or silent repair.
         self.client.inspect_schema(self.collection)
-        manifest = self._manifest(binding, doc, ver, chunk_rows)
+        embedded_chunks = self._embed_chunks(binding, chunk_rows)
+        manifest = self._manifest(binding, doc, ver, embedded_chunks, self.model)
         # Idempotent replay of an already verified run still requires a fresh
         # independent Qdrant proof; it never returns READY from SQLite alone.
         existing = None
@@ -424,7 +456,8 @@ class PublicationOrchestrator:
         doc = self.store.get_document(binding, run["document_id"])
         ver = self.store.get_version(binding, run["version_id"])
         rows = self._validate_chunks(binding, doc, ver, chunks)
-        manifest = self._manifest(binding, doc, ver, rows)
+        embedded_rows = self._embed_chunks(binding, rows)
+        manifest = self._manifest(binding, doc, ver, embedded_rows, self.model)
         if (run.get("expected_points") != len(manifest.points)
                 or run.get("expected_ids_hash") != manifest.expected_ids_hash
                 or run.get("expected_payload_hash") != manifest.expected_payload_hash

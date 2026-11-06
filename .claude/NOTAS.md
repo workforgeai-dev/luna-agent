@@ -1,5 +1,15 @@
 # NOTAS — Luna
 
+## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 4 — embedding contract
+
+- Branch `evolution/luna-2.0-phase5b5-task4-embedding-contract`, base `fdc9876` (Task 3), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`.
+- `agent/embeddings.py`: contrato `embedding-v1`, identidade model/digest/dim/provider-reported, batch/timeout/deadline/cancelamento, validação 1024 finita/norma não nula e erros tipados; provider Ollama com transporte injectável e probe `/api/tags`+`/api/show`.
+- Digest não vem do caller; `bge-m3` observado com digest real, dim 1024, contexto 8192. Identity é revalidada antes/depois do batch; mudança de modelo/digest/dim falha.
+- `PublicationOrchestrator` passou a exigir `embedding_provider` (não `embedding_fn`+digest fornecido); embeddings de todos os chunks num batch validado; payload guarda model/contract/normalization/pooling.
+- Live inference **BLOCKED**: não se chamou `/api/embed`, não se carregou modelo nem se ocupou GPU. Metadata real foi observada sem carregar o modelo.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE5B5-TASK4-EVIDENCE.md`. Testes Task4 11; Task1+2+3+4+live 82 passed (1 skip de metadata por Ollama parado); directed 310 passed (2 skips) + 28 subtests. Suite completa NOT RUN.
+- `AI_KNOWLEDGE_PLANE` OFF; `ai_documents` persistente ausente; nenhum documento real publicado. Task 4 não conclui a Phase 5B.5.
+
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 3 — publication orchestrator
 
 - Branch `evolution/luna-2.0-phase5b5-task3-publication`, base `38d7d643` (Task 2), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task3`.

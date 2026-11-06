@@ -22,6 +22,10 @@ from pathlib import Path
 import pytest
 
 from agent.config import AgentConfig
+from agent.embeddings import (
+    EmbeddingBatch, EmbeddingModelIdentity, EmbeddingResponseInvalid,
+    EmbeddingRequest, IdentityStatus, validate_vector,
+)
 from agent.knowledge_store import KnowledgeStore
 from agent.project_binding import ProjectBindingIssuer
 from agent.publication import ModelIdentity, OrchestrationError, PublicationOrchestrator
@@ -124,11 +128,33 @@ def vector_for(text):
     return [((n + i) % 17 + 1) / 1000.0 for i in range(1024)]
 
 
+class DeterministicProvider:
+    """Test-only provider. Clearly separate from live Ollama inference."""
+
+    def __init__(self, fn=vector_for, model=None):
+        base = model or ModelIdentity("bge-m3", MODEL_DIGEST, 1024)
+        self.identity_obj = EmbeddingModelIdentity(
+            model_id=base.model_id, model_digest=base.model_digest, dim=base.dim,
+            provider="test", status=IdentityStatus.PROVIDER_REPORTED,
+            observed_model=base.model_id, source="test")
+        self.fn = fn
+
+    def identity(self):
+        return self.identity_obj
+
+    def embed(self, request: EmbeddingRequest) -> EmbeddingBatch:
+        vectors = tuple(validate_vector(self.fn(t), dim=self.identity_obj.dim)
+                        for t in request.texts)
+        hashes = tuple(hashlib.sha256(t.encode()).hexdigest() for t in request.texts)
+        return EmbeddingBatch(vectors=vectors, identity=self.identity_obj,
+                              input_hashes=hashes, latency_ms=0,
+                              batch_size=len(vectors))
+
+
 def make_orch(data, *, embedding_fn=vector_for, model=None):
     return PublicationOrchestrator(
         data["store"], QdrantDocuments(QDRANT, timeout=5),
-        embedding_fn=embedding_fn,
-        model_identity=model or ModelIdentity("bge-m3", MODEL_DIGEST, 1024),
+        embedding_provider=DeterministicProvider(embedding_fn, model),
         collection=data["coll"], page_size=1)
 
 
@@ -220,7 +246,7 @@ def test_chunk_hash_divergence_fails_before_durable_intent(data):
 
 
 def test_invalid_vector_fails_before_publication_intent(data):
-    with pytest.raises(QdrantDocumentError):
+    with pytest.raises(OrchestrationError):
         make_orch(data, embedding_fn=lambda _t: [0.0] * 1024).publish(
             data["binding"], data["doc"]["document_id"],
             data["ver"]["version_id"], data["chunks"])
@@ -228,17 +254,19 @@ def test_invalid_vector_fails_before_publication_intent(data):
 
 
 def test_invalid_model_identity_rejected(data):
-    with pytest.raises(OrchestrationError):
-        make_orch(data, model=ModelIdentity("bge-m3", MODEL_DIGEST, 512))
-    with pytest.raises(OrchestrationError):
-        make_orch(data, model=ModelIdentity("", MODEL_DIGEST, 1024))
+    for model in (ModelIdentity("bge-m3", MODEL_DIGEST, 512),
+                  ModelIdentity("", MODEL_DIGEST, 1024)):
+        with pytest.raises(OrchestrationError):
+            make_orch(data, model=model).publish(
+                data["binding"], data["doc"]["document_id"],
+                data["ver"]["version_id"], data["chunks"])
 
 
 def test_missing_schema_and_wrong_schema_fail_without_ready(data):
     absent = f"luna_5b5_task3_absent_{uuid.uuid4().hex[:8]}"
     o = PublicationOrchestrator(
         data["store"], QdrantDocuments(QDRANT, timeout=5),
-        embedding_fn=vector_for, model_identity=ModelIdentity("bge-m3", MODEL_DIGEST),
+        embedding_provider=DeterministicProvider(vector_for),
         collection=absent)
     with pytest.raises(CollectionAbsent):
         o.publish(data["binding"], data["doc"]["document_id"],
@@ -251,8 +279,7 @@ def test_missing_schema_and_wrong_schema_fail_without_ready(data):
     try:
         o2 = PublicationOrchestrator(
             data["store"], QdrantDocuments(QDRANT, timeout=5),
-            embedding_fn=vector_for,
-            model_identity=ModelIdentity("bge-m3", MODEL_DIGEST),
+            embedding_provider=DeterministicProvider(vector_for),
             collection=wrong)
         with pytest.raises(SchemaMismatch):
             o2.publish(data["binding"], data["doc"]["document_id"],
@@ -291,8 +318,7 @@ def test_partial_and_extra_points_never_become_ready(data):
 
     with pytest.raises(OrchestrationError):
         Partial(data["store"], QdrantDocuments(QDRANT, timeout=5),
-                embedding_fn=vector_for,
-                model_identity=ModelIdentity("bge-m3", MODEL_DIGEST),
+                embedding_provider=DeterministicProvider(vector_for),
                 collection=data["coll"]).publish(
             data["binding"], data["doc"]["document_id"],
             data["ver"]["version_id"], data["chunks"])
@@ -307,7 +333,7 @@ def test_qdrant_timeout_after_intent_fails_closed(data):
 
     o = PublicationOrchestrator(
         data["store"], TimeoutClient(QDRANT, timeout=5),
-        embedding_fn=vector_for, model_identity=ModelIdentity("bge-m3", MODEL_DIGEST),
+        embedding_provider=DeterministicProvider(vector_for),
         collection=data["coll"])
     with pytest.raises(OrchestrationError):
         o.publish(data["binding"], data["doc"]["document_id"],
@@ -330,7 +356,8 @@ def begin_and_upsert(data, o, *, state="UPSERTED", partial=False,
     doc = data["store"].get_document(data["binding"], data["doc"]["document_id"])
     ver = data["store"].get_version(data["binding"], data["ver"]["version_id"])
     rows = o._validate_chunks(data["binding"], doc, ver, chunks)
-    manifest = o._manifest(data["binding"], doc, ver, rows)
+    embedded = o._embed_chunks(data["binding"], rows)
+    manifest = o._manifest(data["binding"], doc, ver, embedded, o.model)
     run = data["store"].begin_publication(
         data["binding"], document_id=data["doc"]["document_id"],
         version_id=data["ver"]["version_id"], collection=data["coll"],
@@ -545,8 +572,7 @@ def test_extra_point_after_upsert_fails_closed(data):
 
     with pytest.raises(OrchestrationError):
         Extra(data["store"], QdrantDocuments(QDRANT, timeout=5),
-              embedding_fn=vector_for,
-              model_identity=ModelIdentity("bge-m3", MODEL_DIGEST),
+              embedding_provider=DeterministicProvider(vector_for),
               collection=data["coll"]).publish(
             data["binding"], data["doc"]["document_id"],
             data["ver"]["version_id"], data["chunks"])
@@ -590,8 +616,20 @@ def test_sigkill_after_upsert_recovers_and_never_false_ready(data, tmp_path):
         from agent.config import AgentConfig
         from agent.knowledge_store import KnowledgeStore
         from agent.project_binding import ProjectBinding
-        from agent.publication import ModelIdentity, PublicationOrchestrator
+        from agent.embeddings import (EmbeddingBatch, EmbeddingModelIdentity,
+            EmbeddingRequest, IdentityStatus, validate_vector)
+        from agent.publication import PublicationOrchestrator
         from agent.qdrant_documents import QdrantDocuments
+        class P:
+            def __init__(self):
+                self.i = EmbeddingModelIdentity("bge-m3", "d" * 64,
+                    provider="test", status=IdentityStatus.PROVIDER_REPORTED)
+            def identity(self): return self.i
+            def embed(self, req):
+                vs = tuple(validate_vector([1.0] + [0.0] * 1023) for _ in req.texts)
+                return EmbeddingBatch(vs, self.i,
+                    tuple(__import__("hashlib").sha256(t.encode()).hexdigest()
+                          for t in req.texts), 0, len(vs))
         cfg = AgentConfig(state_root=Path(sys.argv[1]), knowledge_plane_enabled=True)
         root = Path(sys.argv[2]); coll = sys.argv[3]
         b = ProjectBinding.from_dict(json.loads(sys.argv[4]))
@@ -599,11 +637,11 @@ def test_sigkill_after_upsert_recovers_and_never_false_ready(data, tmp_path):
         chunks = json.loads(sys.argv[7])
         s = KnowledgeStore(cfg, [root], task_id="t3")
         o = PublicationOrchestrator(s, QdrantDocuments("http://127.0.0.1:6333", timeout=5),
-            embedding_fn=lambda t: [1.0] + [0.0] * 1023,
-            model_identity=ModelIdentity("bge-m3", "d" * 64), collection=coll)
+            embedding_provider=P(), collection=coll)
         doc = s.get_document(b, doc_id); ver = s.get_version(b, ver_id)
         rows = o._validate_chunks(b, doc, ver, chunks)
-        m = o._manifest(b, doc, ver, rows)
+        embedded = o._embed_chunks(b, rows)
+        m = o._manifest(b, doc, ver, embedded, o.model)
         run = s.begin_publication(b, document_id=doc_id, version_id=ver_id,
             collection=coll, schema_version=1, model_id="bge-m3",
             model_digest="d" * 64, dim=1024, expected_points=len(m.points),
@@ -658,7 +696,8 @@ def test_recovery_of_prepared_run_without_points_compensates(data):
     doc = data["store"].get_document(data["binding"], data["doc"]["document_id"])
     ver = data["store"].get_version(data["binding"], data["ver"]["version_id"])
     rows = o._validate_chunks(data["binding"], doc, ver, data["chunks"])
-    manifest = o._manifest(data["binding"], doc, ver, rows)
+    embedded = o._embed_chunks(data["binding"], rows)
+    manifest = o._manifest(data["binding"], doc, ver, embedded, o.model)
     run = data["store"].begin_publication(
         data["binding"], document_id=data["doc"]["document_id"],
         version_id=data["ver"]["version_id"], collection=data["coll"],
@@ -813,3 +852,61 @@ def test_stale_recovery_does_not_mutate_newer_run(data):
         data["binding"], new["run_id"])["state"] == "PREPARED"
     assert data["store"].get_document(
         data["binding"], data["doc"]["document_id"])["state"] == "INDEXING"
+
+
+def test_publication_persists_embedding_contract_identity(data):
+    o = make_orch(data)
+    result = o.publish(data["binding"], data["doc"]["document_id"],
+                       data["ver"]["version_id"], data["chunks"])
+    flt = {"project_id": data["binding"].project_id,
+           "document_id": data["doc"]["document_id"],
+           "version_id": data["ver"]["version_id"],
+           "publication_run_id": result.run_id,
+           "model_digest": MODEL_DIGEST, "schema_version": 1}
+    points = QdrantDocuments(QDRANT, timeout=5).scroll_all(
+        data["coll"], flt, page_size=10, max_points=10, with_vector=False)
+    assert len(points) == 2
+    identities = {(p["payload"]["model_id"], p["payload"]["model_digest"],
+                   p["payload"]["embedding_contract_version"],
+                   p["payload"]["embedding_normalization"],
+                   p["payload"]["embedding_pooling"]) for p in points}
+    assert len(identities) == 1
+    assert identities.pop()[0:3] == (
+        "bge-m3", MODEL_DIGEST, "embedding-v1")
+
+
+def test_embedding_provider_failure_creates_no_run(data):
+    class Failing(DeterministicProvider):
+        def embed(self, request):
+            from agent.embeddings import EmbeddingUnavailable
+            raise EmbeddingUnavailable("injected provider failure")
+
+    o = PublicationOrchestrator(
+        data["store"], QdrantDocuments(QDRANT, timeout=5),
+        embedding_provider=Failing(), collection=data["coll"])
+    with pytest.raises(OrchestrationError):
+        o.publish(data["binding"], data["doc"]["document_id"],
+                  data["ver"]["version_id"], data["chunks"])
+    assert data["store"].status()["counts"].get("publication_runs", 0) == 0
+    assert data["store"].get_document(
+        data["binding"], data["doc"]["document_id"])["state"] == "CLASSIFIED"
+
+
+def test_embedding_identity_change_during_publish_is_rejected(data):
+    class Changing(DeterministicProvider):
+        def embed(self, request):
+            batch = super().embed(request)
+            from dataclasses import replace
+            from agent.embeddings import EmbeddingModelIdentity, IdentityStatus
+            other = EmbeddingModelIdentity(
+                "bge-m3", "e" * 64, status=IdentityStatus.PROVIDER_REPORTED,
+                provider="test", observed_model="bge-m3")
+            return replace(batch, identity=other)
+
+    o = PublicationOrchestrator(
+        data["store"], QdrantDocuments(QDRANT, timeout=5),
+        embedding_provider=Changing(), collection=data["coll"])
+    with pytest.raises(OrchestrationError):
+        o.publish(data["binding"], data["doc"]["document_id"],
+                  data["ver"]["version_id"], data["chunks"])
+    assert data["store"].status()["counts"].get("publication_runs", 0) == 0
