@@ -11,6 +11,7 @@ sem a chave; quem tiver a chave (processo/operador) pode reconstruir a cadeia.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
@@ -513,17 +514,20 @@ class KnowledgeStore:
     def _head_path(self) -> Path:
         return Path(self.config.knowledge_audit_head_path)
 
-    def _write_audit_head(self) -> None:
+    def _write_audit_head(self, conn=None) -> None:
         """Âncora externa da cauda; escrita atómica 0600.
 
-        Se falhar depois do COMMIT, a verificação seguinte falha fechada até
-        reconciliação explícita (não se inventa cabeça).
+        During a transaction, the caller passes the open connection so the head
+        is written before COMMIT. A failed head write rolls back the DB; a
+        failed COMMIT leaves the head ahead and verification fails closed.
         """
-        conn = self._connect()
+        own = conn is None
+        conn = self._connect() if own else conn
         try:
             row = conn.execute("SELECT seq, mac FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
         finally:
-            conn.close()
+            if own:
+                conn.close()
         head = {"seq": int(row["seq"]) if row else 0,
                 "mac": row["mac"] if row else "GENESIS"}
         key = load_key(self.config, self.key_path)
@@ -913,23 +917,40 @@ class KnowledgeStore:
     # -- transacções / identidade -----------------------------------------
     @contextmanager
     def _tx(self):
-        # Serializa append/commit/âncora para que a cabeça não regride sob
-        # concorrência (A e B não podem escrever uma âncora fora de ordem).
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.execute("COMMIT")
-                self._write_audit_head()
-            except Exception:
+        # Serializa append/commit/âncora entre threads e processos. SQLite's
+        # BEGIN IMMEDIATE protects rows; this file lock additionally orders the
+        # external AuditLog head write after COMMIT.
+        parent = self.db_path.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        lock_path = parent / ".knowledge-tx.lock"
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                     0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with self._lock:
+                conn = self._connect()
                 try:
-                    conn.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
-                raise
+                    conn.execute("BEGIN IMMEDIATE")
+                    yield conn
+                    # Publish the external head from the still-uncommitted
+                    # transaction. If this fails the DB rolls back; if COMMIT
+                    # fails afterward the head is ahead and verification fails
+                    # closed. A committed READY can never lose its anchor.
+                    self._write_audit_head(conn=conn)
+                    conn.execute("COMMIT")
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                    raise
+                finally:
+                    conn.close()
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
             finally:
-                conn.close()
+                os.close(fd)
 
     def _ensure_identity(self, conn, binding: ProjectBinding) -> None:
         row = conn.execute("SELECT * FROM project_identities WHERE project_id=?",
@@ -1054,6 +1075,9 @@ class KnowledgeStore:
     def _verify_publication_row(self, conn, binding: ProjectBinding, r) -> dict:
         if r is None or r["project_id"] != binding.project_id:
             raise IntegrityError("publication run inexistente ou de outro projeto")
+        if (r["binding_id"] != binding.binding_id
+                or int(r["binding_generation"]) != binding.generation):
+            raise BindingError("publication run ligado a outro binding/geração")
         key = load_key(self.config, self.key_path)
         fields = self._publication_fields(dict(r))
         if not hmac.compare_digest(_mac(key, "publication_run", fields), r["mac"]):
@@ -1269,6 +1293,122 @@ class KnowledgeStore:
                 "control-plane", f"publication.state.{to_state}",
                 "publication_run", r["run_id"], before_hash=r["mac"],
                 after_hash=new_mac)
+            return dict(conn.execute(
+                "SELECT * FROM publication_runs WHERE run_id=?",
+                (r["run_id"],)).fetchone())
+
+    def _finalize_publication(self, binding, run_id: str, *,
+                             expected_version_id: Optional[str] = None) -> dict:
+        """Atomically VERIFIED -> READY after independent publication proof.
+
+        The caller must have verified Qdrant before calling this. This method
+        rechecks binding generation, fence, current version and states inside
+        one BEGIN IMMEDIATE transaction. It never deletes or writes Qdrant.
+        """
+        b = self._check_binding(binding)
+        key = load_or_create_key(self.config, self.key_path)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            # Expiry must still hold at the final durable step, not only when
+            # the caller began the run.
+            self.verifier.verify(binding)
+            max_row = conn.execute(
+                "SELECT MAX(generation) AS g FROM project_bindings WHERE project_id=?",
+                (b.project_id,)).fetchone()
+            if b.generation < int(max_row["g"] or 0):
+                raise BindingError("binding antigo para finalização")
+            r = conn.execute("SELECT * FROM publication_runs WHERE run_id=?",
+                             (str(run_id),)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise IntegrityError("publication run inexistente ou de outro projeto")
+            self._verify_publication_row(conn, b, r)
+            if (r["binding_id"] != b.binding_id
+                    or int(r["binding_generation"]) != b.generation):
+                raise BindingError("binding diferente do run de publicação")
+            if r["state"] not in ("VERIFYING", "VERIFIED"):
+                raise PublicationStateError(
+                    f"run não está verificável para finalização: {r['state']}")
+            if expected_version_id is not None and r["version_id"] != str(expected_version_id):
+                raise PublicationStateError("versão esperada diferente do run")
+            doc = conn.execute("SELECT * FROM documents WHERE document_id=?",
+                               (r["document_id"],)).fetchone()
+            if doc is None or doc["project_id"] != b.project_id:
+                raise IntegrityError("documento inexistente ou de outro projeto")
+            if int(doc["publication_epoch"] or 0) != int(r["fence"]):
+                raise PublicationStateError("fence do documento diverge do run")
+            # The current version may still be the previous version; the
+            # fence/epoch detects a newer publication. We never overwrite a
+            # current version from a run with a different fence.
+            if (doc["state"] == "READY"
+                    and doc["current_version_id"] == r["version_id"]
+                    and r["state"] == "VERIFIED"):
+                return dict(r)
+            if doc["state"] not in ("INDEXING", "VERIFIED"):
+                raise PublicationStateError(
+                    f"documento não está em INDEXING/VERIFIED: {doc['state']}")
+            ver = conn.execute(
+                "SELECT * FROM document_versions WHERE version_id=?",
+                (r["version_id"],)).fetchone()
+            if (ver is None or ver["document_id"] != r["document_id"]
+                    or ver["project_id"] != b.project_id):
+                raise IntegrityError("versão inexistente ou de outro projeto")
+            if ver["state"] not in ("INDEXING", "VERIFIED"):
+                raise PublicationStateError(
+                    f"versão não está em INDEXING/VERIFIED: {ver['state']}")
+            now = time.time()
+            # Version lifecycle: INDEXING -> VERIFIED (or idempotent VERIFIED).
+            if ver["state"] == "INDEXING":
+                vf = self._entity_fields("version", dict(ver))
+                vf.update(state="VERIFIED", last_verified_at=now)
+                vmac = _mac(key, "version", vf)
+                conn.execute(
+                    "UPDATE document_versions SET state=?, last_verified_at=?, mac=?"
+                    " WHERE version_id=? AND project_id=?",
+                    ("VERIFIED", now, vmac, r["version_id"], b.project_id))
+                self._append_audit_conn(
+                    conn, key, "control-plane", "version.state.VERIFIED",
+                    "version", r["version_id"], before_hash=ver["mac"],
+                    after_hash=vmac)
+            # Document lifecycle: INDEXING/VERIFIED -> VERIFIED -> READY.
+            if doc["state"] == "INDEXING":
+                df = self._entity_fields("document", dict(doc))
+                df.update(state="VERIFIED", updated_at=now)
+                dmac = _mac(key, "document", df)
+                conn.execute(
+                    "UPDATE documents SET state=?, updated_at=?, mac=?"
+                    " WHERE document_id=? AND project_id=?",
+                    ("VERIFIED", now, dmac, r["document_id"], b.project_id))
+                self._append_audit_conn(
+                    conn, key, "control-plane", "document.state.VERIFIED",
+                    "document", r["document_id"], before_hash=doc["mac"],
+                    after_hash=dmac)
+                doc = dict(conn.execute(
+                    "SELECT * FROM documents WHERE document_id=?",
+                    (r["document_id"],)).fetchone())
+            df = self._entity_fields("document", dict(doc))
+            df.update(state="READY", current_version_id=r["version_id"],
+                      updated_at=now)
+            dmac = _mac(key, "document", df)
+            conn.execute(
+                "UPDATE documents SET state='READY', current_version_id=?,"
+                " updated_at=?, mac=? WHERE document_id=? AND project_id=?",
+                (r["version_id"], now, dmac, r["document_id"], b.project_id))
+            self._append_audit_conn(
+                conn, key, "control-plane", "document.state.READY",
+                "document", r["document_id"], before_hash=doc["mac"],
+                after_hash=dmac)
+            rf = self._publication_fields(dict(r))
+            rf.update(state="VERIFIED", verified_at=(r["verified_at"] or now),
+                      updated_at=now)
+            rmac = _mac(key, "publication_run", rf)
+            conn.execute(
+                "UPDATE publication_runs SET state='VERIFIED', verified_at=?,"
+                " updated_at=?, mac=? WHERE run_id=? AND project_id=?",
+                (rf["verified_at"], now, rmac, r["run_id"], b.project_id))
+            self._append_audit_conn(
+                conn, key, "control-plane", "publication.state.VERIFIED",
+                "publication_run", r["run_id"], before_hash=r["mac"],
+                after_hash=rmac)
             return dict(conn.execute(
                 "SELECT * FROM publication_runs WHERE run_id=?",
                 (r["run_id"],)).fetchone())
