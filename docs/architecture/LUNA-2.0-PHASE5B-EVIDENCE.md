@@ -108,7 +108,11 @@ AuthorizationScope, MissionSpec, RuntimeExecutor ou semântica de sandbox.
   - `194ebb8` fix(luna2): harden 5B concurrency, retry and provenance identity
   - `f90cde7` fix(luna2): preserve real extracted hash on parser retry
   - `6318bfb` test(luna2): isolate secure CLI test from AI_DOCUMENTS env
-- HEAD: `6318bfb06fce37ab9a00790e8b989eadf472aa4c`
+  - `368b9bb` docs(luna2): record phase 5b secure ingestion evidence
+  - `ae642e9` fix(luna2): close low audit findings in 5B ingestion
+- **HEAD de código validado:** `ae642e929355c4f48049d62949df8714488f3334`
+- O commit de evidência seguinte contém apenas este documento; o HEAD final é o commit
+  que o contém.
 - Worktree limpo; sem remotes, push, merge, rebase ou cherry-pick.
 - `main` e `evolution/luna-2.0-phaseA-hardening` inalterados.
 
@@ -125,15 +129,14 @@ AuthorizationScope, MissionSpec, RuntimeExecutor ou semântica de sandbox.
   tests/test_epistemic_security.py tests/test_rag_e2e_degradation.py -q
 ```
 
-Resultado: **228 passed, 25 skipped, exit 0**, 3.43 s.
-Log: `/tmp/opencode/phase5b-targeted-final.txt`
-SHA-256: `60f96b21f6a5f0c42b53208959f836e8836a7de33cfd802a69928574476ac57a`
+Resultado: **229 passed, 25 skipped, exit 0**, 4.09 s.
+Log: `/tmp/opencode/phase5b-targeted-final2.txt`
+SHA-256: `5ffe7964a07fe02d03e8cbbf01ffd65826210420222eb24b3899bdcd7ed16904`
 
-Grupo de política/autorização/runtime/sandbox/MCP/write-back/budget: **500 passed,
-5 failed, 31 subtests passed, exit 1**, 62.39 s. As 5 falhas são as ambientais conhecidas
-(1 `test_p0b1_mcp_network`, 4 `test_p1ab_sandbox`).
-Log: `/tmp/opencode/phase5b-targeted-policy-final.txt`
-SHA-256: `c7806e25779054015e5f4fcd01c9a173d031863d1d9138a490ceade9c178d17a`
+Grupo de política/autorização/runtime/sandbox/MCP/write-back/budget executado numa
+passagem anterior: **500 passed, 5 failed, 31 subtests passed, exit 1**, 62.39 s. As 5 falhas
+são as ambientais conhecidas (1 `test_p0b1_mcp_network`, 4 `test_p1ab_sandbox`). A suite
+integral seguinte inclui os mesmos testes com o mesmo resultado.
 
 ### 5.2 Suite integral
 
@@ -141,9 +144,9 @@ SHA-256: `c7806e25779054015e5f4fcd01c9a173d031863d1d9138a490ceade9c178d17a`
 /home/elromeu/ai/.venv/bin/python -m pytest -q
 ```
 
-Resultado: **8589 passed, 12 failed, 73 skipped, 3473 subtests, exit 1**, 943.34 s.
-Log: `/tmp/opencode/phase5b-full-2.txt`
-SHA-256: `9a4df63afb2dbf8793364dd141199ed7fde06451374cd5b19f6587614b426ff8`
+Resultado: **8590 passed, 12 failed, 73 skipped, 3473 subtests, exit 1**, 947.19 s.
+Log: `/tmp/opencode/phase5b-full-3.txt`
+SHA-256: `7d68110805cc78c23d4b01c84520bad5c53c8c021280f628e51e200a4315300d`
 
 Comparação com a baseline 5A (`ba17ce5`): 8556 passed / 12 failed / 73 skipped. As 12
 falhas são exatamente o conjunto ambiental conhecido:
@@ -153,7 +156,7 @@ falhas são exatamente o conjunto ambiental conhecido:
 
 ### 5.3 Cobertura 5B
 
-33 testes em `tests/test_knowledge_plane_5b.py`, incluindo:
+34 testes em `tests/test_knowledge_plane_5b.py`, incluindo:
 
 - binding válido, ausente, adulterado, task/scope/root divergentes, cross-project, root
   substituído;
@@ -169,6 +172,8 @@ falhas são exatamente o conjunto ambiental conhecido:
 
 Security Review independente inicial: **APPROVED WITH FINDINGS** (0 CRITICAL/HIGH, 3 MEDIUM,
 3 LOW). Correções aplicadas e re-review: **APPROVED** para o finding final F1.
+Auditoria independente final do HEAD de código anterior (`368b9bb`): **APPROVED WITH
+FINDINGS** (0 CRITICAL/HIGH/MEDIUM; 3 LOW).
 
 Findings fechados:
 
@@ -179,6 +184,12 @@ Findings fechados:
 - L2: binding gigante era lido antes do limite; `stat` antes de ler.
 - L3: `register_document` re-resolvia o path; `verified_identity=(dev, ino)`.
 - F1: retry deixava `extracted_hash` vazio; atualização opcional do hash real com MAC/audit.
+- LOW final 2: binding CLI lia FIFO/symlink antes de validar; leitura com `O_NOFOLLOW`,
+  `fstat` regular e limite antes de ler.
+- LOW final 3: auto-referência de HEAD na evidência; corrigida para distinguir o HEAD de
+  código validado do commit que contém este documento.
+- Informativo: `recover_secure` cobre agora também `ADMITTED`; retry de `CLASSIFIED` pode
+  refrescar o `extracted_hash`; `ContentRejected` morto removido.
 
 Riscos residuais:
 
@@ -189,6 +200,9 @@ Riscos residuais:
   em repouso, não um processo comprometido (limitação 5A).
 - Âncora do AuditLog é fail-closed, mas uma corrida cross-instância de escrita da cabeça é
   teoricamente possível; não reproduzida em stress (LOW pré-existente).
+- `_secure_failure` continua a engolir uma falha de persistência do estado terminal; o
+  resultado é fail-closed (nunca `READY`) e `recover_secure` corrige depois, mas a falha não
+  é registada (LOW residual aceite).
 - `list`, `search`, `inspect`, `remove` e `reindex` legacy continuam a aceitar `project_id`
   controlado pelo caller; **não são declarados protegidos** e não foram alterados.
 
@@ -209,5 +223,6 @@ Riscos residuais:
 - Antes de 5B.5–5B.7: validar Qdrant/UM790, endpoint de embedding, Docling real e a interação
   sandbox↔quarentena; depois implementar publicação atómica, verificação pós-índice,
   compensação e crash/restart real.
-- Auditoria independente read-only do HEAD exato `6318bfb06fce37ab9a00790e8b989eadf472aa4c`
-  é o gate final desta entrega.
+- O gate final é a auditoria independente read-only do commit que contém este documento.
+  O HEAD de código validado por testes é `ae642e929355c4f48049d62949df8714488f3334`; o
+  commit de evidência seguinte não altera código, apenas este documento.
