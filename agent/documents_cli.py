@@ -13,13 +13,16 @@ Sem watchers: ingestão é sempre explícita. Um documento NÃO vira memória.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from .config import AgentConfig
 from .context import default_project_id
 from .documents import DocError, build_document_store
+from .ingestion import AdmissionError
 from .knowledge import KnowledgeUnavailable, Scope
+from .project_binding import BindingError, ProjectBinding
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -61,6 +64,8 @@ def _dispatch(argv) -> int:
 
     p = sub.add_parser("ingest"); p.add_argument("path")
     p.add_argument("--scope", choices=(Scope.PROJECT, Scope.PRIVATE, Scope.GLOBAL), default=Scope.PROJECT)
+    p.add_argument("--binding", default=None,
+                   help="ficheiro JSON de ProjectBinding (obrigatório com AI_KNOWLEDGE_PLANE=1)")
     sub.add_parser("list")
     p = sub.add_parser("search"); p.add_argument("query", nargs="+")
     p = sub.add_parser("inspect"); p.add_argument("document_id")
@@ -84,6 +89,30 @@ def _dispatch(argv) -> int:
     st = _store(cfg)
     if args.cmd == "ingest":
         src = Path(args.path).expanduser()
+        if cfg.knowledge_plane_enabled:
+            if not args.binding:
+                print(RED("AI_KNOWLEDGE_PLANE=1 exige --binding; --project é apenas sugestão"),
+                      file=sys.stderr)
+                return 2
+            try:
+                raw = Path(args.binding).expanduser().read_text()
+                if len(raw) > 65536:
+                    raise ValueError("binding demasiado grande")
+                binding = ProjectBinding.from_dict(json.loads(raw))
+                r = st.ingest_bound(src, binding=binding, scope=args.scope)
+            except (OSError, ValueError, BindingError, AdmissionError, DocError) as e:
+                print(RED(f"ingestão segura recusada: {e}"), file=sys.stderr)
+                return 1
+            if r.get("publication") == "BLOCKED":
+                print(GRN(f"{r.get('state')} ") +
+                      f"{r.get('document_id')}  {r.get('chunks', 0)} chunks  "
+                      f"publicação=BLOCKED (sem Qdrant)")
+            else:
+                print(GRN(f"{r.get('state')} ") + f"{r.get('document_id')}")
+            return 0 if r.get("state") in ("CLASSIFIED", "PARSED_INCOMPLETE") else 1
+        if args.binding:
+            print(RED("--binding exige AI_KNOWLEDGE_PLANE=1"), file=sys.stderr)
+            return 2
         try:
             r = st.ingest(src, project_id=pid, scope=args.scope)
         except DocError as e:

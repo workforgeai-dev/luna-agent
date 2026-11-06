@@ -18,12 +18,25 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .ingestion import (
+    IngestionLimits,
+    ParserLimitError,
+    admit_to_quarantine,
+    cleanup_stale_quarantine,
+    measure_blocks,
+    safe_filename,
+    safe_label,
+    scan_text,
+)
 from .knowledge import Chunk, KnowledgeUnavailable, QdrantKnowledge, Scope, redact_secrets
+from .knowledge_store import KnowledgeStore
+from .project_binding import BindingError, ProjectBindingVerifier
 from .qstore import QdrantWriter, stable_id
 
 DISCOVERED, PARSING, PARSED, INDEXING, READY, FAILED = \
@@ -158,7 +171,8 @@ class DoclingParser:
                 blocks.append(Block(text=f"[tabela] {header}\n{body}".strip(),
                                     kind="table", page=page, section=section))
         title = (d.get("name") or path.stem)
-        return blocks, {"title": title}
+        partial = bool(d.get("errors"))
+        return blocks, {"title": title, "partial": partial}
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +208,10 @@ def chunk_blocks(blocks: list[Block], *, target: int = 800) -> list[Block]:
 class DocumentStore:
     def __init__(self, *, qdrant_url: str, embed_endpoint: str, embed_model: str,
                  state_dir: Path, collection: str = "ai_documents", rerank_url: str = "",
-                 top_k: int = 6, timeout: float = 8.0, parse_timeout: float = 300.0):
+                 top_k: int = 6, timeout: float = 8.0, parse_timeout: float = 300.0,
+                 config=None, authorized_roots=(), task_id: str = "",
+                 limits: Optional[IngestionLimits] = None,
+                 quarantine_dir: Optional[Path] = None):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -206,6 +223,19 @@ class DocumentStore:
             scoped=True, top_k=top_k, timeout=timeout)
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
+        # Phase 5B secure entry point. The legacy ingest(project_id=...) stays
+        # available only while the Knowledge Plane is off; it is not an
+        # authorization boundary and is refused when the flag is on.
+        self.config = config
+        self.authorized_roots = tuple(
+            Path(p).expanduser().resolve() for p in (authorized_roots or ()))
+        self.task_id = str(task_id or "")
+        self.limits = limits or IngestionLimits(parse_timeout=parse_timeout)
+        self.quarantine_root = (Path(quarantine_dir) if quarantine_dir is not None
+                                else self.state_dir / "quarantine")
+        self._verifier = None
+        self._secure_guard = threading.Lock()
+        self._secure_locks: dict[tuple[str, str], threading.Lock] = {}
 
     # -- manifesto (fonte de verdade do ciclo de vida) --------------------
     def _manifest_path(self, project_id: str) -> Path:
@@ -234,9 +264,300 @@ class DocumentStore:
         man["documents"][doc_id] = entry
         self._save_manifest(pid, man)
 
-    # -- ingestão (atómica) -----------------------------------------------
+    # -- ingestão segura (Phase 5B) ---------------------------------------
+    def _secure_verifier(self) -> ProjectBindingVerifier:
+        if self.config is None:
+            raise BindingError("DocumentStore sem configuração para binding")
+        if self._verifier is None:
+            roots = self.authorized_roots
+            if not roots and self.config is not None:
+                roots = tuple(self.config.workspace_roots)
+            self._verifier = ProjectBindingVerifier(
+                self.config, roots)
+        return self._verifier
+
+    def _knowledge_for(self, binding) -> KnowledgeStore:
+        if self.config is None:
+            raise BindingError("DocumentStore sem configuração para proveniência")
+        roots = self.authorized_roots
+        if not roots:
+            roots = tuple(self.config.workspace_roots)
+        store = KnowledgeStore(
+            self.config, roots, task_id=self.task_id or binding.task_id)
+        store.migrate()
+        store.register_binding(binding)
+        return store
+
+    def _secure_lock(self, binding, path: Path):
+        key = (binding.project_id, str(Path(path).expanduser().absolute()))
+        with self._secure_guard:
+            lock = self._secure_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._secure_locks[key] = lock
+            return lock
+
+    def _mirror_secure(self, binding, document_id: str, *, state: str,
+                       version: str = "", **fields) -> None:
+        """Keep the legacy manifest as a display-only read model."""
+        data = {
+            "document_id": document_id,
+            "project_id": binding.project_id,
+            "state": state,
+            "publication": "BLOCKED",
+        }
+        data.update(fields)
+        self._set_state(binding.project_id, document_id, **data)
+        if version:
+            self._set_state(binding.project_id, document_id, version=version)
+
+    @staticmethod
+    def _extracted_text(blocks) -> str:
+        return "\n\n".join(str(getattr(b, "text", "") or "") for b in blocks)
+
+    @staticmethod
+    def _empty_hash() -> str:
+        return hashlib.sha256(b"").hexdigest()
+
+    def _secure_failure(self, store, binding, document_id: str, version_id: str,
+                        *, state: str, error: str, content_hash: str,
+                        extracted_hash: str, extractor: str,
+                        extractor_version: str) -> dict:
+        state = "FAILED" if state != "REJECTED" else "REJECTED"
+        vid = version_id
+        try:
+            ver = store.register_version(
+                binding, document_id=document_id, content_hash=content_hash,
+                extracted_hash=extracted_hash, extractor=extractor,
+                extractor_version=extractor_version, state=state)
+            vid = ver["version_id"]
+        except Exception:
+            pass
+        try:
+            store.update_document_state(binding, document_id, state)
+        except Exception:
+            pass
+        safe_error = redact_secrets(str(error))[:300]
+        self._mirror_secure(binding, document_id, state=state,
+                            hash=content_hash, error=safe_error)
+        return {"document_id": document_id, "doc_id": document_id,
+                "version_id": vid, "state": state,
+                "publication": "BLOCKED", "error": safe_error}
+
+    def recover_secure(self, binding, *, older_than: Optional[float] = None,
+                       quarantine_max_age: float = 3600.0) -> list[dict]:
+        """Fail closed any interrupted secure runs and remove stale quarantine.
+
+        This never turns an intermediate state into READY. It is deterministic:
+        QUARANTINED/PARSING/INDEXING become FAILED and the transition is audited.
+        """
+        b = self._secure_verifier().verify(binding)
+        store = self._knowledge_for(b)
+        out = []
+        for doc in store.documents_in_states(
+                b, ("QUARANTINED", "PARSING", "INDEXING"),
+                older_than=older_than):
+            try:
+                row = store.update_document_state(
+                    b, doc["document_id"], "FAILED")
+                self._mirror_secure(
+                    b, doc["document_id"], state=row["state"],
+                    source_path=doc["canonical_path"], error="recovery")
+                out.append({"document_id": doc["document_id"],
+                            "state": row["state"]})
+            except Exception as e:
+                out.append({"document_id": doc["document_id"],
+                            "state": "ERROR", "error": str(e)[:200]})
+        cleanup_stale_quarantine(
+            self.quarantine_root, max_age=quarantine_max_age)
+        return out
+
+    def ingest_bound(self, path: Path, *, binding, scope: str = Scope.PROJECT,
+                     force: bool = False) -> dict:
+        """Admit and parse a document using an authoritative ProjectBinding.
+
+        This path deliberately stops at CLASSIFIED: Qdrant publication is not
+        implemented in Phase 5B. It never returns READY, never calls the writer,
+        and never accepts a caller-supplied project_id.
+        """
+        if binding is None:
+            raise BindingError("binding ausente")
+        verifier = self._secure_verifier()
+        b = verifier.verify(
+            binding, required_scope=scope,
+            expected_task_id=self.task_id or None)
+        with self._secure_lock(b, path):
+            admission = None
+            try:
+                admission = admit_to_quarantine(
+                    b, path, limits=self.limits,
+                    quarantine_root=self.quarantine_root)
+                store = self._knowledge_for(b)
+                canonical = admission.canonical_path
+                source = store.register_source(
+                    b, kind="FILE", canonical_uri=f"file://{canonical}",
+                    content_hash=admission.content_hash, scope=scope,
+                    sensitivity="INTERNAL", source_quality="SECONDARY",
+                    metadata={"filename": safe_filename(admission.original_name),
+                              "mime_type": admission.mime,
+                              "bytes": admission.size, "ext": admission.ext})
+                doc = store.register_document(
+                    b, source_id=source["source_id"], canonical_path=canonical,
+                    scope=scope, state="ADMITTED")
+                document_id = doc["document_id"]
+                existing = store.get_version_by_hash(
+                    b, document_id, admission.content_hash)
+                if existing is not None:
+                    chunks = store.chunks_for_version(b, existing["version_id"])
+                    self._mirror_secure(
+                        b, document_id, state=existing["state"],
+                        hash=admission.content_hash,
+                        version=existing["version"],
+                        n_chunks=len(chunks),
+                        source_path=canonical,
+                        filename=safe_filename(admission.original_name),
+                        mime_type=admission.mime, scope=scope,
+                        skipped=True)
+                    return {"document_id": document_id, "doc_id": document_id,
+                            "version_id": existing["version_id"],
+                            "state": existing["state"], "chunks": len(chunks),
+                            "publication": "BLOCKED", "skipped": True,
+                            "project_id": b.project_id}
+
+                # A new version starts from ADMITTED even when the document was
+                # previously classified/rejected. History is kept in SQLite.
+                if doc["state"] != "ADMITTED":
+                    store.update_document_state(b, document_id, "ADMITTED")
+                store.update_document_state(b, document_id, "QUARANTINED")
+                store.update_document_state(b, document_id, "PARSING")
+                self._mirror_secure(b, document_id, state="PARSING",
+                                    hash=admission.content_hash,
+                                    source_path=canonical,
+                                    filename=safe_filename(admission.original_name),
+                                    mime_type=admission.mime, scope=scope)
+
+                extractor = "docling" if admission.ext not in (
+                    ".txt", ".md", ".markdown", ".rst", ".csv") else "text"
+                extractor_version = "docling" if extractor == "docling" else "utf8"
+                try:
+                    blocks, meta = self.parser.parse(Path(admission.quarantine_path))
+                    measure_blocks(blocks, self.limits)
+                except (DocError, ParserLimitError, OSError, ValueError) as e:
+                    state = "REJECTED" if isinstance(e, ParserLimitError) else "FAILED"
+                    return self._secure_failure(
+                        store, b, document_id, "", state=state,
+                        error=str(e), content_hash=admission.content_hash,
+                        extracted_hash=self._empty_hash(), extractor=extractor,
+                        extractor_version=extractor_version)
+
+                extracted = self._extracted_text(blocks)
+                extracted_hash = hashlib.sha256(extracted.encode()).hexdigest()
+                title = safe_label(meta.get("title", Path(admission.original_name).stem))
+                filename = safe_filename(admission.original_name)
+                safe_meta = {"title": title, "filename": filename}
+                report = scan_text(extracted, metadata=safe_meta)
+                if report.unsafe:
+                    return self._secure_failure(
+                        store, b, document_id, "", state="REJECTED",
+                        error="conteúdo não seguro: " + ",".join(report.reasons),
+                        content_hash=admission.content_hash,
+                        extracted_hash=extracted_hash, extractor=extractor,
+                        extractor_version=extractor_version)
+                if meta.get("partial"):
+                    try:
+                        ver = store.register_version(
+                            b, document_id=document_id,
+                            content_hash=admission.content_hash,
+                            extracted_hash=extracted_hash, extractor=extractor,
+                            extractor_version=extractor_version,
+                            state="PARSED_INCOMPLETE")
+                        store.update_document_state(
+                            b, document_id, "PARSED_INCOMPLETE",
+                            current_version_id=ver["version_id"])
+                    except Exception as e:
+                        return self._secure_failure(
+                            store, b, document_id, "", state="FAILED",
+                            error=str(e), content_hash=admission.content_hash,
+                            extracted_hash=extracted_hash, extractor=extractor,
+                            extractor_version=extractor_version)
+                    self._mirror_secure(
+                        b, document_id, state="PARSED_INCOMPLETE",
+                        hash=admission.content_hash, version=ver["version"],
+                        source_path=canonical, filename=filename,
+                        mime_type=admission.mime, scope=scope,
+                        n_blocks=len(blocks), error="partial_extraction")
+                    return {"document_id": document_id, "doc_id": document_id,
+                            "version_id": ver["version_id"],
+                            "state": "PARSED_INCOMPLETE", "chunks": 0,
+                            "publication": "BLOCKED",
+                            "extracted_hash": extracted_hash,
+                            "project_id": b.project_id}
+
+                chunks = chunk_blocks(blocks)
+                if len(chunks) > self.limits.max_chunks:
+                    return self._secure_failure(
+                        store, b, document_id, "", state="REJECTED",
+                        error=f"demasiados chunks ({len(chunks)})",
+                        content_hash=admission.content_hash,
+                        extracted_hash=extracted_hash, extractor=extractor,
+                        extractor_version=extractor_version)
+                try:
+                    ver = store.register_version(
+                        b, document_id=document_id,
+                        content_hash=admission.content_hash,
+                        extracted_hash=extracted_hash, extractor=extractor,
+                        extractor_version=extractor_version,
+                        state="CLASSIFIED")
+                    for i, ch in enumerate(chunks):
+                        text = redact_secrets(ch.text).strip()
+                        if not text:
+                            continue
+                        store.register_chunk(
+                            b, version_id=ver["version_id"], ordinal=i,
+                            text_hash=hashlib.sha256(text.encode()).hexdigest(),
+                            page=ch.page, section=safe_label(ch.section, max_len=200),
+                            tokens_est=max(1, (len(text) + 3) // 4),
+                            chunker_version="phase5b-1", state="CANDIDATE")
+                    store.update_document_state(
+                        b, document_id, "PARSED",
+                        current_version_id=ver["version_id"])
+                    store.update_document_state(
+                        b, document_id, "CLASSIFIED",
+                        current_version_id=ver["version_id"])
+                except Exception as e:
+                    return self._secure_failure(
+                        store, b, document_id, "", state="FAILED", error=str(e),
+                        content_hash=admission.content_hash,
+                        extracted_hash=extracted_hash, extractor=extractor,
+                        extractor_version=extractor_version)
+                self._mirror_secure(
+                    b, document_id, state="CLASSIFIED",
+                    hash=admission.content_hash, version=ver["version"],
+                    source_path=canonical, filename=filename,
+                    mime_type=admission.mime, scope=scope,
+                    title=title, n_blocks=len(blocks), n_chunks=len(chunks))
+                return {"document_id": document_id, "doc_id": document_id,
+                        "version_id": ver["version_id"], "state": "CLASSIFIED",
+                        "chunks": len(chunks), "publication": "BLOCKED",
+                        "extracted_hash": extracted_hash,
+                        "project_id": b.project_id}
+            finally:
+                if admission is not None:
+                    try:
+                        admission.cleanup()
+                    except OSError:
+                        # The state is already terminal; a leftover private
+                        # quarantine file is reported by the recovery helper.
+                        pass
+
+    # -- ingestão legacy (não é fronteira de autorização) ------------------
     def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
                force: bool = False) -> dict:
+        if self.config is not None and getattr(
+                self.config, "knowledge_plane_enabled", False):
+            raise DocError(
+                "ingest(project_id=...) é legacy e está desativado com "
+                "AI_KNOWLEDGE_PLANE=1; usa ingest_bound(binding=...)")
         path = path.resolve()
         if not path.is_file():
             raise DocError(f"não é ficheiro: {path}")
@@ -416,9 +737,12 @@ class DocumentStore:
 def build_document_store(config) -> Optional["DocumentStore"]:
     if not getattr(config, "documents_enabled", True):
         return None
+    limits = IngestionLimits(parse_timeout=config.doc_parse_timeout)
     return DocumentStore(
         qdrant_url=config.qdrant_url, embed_endpoint=config.embed_endpoint,
         embed_model=config.embed_model, state_dir=config.documents_dir,
         collection=config.documents_collection, rerank_url=config.rerank_url,
         top_k=config.documents_top_k, timeout=config.rag_timeout,
-        parse_timeout=config.doc_parse_timeout)
+        parse_timeout=config.doc_parse_timeout, config=config,
+        authorized_roots=config.workspace_roots, limits=limits,
+        quarantine_dir=config.documents_dir / "quarantine")

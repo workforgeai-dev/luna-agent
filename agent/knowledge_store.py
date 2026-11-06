@@ -25,6 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .ingestion import validate_transition
 from .project_binding import (
     BindingError,
     KnowledgePlaneDisabled,
@@ -525,6 +526,168 @@ class KnowledgeStore:
             raise IntegrityError(f"MAC inválido para {kind}:{entity_id}")
         return dict(r)
 
+    def _verified_row(self, binding, table: str, id_col: str, entity_id: str,
+                      *, project_scoped: bool = True) -> dict:
+        b = self._check_binding(binding)
+        conn = self._connect()
+        try:
+            r = conn.execute(f"SELECT * FROM {table} WHERE {id_col}=?",
+                             (entity_id,)).fetchone()
+        finally:
+            conn.close()
+        if r is None or (project_scoped and r["project_id"] != b.project_id):
+            raise IntegrityError(f"{table} inexistente ou de outro projeto")
+        key = load_key(self.config, self.key_path)
+        kind = {"documents": "document", "document_versions": "version",
+                "chunks": "chunk"}[table]
+        fields = self._entity_fields(kind, dict(r))
+        if not hmac.compare_digest(_mac(key, kind, fields), r["mac"]):
+            raise IntegrityError(f"MAC inválido para {kind}:{entity_id}")
+        return dict(r)
+
+    def get_document(self, binding, document_id: str) -> dict:
+        return self._verified_row(binding, "documents", "document_id", document_id)
+
+    def get_version(self, binding, version_id: str) -> dict:
+        return self._verified_row(binding, "document_versions", "version_id",
+                                  version_id)
+
+    def documents_in_states(self, binding, states, *,
+                            older_than: Optional[float] = None) -> list[dict]:
+        b = self._check_binding(binding)
+        wanted = tuple(str(s).upper() for s in states)
+        if not wanted:
+            return []
+        q = ("SELECT document_id FROM documents WHERE project_id=? AND state IN ("
+             + ",".join("?" for _ in wanted) + ")")
+        params = [b.project_id, *wanted]
+        if older_than is not None:
+            q += " AND updated_at <= ?"
+            params.append(float(older_than))
+        q += " ORDER BY updated_at, document_id"
+        conn = self._connect()
+        try:
+            ids = [r["document_id"] for r in conn.execute(q, tuple(params))]
+        finally:
+            conn.close()
+        return [self.get_document(b, did) for did in ids]
+
+    def get_version_by_hash(self, binding, document_id: str,
+                            content_hash: str) -> Optional[dict]:
+        b = self._check_binding(binding)
+        content_hash = _validate_hash(content_hash, "content_hash")
+        conn = self._connect()
+        try:
+            r = conn.execute(
+                "SELECT version_id FROM document_versions"
+                " WHERE document_id=? AND project_id=? AND content_hash=?",
+                (document_id, b.project_id, content_hash)).fetchone()
+        finally:
+            conn.close()
+        return self.get_version(b, r["version_id"]) if r else None
+
+    def versions_for_document(self, binding, document_id: str) -> list[dict]:
+        b = self._check_binding(binding)
+        conn = self._connect()
+        try:
+            ids = [r["version_id"] for r in conn.execute(
+                "SELECT version_id FROM document_versions"
+                " WHERE document_id=? AND project_id=? ORDER BY created_at, version_id",
+                (document_id, b.project_id))]
+        finally:
+            conn.close()
+        return [self.get_version(b, vid) for vid in ids]
+
+    def chunks_for_version(self, binding, version_id: str) -> list[dict]:
+        b = self._check_binding(binding)
+        conn = self._connect()
+        try:
+            ids = [r["chunk_id"] for r in conn.execute(
+                "SELECT chunk_id FROM chunks"
+                " WHERE version_id=? AND project_id=? ORDER BY ordinal, chunk_id",
+                (version_id, b.project_id))]
+        finally:
+            conn.close()
+        return [self._verified_row(b, "chunks", "chunk_id", cid)
+                for cid in ids]
+
+    def update_document_state(self, binding, document_id: str, state: str, *,
+                              current_version_id: Optional[str] = None) -> dict:
+        """Update the mutable document state while keeping version rows immutable.
+
+        Every transition is checked against the canonical ingestion map and is
+        recorded in the append-only AuditLog with the old/new document MAC.
+        """
+        b = self._check_binding(binding)
+        state = str(state or "").upper()
+        if state not in _DOC_STATES:
+            raise BindingError("state documental inválido")
+        key = load_or_create_key(self.config, self.key_path)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            r = conn.execute("SELECT * FROM documents WHERE document_id=?",
+                             (document_id,)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise IntegrityError("documento inexistente ou de outro projeto")
+            current = str(r["state"])
+            if current == state:
+                if current_version_id is not None:
+                    return self._set_current_version_conn(
+                        conn, key, dict(r), current_version_id)
+                return dict(r)
+            try:
+                validate_transition(current, state)
+            except ValueError as e:
+                raise BindingError(str(e)) from e
+            vid = r["current_version_id"] if current_version_id is None else str(current_version_id)
+            if vid:
+                ver = conn.execute(
+                    "SELECT document_id, project_id FROM document_versions"
+                    " WHERE version_id=?", (vid,)).fetchone()
+                if (ver is None or ver["document_id"] != document_id
+                        or ver["project_id"] != b.project_id):
+                    raise IntegrityError("versão corrente inválida ou de outro projeto")
+            now = time.time()
+            fields = self._entity_fields("document", dict(r))
+            fields.update(state=state, current_version_id=vid, updated_at=now)
+            new_mac = _mac(key, "document", fields)
+            conn.execute(
+                "UPDATE documents SET state=?, current_version_id=?, updated_at=?,"
+                " mac=? WHERE document_id=? AND project_id=?",
+                (state, vid, now, new_mac, document_id, b.project_id))
+            self._append_audit_conn(
+                conn, key, "control-plane", f"document.state.{state}",
+                "document", document_id, before_hash=r["mac"],
+                after_hash=new_mac)
+            out = dict(conn.execute("SELECT * FROM documents WHERE document_id=?",
+                                    (document_id,)).fetchone())
+        return out
+
+    def _set_current_version_conn(self, conn, key: bytes, r: dict,
+                                  version_id: str) -> dict:
+        ver = conn.execute(
+            "SELECT document_id, project_id FROM document_versions"
+            " WHERE version_id=?", (str(version_id),)).fetchone()
+        if (ver is None or ver["document_id"] != r["document_id"]
+                or ver["project_id"] != r["project_id"]):
+            raise IntegrityError("versão corrente inválida ou de outro projeto")
+        if r["current_version_id"] == version_id:
+            return r
+        now = time.time()
+        fields = self._entity_fields("document", r)
+        fields.update(current_version_id=str(version_id), updated_at=now)
+        new_mac = _mac(key, "document", fields)
+        conn.execute(
+            "UPDATE documents SET current_version_id=?, updated_at=?, mac=?"
+            " WHERE document_id=? AND project_id=?",
+            (str(version_id), now, new_mac, r["document_id"], r["project_id"]))
+        self._append_audit_conn(
+            conn, key, "control-plane", "document.current_version",
+            "document", r["document_id"], before_hash=r["mac"],
+            after_hash=new_mac)
+        return dict(conn.execute("SELECT * FROM documents WHERE document_id=?",
+                                 (r["document_id"],)).fetchone())
+
     @staticmethod
     def _entity_fields(kind: str, r: dict) -> dict:
         if kind == "source":
@@ -697,7 +860,10 @@ class KnowledgeStore:
                 raise BindingError("canonical_path é symlink")
         except FileNotFoundError:
             pass
-        did = _stable("document", b.project_id, source_id, str(resolved))
+        # The logical document is the path within the project, not the content
+        # source. A new source/version for changed bytes must keep the same
+        # document_id so historical versions remain queryable.
+        did = _stable("document", b.project_id, str(resolved))
         now = time.time()
         key = load_or_create_key(self.config, self.key_path)
         doc_fields = {"document_id": did, "source_id": source_id,
@@ -714,6 +880,21 @@ class KnowledgeStore:
                 raise IntegrityError("source inexistente ou de outro projeto")
             row = conn.execute("SELECT * FROM documents WHERE document_id=?", (did,)).fetchone()
             if row is not None:
+                if row["source_id"] != source_id:
+                    now2 = time.time()
+                    updated = self._entity_fields("document", dict(row))
+                    updated.update(source_id=source_id, updated_at=now2)
+                    new_mac = _mac(key, "document", updated)
+                    conn.execute(
+                        "UPDATE documents SET source_id=?, updated_at=?, mac=?"
+                        " WHERE document_id=? AND project_id=?",
+                        (source_id, now2, new_mac, did, b.project_id))
+                    self._append_audit_conn(
+                        conn, key, "control-plane", "document.source_updated",
+                        "document", did, before_hash=row["mac"],
+                        after_hash=new_mac)
+                    return dict(conn.execute(
+                        "SELECT * FROM documents WHERE document_id=?", (did,)).fetchone())
                 return dict(row)
             conn.execute(
                 "INSERT INTO documents(document_id, source_id, project_id, canonical_path,"
