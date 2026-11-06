@@ -5926,3 +5926,13 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - `last_inference` thread-local, limpo no reset/troca de task; eventos duráveis ficam.
 - Suite: 8496 passed/12 failed/73 skipped/3473 subtests, 971.30s EXIT 1; 12 falhas
   ambientais iguais às anteriores. Dirigidos 217+199 verdes.
+
+### Fase 4.2 — LOW do Model Gateway (2026-11-06)
+
+- Dispatch normaliza ProviderResponse/2-tuplo/3-tuplo; finish_reason explícito é
+  autoritativo (só `length` trunca); formatos inválidos FAILED/invalid_output.
+- Truncagem precede validação no LLM; evidência secundária preservada; INCOMPLETE;
+  tool calls truncadas não executam.
+- `InferenceRequest.temperature` anotado Optional[float].
+- Suite: 8514 passed/12 failed/73 skipped/3473 subtests, 952.65s EXIT 1; 12
+  falhas ambientais iguais. Dirigidos 235+200 verdes.

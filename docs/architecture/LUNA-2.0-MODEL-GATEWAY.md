@@ -60,8 +60,16 @@ Campos: `messages`, `task_id`, `required_capabilities`, `model_hint`,
 `caps()` é a autoridade única sobre capabilities requeridas: `json_schema`
 acrescenta `JSON` e `tools` acrescenta `TOOLS`, mesmo que o caller omita
 `required_capabilities`. Não há forma de pedir schema/tools sem passar pelo gate
-de evidência. `temperature=None` significa **omitir o campo** e usar o default do
-provider; valores numéricos têm de ser finitos e estar em `[0,2]`.
+de evidência. `temperature: Optional[float] = 0.2`; `None` significa **omitir o
+campo** e usar o default do provider; valores numéricos têm de ser finitos e
+estar em `[0,2]`.
+
+O dispatch normaliza `ProviderResponse` ou tuplos/lista de 2/3 elementos
+(`text, usage[, finish_reason]`); qualquer outro formato é FAILED/invalid_output,
+nunca convertido em texto. Um `finish_reason` explícito é autoritativo: só
+`length` marca truncagem; `stop`/`tool_calls`/`content_filter`/outros não são
+truncagem, mesmo que a contagem de tokens atinja o limite. Sem `finish_reason`,
+mantém-se a heurística de tokens.
 
 Validação: mensagens não vazias com `role`; temperatura `[0,2]`; limites positivos
 e **nunca acima dos limites duros**; capability conhecida; `privacy` conhecida;
@@ -136,9 +144,11 @@ como tal.
   budget contabilizado por tentativa; sem fallback externo automático.
 - Estados de falha explícitos; resposta vazia, JSON inválido, schema falhado ou
   `tool_calls` malformados nunca são `COMPLETED`. `finish_reason=length` marca
-  `truncated=True`; `LLM.complete` levanta `LLMError(kind="truncated")` e o
-  runtime/team traduzem para `INCOMPLETE`, nunca `COMPLETED`. Não há retry
-  automático de truncagem.
+  `truncated=True`; `LLM.complete` verifica truncagem **antes** de qualquer
+  falha de validação, levanta `LLMError(kind="truncated")` com a validação como
+  evidência secundária, e o runtime/team traduzem para `INCOMPLETE`, nunca
+  `COMPLETED`. Não há retry automático de truncagem; tool calls truncadas nunca
+  são executadas.
 - Provider externo: `AI_LLM_ALLOW_EXTERNAL=1` **e** `privacy=external_allowed` **e**
   adapter externo; sem adapter, recusa. Não há fallback local↔cloud silencioso.
 

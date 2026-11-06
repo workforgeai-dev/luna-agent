@@ -209,7 +209,7 @@ class InferenceRequest:
     max_input_tokens: Optional[int] = None
     max_output_tokens: Optional[int] = None
     timeout_s: Optional[float] = None
-    temperature: float = 0.2
+    temperature: Optional[float] = 0.2
     no_think: bool = True
     json_schema: Optional[dict] = None
     tools: Optional[list[dict]] = None
@@ -835,19 +835,20 @@ class ModelGateway:
                     pr = self._dispatch(model, req, timeout, out_max)
                 except Exception as e:  # provider errors are classified below
                     kind = str(getattr(e, "kind", "") or "")
-                    cat = {
+                    cat = (e.category if isinstance(e, GatewayError) else {
                         "missing": "provider_missing", "server": "provider_server",
                         "timeout": "provider_timeout", "unreachable": "provider_unreachable",
                         "rejected": "provider_rejected", "invalid": "invalid_output",
                         "resource_unavailable": "resource_unavailable",
                         "cancelled": "cancelled",
-                    }.get(kind, "internal")
+                    }.get(kind, "internal"))
                     result.latency_ms = int((time.monotonic() - t0) * 1000)
                     result.error = str(e)[:300]
                     result.error_category = cat
                     st = getattr(e, "status", None)
                     result.provider_status = st if isinstance(st, int) else None
                     result.status = (
+                        e.status if isinstance(e, GatewayError) else
                         Status.TIMED_OUT if kind == "timeout" else
                         Status.CANCELLED if kind == "cancelled" else
                         Status.FAILED
@@ -883,11 +884,16 @@ class ModelGateway:
                     reservation, total if isinstance(total, int) else None
                 )
                 result.usage = usage
-                result.truncated = (
-                    str(pr.finish_reason or "").lower() == "length"
-                    or (isinstance(usage.get("completion_tokens"), int)
-                        and usage.get("completion_tokens", 0) >= out_max)
-                )
+                finish = str(pr.finish_reason or "").strip().lower()
+                if finish:
+                    # Um finish_reason explícito é autoritativo; não se infere
+                    # truncagem só pela contagem de tokens.
+                    result.truncated = finish == "length"
+                else:
+                    result.truncated = (
+                        isinstance(usage.get("completion_tokens"), int)
+                        and usage.get("completion_tokens", 0) >= out_max
+                    )
                 text = pr.text if isinstance(pr.text, str) else ""
                 if not text and not pr.tool_calls:
                     result.status = Status.FAILED
@@ -997,10 +1003,26 @@ class ModelGateway:
         )
         if isinstance(out, ProviderResponse):
             return out
-        if isinstance(out, tuple) and len(out) >= 1:
-            usage = out[1] if len(out) > 1 and isinstance(out[1], dict) else None
-            return ProviderResponse(text=str(out[0]), usage=usage)
-        return ProviderResponse(text=str(out))
+        if isinstance(out, (tuple, list)) and len(out) in (2, 3):
+            text, usage = out[0], out[1]
+            finish = out[2] if len(out) == 3 else ""
+            if not isinstance(text, str):
+                raise GatewayError("provider devolveu texto não-string",
+                                   status=Status.FAILED, category="invalid_output")
+            if usage is not None and not isinstance(usage, dict):
+                raise GatewayError("provider devolveu usage inválido",
+                                   status=Status.FAILED, category="invalid_output")
+            if finish is None:
+                finish = ""
+            if not isinstance(finish, str):
+                raise GatewayError("provider devolveu finish_reason inválido",
+                                   status=Status.FAILED, category="invalid_output")
+            return ProviderResponse(text=text, usage=usage,
+                                    finish_reason=finish)
+        raise GatewayError(
+            "formato de resposta do provider não suportado",
+            status=Status.FAILED, category="invalid_output",
+        )
 
     def _acquire(self, model: str, timeout: float) -> bool:
         deadline = time.monotonic() + max(0.0, timeout)

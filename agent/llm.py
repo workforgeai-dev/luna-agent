@@ -262,20 +262,21 @@ class LLM:
         )
         res = self._gateway.complete(req)
         self._last_inference_local.value = res
+        if res.truncated:
+            # Precedência: truncagem confirmada é a causa primária, mesmo que a
+            # validação secundária também tenha falhado (JSON/tools). O detalhe
+            # da validação fica na mensagem e em last_inference().error.
+            self._record(task, res.model or model, t0, ok=False, usage=res.usage)
+            secondary = f"; validação: {res.error}" if res.error else ""
+            raise LLMError(
+                "inferência truncada; resultado incompleto" + secondary,
+                kind="truncated",
+            )
         if not res.ok:
             self._record(task, res.model or model, t0, ok=False, usage=None)
             raise LLMError(
                 f"model gateway: {res.error or res.status.value}",
                 kind=res.llm_kind, status=res.provider_status,
-            )
-        if res.truncated:
-            # Uma resposta cortada não é uma resposta completa. Falhar aqui
-            # impede que planner/executor a tratem como output válido; o run()
-            # converte `kind=truncated` em INCOMPLETE, nunca COMPLETED.
-            self._record(task, res.model or model, t0, ok=False, usage=res.usage)
-            raise LLMError(
-                "inferência truncada pelo limite de output; resultado incompleto",
-                kind="truncated",
             )
         self._record(task, res.model or model, t0, ok=True,
                      usage=res.usage if isinstance(res.usage, dict) else None)

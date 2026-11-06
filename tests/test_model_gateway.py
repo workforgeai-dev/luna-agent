@@ -1029,3 +1029,109 @@ def test_finish_reason_length_do_provider_real_vira_truncated(monkeypatch):
         llm.complete([{"role": "user", "content": "x"}], max_tokens=8192)
     assert e.value.kind == "truncated"
     assert llm.last_inference().truncated is True
+
+
+# ---------------------------------------------------------------------------
+# Fase 4.2 — LOW-1: normalização de respostas do provider
+# ---------------------------------------------------------------------------
+
+
+def test_dispatch_dois_tuplos_legado_continua_suportado():
+    g = mk(dispatch=lambda **kw: ("ok", {"total_tokens": 2}))
+    r = g.complete(req(max_output_tokens=10))
+    assert r.ok and r.truncated is False
+    assert r.text == "ok"
+
+
+def test_dispatch_tres_tuplos_preserva_stop_e_length():
+    g = mk(dispatch=lambda **kw: ("ok", {"completion_tokens": 999}, "stop"))
+    r = g.complete(req(max_output_tokens=10))
+    assert r.ok and r.truncated is False  # finish explícito vence a heurística
+
+    g2 = mk(dispatch=lambda **kw: ("corte", {"completion_tokens": 0}, "length"))
+    r2 = g2.complete(req(max_output_tokens=10))
+    assert r2.truncated is True
+
+
+@pytest.mark.parametrize("finish", ["stop", "tool_calls", "content_filter", "eos"])
+def test_dispatch_outros_finish_conhecidos_nao_inferem_truncagem(finish):
+    g = mk(dispatch=lambda **kw: ("ok", {"completion_tokens": 999}, finish))
+    r = g.complete(req(max_output_tokens=10))
+    assert r.ok and r.truncated is False
+
+
+@pytest.mark.parametrize("out", [
+    ("só-um",),
+    ("texto", "usage-invalido", "stop"),
+    (123, {"total_tokens": 1}, "stop"),
+    ("texto", {}, 99),
+    "string-crua",
+    {"text": "x"},
+])
+def test_dispatch_formato_invalido_falha_fechado(out):
+    g = mk(dispatch=lambda **kw: out)
+    r = g.complete(req())
+    assert r.status == Status.FAILED
+    assert r.error_category == "invalid_output"
+    assert not r.ok
+
+
+# ---------------------------------------------------------------------------
+# Fase 4.2 — LOW-2: precedência truncagem > validação
+# ---------------------------------------------------------------------------
+
+
+def test_json_truncado_invalido_preserva_truncagem_e_evidencia_secundaria():
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.JSON: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(
+               text='{"a":', usage={"completion_tokens": 1}, finish_reason="length"))
+    r = g.complete(req(json_schema={"type": "object"}))
+    assert r.truncated is True
+    assert r.status == Status.FAILED
+    assert "JSON" in r.error and r.error_category == "invalid_output"
+
+
+def test_llm_truncagem_tem_precedencia_sobre_invalido(monkeypatch):
+    cfg = AgentConfig(state_root=Path("/tmp") / "gw-precedence", governor_enabled=False)
+    llm = LLM(cfg)
+    monkeypatch.setattr(llm, "_complete_direct",
+                        lambda m, msgs, **kw: ("", {"completion_tokens": 1}, "length"))
+    with pytest.raises(LLMError) as e:
+        llm.complete([{"role": "user", "content": "x"}], max_tokens=10)
+    assert e.value.kind == "truncated"
+    assert "sem conteúdo" in str(e.value)  # evidência secundária preservada
+    assert llm.last_inference().truncated is True
+    assert llm.last_inference().error_category == "invalid_output"
+
+
+def test_tool_calls_truncadas_ficam_marcadas_e_nao_executam():
+    calls = ({"name": "write_file", "arguments": {"path": "x"}},)
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.TOOLS: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(
+               text="", tool_calls=calls, finish_reason="length"))
+    r = g.complete(req(tools=[{"type": "function"}]))
+    assert r.truncated is True and r.tool_calls == calls
+    assert r.status == Status.COMPLETED  # gateway não executa; LLM converte em truncated
+
+
+def test_tool_calls_completas_validas_nao_sao_truncadas():
+    calls = ({"name": "read_file", "arguments": {"path": "x"}},)
+    g = mk(models=[spec(caps={Capability.TEXT: rec(),
+                              Capability.TOOLS: rec(Evidence.VERIFIED)})],
+           dispatch=lambda **kw: ProviderResponse(
+               text="", tool_calls=calls, finish_reason="tool_calls"))
+    r = g.complete(req(tools=[{"type": "function"}]))
+    assert r.ok and r.truncated is False and r.tool_calls == calls
+
+
+# ---------------------------------------------------------------------------
+# Fase 4.2 — LOW-3: anotação de temperature
+# ---------------------------------------------------------------------------
+
+
+def test_temperature_anotacao_reflete_none():
+    import typing
+    hints = typing.get_type_hints(InferenceRequest)
+    assert hints["temperature"] == typing.Optional[float]

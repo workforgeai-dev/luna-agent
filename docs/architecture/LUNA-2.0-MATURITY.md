@@ -214,3 +214,15 @@
   integral `8497 passed, 12 failed, 73 skipped, 3473 subtests`, 1001.66 s,
   EXIT 1 (as mesmas 12 falhas ambientais). Gate sujeito a auditoria independente.
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.1-EVIDENCE.md`.
+
+## Fase 4.2 — fecho dos LOW do gateway (2026-11-06)
+
+- **LOW-1:** normalização explícita de `ProviderResponse`/2-tuplo/3-tuplo no
+  dispatch; `finish_reason` explícito prevalece sobre a heurística de tokens;
+  formatos inválidos falham fechado. **LOW-2:** truncagem tem precedência sobre
+  falha de validação e preserva a evidência secundária; runtime/team INCOMPLETE.
+  **LOW-3:** `temperature: Optional[float]`.
+- **Testes:** gateway 101; dirigido 235; planner/executive/team 200; suite
+  integral `8514 passed, 12 failed, 73 skipped, 3473 subtests`, 952.65 s,
+  EXIT 1 (as mesmas 12 falhas ambientais).
+- **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
