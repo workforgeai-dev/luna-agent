@@ -533,6 +533,7 @@ def test_interrupted_state_recovers_to_failed_not_ready(tmp_path):
 
 def test_cli_secure_mode_refuses_missing_binding(monkeypatch, tmp_path):
     from agent import documents_cli
+    monkeypatch.setenv("AI_DOCUMENTS", "1")
     c = cfg(tmp_path, enabled=True)
     monkeypatch.setattr(documents_cli, "AgentConfig", lambda: c)
     p = write(tmp_path, "cli.md", "x")
