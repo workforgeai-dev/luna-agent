@@ -68,10 +68,6 @@ class ParserLimitError(IngestionError):
     """Extraction exceeded an explicit limit or produced no usable content."""
 
 
-class ContentRejected(IngestionError):
-    """Extracted content is unsafe or cannot be classified."""
-
-
 class StateTransitionError(ValueError):
     """An ingestion state transition is not in the canonical map."""
 

@@ -598,7 +598,11 @@ class KnowledgeStore:
             if current == state and (
                     extracted_hash is None or r["extracted_hash"] == extracted_hash):
                 return dict(r)
-            if current in ("FAILED", "REJECTED") and state in (
+            if current == state:
+                # force-retry may refresh extracted_hash without changing the
+                # lifecycle state; content/extractor remain immutable.
+                pass
+            elif current in ("FAILED", "REJECTED") and state in (
                     "PARSED", "PARSED_INCOMPLETE", "CLASSIFIED", "FAILED",
                     "REJECTED"):
                 pass

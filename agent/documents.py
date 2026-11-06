@@ -385,7 +385,7 @@ class DocumentStore:
         store = self._knowledge_for(b)
         out = []
         for doc in store.documents_in_states(
-                b, ("QUARANTINED", "PARSING", "INDEXING"),
+                b, ("ADMITTED", "QUARANTINED", "PARSING", "INDEXING"),
                 older_than=older_than):
             try:
                 row = store.update_document_state(

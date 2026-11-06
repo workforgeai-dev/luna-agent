@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -46,6 +48,30 @@ def _store(cfg):
 
 def _st(state: str) -> str:
     return _STCOL.get(state, lambda s: s)(state)
+
+
+def _read_binding_file(path) -> str:
+    """Read a regular binding file without following symlinks/FIFOs."""
+    p = Path(path).expanduser()
+    try:
+        fd = os.open(str(p), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise ValueError(f"binding ilegível: {e}") from e
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("binding não é ficheiro regular")
+        if st.st_size > 65536:
+            raise ValueError("binding demasiado grande")
+        raw = os.read(fd, 65537)
+        if len(raw) > 65536:
+            raise ValueError("binding demasiado grande")
+    finally:
+        os.close(fd)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError(f"binding não é UTF-8: {e}") from e
 
 
 def main(argv) -> int:
@@ -95,10 +121,7 @@ def _dispatch(argv) -> int:
                       file=sys.stderr)
                 return 2
             try:
-                bp = Path(args.binding).expanduser()
-                if bp.stat().st_size > 65536:
-                    raise ValueError("binding demasiado grande")
-                raw = bp.read_text()
+                raw = _read_binding_file(args.binding)
                 binding = ProjectBinding.from_dict(json.loads(raw))
                 r = st.ingest_bound(src, binding=binding, scope=args.scope)
             except (OSError, ValueError, BindingError, AdmissionError, DocError) as e:

@@ -531,6 +531,20 @@ def test_interrupted_state_recovers_to_failed_not_ready(tmp_path):
     assert k.get_document(b, doc["document_id"])["state"] == "FAILED"
 
 
+def test_cli_binding_reader_rejects_symlink_and_fifo(tmp_path):
+    from agent.documents_cli import _read_binding_file
+    p = write(tmp_path, "binding.json", "{}")
+    link = tmp_path / "binding-link.json"
+    os.symlink(p, link)
+    with pytest.raises(ValueError):
+        _read_binding_file(link)
+    fifo = tmp_path / "binding.fifo"
+    os.mkfifo(fifo)
+    with pytest.raises(ValueError):
+        _read_binding_file(fifo)
+    assert _read_binding_file(p) == "{}"
+
+
 def test_cli_secure_mode_refuses_missing_binding(monkeypatch, tmp_path):
     from agent import documents_cli
     monkeypatch.setenv("AI_DOCUMENTS", "1")
