@@ -501,7 +501,8 @@ class DocumentStore:
                     try:
                         if retry_version_id:
                             ver = store.update_version_state(
-                                b, retry_version_id, "PARSED_INCOMPLETE")
+                                b, retry_version_id, "PARSED_INCOMPLETE",
+                                extracted_hash=extracted_hash)
                         else:
                             ver = store.register_version(
                                 b, document_id=document_id,
@@ -542,7 +543,8 @@ class DocumentStore:
                 try:
                     if retry_version_id:
                         ver = store.update_version_state(
-                            b, retry_version_id, "CLASSIFIED")
+                            b, retry_version_id, "CLASSIFIED",
+                            extracted_hash=extracted_hash)
                     else:
                         ver = store.register_version(
                             b, document_id=document_id,

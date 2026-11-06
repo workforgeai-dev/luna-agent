@@ -572,17 +572,21 @@ class KnowledgeStore:
             conn.close()
         return [self.get_document(b, did) for did in ids]
 
-    def update_version_state(self, binding, version_id: str, state: str) -> dict:
-        """Change only the lifecycle state of an immutable version record.
+    def update_version_state(self, binding, version_id: str, state: str, *,
+                             extracted_hash: Optional[str] = None) -> dict:
+        """Change the lifecycle state, and on retry the extracted hash.
 
-        Hashes, extractor and content are never changed. FAILED/REJECTED may be
-        retried after a transient parser failure; every change is MAC-protected
-        and appended to the AuditLog.
+        Content hash, extractor identity and version id are never changed.
+        ``extracted_hash`` is optional: a first parse failure records the empty
+        sentinel, and a successful retry must replace it with the real hash.
+        Every change is MAC-protected and appended to the AuditLog.
         """
         b = self._check_binding(binding)
         state = str(state or "").upper()
         if state not in _DOC_STATES:
             raise BindingError("state de versão inválido")
+        if extracted_hash is not None:
+            extracted_hash = _validate_hash(extracted_hash, "extracted_hash")
         key = load_or_create_key(self.config, self.key_path)
         with self._tx() as conn:
             self._ensure_identity_for_write(conn, b)
@@ -591,7 +595,8 @@ class KnowledgeStore:
             if r is None or r["project_id"] != b.project_id:
                 raise IntegrityError("versão inexistente ou de outro projeto")
             current = str(r["state"])
-            if current == state:
+            if current == state and (
+                    extracted_hash is None or r["extracted_hash"] == extracted_hash):
                 return dict(r)
             if current in ("FAILED", "REJECTED") and state in (
                     "PARSED", "PARSED_INCOMPLETE", "CLASSIFIED", "FAILED",
@@ -604,11 +609,14 @@ class KnowledgeStore:
                     raise BindingError(str(e)) from e
             fields = self._entity_fields("version", dict(r))
             fields["state"] = state
+            if extracted_hash is not None:
+                fields["extracted_hash"] = extracted_hash
             new_mac = _mac(key, "version", fields)
             conn.execute(
-                "UPDATE document_versions SET state=?, mac=?"
+                "UPDATE document_versions SET state=?, extracted_hash=?, mac=?"
                 " WHERE version_id=? AND project_id=?",
-                (state, new_mac, version_id, b.project_id))
+                (state, fields["extracted_hash"], new_mac, version_id,
+                 b.project_id))
             self._append_audit_conn(
                 conn, key, "control-plane", f"version.state.{state}",
                 "version", version_id, before_hash=r["mac"],

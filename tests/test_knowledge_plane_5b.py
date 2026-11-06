@@ -496,7 +496,10 @@ def test_transient_parser_failure_can_be_retried(tmp_path):
     r2 = s.ingest_bound(p, binding=b, force=True)
     assert r2["state"] == "CLASSIFIED"
     k = ks(tmp_path, b=b)
-    assert k.get_version(b, r2["version_id"])["state"] == "CLASSIFIED"
+    ver = k.get_version(b, r2["version_id"])
+    assert ver["state"] == "CLASSIFIED"
+    assert ver["extracted_hash"] == r2["extracted_hash"]
+    assert ver["extracted_hash"] != hashlib.sha256(b"").hexdigest()
 
 
 def test_concurrent_distinct_documents_same_project(tmp_path):
