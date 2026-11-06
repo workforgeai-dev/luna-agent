@@ -35,15 +35,36 @@ from .project_binding import (
     load_or_create_key,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+V1_SCHEMA_VERSION = 1
+V1_SCHEMA_SUM = "fbc994635020cc168d6380e828a25de451b9a2173b7c32a5c49bf6a5028cbb41"
+V1_TABLE_ORDER = ("schema_meta", "project_identities", "project_bindings",
+                  "sources", "documents", "document_versions", "chunks",
+                  "evidence", "audit_log")
 _DOC_STATES = {"ADMITTED", "QUARANTINED", "PARSING", "PARSED",
                "PARSED_INCOMPLETE", "CLASSIFIED", "INDEXING", "VERIFIED",
                "READY", "FAILED", "REJECTED", "INVALIDATED", "SUPERSEDED"}
 _SENSITIVITY = {"PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"}
 _SOURCE_QUALITY = {"OFFICIAL", "PRIMARY", "SECONDARY", "UNKNOWN"}
+PUBLICATION_STATES = frozenset({
+    "PREPARED", "UPSERTING", "UPSERTED", "VERIFYING", "VERIFIED",
+    "FAILED", "COMPENSATING", "COMPENSATED", "ABORTED_STALE",
+})
+PUBLICATION_TRANSITIONS = {
+    "PREPARED": frozenset({"UPSERTING", "FAILED", "ABORTED_STALE"}),
+    "UPSERTING": frozenset({"UPSERTED", "FAILED", "ABORTED_STALE"}),
+    "UPSERTED": frozenset({"VERIFYING", "FAILED", "ABORTED_STALE"}),
+    "VERIFYING": frozenset({"VERIFIED", "FAILED", "ABORTED_STALE"}),
+    "FAILED": frozenset({"COMPENSATING"}),
+    "COMPENSATING": frozenset({"COMPENSATED", "FAILED"}),
+    "VERIFIED": frozenset(),
+    "COMPENSATED": frozenset(),
+    "ABORTED_STALE": frozenset(),
+}
+PUBLICATION_RETRY_STATES = frozenset({"FAILED", "COMPENSATED", "ABORTED_STALE"})
 _TABLE_ORDER = ("schema_meta", "project_identities", "project_bindings",
                 "sources", "documents", "document_versions", "chunks",
-                "evidence", "audit_log")
+                "evidence", "publication_runs", "audit_log")
 
 _SQL = (
     """CREATE TABLE IF NOT EXISTS schema_meta (
@@ -99,6 +120,7 @@ _SQL = (
         scope TEXT NOT NULL,
         state TEXT NOT NULL,
         current_version_id TEXT,
+        publication_epoch INTEGER NOT NULL DEFAULT 0,
         created_at REAL NOT NULL,
         updated_at REAL NOT NULL,
         mac TEXT NOT NULL,
@@ -150,6 +172,35 @@ _SQL = (
         created_at REAL NOT NULL,
         mac TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS publication_runs (
+        run_id TEXT PRIMARY KEY,
+        publication_key TEXT NOT NULL UNIQUE,
+        binding_id TEXT NOT NULL,
+        binding_generation INTEGER NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        document_id TEXT NOT NULL REFERENCES documents(document_id),
+        version_id TEXT NOT NULL REFERENCES document_versions(version_id),
+        collection TEXT NOT NULL,
+        schema_version INTEGER NOT NULL,
+        model_id TEXT NOT NULL,
+        model_digest TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        expected_points INTEGER NOT NULL,
+        expected_ids_hash TEXT NOT NULL,
+        expected_payload_hash TEXT NOT NULL,
+        state TEXT NOT NULL,
+        attempt INTEGER NOT NULL DEFAULT 1,
+        fence INTEGER NOT NULL,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        verified_at REAL,
+        mac TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_publication_document "
+    "ON publication_runs(project_id, document_id, version_id)",
+    "CREATE INDEX IF NOT EXISTS idx_publication_state "
+    "ON publication_runs(state)",
     """CREATE TABLE IF NOT EXISTS audit_log (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         audit_id TEXT NOT NULL UNIQUE,
@@ -184,6 +235,18 @@ class SchemaError(RuntimeError):
 
 
 class IntegrityError(RuntimeError):
+    pass
+
+
+class PublicationError(RuntimeError):
+    pass
+
+
+class PublicationConflict(PublicationError):
+    pass
+
+
+class PublicationStateError(PublicationError):
     pass
 
 
@@ -270,6 +333,36 @@ class KnowledgeStore:
         return {r["name"] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
 
+    @staticmethod
+    def _columns(conn, table: str) -> set[str]:
+        try:
+            return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        except sqlite3.DatabaseError as e:
+            raise SchemaError(f"tabela {table} ilegível: {e}") from e
+
+    def _validate_v2(self, conn) -> None:
+        required = set(_TABLE_ORDER)
+        missing = required - self._tables(conn)
+        if missing:
+            raise SchemaError(f"schema v2 incompleto: {sorted(missing)}")
+        doc_cols = self._columns(conn, "documents")
+        if "publication_epoch" not in doc_cols:
+            raise SchemaError("documents.publication_epoch ausente")
+        pub_cols = self._columns(conn, "publication_runs")
+        expected = {
+            "run_id", "publication_key", "binding_id", "binding_generation",
+            "project_id", "document_id", "version_id", "collection",
+            "schema_version", "model_id", "model_digest", "dim",
+            "expected_points", "expected_ids_hash", "expected_payload_hash",
+            "state", "attempt", "fence", "last_error", "created_at",
+            "updated_at", "verified_at", "mac",
+        }
+        if pub_cols != expected:
+            raise SchemaError(
+                f"publication_runs com colunas divergentes: "
+                f"faltam={sorted(expected - pub_cols)} "
+                f"extra={sorted(pub_cols - expected)}")
+
     def migrate(self) -> dict:
         """Cria o schema v1 de forma idempotente e transaccional.
 
@@ -308,6 +401,7 @@ class KnowledgeStore:
                     raise SchemaError("schema_meta ausente/inconsistente")
                 if meta["checksum"] != _SCHEMA_SUM:
                     raise SchemaError("checksum do schema diverge; migração recusada")
+                self._validate_v2(conn)
                 # Repor defesas de schema que um DROP deixaria em falta. O
                 # conteúdo continua protegido por MAC; isto é profundidade.
                 for name in ("audit_log_no_update", "audit_log_no_delete"):
@@ -319,12 +413,39 @@ class KnowledgeStore:
                         conn.execute(stmt)
                 conn.execute("COMMIT")
                 return {"version": version, "created": False, "tables": sorted(tables)}
+            if version == V1_SCHEMA_VERSION:
+                if set(tables) != set(V1_TABLE_ORDER):
+                    raise SchemaError(
+                        f"schema v1 com tabelas divergentes: {sorted(set(tables) ^ set(V1_TABLE_ORDER))}")
+                meta = conn.execute("SELECT version, checksum FROM schema_meta WHERE id=1").fetchone()
+                if meta is None or int(meta["version"]) != V1_SCHEMA_VERSION:
+                    raise SchemaError("schema_meta v1 ausente/inconsistente")
+                if meta["checksum"] != V1_SCHEMA_SUM:
+                    raise SchemaError("checksum v1 diverge; migração recusada")
+                conn.execute(
+                    "ALTER TABLE documents ADD COLUMN publication_epoch "
+                    "INTEGER NOT NULL DEFAULT 0")
+                for stmt in _SQL:
+                    if ("CREATE TABLE IF NOT EXISTS publication_runs" in stmt
+                            or "idx_publication_document" in stmt
+                            or "idx_publication_state" in stmt):
+                        conn.execute(stmt)
+                self._validate_v2(conn)
+                conn.execute(
+                    "UPDATE schema_meta SET version=?, checksum=?, applied_at=? WHERE id=1",
+                    (SCHEMA_VERSION, _SCHEMA_SUM, time.time()))
+                conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                conn.execute("COMMIT")
+                return {"version": SCHEMA_VERSION, "created": False,
+                        "migrated_from": V1_SCHEMA_VERSION,
+                        "tables": sorted(self._tables(conn))}
             if version != 0:
                 raise SchemaError(f"versão de schema desconhecida: {version}")
             if tables:
                 raise SchemaError(f"base existente sem schema_meta reconhecido: {sorted(tables)}")
             for stmt in _SQL:
                 conn.execute(stmt)
+            self._validate_v2(conn)
             conn.execute("INSERT INTO schema_meta(id, version, applied_at, checksum) "
                          "VALUES (1, ?, ?, ?)", (SCHEMA_VERSION, time.time(), _SCHEMA_SUM))
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -504,12 +625,14 @@ class KnowledgeStore:
     def verify_entity(self, kind: str, entity_id: str) -> dict:
         table = {"source": "sources", "version": "document_versions",
                  "document": "documents", "chunk": "chunks",
-                 "evidence": "evidence", "binding": "project_bindings"}.get(kind)
+                 "evidence": "evidence", "binding": "project_bindings",
+                 "publication_run": "publication_runs"}.get(kind)
         if table is None:
             raise IntegrityError(f"entidade sem MAC verificável: {kind}")
         id_col = {"source": "source_id", "version": "version_id",
                   "document": "document_id", "chunk": "chunk_id",
-                  "evidence": "evidence_id", "binding": "binding_id"}[kind]
+                  "evidence": "evidence_id", "binding": "binding_id",
+                  "publication_run": "run_id"}[kind]
         key = load_key(self.config, self.key_path)
         conn = self._connect()
         try:
@@ -777,6 +900,14 @@ class KnowledgeStore:
             return {k: r[k] for k in ("evidence_id", "project_id", "source_id",
                                       "evidence_type", "excerpt_hash", "observed_at",
                                       "independence_group", "result", "created_at")}
+        if kind == "publication_run":
+            return {k: r[k] for k in (
+                "run_id", "publication_key", "binding_id", "binding_generation",
+                "project_id", "document_id", "version_id", "collection",
+                "schema_version", "model_id", "model_digest", "dim",
+                "expected_points", "expected_ids_hash", "expected_payload_hash",
+                "state", "attempt", "fence", "last_error", "created_at",
+                "updated_at", "verified_at")}
         raise IntegrityError(f"kind sem campos: {kind}")
 
     # -- transacções / identidade -----------------------------------------
@@ -883,6 +1014,253 @@ class KnowledgeStore:
 
     def _ensure_identity_for_write(self, conn, binding: ProjectBinding) -> None:
         self._ensure_identity(conn, binding)
+
+    # -- publication run persistence (Task 1 only) ------------------------
+    @staticmethod
+    def _publication_key(project_id: str, document_id: str, version_id: str,
+                         collection: str, schema_version: int,
+                         model_digest: str) -> str:
+        raw = "\0".join((str(project_id), str(document_id), str(version_id),
+                         str(collection), str(schema_version),
+                         str(model_digest))).encode()
+        return "pub-" + hashlib.sha256(raw).hexdigest()
+
+    @staticmethod
+    def _validate_publication_args(*, collection: str, schema_version: int,
+                                   model_id: str, model_digest: str, dim: int,
+                                   expected_points: int, expected_ids_hash: str,
+                                   expected_payload_hash: str) -> None:
+        collection = str(collection or "")
+        model_id = str(model_id or "")
+        model_digest = str(model_digest or "")
+        if not collection or len(collection) > 100 or "\0" in collection:
+            raise BindingError("collection de publicação inválida")
+        if not isinstance(schema_version, int) or schema_version < 1:
+            raise BindingError("schema_version de publicação inválida")
+        if not model_id or len(model_id) > 100 or "\0" in model_id:
+            raise BindingError("model_id inválido")
+        if not model_digest or len(model_digest) > 200 or "\0" in model_digest:
+            raise BindingError("model_digest inválido")
+        if not isinstance(dim, int) or dim != 1024:
+            raise BindingError("dim de publicação tem de ser 1024")
+        if not isinstance(expected_points, int) or expected_points < 0:
+            raise BindingError("expected_points inválido")
+        _validate_hash(expected_ids_hash, "expected_ids_hash")
+        _validate_hash(expected_payload_hash, "expected_payload_hash")
+
+    def _publication_fields(self, r: dict) -> dict:
+        return self._entity_fields("publication_run", r)
+
+    def _verify_publication_row(self, conn, binding: ProjectBinding, r) -> dict:
+        if r is None or r["project_id"] != binding.project_id:
+            raise IntegrityError("publication run inexistente ou de outro projeto")
+        key = load_key(self.config, self.key_path)
+        fields = self._publication_fields(dict(r))
+        if not hmac.compare_digest(_mac(key, "publication_run", fields), r["mac"]):
+            raise IntegrityError("MAC inválido para publication run")
+        return dict(r)
+
+    def get_publication(self, binding, run_id: str) -> dict:
+        return self._get_pub_verified(self._check_binding(binding), run_id)
+
+    def _get_pub_verified(self, b: ProjectBinding, run_id: str) -> dict:
+        conn = self._connect()
+        try:
+            r = conn.execute("SELECT * FROM publication_runs WHERE run_id=?",
+                             (str(run_id),)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise IntegrityError("publication run inexistente ou de outro projeto")
+            key = load_key(self.config, self.key_path)
+            if not hmac.compare_digest(
+                    _mac(key, "publication_run", self._publication_fields(dict(r))),
+                    r["mac"]):
+                raise IntegrityError("MAC inválido para publication run")
+            return dict(r)
+        finally:
+            conn.close()
+
+    def get_publication_by_key(self, binding, publication_key: str) -> dict:
+        b = self._check_binding(binding)
+        conn = self._connect()
+        try:
+            r = conn.execute(
+                "SELECT * FROM publication_runs WHERE publication_key=?",
+                (str(publication_key),)).fetchone()
+        finally:
+            conn.close()
+        if r is None or r["project_id"] != b.project_id:
+            raise IntegrityError("publication run inexistente ou de outro projeto")
+        return self._get_pub_verified(b, r["run_id"])
+
+    def begin_publication(self, binding, *, document_id: str, version_id: str,
+                          collection: str, schema_version: int, model_id: str,
+                          model_digest: str, dim: int, expected_points: int,
+                          expected_ids_hash: str, expected_payload_hash: str,
+                          allow_retry: bool = False) -> dict:
+        """Persist a PREPARED publication intent.
+
+        This Task-1 repository does not touch Qdrant or document/version READY
+        states. It owns only durable intent, fencing metadata and audit.
+        """
+        self._validate_publication_args(
+            collection=collection, schema_version=schema_version,
+            model_id=model_id, model_digest=model_digest, dim=dim,
+            expected_points=expected_points,
+            expected_ids_hash=expected_ids_hash,
+            expected_payload_hash=expected_payload_hash)
+        b = self._check_binding(binding)
+        pub_key = self._publication_key(
+            b.project_id, document_id, version_id, collection, schema_version,
+            model_digest)
+        key = load_or_create_key(self.config, self.key_path)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            max_row = conn.execute(
+                "SELECT MAX(generation) AS g FROM project_bindings WHERE project_id=?",
+                (b.project_id,)).fetchone()
+            if b.generation < int(max_row["g"] or 0):
+                raise BindingError("binding antigo para publicação")
+            doc = conn.execute(
+                "SELECT project_id, state, publication_epoch FROM documents"
+                " WHERE document_id=?", (str(document_id),)).fetchone()
+            if doc is None or doc["project_id"] != b.project_id:
+                raise IntegrityError("documento inexistente ou de outro projeto")
+            ver = conn.execute(
+                "SELECT document_id, project_id, state FROM document_versions"
+                " WHERE version_id=?", (str(version_id),)).fetchone()
+            if (ver is None or ver["document_id"] != str(document_id)
+                    or ver["project_id"] != b.project_id):
+                raise IntegrityError("versão inexistente ou de outro projeto")
+            if ver["state"] not in ("CLASSIFIED", "FAILED"):
+                raise PublicationStateError(
+                    f"versão não publicável no estado {ver['state']}")
+            existing = conn.execute(
+                "SELECT * FROM publication_runs WHERE publication_key=?",
+                (pub_key,)).fetchone()
+            if existing is not None:
+                active = existing["state"] in (
+                    "PREPARED", "UPSERTING", "UPSERTED", "VERIFYING")
+                if active or existing["state"] == "VERIFIED":
+                    return self._verify_publication_row(conn, b, existing)
+                if not allow_retry:
+                    raise PublicationConflict(
+                        f"publication run terminal {existing['state']}; retry explícito necessário")
+                if (existing["binding_id"] != b.binding_id
+                        or int(existing["binding_generation"]) != b.generation):
+                    raise PublicationConflict("retry com binding diferente")
+                epoch = int(doc["publication_epoch"] or 0) + 1
+                conn.execute("UPDATE documents SET publication_epoch=? WHERE document_id=?",
+                             (epoch, str(document_id)))
+                self._append_audit_conn(
+                    conn, key, "control-plane", "document.publication_epoch",
+                    "document", str(document_id),
+                    before_hash=str(doc["publication_epoch"]),
+                    after_hash=str(epoch))
+                now = time.time()
+                fields = self._publication_fields(dict(existing))
+                fields.update(state="PREPARED", attempt=int(existing["attempt"]) + 1,
+                              fence=epoch, last_error="", updated_at=now,
+                              verified_at=None)
+                new_mac = _mac(key, "publication_run", fields)
+                conn.execute(
+                    "UPDATE publication_runs SET state=?, attempt=?, fence=?,"
+                    " last_error=?, updated_at=?, verified_at=?, mac=?"
+                    " WHERE run_id=? AND project_id=?",
+                    ("PREPARED", int(existing["attempt"]) + 1, epoch, "",
+                     now, None, new_mac, existing["run_id"], b.project_id))
+                self._append_audit_conn(
+                    conn, key, "control-plane", "publication.retry",
+                    "publication_run", existing["run_id"],
+                    before_hash=existing["mac"], after_hash=new_mac)
+                return dict(conn.execute(
+                    "SELECT * FROM publication_runs WHERE run_id=?",
+                    (existing["run_id"],)).fetchone())
+
+            epoch = int(doc["publication_epoch"] or 0) + 1
+            conn.execute("UPDATE documents SET publication_epoch=? WHERE document_id=?",
+                         (epoch, str(document_id)))
+            self._append_audit_conn(
+                conn, key, "control-plane", "document.publication_epoch",
+                "document", str(document_id),
+                before_hash=str(doc["publication_epoch"]),
+                after_hash=str(epoch))
+            run_id = uuid.uuid4().hex
+            now = time.time()
+            fields = {
+                "run_id": run_id, "publication_key": pub_key,
+                "binding_id": b.binding_id, "binding_generation": b.generation,
+                "project_id": b.project_id, "document_id": str(document_id),
+                "version_id": str(version_id), "collection": str(collection),
+                "schema_version": int(schema_version), "model_id": str(model_id),
+                "model_digest": str(model_digest), "dim": int(dim),
+                "expected_points": int(expected_points),
+                "expected_ids_hash": _validate_hash(expected_ids_hash),
+                "expected_payload_hash": _validate_hash(expected_payload_hash),
+                "state": "PREPARED", "attempt": 1, "fence": epoch,
+                "last_error": "", "created_at": now, "updated_at": now,
+                "verified_at": None,
+            }
+            fields["mac"] = _mac(key, "publication_run", fields)
+            conn.execute(
+                "INSERT INTO publication_runs(run_id, publication_key, binding_id,"
+                " binding_generation, project_id, document_id, version_id, collection,"
+                " schema_version, model_id, model_digest, dim, expected_points,"
+                " expected_ids_hash, expected_payload_hash, state, attempt, fence,"
+                " last_error, created_at, updated_at, verified_at, mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (fields["run_id"], fields["publication_key"], fields["binding_id"],
+                 fields["binding_generation"], fields["project_id"],
+                 fields["document_id"], fields["version_id"], fields["collection"],
+                 fields["schema_version"], fields["model_id"], fields["model_digest"],
+                 fields["dim"], fields["expected_points"], fields["expected_ids_hash"],
+                 fields["expected_payload_hash"], fields["state"], fields["attempt"],
+                 fields["fence"], fields["last_error"], fields["created_at"],
+                 fields["updated_at"], fields["verified_at"], fields["mac"]))
+            self._append_audit_conn(
+                conn, key, "control-plane", "publication.created",
+                "publication_run", run_id, after_hash=fields["mac"])
+            return dict(conn.execute(
+                "SELECT * FROM publication_runs WHERE run_id=?", (run_id,)).fetchone())
+
+    def transition_publication(self, binding, run_id: str, from_state: str,
+                               to_state: str, *, error: str = "") -> dict:
+        b = self._check_binding(binding)
+        from_state = str(from_state or "").upper()
+        to_state = str(to_state or "").upper()
+        with self._tx() as conn:
+            r = conn.execute("SELECT * FROM publication_runs WHERE run_id=?",
+                             (str(run_id),)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise IntegrityError("publication run inexistente ou de outro projeto")
+            self._verify_publication_row(conn, b, r)
+            if r["state"] != from_state:
+                raise PublicationStateError(
+                    f"publication run está em {r['state']}, não {from_state}")
+            if to_state not in PUBLICATION_STATES:
+                raise PublicationStateError(f"estado de publicação inválido: {to_state}")
+            if to_state not in PUBLICATION_TRANSITIONS.get(from_state, frozenset()):
+                raise PublicationStateError(
+                    f"transição de publicação inválida: {from_state} -> {to_state}")
+            now = time.time()
+            fields = self._publication_fields(dict(r))
+            fields.update(state=to_state, last_error=str(error)[:500],
+                          updated_at=now,
+                          verified_at=(now if to_state == "VERIFIED" else r["verified_at"]))
+            new_mac = _mac(load_or_create_key(self.config, self.key_path),
+                           "publication_run", fields)
+            conn.execute(
+                "UPDATE publication_runs SET state=?, last_error=?, updated_at=?,"
+                " verified_at=?, mac=? WHERE run_id=? AND project_id=?",
+                (to_state, fields["last_error"], now, fields["verified_at"],
+                 new_mac, r["run_id"], b.project_id))
+            self._append_audit_conn(
+                conn, load_or_create_key(self.config, self.key_path),
+                "control-plane", f"publication.state.{to_state}",
+                "publication_run", r["run_id"], before_hash=r["mac"],
+                after_hash=new_mac)
+            return dict(conn.execute(
+                "SELECT * FROM publication_runs WHERE run_id=?",
+                (r["run_id"],)).fetchone())
 
     # -- proveniência ------------------------------------------------------
     def register_source(self, binding, *, kind: str, canonical_uri: str,

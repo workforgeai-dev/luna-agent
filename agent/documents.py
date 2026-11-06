@@ -117,7 +117,12 @@ class DoclingParser:
         work = Path(workspace).expanduser().resolve() if workspace else path.parent.resolve()
         if not work.is_dir():
             raise DocParseError(f"workspace de parsing inexistente: {work}")
-        temp_base = Path(temp_root).expanduser().resolve() if temp_root else work
+        # A secure publication passes an explicit temp_root. Legacy callers
+        # keep the historical global temp directory; it is not inside the
+        # read-only workspace and is still checked by RuntimeExecutor's
+        # workspace-root allowlist before any write.
+        temp_base = (Path(temp_root).expanduser().resolve()
+                     if temp_root else Path(tempfile.gettempdir()).resolve())
         if not temp_base.is_dir():
             raise DocParseError(f"temp_root de parsing inexistente: {temp_base}")
         with tempfile.TemporaryDirectory(prefix="luna-docling-",
