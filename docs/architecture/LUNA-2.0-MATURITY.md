@@ -226,3 +226,40 @@
   integral `8514 passed, 12 failed, 73 skipped, 3473 subtests`, 952.65 s,
   EXIT 1 (as mesmas 12 falhas ambientais).
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
+
+## Fase 5 — Knowledge Plane: desenho (2026-11-06)
+
+- **Estado:** especificação concluída; **sem implementação**. Nenhuma alteração
+  a código, serviços, índices ou documentos do utilizador.
+- **Base:** `e025244` (Fase 4.2). Branch de desenho:
+  `evolution/luna-2.0-phase5-knowledge-plane`.
+- **Mapa real:** `knowledge.py` (Qdrant denso+sparse+RRF+rerank, scopes,
+  fence), `qstore.py` (escrita/embedding), `memory.py` +
+  `memory_governance.py` (tipos/confiança/estado/TTL/dedup/conflito),
+  `documents.py` (Docling via executor, hash, manifesto/versão activa),
+  `context.py`/`context_compiler.py` (precedência, tiers, orçamento, fence),
+  `epistemic.py` (claims/evidência/TTL/contradições), `runtime.py`
+  (`gather`/`context.gathered`).
+- **Lacunas principais:** proveniência uniforme/linhagem, validade temporal
+  explícita, histórico de versões, quarentena/ingestão adversarial, filtros de
+  confiança/validade, citações estáveis, contradições no retrieval,
+  observabilidade de ingestão/indexação/invalidação, integridade de índice,
+  multi-tenant.
+- **Decisões propostas:** `ProjectBinding` autoritativo (path+owner+MAC);
+  SQLite para metadados/linhagem; Qdrant existente para vetores;
+  bge-m3/sparse/rerank existentes; object store no state; trust class separada
+  de relevância; contradições preservadas; envelope de contexto estruturado e
+  parseable com citações; MAC/hash-chain + AuditLog.
+- **Baseline de testes actuais:** 176 passed, 31 skipped (Qdrant/embed/docling
+  live indisponíveis), 41 subtests.
+- **Entregáveis:** `LUNA-2.0-KNOWLEDGE-PLANE.md`, `...-THREAT-MODEL.md`,
+  `...-DATA-MODEL.md`, `...-ACCEPTANCE.md`, ADRs 0005/0006/0007.
+- **Security review (desenho):** encontrou HIGH-1 (spoofing de `project_id` via
+  `.ai-project`/`--project` sem binding autoritativo) e HIGH-2 (promoção de
+  memória podia fazer SUPERSEDE sem comparar confiança), além de inconsistências
+  de estados e de integridade de proveniência. O desenho foi corrigido com
+  `ProjectBinding` (path+owner+MAC), regra de confiança antes de SUPERSEDE,
+  enum único de ingestão, MAC/hash-chain + `AuditLog`, envelope parseable e
+  termo canónico `CONTRADICTED`. Nada foi implementado.
+- **Gate:** desenho sujeito a re-review de segurança e auditoria independente; a
+  implementação só começa após aprovação e com gates 5A–5E.

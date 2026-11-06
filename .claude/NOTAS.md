@@ -5936,3 +5936,25 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - `InferenceRequest.temperature` anotado Optional[float].
 - Suite: 8514 passed/12 failed/73 skipped/3473 subtests, 952.65s EXIT 1; 12
   falhas ambientais iguais. Dirigidos 235+200 verdes.
+
+### Fase 5 — Knowledge Plane (desenho, 2026-11-06)
+
+- Especificação apenas; nenhum código/serviço/índice alterado. Base `e025244`.
+- Mapa real: knowledge/qstore/memory/memory_governance/documents/context/
+  context_compiler/epistemic/runtime. Já existe scoped Qdrant, hybrid+rerank,
+  fence, tipos/confiança/status de memória, TTL, dedup/conflito, Docling sandbox,
+  hash/manifesto/versão activa, claims/evidence e orçamento de contexto.
+- Lacunas: proveniência uniforme/linhagem, validade temporal, histórico de
+  versões, quarentena/ingestão adversarial, filtros de confiança/validade,
+  citações, contradições no retrieval, observabilidade, integridade de índice,
+  multi-tenant.
+- Decisão: SQLite para metadados; Qdrant/bge-m3/sparse/rerank existentes; trust
+  class separada do score; contradições preservadas; envelope citado.
+- Docs: LUNA-2.0-KNOWLEDGE-PLANE/-THREAT-MODEL/-DATA-MODEL/-ACCEPTANCE + ADRs
+  0005/0006/0007. Testes actuais: 176 passed/31 skipped (providers live em baixo).
+- Security review: HIGH-1 spoofing de project_id (sem ProjectBinding), HIGH-2
+  SUPERSEDE de memória sem comparar confiança; corrigido no desenho com binding
+  path+owner+MAC, regra de confiança, enum único, MAC/auditlog e envelope
+  parseable. Sem implementação.
+- Gate: re-review de segurança + auditoria independente do desenho; sem
+  implementação.

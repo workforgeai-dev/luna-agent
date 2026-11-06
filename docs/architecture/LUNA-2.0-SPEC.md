@@ -67,6 +67,9 @@ ser usada como inventário atual. Este documento é o ponto de entrada para a ev
 - Proveniência, TTL, obsolescência, gates de segredos e separação entre dados não
   confiáveis e instruções.
 - Conteúdo recuperado nunca altera policy, missão, scope, budget ou permissões.
+- Desenho detalhado (Fase 5, especificação): `LUNA-2.0-KNOWLEDGE-PLANE.md`,
+  `LUNA-2.0-KNOWLEDGE-THREAT-MODEL.md`, `LUNA-2.0-KNOWLEDGE-DATA-MODEL.md`,
+  `LUNA-2.0-KNOWLEDGE-ACCEPTANCE.md`; ADRs 0005/0006/0007.
 
 ### Model Gateway
 
