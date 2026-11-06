@@ -1,6 +1,6 @@
 # LUNA 2.0 — Phase 5B.5 Task 1 Evidence
 
-**Estado:** implementação concluída; revisão independente pendente no momento da escrita.
+**Estado:** implementação concluída; correções de revisão aplicadas; revisão final pendente no momento da escrita.
 **Base:** `2c3cd55212c3e5293b3e7f853a583b5cce33be89`
 **Branch:** `evolution/luna-2.0-phase5b5-task1-sqlite`
 **Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task1`
@@ -28,10 +28,10 @@ recovery, compensation, DocumentStore publication, READY transition, 5B.6/5B.7/5
   deliberately advisory and is not included in the 5A document MAC.
 - The existing `_tx` serializes AuditLog append/head within a process; the
   cross-process head barrier remains a later implementation concern.
-- Legacy Docling parsing used the source/workspace as the output temp base,
-  which is read-only under the RuntimeExecutor. A compatibility correction
-  now uses the global temp directory when no explicit `temp_root` is supplied;
-  the secure publication path supplies its own explicit temp root.
+- The legacy Docling path has a pre-existing 5B-R issue: without an explicit
+  `temp_root` it writes under the read-only workspace and fails closed. This is
+  outside Task 1 and was not changed here; the secure `ingest_bound` path passes
+  its dedicated regression tests.
 
 ## 3. Implementation
 
@@ -93,7 +93,6 @@ existing `current_version_id` and binding generation.
 ## 4. Files changed
 
 - `agent/knowledge_store.py`
-- `agent/documents.py` (legacy Docling temp compatibility only)
 - `tests/test_publication_5b5_task1.py` (new)
 - `tests/fixtures/knowledge_v1_schema.sql` (frozen v1 schema fixture)
 - `docs/architecture/LUNA-2.0-PHASE5B5-TASK1-EVIDENCE.md` (this file)
@@ -105,6 +104,7 @@ No Qdrant, embedding or publication files were changed.
 - Branch: `evolution/luna-2.0-phase5b5-task1-sqlite`
 - Base: `2c3cd55212c3e5293b3e7f853a583b5cce33be89`
 - Implementation commit: `4f5e641ff59bd68dfef0b33a868a2e9b30d1de36`
+- Review-fix commit: `1d6a0ea4c3f5c988624eebac7594e612b4bbf489`
 - Evidence commit: to be recorded after this document is committed
 - Worktree clean after commit; no remotes/remote operations
 
@@ -130,7 +130,7 @@ integrity ok
 
 `pytest tests/test_publication_5b5_task1.py -q`:
 
-**17 passed**, 0 failed, 0 skipped, 0.21 s.
+**19 passed**, 0 failed, 0 skipped, 0.23 s.
 
 Covers fresh/v1 empty/v1 populated, wrong checksum, corrupt/future schema,
 interrupted rollback, repeated migration, MAC/record preservation, repository
@@ -142,12 +142,22 @@ concurrent begin.
 
 `pytest tests/test_publication_5b5_task1.py tests/test_knowledge_plane_5a.py
 tests/test_knowledge_plane_5b.py tests/test_knowledge_plane_5b_reliability.py
-tests/test_documents.py tests/test_freeze_a4_rag_ghosts.py -q`:
+tests/test_freeze_a4_rag_ghosts.py -q`:
 
-**135 passed, 0 failed**, 68.98 s, exit 0.
+**122 passed, 0 failed**, 55.52 s, exit 0.
 
-Log: `/tmp/opencode/phase5b5-task1-targeted-3.txt`
-SHA-256: `609955596a5c20686b9bbf5e38a98dd77836c34330970735f1612c5e0101c3bf`
+Log: `/tmp/opencode/phase5b5-task1-targeted-4.txt`
+SHA-256: `3d5b0996f2654b2aa4ae90fd1233d34bf4d5013ae8d51c5bee78234cc85ac3ac`
+
+Task1-only log: `/tmp/opencode/phase5b5-task1-final-tests.txt`
+SHA-256: `942efb5009e6557e36483fc7a42134d0c4f5d3952cd674e5415387e7e474582c`
+
+`tests/test_documents.py` is not included in the 122-pass directed count: with
+Ollama active its real Office legacy tests execute and expose a pre-existing
+5B-R defect in the legacy `DocumentStore.ingest` Docling temp path (output under
+the read-only workspace). It is not caused by Task 1 and was deliberately not
+fixed in this scope; the secure `ingest_bound` path passes its dedicated
+regressions.
 
 ### Full suite
 
@@ -165,11 +175,13 @@ a green suite and is not claimed here.
 - Full suite not re-run because of the model/GPU restriction.
 - Independent security review must inspect the exact committed HEAD before this
   task is marked VERIFIED.
+- The legacy Docling failure above is pre-existing 5B-R debt, not Task 1 code.
 
 ## 8. Evidence hashes
 
 - Migration transcript: `76f775905d9c4db723613f908b22892a06f674f578e6d617b15d1ad904d58573`
-- Directed regression log: `609955596a5c20686b9bbf5e38a98dd77836c34330970735f1612c5e0101c3bf`
+- Directed regression log: `3d5b0996f2654b2aa4ae90fd1233d34bf4d5013ae8d51c5bee78234cc85ac3ac`
 - v1 checksum: `fbc994635020cc168d6380e828a25de451b9a2173b7c32a5c49bf6a5028cbb41`
 - v2 checksum: `2f824cfd5bd25475ab4d74284612dcf102892e773526d5a64a2285ff43fed0bd`
 - Implementation commit: `4f5e641ff59bd68dfef0b33a868a2e9b30d1de36`
+- Review-fix commit: `1d6a0ea4c3f5c988624eebac7594e612b4bbf489`
