@@ -1142,6 +1142,9 @@ class KnowledgeStore:
                     "PREPARED", "UPSERTING", "UPSERTED", "VERIFYING")
                 if active or existing["state"] == "VERIFIED":
                     return self._verify_publication_row(conn, b, existing)
+                if existing["state"] not in PUBLICATION_RETRY_STATES:
+                    raise PublicationConflict(
+                        f"publication run em estado não retryable: {existing['state']}")
                 if not allow_retry:
                     raise PublicationConflict(
                         f"publication run terminal {existing['state']}; retry explícito necessário")
@@ -1232,6 +1235,14 @@ class KnowledgeStore:
                              (str(run_id),)).fetchone()
             if r is None or r["project_id"] != b.project_id:
                 raise IntegrityError("publication run inexistente ou de outro projeto")
+            max_row = conn.execute(
+                "SELECT MAX(generation) AS g FROM project_bindings WHERE project_id=?",
+                (b.project_id,)).fetchone()
+            if b.generation < int(max_row["g"] or 0):
+                raise BindingError("binding antigo para transição de publicação")
+            if (r["binding_id"] != b.binding_id
+                    or int(r["binding_generation"]) != b.generation):
+                raise BindingError("binding diferente do run de publicação")
             self._verify_publication_row(conn, b, r)
             if r["state"] != from_state:
                 raise PublicationStateError(

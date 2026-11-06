@@ -277,6 +277,37 @@ def test_retry_requires_explicit_flag_and_increments_attempt(tmp_path):
     assert r2["fence"] == 2
 
 
+def test_compensating_run_cannot_be_retried(tmp_path):
+    s = store(tmp_path)
+    b = binding(tmp_path)
+    s.register_binding(b)
+    _, doc, ver = make_tree(tmp_path, s, b)
+    r = begin(s, b, doc, ver)
+    s.transition_publication(b, r["run_id"], "PREPARED", "UPSERTING")
+    s.transition_publication(b, r["run_id"], "UPSERTING", "FAILED")
+    s.transition_publication(b, r["run_id"], "FAILED", "COMPENSATING")
+    with pytest.raises(Exception):
+        s.begin_publication(
+            b, document_id=doc["document_id"], version_id=ver["version_id"],
+            collection="ai_documents", schema_version=1, model_id="bge-m3",
+            model_digest="d" * 64, dim=1024, expected_points=1,
+            expected_ids_hash="e" * 64, expected_payload_hash="f" * 64,
+            allow_retry=True)
+
+
+def test_transition_rechecks_binding_generation(tmp_path):
+    s = store(tmp_path)
+    b1 = binding(tmp_path)
+    s.register_binding(b1)
+    _, doc, ver = make_tree(tmp_path, s, b1)
+    r = begin(s, b1, doc, ver)
+    b2 = ProjectBindingIssuer(cfg(tmp_path), [ws(tmp_path)]).issue(
+        ws(tmp_path), owner="alice", task_id="t1")
+    s.register_binding(b2)
+    with pytest.raises(Exception):
+        s.transition_publication(b1, r["run_id"], "PREPARED", "UPSERTING")
+
+
 def test_invalid_transition_rejected(tmp_path):
     s = store(tmp_path)
     b = binding(tmp_path)
