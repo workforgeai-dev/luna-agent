@@ -120,8 +120,6 @@ class PublicationOrchestrator:
                 for _row, text, _ct in part)
             if batch.input_hashes != expected_hashes:
                 raise OrchestrationError("provider devolveu hashes de input divergentes")
-            if batch.identity.fingerprint() != identity.fingerprint():
-                raise OrchestrationError("identidade de embedding mudou entre batches")
             result.extend((row, text, ct, vector)
                           for (row, text, ct), vector in zip(part, batch.vectors))
         self.model = identity

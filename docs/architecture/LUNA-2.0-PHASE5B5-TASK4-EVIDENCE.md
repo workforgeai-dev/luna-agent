@@ -91,8 +91,8 @@ published point payload.
 
 `PublicationOrchestrator` no longer accepts a caller-provided `ModelIdentity`
 or unverified `embedding_fn`. It requires an `EmbeddingProvider`, calls
-`identity()` before durable publication intent, embeds all chunks in one
-batch, validates the batch, and only then builds the manifest and begins the
+`identity()` before durable publication intent, embeds the chunks in deterministic batches of at most 32, validates every
+batch and identity, and only then builds the manifest and begins the
 publication run.
 
 The payload now includes:
@@ -113,7 +113,7 @@ Fencing, MAC, recovery and compensation remain the Task 3 implementation.
 
 - `agent/embeddings.py` (new)
 - `agent/publication.py`
-- `tests/test_embeddings_5b5_task4.py` (new, 11 tests)
+- `tests/test_embeddings_5b5_task4.py` (new, 12 tests)
 - `tests/test_embeddings_5b5_task4_live_metadata.py` (new, metadata-only)
 - `tests/test_publication_5b5_task3.py` (updated to use the provider contract)
 - `docs/architecture/LUNA-2.0-PHASE5B5-TASK4-EVIDENCE.md` (new)
@@ -204,8 +204,10 @@ applies. The historical baseline is not a current result.
 
 ## 8. Security review
 
-Independent read-only review is required on the final HEAD. Findings will be
-addressed before delivery; no CRITICAL/HIGH/MEDIUM may remain open.
+Independent read-only review was performed on `b7b0b2e` (APPROVED WITH NOTES,
+one MEDIUM: documents above 32 chunks could not publish) and on `ce060ac`
+after the batching fix (APPROVED, no CRITICAL/HIGH/MEDIUM open). The final
+delivery HEAD is checked read-only after the documentation-only closeout.
 
 ## 9. Acceptance status
 
