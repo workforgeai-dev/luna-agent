@@ -144,7 +144,7 @@ python -m pytest -q \
   tests/test_embeddings_5b5_task4.py \
   tests/test_embeddings_5b5_task4_live_metadata.py \
   --disable-warnings
-83 passed, 1 skipped in 81.47s
+83 passed, 1 skipped in 78.09s
 ```
 
 ```text
