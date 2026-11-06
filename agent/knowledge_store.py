@@ -1,0 +1,861 @@
+"""Fase 5A — schema SQLite de proveniência/linhagem e AuditLog append-only.
+
+Feature flag: `AI_KNOWLEDGE_PLANE=1`. Desligada por omissão. Este módulo NÃO é
+importado pelo retrieval/runtime; a migração cria apenas uma base nova em
+`state_root/knowledge/knowledge.db` e não lê, reindexa, altera ou importa
+documentos, memória, Qdrant ou manifestos existentes.
+
+Limitação explícita: SQLite local não é imutável contra um administrador com
+acesso ao state root. O MAC/hash-chain detecta alteração/remoção/reordenação
+sem a chave; quem tiver a chave (processo/operador) pode reconstruir a cadeia.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import stat
+import tempfile
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterable, Optional
+
+from .project_binding import (
+    BindingError,
+    KnowledgePlaneDisabled,
+    ProjectBinding,
+    ProjectBindingVerifier,
+    load_key,
+    load_or_create_key,
+)
+
+SCHEMA_VERSION = 1
+_DOC_STATES = {"ADMITTED", "QUARANTINED", "PARSING", "PARSED",
+               "PARSED_INCOMPLETE", "CLASSIFIED", "INDEXING", "VERIFIED",
+               "READY", "FAILED", "REJECTED", "INVALIDATED", "SUPERSEDED"}
+_SENSITIVITY = {"PUBLIC", "INTERNAL", "CONFIDENTIAL", "SECRET"}
+_SOURCE_QUALITY = {"OFFICIAL", "PRIMARY", "SECONDARY", "UNKNOWN"}
+_TABLE_ORDER = ("schema_meta", "project_identities", "project_bindings",
+                "sources", "documents", "document_versions", "chunks",
+                "evidence", "audit_log")
+
+_SQL = (
+    """CREATE TABLE IF NOT EXISTS schema_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        version INTEGER NOT NULL,
+        applied_at REAL NOT NULL,
+        checksum TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS project_identities (
+        project_id TEXT PRIMARY KEY,
+        canonical_root TEXT NOT NULL UNIQUE,
+        owner TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        mac TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS project_bindings (
+        binding_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        root TEXT NOT NULL,
+        root_dev INTEGER NOT NULL,
+        root_ino INTEGER NOT NULL,
+        owner TEXT NOT NULL,
+        scopes TEXT NOT NULL,
+        task_id TEXT NOT NULL DEFAULT '',
+        generation INTEGER NOT NULL,
+        key_id TEXT NOT NULL,
+        issued_at REAL NOT NULL,
+        expires_at REAL NOT NULL,
+        provenance TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        mac TEXT NOT NULL,
+        UNIQUE (project_id, generation)
+    )""",
+    """CREATE TABLE IF NOT EXISTS sources (
+        source_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        kind TEXT NOT NULL,
+        canonical_uri TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        sensitivity TEXT NOT NULL,
+        source_quality TEXT NOT NULL,
+        acquired_at REAL NOT NULL,
+        metadata_hash TEXT NOT NULL,
+        mac TEXT NOT NULL,
+        UNIQUE (project_id, kind, canonical_uri, content_hash)
+    )""",
+    """CREATE TABLE IF NOT EXISTS documents (
+        document_id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL REFERENCES sources(source_id),
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        canonical_path TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        state TEXT NOT NULL,
+        current_version_id TEXT,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        mac TEXT NOT NULL,
+        UNIQUE (project_id, source_id, canonical_path)
+    )""",
+    """CREATE TABLE IF NOT EXISTS document_versions (
+        version_id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES documents(document_id),
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        version TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        extracted_hash TEXT NOT NULL,
+        extractor TEXT NOT NULL,
+        extractor_version TEXT NOT NULL,
+        state TEXT NOT NULL,
+        valid_from REAL,
+        valid_until REAL,
+        last_verified_at REAL,
+        created_at REAL NOT NULL,
+        mac TEXT NOT NULL,
+        UNIQUE (document_id, content_hash)
+    )""",
+    """CREATE TABLE IF NOT EXISTS chunks (
+        chunk_id TEXT PRIMARY KEY,
+        version_id TEXT NOT NULL REFERENCES document_versions(version_id),
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        ordinal INTEGER NOT NULL,
+        text_hash TEXT NOT NULL,
+        page INTEGER,
+        section TEXT NOT NULL DEFAULT '',
+        char_start INTEGER,
+        char_end INTEGER,
+        tokens_est INTEGER,
+        chunker_version TEXT NOT NULL,
+        state TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        mac TEXT NOT NULL,
+        UNIQUE (version_id, ordinal, text_hash)
+    )""",
+    """CREATE TABLE IF NOT EXISTS evidence (
+        evidence_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES project_identities(project_id),
+        source_id TEXT NOT NULL REFERENCES sources(source_id),
+        evidence_type TEXT NOT NULL,
+        excerpt_hash TEXT NOT NULL,
+        observed_at REAL NOT NULL,
+        independence_group TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        mac TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS audit_log (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        audit_id TEXT NOT NULL UNIQUE,
+        at REAL NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        entity_kind TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        before_hash TEXT NOT NULL DEFAULT '',
+        after_hash TEXT NOT NULL DEFAULT '',
+        prev_hash TEXT NOT NULL,
+        mac TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_sources_project ON sources(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_versions_document ON document_versions(document_id)",
+    "CREATE INDEX IF NOT EXISTS idx_chunks_version ON chunks(version_id)",
+    "CREATE INDEX IF NOT EXISTS idx_evidence_source ON evidence(source_id)",
+    "CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_kind, entity_id)",
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+       BEFORE UPDATE ON audit_log
+       BEGIN SELECT RAISE(ABORT, 'audit_log é append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+       BEFORE DELETE ON audit_log
+       BEGIN SELECT RAISE(ABORT, 'audit_log é append-only'); END""",
+)
+_SCHEMA_SUM = hashlib.sha256("\n".join(_SQL).encode()).hexdigest()
+
+
+class SchemaError(RuntimeError):
+    pass
+
+
+class IntegrityError(RuntimeError):
+    pass
+
+
+def _canon(obj) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _mac(key: bytes, kind: str, fields: dict) -> str:
+    return hmac.new(key, _canon({"kind": kind, **fields}), hashlib.sha256).hexdigest()
+
+
+def _stable(*parts: str) -> str:
+    ns = uuid.UUID("a1c3e5f7-0000-4000-8000-000000000000")
+    return str(uuid.uuid5(ns, "::".join(str(p) for p in parts)))
+
+
+def _validate_hash(value: str, name: str = "hash") -> str:
+    value = str(value or "")
+    if len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()):
+        raise BindingError(f"{name} inválido")
+    return value.lower()
+
+
+def _validate_scope(scope: str, allowed: Iterable[str]) -> str:
+    scope = str(scope or "").upper()
+    if scope not in tuple(allowed):
+        raise BindingError(f"scope {scope!r} fora do binding")
+    return scope
+
+
+class KnowledgeStore:
+    def __init__(self, config, authorized_roots: Iterable[Path], *,
+                 db_path: Optional[Path] = None, key_path: Optional[Path] = None,
+                 task_id: str = ""):
+        if not bool(getattr(config, "knowledge_plane_enabled", False)):
+            raise KnowledgePlaneDisabled(
+                "Knowledge Plane desligado (AI_KNOWLEDGE_PLANE!=1)")
+        self.config = config
+        self.roots = tuple(Path(p).expanduser().resolve() for p in authorized_roots)
+        if not self.roots:
+            raise BindingError("sem roots autorizadas")
+        self.db_path = Path(db_path) if db_path is not None else Path(config.knowledge_db_path)
+        self.key_path = key_path
+        self.task_id = str(task_id or "")
+        self.verifier = ProjectBindingVerifier(config, self.roots, key_path=key_path)
+        self._lock = threading.Lock()
+
+    # -- ligação / migração ------------------------------------------------
+    def _connect(self, *, create: bool = False) -> sqlite3.Connection:
+        p = self.db_path
+        parent = p.parent
+        if parent.is_symlink():
+            raise SchemaError("diretório da base é symlink: recusado")
+        if not parent.exists():
+            if not create:
+                raise SchemaError(f"base inexistente: {p}")
+            parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(parent, 0o700)
+        except OSError:
+            pass
+        if p.is_symlink():
+            raise SchemaError("base de conhecimento é symlink: recusado")
+        if not p.exists() and not create:
+            raise SchemaError(f"base inexistente: {p}")
+        conn = sqlite3.connect(str(p), timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=FULL")
+            conn.execute("PRAGMA busy_timeout=5000")
+        except sqlite3.DatabaseError as e:
+            conn.close()
+            raise SchemaError(f"base inválida: {e}") from e
+        if p.exists():
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
+        return conn
+
+    def _tables(self, conn) -> set[str]:
+        return {r["name"] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+
+    def migrate(self) -> dict:
+        """Cria o schema v1 de forma idempotente e transaccional.
+
+        Não toca em documentos, manifestos, Qdrant, memória ou retrieval. Se a
+        base já existir com schema desconhecido/versão futura, falha fechado.
+        """
+        last: Optional[Exception] = None
+        for attempt in range(5):
+            try:
+                return self._migrate_once()
+            except (sqlite3.OperationalError, SchemaError) as e:
+                last = e
+                text = str(e).lower()
+                if "locked" in text or "busy" in text:
+                    time.sleep(0.05 * (attempt + 1))
+                    continue
+                if isinstance(e, SchemaError):
+                    raise
+                raise SchemaError(f"migração falhou: {e}") from e
+        raise SchemaError(f"migração concorrida não concluída: {last}")
+
+    def _migrate_once(self) -> dict:
+        conn = self._connect(create=True)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            tables = self._tables(conn)
+            if version > SCHEMA_VERSION:
+                raise SchemaError(f"schema futuro ({version}) recusado")
+            if version == SCHEMA_VERSION:
+                missing = set(_TABLE_ORDER) - tables
+                if missing:
+                    raise SchemaError(f"schema v{version} incompleto: {sorted(missing)}")
+                meta = conn.execute("SELECT version, checksum FROM schema_meta WHERE id=1").fetchone()
+                if meta is None or int(meta["version"]) != SCHEMA_VERSION:
+                    raise SchemaError("schema_meta ausente/inconsistente")
+                if meta["checksum"] != _SCHEMA_SUM:
+                    raise SchemaError("checksum do schema diverge; migração recusada")
+                # Repor defesas de schema que um DROP deixaria em falta. O
+                # conteúdo continua protegido por MAC; isto é profundidade.
+                for name in ("audit_log_no_update", "audit_log_no_delete"):
+                    conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+                for stmt in _SQL:
+                    if stmt.startswith("CREATE TRIGGER"):
+                        conn.execute(stmt)
+                    elif stmt.startswith("CREATE INDEX"):
+                        conn.execute(stmt)
+                conn.execute("COMMIT")
+                return {"version": version, "created": False, "tables": sorted(tables)}
+            if version != 0:
+                raise SchemaError(f"versão de schema desconhecida: {version}")
+            if tables:
+                raise SchemaError(f"base existente sem schema_meta reconhecido: {sorted(tables)}")
+            for stmt in _SQL:
+                conn.execute(stmt)
+            conn.execute("INSERT INTO schema_meta(id, version, applied_at, checksum) "
+                         "VALUES (1, ?, ?, ?)", (SCHEMA_VERSION, time.time(), _SCHEMA_SUM))
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            conn.execute("COMMIT")
+            # A chave só é criada depois de o schema estar commitado; uma falha
+            # anterior não deixa uma chave órfã.
+            load_or_create_key(self.config, self.key_path)
+            self._write_audit_head()      # âncora GENESIS para base vazia
+            return {"version": SCHEMA_VERSION, "created": True,
+                    "tables": sorted(self._tables(conn))}
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+
+    def status(self) -> dict:
+        conn = self._connect()
+        try:
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            counts = {}
+            for t in _TABLE_ORDER:
+                if t in self._tables(conn):
+                    counts[t] = int(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0])
+            return {"version": version, "tables": sorted(self._tables(conn)),
+                    "counts": counts, "db": str(self.db_path),
+                    "wal": conn.execute("PRAGMA journal_mode").fetchone()[0]}
+        finally:
+            conn.close()
+
+    def verify_audit_chain(self) -> dict:
+        key = load_key(self.config, self.key_path)
+        conn = self._connect()
+        try:
+            rows = list(conn.execute("SELECT * FROM audit_log ORDER BY seq"))
+        finally:
+            conn.close()
+        prev = "GENESIS"
+        expected_seq = 1
+        for r in rows:
+            if int(r["seq"]) != expected_seq:
+                raise IntegrityError(f"audit_log com lacuna/reordenação em seq={r['seq']}")
+            expected_seq += 1
+            if r["prev_hash"] != prev:
+                raise IntegrityError(f"audit_log com prev_hash inválido em seq={r['seq']}")
+            fields = {
+                "audit_id": r["audit_id"], "at": r["at"], "actor": r["actor"],
+                "action": r["action"], "entity_kind": r["entity_kind"],
+                "entity_id": r["entity_id"], "before_hash": r["before_hash"],
+                "after_hash": r["after_hash"], "prev_hash": r["prev_hash"],
+            }
+            if not hmac.compare_digest(_mac(key, "audit", fields), r["mac"]):
+                raise IntegrityError(f"audit_log MAC inválido em seq={r['seq']}")
+            prev = r["mac"]
+        head = self._read_audit_head()
+        last_seq = int(rows[-1]["seq"]) if rows else 0
+        last_mac = rows[-1]["mac"] if rows else "GENESIS"
+        if head["seq"] != last_seq or head["mac"] != last_mac:
+            raise IntegrityError("audit_log não corresponde à âncora de cauda")
+        return {"events": len(rows), "last_mac": last_mac}
+
+    def _head_path(self) -> Path:
+        return Path(self.config.knowledge_audit_head_path)
+
+    def _write_audit_head(self) -> None:
+        """Âncora externa da cauda; escrita atómica 0600.
+
+        Se falhar depois do COMMIT, a verificação seguinte falha fechada até
+        reconciliação explícita (não se inventa cabeça).
+        """
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT seq, mac FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        head = {"seq": int(row["seq"]) if row else 0,
+                "mac": row["mac"] if row else "GENESIS"}
+        key = load_key(self.config, self.key_path)
+        head["head_mac"] = _mac(key, "audit_head",
+                                {"seq": head["seq"], "mac": head["mac"]})
+        p = self._head_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".headtmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                os.fchmod(f.fileno(), 0o600)
+                json.dump(head, f, sort_keys=True)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+
+    def _read_audit_head(self) -> dict:
+        p = self._head_path()
+        try:
+            fd = os.open(str(p), os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError as e:
+            raise IntegrityError(f"âncora do AuditLog ausente/ilegível: {e}") from e
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise IntegrityError("âncora do AuditLog não é ficheiro regular")
+            data = json.loads(os.read(fd, 4096))
+        except (OSError, ValueError) as e:
+            raise IntegrityError(f"âncora do AuditLog inválida: {e}") from e
+        finally:
+            os.close(fd)
+        if (not isinstance(data, dict) or not isinstance(data.get("seq"), int)
+                or not isinstance(data.get("mac"), str)
+                or not isinstance(data.get("head_mac"), str)):
+            raise IntegrityError("âncora do AuditLog inválida")
+        key = load_key(self.config, self.key_path)
+        expected = _mac(key, "audit_head",
+                        {"seq": data["seq"], "mac": data["mac"]})
+        if not hmac.compare_digest(expected, data["head_mac"]):
+            raise IntegrityError("MAC da âncora do AuditLog inválido")
+        return data
+
+    def _append_audit_conn(self, conn, key: bytes, actor: str, action: str,
+                           entity_kind: str, entity_id: str, *,
+                           before_hash: str = "", after_hash: str = "",
+                           at: Optional[float] = None) -> str:
+        aid = uuid.uuid4().hex
+        at = time.time() if at is None else float(at)
+        fields = {"audit_id": aid, "at": at, "actor": str(actor)[:200],
+                  "action": str(action)[:120], "entity_kind": str(entity_kind)[:80],
+                  "entity_id": str(entity_id)[:200],
+                  "before_hash": str(before_hash)[:128],
+                  "after_hash": str(after_hash)[:128]}
+        last = conn.execute("SELECT mac FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
+        fields["prev_hash"] = last["mac"] if last else "GENESIS"
+        fields["mac"] = _mac(key, "audit", fields)
+        conn.execute(
+            "INSERT INTO audit_log(audit_id, at, actor, action, entity_kind, entity_id,"
+            " before_hash, after_hash, prev_hash, mac) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (fields["audit_id"], fields["at"], fields["actor"], fields["action"],
+             fields["entity_kind"], fields["entity_id"], fields["before_hash"],
+             fields["after_hash"], fields["prev_hash"], fields["mac"]))
+        return aid
+
+    def append_audit(self, actor: str, action: str, entity_kind: str,
+                     entity_id: str, *, before_hash: str = "",
+                     after_hash: str = "", at: Optional[float] = None) -> str:
+        key = load_or_create_key(self.config, self.key_path)
+        with self._tx() as conn:
+            aid = self._append_audit_conn(
+                conn, key, actor, action, entity_kind, entity_id,
+                before_hash=before_hash, after_hash=after_hash, at=at)
+        return aid
+
+    def verify_identity(self, project_id: str) -> dict:
+        key = load_key(self.config, self.key_path)
+        conn = self._connect()
+        try:
+            r = conn.execute("SELECT * FROM project_identities WHERE project_id=?",
+                             (project_id,)).fetchone()
+        finally:
+            conn.close()
+        if r is None:
+            raise IntegrityError(f"identity inexistente: {project_id}")
+        fields = {k: r[k] for k in ("project_id", "canonical_root", "owner", "created_at")}
+        if not hmac.compare_digest(_mac(key, "identity", fields), r["mac"]):
+            raise IntegrityError(f"MAC inválido para identity:{project_id}")
+        return dict(r)
+
+    def verify_entity(self, kind: str, entity_id: str) -> dict:
+        table = {"source": "sources", "version": "document_versions",
+                 "document": "documents", "chunk": "chunks",
+                 "evidence": "evidence", "binding": "project_bindings"}.get(kind)
+        if table is None:
+            raise IntegrityError(f"entidade sem MAC verificável: {kind}")
+        id_col = {"source": "source_id", "version": "version_id",
+                  "document": "document_id", "chunk": "chunk_id",
+                  "evidence": "evidence_id", "binding": "binding_id"}[kind]
+        key = load_key(self.config, self.key_path)
+        conn = self._connect()
+        try:
+            r = conn.execute(f"SELECT * FROM {table} WHERE {id_col}=?",
+                             (entity_id,)).fetchone()
+        finally:
+            conn.close()
+        if r is None:
+            raise IntegrityError(f"{kind} inexistente: {entity_id}")
+        fields = self._entity_fields(kind, dict(r))
+        expected = (hmac.new(key, _canon(fields), hashlib.sha256).hexdigest()
+                    if kind == "binding" else _mac(key, kind, fields))
+        if not hmac.compare_digest(expected, r["mac"]):
+            raise IntegrityError(f"MAC inválido para {kind}:{entity_id}")
+        return dict(r)
+
+    @staticmethod
+    def _entity_fields(kind: str, r: dict) -> dict:
+        if kind == "source":
+            return {k: r[k] for k in ("source_id", "project_id", "kind", "canonical_uri",
+                                      "content_hash", "scope", "sensitivity",
+                                      "source_quality", "acquired_at", "metadata_hash")}
+        if kind == "version":
+            return {k: r[k] for k in ("version_id", "document_id", "project_id", "version",
+                                      "content_hash", "extracted_hash", "extractor",
+                                      "extractor_version", "state", "valid_from",
+                                      "valid_until", "last_verified_at", "created_at")}
+        if kind == "document":
+            return {k: r[k] for k in ("document_id", "source_id", "project_id",
+                                      "canonical_path", "scope", "state",
+                                      "current_version_id", "created_at", "updated_at")}
+        if kind == "chunk":
+            return {k: r[k] for k in ("chunk_id", "version_id", "project_id", "ordinal",
+                                      "text_hash", "page", "section", "char_start",
+                                      "char_end", "tokens_est", "chunker_version",
+                                      "state", "created_at")}
+        if kind == "binding":
+            return {"binding_id": r["binding_id"], "project_id": r["project_id"],
+                    "root": r["root"], "root_dev": r["root_dev"], "root_ino": r["root_ino"],
+                    "owner": r["owner"], "scopes": json.loads(r["scopes"]),
+                    "task_id": r["task_id"], "generation": r["generation"],
+                    "key_id": r["key_id"], "issued_at": r["issued_at"],
+                    "expires_at": r["expires_at"], "provenance": r["provenance"],
+                    "version": r["version"]}
+        if kind == "evidence":
+            return {k: r[k] for k in ("evidence_id", "project_id", "source_id",
+                                      "evidence_type", "excerpt_hash", "observed_at",
+                                      "independence_group", "result", "created_at")}
+        raise IntegrityError(f"kind sem campos: {kind}")
+
+    # -- transacções / identidade -----------------------------------------
+    @contextmanager
+    def _tx(self):
+        # Serializa append/commit/âncora para que a cabeça não regride sob
+        # concorrência (A e B não podem escrever uma âncora fora de ordem).
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.execute("COMMIT")
+                self._write_audit_head()
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                conn.close()
+
+    def _ensure_identity(self, conn, binding: ProjectBinding) -> None:
+        row = conn.execute("SELECT * FROM project_identities WHERE project_id=?",
+                           (binding.project_id,)).fetchone()
+        if row is not None:
+            if row["canonical_root"] != binding.root or row["owner"] != binding.owner:
+                raise BindingError("project_id já ligado a outro root/owner")
+            return
+        key = load_or_create_key(self.config, self.key_path)
+        fields = {"project_id": binding.project_id, "canonical_root": binding.root,
+                  "owner": binding.owner, "created_at": time.time()}
+        fields["mac"] = _mac(key, "identity", fields)
+        conn.execute("INSERT INTO project_identities(project_id, canonical_root, owner, created_at, mac)"
+                     " VALUES (?,?,?,?,?)",
+                     (fields["project_id"], fields["canonical_root"], fields["owner"],
+                      fields["created_at"], fields["mac"]))
+
+    def register_binding(self, binding) -> ProjectBinding:
+        b = self.verifier.verify(binding)
+        with self._tx() as conn:
+            self._ensure_identity(conn, b)
+            exists = conn.execute("SELECT binding_id FROM project_bindings WHERE binding_id=?",
+                                  (b.binding_id,)).fetchone()
+            if exists:
+                return b
+            conn.execute(
+                "INSERT INTO project_bindings(binding_id, project_id, root, root_dev, root_ino,"
+                " owner, scopes, task_id, generation, key_id, issued_at, expires_at,"
+                " provenance, version, mac) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (b.binding_id, b.project_id, b.root, b.root_dev, b.root_ino, b.owner,
+                 json.dumps(list(b.scopes)), b.task_id, b.generation, b.key_id,
+                 b.issued_at, b.expires_at, b.provenance, b.version, b.mac))
+            self._append_audit_conn(conn, load_or_create_key(self.config, self.key_path),
+                                    "control-plane", "binding.registered", "binding",
+                                    b.binding_id, after_hash=b.mac)
+        return b
+
+    def _check_binding(self, binding, scope: Optional[str] = None) -> ProjectBinding:
+        required = scope.upper() if scope else None
+        b = self.verifier.verify(binding, required_scope=required)
+        if b.task_id:
+            if not self.task_id or b.task_id != self.task_id:
+                raise BindingError("binding pertence a outra task")
+        return b
+
+    def _ensure_identity_for_write(self, conn, binding: ProjectBinding) -> None:
+        self._ensure_identity(conn, binding)
+
+    # -- proveniência ------------------------------------------------------
+    def register_source(self, binding, *, kind: str, canonical_uri: str,
+                        content_hash: str, scope: str = "PROJECT",
+                        sensitivity: str = "INTERNAL",
+                        source_quality: str = "UNKNOWN",
+                        metadata: Optional[dict] = None,
+                        acquired_at: Optional[float] = None) -> dict:
+        b = self._check_binding(binding, scope)
+        content_hash = _validate_hash(content_hash, "content_hash")
+        uri = str(canonical_uri or "")
+        if not uri or len(uri) > 2000 or "\0" in uri or "\n" in uri or "\r" in uri:
+            raise BindingError("canonical_uri inválido")
+        sid = _stable("source", b.project_id, kind, uri, content_hash)
+        if scope not in ("GLOBAL", "PROJECT", "PRIVATE"):
+            raise BindingError("scope inválido")
+        if sensitivity not in _SENSITIVITY:
+            raise BindingError("sensitivity inválida")
+        if source_quality not in _SOURCE_QUALITY:
+            raise BindingError("source_quality inválida")
+        key = load_or_create_key(self.config, self.key_path)
+        now = time.time()
+        fields = {"source_id": sid, "project_id": b.project_id,
+                  "kind": str(kind)[:80], "canonical_uri": uri,
+                  "content_hash": content_hash, "scope": scope,
+                  "sensitivity": str(sensitivity)[:40],
+                  "source_quality": str(source_quality)[:40],
+                  "acquired_at": float(acquired_at if acquired_at is not None else now),
+                  "metadata_hash": hashlib.sha256(_canon(metadata or {})).hexdigest()}
+        fields["mac"] = _mac(key, "source", fields)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            row = conn.execute("SELECT content_hash FROM sources WHERE source_id=?", (sid,)).fetchone()
+            if row is not None:
+                if row["content_hash"] != content_hash:
+                    raise IntegrityError("source_id em conflito de conteúdo")
+                return dict(conn.execute("SELECT * FROM sources WHERE source_id=?", (sid,)).fetchone())
+            conn.execute(
+                "INSERT INTO sources(source_id, project_id, kind, canonical_uri, content_hash,"
+                " scope, sensitivity, source_quality, acquired_at, metadata_hash, mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (fields["source_id"], fields["project_id"], fields["kind"],
+                 fields["canonical_uri"], fields["content_hash"], fields["scope"],
+                 fields["sensitivity"], fields["source_quality"], fields["acquired_at"],
+                 fields["metadata_hash"], fields["mac"]))
+            self._append_audit_conn(conn, key, "control-plane", "source.registered",
+                                    "source", sid, after_hash=content_hash)
+        return fields
+
+    def register_document(self, binding, *, source_id: str,
+                          canonical_path: str, scope: str = "PROJECT",
+                          state: str = "ADMITTED") -> dict:
+        b = self._check_binding(binding, scope)
+        if state not in _DOC_STATES:
+            raise BindingError("state documental inválido")
+        path = Path(str(canonical_path)).expanduser()
+        if not path.is_absolute() or "\0" in str(path):
+            raise BindingError("canonical_path inválido")
+        try:
+            resolved = path.resolve(strict=False)
+        except OSError as e:
+            raise BindingError(f"canonical_path não resolvido: {e}") from e
+        root = Path(b.root)
+        if resolved != root and root not in resolved.parents:
+            raise BindingError("canonical_path fora do root do binding")
+        try:
+            st = os.lstat(path)
+            if stat.S_ISLNK(st.st_mode):
+                raise BindingError("canonical_path é symlink")
+        except FileNotFoundError:
+            pass
+        did = _stable("document", b.project_id, source_id, str(resolved))
+        now = time.time()
+        key = load_or_create_key(self.config, self.key_path)
+        doc_fields = {"document_id": did, "source_id": source_id,
+                      "project_id": b.project_id, "canonical_path": str(resolved),
+                      "scope": scope, "state": str(state)[:40],
+                      "current_version_id": None, "created_at": now,
+                      "updated_at": now}
+        doc_mac = _mac(key, "document", doc_fields)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            src = conn.execute("SELECT project_id FROM sources WHERE source_id=?",
+                               (source_id,)).fetchone()
+            if src is None or src["project_id"] != b.project_id:
+                raise IntegrityError("source inexistente ou de outro projeto")
+            row = conn.execute("SELECT * FROM documents WHERE document_id=?", (did,)).fetchone()
+            if row is not None:
+                return dict(row)
+            conn.execute(
+                "INSERT INTO documents(document_id, source_id, project_id, canonical_path,"
+                " scope, state, current_version_id, created_at, updated_at, mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (did, source_id, b.project_id, str(resolved), scope, str(state)[:40],
+                 None, now, now, doc_mac))
+            self._append_audit_conn(conn, key, "control-plane", "document.registered",
+                                    "document", did, after_hash=doc_mac)
+        return {"document_id": did, "source_id": source_id, "project_id": b.project_id,
+                "canonical_path": str(resolved), "scope": scope, "state": state,
+                "mac": doc_mac}
+
+    def register_version(self, binding, *, document_id: str, content_hash: str,
+                         extracted_hash: str, extractor: str, extractor_version: str,
+                         state: str = "PARSED", valid_from: Optional[float] = None,
+                         valid_until: Optional[float] = None) -> dict:
+        b = self._check_binding(binding)
+        if state not in _DOC_STATES:
+            raise BindingError("state de versão inválido")
+        if valid_from is not None and not isinstance(valid_from, (int, float)):
+            raise BindingError("valid_from inválido")
+        if valid_until is not None and not isinstance(valid_until, (int, float)):
+            raise BindingError("valid_until inválido")
+        if (valid_from is not None and valid_until is not None
+                and valid_until < valid_from):
+            raise BindingError("janela de validade inválida")
+        content_hash = _validate_hash(content_hash, "content_hash")
+        extracted_hash = _validate_hash(extracted_hash, "extracted_hash")
+        key = load_or_create_key(self.config, self.key_path)
+        now = time.time()
+        vid = _stable("version", document_id, content_hash)
+        fields = {"version_id": vid, "document_id": document_id,
+                  "project_id": b.project_id, "version": content_hash[:12],
+                  "content_hash": content_hash, "extracted_hash": extracted_hash,
+                  "extractor": str(extractor)[:80],
+                  "extractor_version": str(extractor_version)[:80],
+                  "state": str(state)[:40], "valid_from": valid_from,
+                  "valid_until": valid_until, "last_verified_at": None,
+                  "created_at": now}
+        fields["mac"] = _mac(key, "version", fields)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            doc = conn.execute("SELECT project_id FROM documents WHERE document_id=?",
+                               (document_id,)).fetchone()
+            if doc is None or doc["project_id"] != b.project_id:
+                raise IntegrityError("documento inexistente ou de outro projeto")
+            row = conn.execute("SELECT content_hash FROM document_versions WHERE version_id=?",
+                               (vid,)).fetchone()
+            if row is not None:
+                if row["content_hash"] != content_hash:
+                    raise IntegrityError("version_id em conflito de conteúdo")
+                return dict(conn.execute("SELECT * FROM document_versions WHERE version_id=?",
+                                         (vid,)).fetchone())
+            conn.execute(
+                "INSERT INTO document_versions(version_id, document_id, project_id, version,"
+                " content_hash, extracted_hash, extractor, extractor_version, state,"
+                " valid_from, valid_until, last_verified_at, created_at, mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (fields["version_id"], fields["document_id"], fields["project_id"],
+                 fields["version"], fields["content_hash"], fields["extracted_hash"],
+                 fields["extractor"], fields["extractor_version"], fields["state"],
+                 fields["valid_from"], fields["valid_until"], fields["last_verified_at"],
+                 fields["created_at"], fields["mac"]))
+            self._append_audit_conn(conn, key, "control-plane", "version.registered",
+                                    "version", vid, after_hash=content_hash)
+        return fields
+
+    def register_chunk(self, binding, *, version_id: str, ordinal: int,
+                       text_hash: str, page: Optional[int] = None,
+                       section: str = "", char_start: Optional[int] = None,
+                       char_end: Optional[int] = None,
+                       tokens_est: Optional[int] = None,
+                       chunker_version: str = "", state: str = "ACTIVE") -> dict:
+        b = self._check_binding(binding)
+        text_hash = _validate_hash(text_hash, "text_hash")
+        if not isinstance(ordinal, int) or ordinal < 0:
+            raise BindingError("ordinal inválido")
+        key = load_or_create_key(self.config, self.key_path)
+        cid = _stable("chunk", version_id, str(ordinal), text_hash)
+        now = time.time()
+        fields = {"chunk_id": cid, "version_id": version_id, "project_id": b.project_id,
+                  "ordinal": ordinal, "text_hash": text_hash, "page": page,
+                  "section": str(section)[:200], "char_start": char_start,
+                  "char_end": char_end, "tokens_est": tokens_est,
+                  "chunker_version": str(chunker_version)[:80],
+                  "state": str(state)[:40], "created_at": now}
+        fields["mac"] = _mac(key, "chunk", fields)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            ver = conn.execute("SELECT project_id FROM document_versions WHERE version_id=?",
+                               (version_id,)).fetchone()
+            if ver is None or ver["project_id"] != b.project_id:
+                raise IntegrityError("versão inexistente ou de outro projeto")
+            row = conn.execute("SELECT text_hash FROM chunks WHERE chunk_id=?", (cid,)).fetchone()
+            if row is not None:
+                if row["text_hash"] != text_hash:
+                    raise IntegrityError("chunk_id em conflito de conteúdo")
+                return dict(conn.execute("SELECT * FROM chunks WHERE chunk_id=?", (cid,)).fetchone())
+            conn.execute(
+                "INSERT INTO chunks(chunk_id, version_id, project_id, ordinal, text_hash,"
+                " page, section, char_start, char_end, tokens_est, chunker_version,"
+                " state, created_at, mac) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (cid, version_id, b.project_id, ordinal, text_hash, page, fields["section"],
+                 char_start, char_end, tokens_est, fields["chunker_version"],
+                 fields["state"], now, fields["mac"]))
+            self._append_audit_conn(conn, key, "control-plane", "chunk.registered",
+                                    "chunk", cid, after_hash=text_hash)
+        return fields
+
+    def register_evidence(self, binding, *, source_id: str, evidence_type: str,
+                          excerpt_hash: str, result: str = "SUPPORTS",
+                          independence_group: str = "",
+                          observed_at: Optional[float] = None) -> dict:
+        b = self._check_binding(binding)
+        excerpt_hash = _validate_hash(excerpt_hash, "excerpt_hash")
+        key = load_or_create_key(self.config, self.key_path)
+        if result not in ("SUPPORTS", "CONTRADICTS", "NEUTRAL"):
+            raise BindingError("result de evidência inválido")
+        eid = uuid.uuid4().hex
+        now = time.time()
+        fields = {"evidence_id": eid, "project_id": b.project_id, "source_id": source_id,
+                  "evidence_type": str(evidence_type)[:80],
+                  "excerpt_hash": excerpt_hash,
+                  "observed_at": float(observed_at if observed_at is not None else now),
+                  "independence_group": str(independence_group)[:200],
+                  "result": result, "created_at": now}
+        fields["mac"] = _mac(key, "evidence", fields)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            src = conn.execute("SELECT project_id FROM sources WHERE source_id=?",
+                               (source_id,)).fetchone()
+            if src is None or src["project_id"] != b.project_id:
+                raise IntegrityError("source inexistente ou de outro projeto")
+            conn.execute(
+                "INSERT INTO evidence(evidence_id, project_id, source_id, evidence_type,"
+                " excerpt_hash, observed_at, independence_group, result, created_at, mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (fields["evidence_id"], fields["project_id"], fields["source_id"],
+                 fields["evidence_type"], fields["excerpt_hash"], fields["observed_at"],
+                 fields["independence_group"], fields["result"], fields["created_at"],
+                 fields["mac"]))
+            self._append_audit_conn(conn, key, "control-plane", "evidence.registered",
+                                    "evidence", eid, after_hash=excerpt_hash)
+        return fields

@@ -5958,3 +5958,14 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
   parseable. Sem implementação.
 - Gate: re-review de segurança + auditoria independente do desenho; sem
   implementação.
+
+### Fase 5A — ProjectBinding/proveniência (2026-11-06)
+
+- Implementados `agent/project_binding.py` e `agent/knowledge_store.py`.
+- `ProjectBinding` MAC-bound (owner+root+inode+scopes+task+key_id+expiry);
+  `.ai-project`/`--project` não são autoridade. Chave fora da DB.
+- SQLite WAL com schema v1, migração idempotente/não destrutiva; AuditLog
+  append-only com hash-chain, MAC e âncora externa.
+- Flag `AI_KNOWLEDGE_PLANE` default OFF; zero integração com retrieval/runtime;
+  5B–5E não implementadas.
+- Testes 5A 42 + grupo 149 = 191 passed/25 skipped. Suite: 8556 passed/12 failed/73 skipped/3473 subtests, EXIT 1 (12 ambientais). Revisão/auditoria pendentes.

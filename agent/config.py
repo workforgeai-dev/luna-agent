@@ -197,6 +197,10 @@ class AgentConfig:
 
     # --- MCP (Model Context Protocol). Transporte stdio real; servidores só são
     # expostos ao agente se `enabled` no overlay. Falha de MCP nunca derruba o agente. ---
+    # Fase 5A: Knowledge Plane desligado por omissão. A flag só é lida da
+    # configuração/ambiente; nunca de payloads, model hints ou conteúdo.
+    knowledge_plane_enabled: bool = field(
+        default_factory=lambda: os.environ.get("AI_KNOWLEDGE_PLANE", "0") == "1")
     mcp_enabled: bool = field(default_factory=lambda: os.environ.get("AI_MCP", "1") != "0")
     mcp_registry_path: str = field(default_factory=lambda: os.environ.get("AI_MCP_REGISTRY", str(Path.home() / "ai" / "mcp" / "registry.json")))
     # isolamento por namespace PID (unshare --pid --kill-child): contém descendentes
@@ -345,6 +349,27 @@ class AgentConfig:
         Guardá-las no mesmo ficheiro convidava a que uma se reescrevesse a
         partir da outra, que é exactamente o que §21 proíbe."""
         return self.state_root / "experiments" / "experiments.json"
+
+    @property
+    def knowledge_dir(self) -> Path:
+        return self.state_root / "knowledge"
+
+    @property
+    def knowledge_db_path(self) -> Path:
+        return self.knowledge_dir / "knowledge.db"
+
+    @property
+    def knowledge_key_path(self) -> Path:
+        # Chave HMAC do Knowledge Plane, separada da chave de AuthorizationScope
+        # e fora do diretório da base que autentica.
+        return self.authorization_dir / "knowledge.key"
+
+    @property
+    def knowledge_audit_head_path(self) -> Path:
+        # Âncora externa da cauda do AuditLog: detecta remoção dos últimos
+        # eventos, que uma hash-chain sozinha não detectaria. Fica no mesmo
+        # diretório protegido da chave, não na base.
+        return self.authorization_dir / "knowledge.audit.head"
 
     @property
     def projects_dir(self) -> Path:

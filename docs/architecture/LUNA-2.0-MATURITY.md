@@ -263,3 +263,24 @@
   termo canónico `CONTRADICTED`. Nada foi implementado.
 - **Gate:** desenho sujeito a re-review de segurança e auditoria independente; a
   implementação só começa após aprovação e com gates 5A–5E.
+
+## Fase 5A — ProjectBinding e proveniência (2026-11-06)
+
+- **Estado:** 5A implementada com feature flag OFF; 5B–5E não iniciadas.
+- **ProjectBinding:** identidade derivada de owner+root canónico, scopes/task,
+  inode, expiração, key_id e MAC HMAC; chave em
+  `state_root/authorization/knowledge.key` (0600), fora da base. `.ai-project`,
+  `--project` e payloads são sugestões; verificação falha fechada.
+- **Schema:** SQLite WAL em `state/knowledge/knowledge.db` com identidades,
+  bindings, sources, documents, versions, chunks, evidence e audit_log;
+  migração v1 transaccional, idempotente, não destrutiva.
+- **AuditLog:** append-only por API/triggers, hash-chain + MAC + âncora externa
+  `knowledge.audit.head`; deteta alteração, remoção, lacuna/reordenação e
+  inserção forjada (dentro do limite de confiança da chave local).
+- **Flag:** `AI_KNOWLEDGE_PLANE` default 0; nenhum caminho de retrieval/runtime
+  importa os novos módulos. Nenhuma ingestão/indexação/embedding.
+- **Testes:** 5A 42 + grupo knowledge/memory/documents/epistemic 149 = 191 passed,
+  25 skipped (live Qdrant/embed/docling). Suite integral: 8556 passed, 12
+  failed, 73 skipped, 3473 subtests, 962.99 s, EXIT 1 (as mesmas 12 falhas
+  ambientais). Gate sujeito a auditoria independente.
+- **Limite:** chave local no mesmo uid; SQLite não é imutável contra admin/chave.
