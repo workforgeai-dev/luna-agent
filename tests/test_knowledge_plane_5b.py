@@ -453,11 +453,15 @@ def test_stale_quarantine_cleanup_does_not_follow_symlinks(tmp_path):
     victim = tmp_path / "victim.txt"
     victim.write_text("preservar")
     os.symlink(victim, q / "link")
-    old = q / "old.tmp"
+    old = q / ".admit-old.tmp"
     old.write_text("temporario")
     os.utime(old, (0, 0))
+    final = q / "final.md"
+    final.write_text("conteudo ja admitido")
+    os.utime(final, (0, 0))
     assert cleanup_stale_quarantine(q, max_age=1, now=10_000_000_000) == 1
     assert not old.exists()
+    assert final.exists()
     assert victim.exists()
     assert (q / "link").is_symlink()
 
@@ -468,6 +472,45 @@ def test_docling_partial_errors_are_explicit():
         Path("x.pdf"))
     assert blocks == []
     assert meta["partial"] is True
+
+
+def test_document_registration_rejects_changed_inode(tmp_path):
+    b = issue(tmp_path)
+    k = ks(tmp_path, b=b)
+    p = write(tmp_path, "identity.md", "x")
+    src = k.register_source(b, kind="FILE", canonical_uri="file:///identity",
+                            content_hash="a" * 64)
+    with pytest.raises(BindingError):
+        k.register_document(b, source_id=src["source_id"],
+                            canonical_path=str(p), verified_identity=(0, 0))
+
+
+def test_transient_parser_failure_can_be_retried(tmp_path):
+    b = issue(tmp_path)
+    s = store(tmp_path)
+    s.parser = _TimeoutParser()
+    p = write(tmp_path, "retry.md", "conteudo recuperavel")
+    r1 = s.ingest_bound(p, binding=b)
+    assert r1["state"] == "FAILED"
+    s.parser = DoclingParser()
+    r2 = s.ingest_bound(p, binding=b, force=True)
+    assert r2["state"] == "CLASSIFIED"
+    k = ks(tmp_path, b=b)
+    assert k.get_version(b, r2["version_id"])["state"] == "CLASSIFIED"
+
+
+def test_concurrent_distinct_documents_same_project(tmp_path):
+    b = issue(tmp_path)
+    s = store(tmp_path)
+    paths = [write(tmp_path, f"c{i}.md", f"conteudo {i}") for i in range(8)]
+
+    def run(p):
+        return s.ingest_bound(p, binding=b)
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(run, paths))
+    assert all(r["state"] == "CLASSIFIED" for r in results)
+    assert len({r["document_id"] for r in results}) == 8
 
 
 def test_interrupted_state_recovers_to_failed_not_ready(tmp_path):

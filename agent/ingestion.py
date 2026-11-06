@@ -365,8 +365,12 @@ def admit_to_quarantine(binding, path, *, limits: IngestionLimits,
         try:
             qfd = os.open(qdir.name, flags_dir | os.O_DIRECTORY, dir_fd=qroot_fd)
         except FileNotFoundError:
-            os.mkdir(qdir.name, 0o700, dir_fd=qroot_fd)
-            qfd = os.open(qdir.name, flags_dir | os.O_DIRECTORY, dir_fd=qroot_fd)
+            try:
+                os.mkdir(qdir.name, 0o700, dir_fd=qroot_fd)
+            except FileExistsError:
+                pass
+            qfd = os.open(qdir.name, flags_dir | os.O_DIRECTORY,
+                          dir_fd=qroot_fd)
         try:
             tmp_name = f".admit-{secrets.token_hex(16)}.tmp"
             fd = os.open(tmp_name,
@@ -409,6 +413,10 @@ def cleanup_stale_quarantine(quarantine_root: Path, *, max_age: float = 3600.0,
     removed = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         for name in filenames:
+            # Only admission temporaries. A final quarantined copy may still be
+            # in use by a parser and must never be removed by age alone.
+            if not (name.startswith(".admit-") and name.endswith(".tmp")):
+                continue
             p = Path(dirpath) / name
             try:
                 st = os.lstat(p)

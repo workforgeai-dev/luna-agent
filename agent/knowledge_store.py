@@ -572,6 +572,51 @@ class KnowledgeStore:
             conn.close()
         return [self.get_document(b, did) for did in ids]
 
+    def update_version_state(self, binding, version_id: str, state: str) -> dict:
+        """Change only the lifecycle state of an immutable version record.
+
+        Hashes, extractor and content are never changed. FAILED/REJECTED may be
+        retried after a transient parser failure; every change is MAC-protected
+        and appended to the AuditLog.
+        """
+        b = self._check_binding(binding)
+        state = str(state or "").upper()
+        if state not in _DOC_STATES:
+            raise BindingError("state de versão inválido")
+        key = load_or_create_key(self.config, self.key_path)
+        with self._tx() as conn:
+            self._ensure_identity_for_write(conn, b)
+            r = conn.execute("SELECT * FROM document_versions WHERE version_id=?",
+                             (version_id,)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise IntegrityError("versão inexistente ou de outro projeto")
+            current = str(r["state"])
+            if current == state:
+                return dict(r)
+            if current in ("FAILED", "REJECTED") and state in (
+                    "PARSED", "PARSED_INCOMPLETE", "CLASSIFIED", "FAILED",
+                    "REJECTED"):
+                pass
+            else:
+                try:
+                    validate_transition(current, state)
+                except ValueError as e:
+                    raise BindingError(str(e)) from e
+            fields = self._entity_fields("version", dict(r))
+            fields["state"] = state
+            new_mac = _mac(key, "version", fields)
+            conn.execute(
+                "UPDATE document_versions SET state=?, mac=?"
+                " WHERE version_id=? AND project_id=?",
+                (state, new_mac, version_id, b.project_id))
+            self._append_audit_conn(
+                conn, key, "control-plane", f"version.state.{state}",
+                "version", version_id, before_hash=r["mac"],
+                after_hash=new_mac)
+            return dict(conn.execute(
+                "SELECT * FROM document_versions WHERE version_id=?",
+                (version_id,)).fetchone())
+
     def get_version_by_hash(self, binding, document_id: str,
                             content_hash: str) -> Optional[dict]:
         b = self._check_binding(binding)
@@ -840,26 +885,45 @@ class KnowledgeStore:
 
     def register_document(self, binding, *, source_id: str,
                           canonical_path: str, scope: str = "PROJECT",
-                          state: str = "ADMITTED") -> dict:
+                          state: str = "ADMITTED",
+                          verified_identity: Optional[tuple[int, int]] = None) -> dict:
         b = self._check_binding(binding, scope)
         if state not in _DOC_STATES:
             raise BindingError("state documental inválido")
         path = Path(str(canonical_path)).expanduser()
         if not path.is_absolute() or "\0" in str(path):
             raise BindingError("canonical_path inválido")
-        try:
-            resolved = path.resolve(strict=False)
-        except OSError as e:
-            raise BindingError(f"canonical_path não resolvido: {e}") from e
+        if verified_identity is not None:
+            # The secure pipeline already opened a descriptor and read the
+            # bytes. Do not resolve the path again; verify the same inode and
+            # record the exact lexical canonical path instead.
+            if (not isinstance(verified_identity, (tuple, list))
+                    or len(verified_identity) != 2):
+                raise BindingError("verified_identity inválida")
+            try:
+                st = os.lstat(path)
+            except OSError as e:
+                raise BindingError(f"canonical_path inacessível: {e}") from e
+            if stat.S_ISLNK(st.st_mode):
+                raise BindingError("canonical_path é symlink")
+            if (st.st_dev, st.st_ino) != (int(verified_identity[0]),
+                                         int(verified_identity[1])):
+                raise BindingError("canonical_path mudou depois da admissão")
+            resolved = path
+        else:
+            try:
+                resolved = path.resolve(strict=False)
+            except OSError as e:
+                raise BindingError(f"canonical_path não resolvido: {e}") from e
+            try:
+                st = os.lstat(path)
+                if stat.S_ISLNK(st.st_mode):
+                    raise BindingError("canonical_path é symlink")
+            except FileNotFoundError:
+                pass
         root = Path(b.root)
         if resolved != root and root not in resolved.parents:
             raise BindingError("canonical_path fora do root do binding")
-        try:
-            st = os.lstat(path)
-            if stat.S_ISLNK(st.st_mode):
-                raise BindingError("canonical_path é symlink")
-        except FileNotFoundError:
-            pass
         # The logical document is the path within the project, not the content
         # source. A new source/version for changed bytes must keep the same
         # document_id so historical versions remain queryable.

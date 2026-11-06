@@ -236,6 +236,8 @@ class DocumentStore:
         self._verifier = None
         self._secure_guard = threading.Lock()
         self._secure_locks: dict[tuple[str, str], threading.Lock] = {}
+        self._manifest_guard = threading.Lock()
+        self._manifest_locks: dict[str, threading.Lock] = {}
 
     # -- manifesto (fonte de verdade do ciclo de vida) --------------------
     def _manifest_path(self, project_id: str) -> Path:
@@ -251,18 +253,40 @@ class DocumentStore:
                 return {"documents": {}}
         return {"documents": {}}
 
+    def _manifest_lock(self, project_id: str) -> threading.Lock:
+        with self._manifest_guard:
+            lock = self._manifest_locks.get(project_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._manifest_locks[project_id] = lock
+            return lock
+
     def _save_manifest(self, project_id: str, data: dict) -> None:
         p = self._manifest_path(project_id)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-        os.replace(tmp, p)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".manifest-",
+                                   suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+        finally:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
 
     def _set_state(self, pid: str, doc_id: str, **fields) -> None:
-        man = self._load_manifest(pid)
-        entry = man["documents"].get(doc_id, {})
-        entry.update(fields)
-        man["documents"][doc_id] = entry
-        self._save_manifest(pid, man)
+        # The manifest is a display-only read model. Serialize it per project
+        # so concurrent documents cannot lose entries or collide on a temp name.
+        with self._manifest_lock(pid):
+            man = self._load_manifest(pid)
+            entry = man["documents"].get(doc_id, {})
+            entry.update(fields)
+            man["documents"][doc_id] = entry
+            self._save_manifest(pid, man)
 
     # -- ingestão segura (Phase 5B) ---------------------------------------
     def _secure_verifier(self) -> ProjectBindingVerifier:
@@ -325,14 +349,20 @@ class DocumentStore:
                         extractor_version: str) -> dict:
         state = "FAILED" if state != "REJECTED" else "REJECTED"
         vid = version_id
-        try:
-            ver = store.register_version(
-                binding, document_id=document_id, content_hash=content_hash,
-                extracted_hash=extracted_hash, extractor=extractor,
-                extractor_version=extractor_version, state=state)
-            vid = ver["version_id"]
-        except Exception:
-            pass
+        if vid:
+            try:
+                store.update_version_state(binding, vid, state)
+            except Exception:
+                pass
+        else:
+            try:
+                ver = store.register_version(
+                    binding, document_id=document_id, content_hash=content_hash,
+                    extracted_hash=extracted_hash, extractor=extractor,
+                    extractor_version=extractor_version, state=state)
+                vid = ver["version_id"]
+            except Exception:
+                pass
         try:
             store.update_document_state(binding, document_id, state)
         except Exception:
@@ -403,11 +433,15 @@ class DocumentStore:
                               "bytes": admission.size, "ext": admission.ext})
                 doc = store.register_document(
                     b, source_id=source["source_id"], canonical_path=canonical,
-                    scope=scope, state="ADMITTED")
+                    scope=scope, state="ADMITTED",
+                    verified_identity=(admission.dev, admission.ino))
                 document_id = doc["document_id"]
                 existing = store.get_version_by_hash(
                     b, document_id, admission.content_hash)
-                if existing is not None:
+                retry = bool(existing is not None and (
+                    force or existing["state"] == "FAILED"))
+                retry_version_id = existing["version_id"] if retry else ""
+                if existing is not None and not retry:
                     chunks = store.chunks_for_version(b, existing["version_id"])
                     self._mirror_secure(
                         b, document_id, state=existing["state"],
@@ -445,7 +479,7 @@ class DocumentStore:
                 except (DocError, ParserLimitError, OSError, ValueError) as e:
                     state = "REJECTED" if isinstance(e, ParserLimitError) else "FAILED"
                     return self._secure_failure(
-                        store, b, document_id, "", state=state,
+                        store, b, document_id, retry_version_id, state=state,
                         error=str(e), content_hash=admission.content_hash,
                         extracted_hash=self._empty_hash(), extractor=extractor,
                         extractor_version=extractor_version)
@@ -458,25 +492,29 @@ class DocumentStore:
                 report = scan_text(extracted, metadata=safe_meta)
                 if report.unsafe:
                     return self._secure_failure(
-                        store, b, document_id, "", state="REJECTED",
+                        store, b, document_id, retry_version_id, state="REJECTED",
                         error="conteúdo não seguro: " + ",".join(report.reasons),
                         content_hash=admission.content_hash,
                         extracted_hash=extracted_hash, extractor=extractor,
                         extractor_version=extractor_version)
                 if meta.get("partial"):
                     try:
-                        ver = store.register_version(
-                            b, document_id=document_id,
-                            content_hash=admission.content_hash,
-                            extracted_hash=extracted_hash, extractor=extractor,
-                            extractor_version=extractor_version,
-                            state="PARSED_INCOMPLETE")
+                        if retry_version_id:
+                            ver = store.update_version_state(
+                                b, retry_version_id, "PARSED_INCOMPLETE")
+                        else:
+                            ver = store.register_version(
+                                b, document_id=document_id,
+                                content_hash=admission.content_hash,
+                                extracted_hash=extracted_hash, extractor=extractor,
+                                extractor_version=extractor_version,
+                                state="PARSED_INCOMPLETE")
                         store.update_document_state(
                             b, document_id, "PARSED_INCOMPLETE",
                             current_version_id=ver["version_id"])
                     except Exception as e:
                         return self._secure_failure(
-                            store, b, document_id, "", state="FAILED",
+                            store, b, document_id, retry_version_id, state="FAILED",
                             error=str(e), content_hash=admission.content_hash,
                             extracted_hash=extracted_hash, extractor=extractor,
                             extractor_version=extractor_version)
@@ -496,18 +534,22 @@ class DocumentStore:
                 chunks = chunk_blocks(blocks)
                 if len(chunks) > self.limits.max_chunks:
                     return self._secure_failure(
-                        store, b, document_id, "", state="REJECTED",
+                        store, b, document_id, retry_version_id, state="REJECTED",
                         error=f"demasiados chunks ({len(chunks)})",
                         content_hash=admission.content_hash,
                         extracted_hash=extracted_hash, extractor=extractor,
                         extractor_version=extractor_version)
                 try:
-                    ver = store.register_version(
-                        b, document_id=document_id,
-                        content_hash=admission.content_hash,
-                        extracted_hash=extracted_hash, extractor=extractor,
-                        extractor_version=extractor_version,
-                        state="CLASSIFIED")
+                    if retry_version_id:
+                        ver = store.update_version_state(
+                            b, retry_version_id, "CLASSIFIED")
+                    else:
+                        ver = store.register_version(
+                            b, document_id=document_id,
+                            content_hash=admission.content_hash,
+                            extracted_hash=extracted_hash, extractor=extractor,
+                            extractor_version=extractor_version,
+                            state="CLASSIFIED")
                     for i, ch in enumerate(chunks):
                         text = redact_secrets(ch.text).strip()
                         if not text:
@@ -526,8 +568,8 @@ class DocumentStore:
                         current_version_id=ver["version_id"])
                 except Exception as e:
                     return self._secure_failure(
-                        store, b, document_id, "", state="FAILED", error=str(e),
-                        content_hash=admission.content_hash,
+                        store, b, document_id, retry_version_id, state="FAILED",
+                        error=str(e), content_hash=admission.content_hash,
                         extracted_hash=extracted_hash, extractor=extractor,
                         extractor_version=extractor_version)
                 self._mirror_secure(

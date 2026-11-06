@@ -95,9 +95,10 @@ def _dispatch(argv) -> int:
                       file=sys.stderr)
                 return 2
             try:
-                raw = Path(args.binding).expanduser().read_text()
-                if len(raw) > 65536:
+                bp = Path(args.binding).expanduser()
+                if bp.stat().st_size > 65536:
                     raise ValueError("binding demasiado grande")
+                raw = bp.read_text()
                 binding = ProjectBinding.from_dict(json.loads(raw))
                 r = st.ingest_bound(src, binding=binding, scope=args.scope)
             except (OSError, ValueError, BindingError, AdmissionError, DocError) as e:
