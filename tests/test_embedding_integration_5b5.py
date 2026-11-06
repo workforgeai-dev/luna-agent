@@ -73,3 +73,19 @@ def test_production_factories_construct_provider_without_network(tmp_path):
     assert build_document_store(cfg).embedding_provider is not None
     assert build_memory_store(cfg).embedding_provider is not None
     assert build_skill_registry(cfg).embedding_provider is not None
+
+
+def test_consumer_does_not_reprobe_identity_after_provider_batch():
+    class Counting(Provider):
+        def __init__(self):
+            super().__init__()
+            self.identity_calls = 0
+        def identity(self):
+            self.identity_calls += 1
+            return super().identity()
+
+    p = Counting()
+    w = QdrantWriter(qdrant_url="http://127.0.0.1:9", embed_endpoint="x",
+                     embed_model="bge-m3", embedding_provider=p)
+    assert w.embed("hello") == VEC
+    assert p.identity_calls == 0

@@ -49,13 +49,15 @@ build_knowledge(config)
   -> vetor validado -> Qdrant query
 ```
 
-Fluxo de publicação documental:
+Fluxo de publicação documental (componente separado, **não ligado** ao
+`ingest_bound` nesta missão):
 
 ```text
 DocumentStore.ingest_bound(binding)
   -> parser/classification/proveniência SQLite
-  -> CLASSIFIED / publication=BLOCKED
-  -> PublicationOrchestrator(embedding_provider=...)
+  -> CLASSIFIED / publication=BLOCKED   (fim actual; não chama o orchestrator)
+
+PublicationOrchestrator(embedding_provider=...)
   -> batches <=32, identidade revalidada
   -> verificação Qdrant -> finalização SQLite READY
 ```
@@ -100,7 +102,7 @@ python -m pytest -q \
   tests/test_publication_5b5_task3.py \
   tests/test_embeddings_5b5_task4.py \
   tests/test_embedding_integration_5b5.py --disable-warnings
-86 passed in 75.95s
+87 passed in 78.75s
 ```
 
 ```text
@@ -111,7 +113,7 @@ python -m pytest -q \
   tests/test_knowledge.py tests/test_memory.py \
   tests/test_skill_governance.py tests/test_documents_cli_prefix.py \
   tests/test_doc_sheet_write.py --disable-warnings
-206 passed, 9 skipped in 36.38s
+206 passed, 9 skipped in 36.56s
 ```
 
 ```text

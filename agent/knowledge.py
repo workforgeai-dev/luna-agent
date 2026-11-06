@@ -303,8 +303,9 @@ class QdrantKnowledge(KnowledgeProvider):
                       {"model": self.embed_model, "input": text}, self.timeout)
             return d["embeddings"][0]
         try:
-            batch = self.embedding_provider.embed(EmbeddingRequest(texts=(text,)))
-            batch = validate_batch(batch, identity=self.embedding_provider.identity(),
+            batch = self.embedding_provider.embed(EmbeddingRequest(
+                texts=(text,), timeout_s=self.timeout))
+            batch = validate_batch(batch, identity=batch.identity,
                                    expected_count=1)
             return list(batch.vectors[0])
         except EmbeddingError as e:
