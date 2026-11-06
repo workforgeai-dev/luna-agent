@@ -1,7 +1,8 @@
 # LUNA 2.0 — Phase 5B.5 Task 3 Evidence
 
-**Estado:** implementação concluída; auditoria independente final pendente.
+**Estado:** implementação concluída; segunda auditoria independente APROVADA (`e6db533`).
 **Base:** `38d7d643894fe9b2953236937ea4490c8e045459` (Task 2)
+**HEAD auditado:** `e6db5336d3ce85322d7659bda89738338642c8de`
 **Branch:** `evolution/luna-2.0-phase5b5-task3-publication`
 **Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task3`
 
@@ -281,11 +282,32 @@ final commit; it cannot contain its own SHA-256.
 | READY only after verify + final transaction | VERIFIED |
 | Real Qdrant temp integration | VERIFIED |
 | Crash/concurrency relevant tests | VERIFIED (SIGKILL + two-worker race) |
-| No CRITICAL/HIGH/MEDIUM open | PENDING final independent audit |
+| No CRITICAL/HIGH/MEDIUM open | VERIFIED (segunda auditoria) |
 | Persistent `ai_documents` absent | VERIFIED |
 | Real document not published | VERIFIED |
 | Feature flag OFF | VERIFIED |
 | Full suite | NOT RUN |
+
+## 9. Independent audit
+
+Second read-only audit of HEAD `e6db533` returned **APPROVED**:
+
+- previous MEDIUM (unprotected `publication_epoch` used as a gate) is CLOSED;
+  the gate is now the newest MAC-protected publication run;
+- previous LOW findings (finalization error classification, document/version
+  MAC checks, schema check in recovery, `max_points`) are closed;
+- no new CRITICAL/HIGH/MEDIUM findings;
+- audit ran 33 Task 3 tests, 35 Task 1+2 tests, and 96 Phase 5A/5B/5B-R tests
+  (164 passed);
+- `ai_documents` remains absent; temporary collections were cleaned; flag OFF;
+  no real publication.
+
+Residual INFO items are non-blocking: explicit `allow_retry` can revive an
+`ABORTED_STALE` run (operator action, not the default flow); a VERIFIED-stale
+run is not point-cleaned by the stale branch (not reachable through normal
+`publish`); the idempotent early-return does not re-verify the document MAC
+(nothing is changed on that path); and `max_points=2000` fails closed above the
+limit.
 
 Task 3 is **not** Phase 5B.5 completion. Phase 5B.5 still requires the remaining
 authorized integration/verification/recovery/release gates.
