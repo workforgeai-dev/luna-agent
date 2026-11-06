@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -754,3 +755,61 @@ def test_replay_after_point_loss_invalidates_ready(data):
                   data["ver"]["version_id"], data["chunks"])
     assert data["store"].get_document(
         data["binding"], data["doc"]["document_id"])["state"] != "READY"
+
+
+def test_tampered_advisory_epoch_cannot_revive_stale_run(data):
+    o = make_orch(data)
+    old, _ = begin_and_upsert(data, o, state="VERIFYING")
+    ver2 = data["store"].register_version(
+        data["binding"], document_id=data["doc"]["document_id"],
+        content_hash="e" * 64, extracted_hash="f" * 64,
+        extractor="text", extractor_version="utf8", state="CLASSIFIED")
+    data["store"].register_chunk(
+        data["binding"], version_id=ver2["version_id"], ordinal=0,
+        text_hash=hashlib.sha256(b"new").hexdigest(), page=1, section="s")
+    data["store"].begin_publication(
+        data["binding"], document_id=data["doc"]["document_id"],
+        version_id=ver2["version_id"], collection=data["coll"],
+        schema_version=1, model_id="bge-m3", model_digest=MODEL_DIGEST,
+        dim=1024, expected_points=1, expected_ids_hash="a" * 64,
+        expected_payload_hash="b" * 64)
+    # publication_epoch is advisory and intentionally outside the document
+    # MAC. Tampering it must not make the old run newest.
+    con = sqlite3.connect(data["store"].db_path)
+    try:
+        con.execute("UPDATE documents SET publication_epoch=? WHERE document_id=?",
+                    (old["fence"], data["doc"]["document_id"]))
+        con.commit()
+    finally:
+        con.close()
+    with pytest.raises(Exception):
+        data["store"]._finalize_publication(
+            data["binding"], old["run_id"], expected_version_id=data["ver"]["version_id"])
+    assert data["store"].get_document(
+        data["binding"], data["doc"]["document_id"])["state"] != "READY"
+
+
+def test_stale_recovery_does_not_mutate_newer_run(data):
+    o = make_orch(data)
+    old, _ = begin_and_upsert(data, o, state="VERIFYING")
+    ver2 = data["store"].register_version(
+        data["binding"], document_id=data["doc"]["document_id"],
+        content_hash="e" * 64, extracted_hash="f" * 64,
+        extractor="text", extractor_version="utf8", state="CLASSIFIED")
+    data["store"].register_chunk(
+        data["binding"], version_id=ver2["version_id"], ordinal=0,
+        text_hash=hashlib.sha256(b"new").hexdigest(), page=1, section="s")
+    new = data["store"].begin_publication(
+        data["binding"], document_id=data["doc"]["document_id"],
+        version_id=ver2["version_id"], collection=data["coll"],
+        schema_version=1, model_id="bge-m3", model_digest=MODEL_DIGEST,
+        dim=1024, expected_points=1, expected_ids_hash="a" * 64,
+        expected_payload_hash="b" * 64)
+    with pytest.raises(OrchestrationError):
+        o.recover(data["binding"], old["run_id"], data["chunks"])
+    assert data["store"].get_publication(
+        data["binding"], old["run_id"])["state"] == "ABORTED_STALE"
+    assert data["store"].get_publication(
+        data["binding"], new["run_id"])["state"] == "PREPARED"
+    assert data["store"].get_document(
+        data["binding"], data["doc"]["document_id"])["state"] == "INDEXING"

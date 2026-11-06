@@ -1103,6 +1103,24 @@ class KnowledgeStore:
         finally:
             conn.close()
 
+    def latest_publication_id(self, binding, document_id: str):
+        """Return the newest run id for a document, or None.
+
+        This is a fencing helper only; it does not authorize finalization. The
+        final transaction rechecks the MAC-protected run and binding.
+        """
+        b = self._check_binding(binding)
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT run_id FROM publication_runs"
+                " WHERE project_id=? AND document_id=?"
+                " ORDER BY fence DESC, created_at DESC, run_id DESC LIMIT 1",
+                (b.project_id, str(document_id))).fetchone()
+            return row["run_id"] if row else None
+        finally:
+            conn.close()
+
     def get_publication_by_key(self, binding, publication_key: str) -> dict:
         b = self._check_binding(binding)
         conn = self._connect()
@@ -1175,7 +1193,13 @@ class KnowledgeStore:
                 if (existing["binding_id"] != b.binding_id
                         or int(existing["binding_generation"]) != b.generation):
                     raise PublicationConflict("retry com binding diferente")
-                epoch = int(doc["publication_epoch"] or 0) + 1
+                # The fence is derived from MAC-protected publication runs,
+                # not from the advisory, unprotected documents.publication_epoch.
+                fence_row = conn.execute(
+                    "SELECT MAX(fence) AS f FROM publication_runs"
+                    " WHERE project_id=? AND document_id=?",
+                    (b.project_id, str(document_id))).fetchone()
+                epoch = int(fence_row["f"] or 0) + 1
                 conn.execute("UPDATE documents SET publication_epoch=? WHERE document_id=?",
                              (epoch, str(document_id)))
                 self._append_audit_conn(
@@ -1203,7 +1227,11 @@ class KnowledgeStore:
                     "SELECT * FROM publication_runs WHERE run_id=?",
                     (existing["run_id"],)).fetchone())
 
-            epoch = int(doc["publication_epoch"] or 0) + 1
+            fence_row = conn.execute(
+                "SELECT MAX(fence) AS f FROM publication_runs"
+                " WHERE project_id=? AND document_id=?",
+                (b.project_id, str(document_id))).fetchone()
+            epoch = int(fence_row["f"] or 0) + 1
             conn.execute("UPDATE documents SET publication_epoch=? WHERE document_id=?",
                          (epoch, str(document_id)))
             self._append_audit_conn(
@@ -1330,12 +1358,26 @@ class KnowledgeStore:
                     f"run não está verificável para finalização: {r['state']}")
             if expected_version_id is not None and r["version_id"] != str(expected_version_id):
                 raise PublicationStateError("versão esperada diferente do run")
+            # Fencing gate: only the newest MAC-protected run for this
+            # document may finalize. The advisory documents.publication_epoch
+            # is not used as an authorization gate.
+            latest = conn.execute(
+                "SELECT run_id, fence FROM publication_runs"
+                " WHERE project_id=? AND document_id=?"
+                " ORDER BY fence DESC, created_at DESC, run_id DESC LIMIT 1",
+                (b.project_id, r["document_id"])).fetchone()
+            if latest is None or latest["run_id"] != r["run_id"]:
+                raise PublicationStateError("publication run stale (não é o mais recente)")
             doc = conn.execute("SELECT * FROM documents WHERE document_id=?",
                                (r["document_id"],)).fetchone()
             if doc is None or doc["project_id"] != b.project_id:
                 raise IntegrityError("documento inexistente ou de outro projeto")
-            if int(doc["publication_epoch"] or 0) != int(r["fence"]):
-                raise PublicationStateError("fence do documento diverge do run")
+            # Defense in depth: the rows used as READY gates must have valid
+            # MACs even though callers also verify them through public reads.
+            if not hmac.compare_digest(
+                    _mac(key, "document", self._entity_fields("document", dict(doc))),
+                    doc["mac"]):
+                raise IntegrityError("MAC inválido para documento na finalização")
             # The current version may still be the previous version; the
             # fence/epoch detects a newer publication. We never overwrite a
             # current version from a run with a different fence.
@@ -1352,6 +1394,10 @@ class KnowledgeStore:
             if (ver is None or ver["document_id"] != r["document_id"]
                     or ver["project_id"] != b.project_id):
                 raise IntegrityError("versão inexistente ou de outro projeto")
+            if not hmac.compare_digest(
+                    _mac(key, "version", self._entity_fields("version", dict(ver))),
+                    ver["mac"]):
+                raise IntegrityError("MAC inválido para versão na finalização")
             if ver["state"] not in ("INDEXING", "VERIFIED"):
                 raise PublicationStateError(
                     f"versão não está em INDEXING/VERIFIED: {ver['state']}")

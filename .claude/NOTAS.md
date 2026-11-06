@@ -5,7 +5,7 @@
 - Branch `evolution/luna-2.0-phase5b5-task3-publication`, base `38d7d643` (Task 2), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task3`.
 - Criador administrativo dedicado de `ai_documents` apenas em coleções temporárias; schema 1024/Cosine/unnamed, sem sparse, sete índices; nunca repara/apaga/recria.
 - Orchestrator: chunks persistidos + texto verificado por `text_hash`; pontos UUID5; upsert `wait=true`; verificação independente count/scroll/payload/vector; `READY` só em transação SQLite final com fence/geração/current_version.
-- Binding intransferível: `begin`/`get`/`transition`/finalização exigem o mesmo `binding_id`/geração; expiração impede finalização; run stale/novo epoch não finaliza.
+- Binding intransferível: `begin`/`get`/`transition`/finalização exigem o mesmo `binding_id`/geração; expiração impede finalização. O fencing final usa o run mais recente MAC-protegido; `publication_epoch` continua advisory e não autoriza.
 - Recovery re-verifica Qdrant; compensação elimina apenas `project_id+document_id+version_id+publication_run_id+model_digest+schema_version`; late writes em runs compensados são limpos sem promoção.
 - `_tx` ganhou `flock` cross-process e escreve a âncora do AuditLog antes do `COMMIT`; falha de âncora faz rollback, não deixa `READY` sem âncora.
 - Embeddings reais não implementados: não existe contrato de embeddings verificado no `ModelGateway`; testes usam vetores determinísticos. Ollama/GPU não iniciados.

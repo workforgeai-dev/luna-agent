@@ -90,17 +90,21 @@ inside one `BEGIN IMMEDIATE` transaction and checks:
 
 - binding signature and generation (`MAX(project_bindings.generation)`);
 - run `binding_id`/`binding_generation`;
-- run `fence`;
-- `documents.publication_epoch` equality;
+- run `fence` and that the run is the newest MAC-protected run for the
+  document;
+- document and version MACs inside the transaction;
 - run state `VERIFYING`/`VERIFIED`;
 - expected version;
 - document/version project and state;
 - version/document transitions under the canonical ingestion map.
 
-It writes version `VERIFIED`, document `VERIFIED -> READY`, run `VERIFIED`,
-all MACs and AuditLog events in the same transaction. A binding reissued,
-expired or replaced cannot finalize an old run. The state authority is SQLite,
-not the Qdrant payload.
+The fence is derived from `MAX(publication_runs.fence)` and finalization
+requires the current run to be the newest run for the document. The advisory
+`documents.publication_epoch` is not an authorization gate; tampering it does
+not revive a stale run. It writes version `VERIFIED`, document
+`VERIFIED -> READY`, run `VERIFIED`, all MACs and AuditLog events in the same
+transaction. A binding reissued, expired or replaced cannot finalize an old
+run. The state authority is SQLite, not the Qdrant payload.
 
 `KnowledgeStore._tx` now takes a cross-process `flock` around the SQLite
 transaction and writes the external AuditLog head before `COMMIT`. A failed
@@ -133,7 +137,7 @@ persistent `ai_documents` was created.
 
 ```text
 python -m pytest -q tests/test_publication_5b5_task3.py --disable-warnings
-31 passed in 52.21s
+33 passed in 54.95s
 ```
 
 Coverage includes:
@@ -147,6 +151,8 @@ Coverage includes:
 - SQLite failure and AuditLog/head failure;
 - binding expiry, cross-project binding, new binding generation;
 - old run after newer publication epoch;
+- tampered advisory epoch cannot revive a stale run;
+- stale recovery does not mutate the newer run;
 - exact-identity compensation with a foreign point preserved;
 - partial recovery, prepared-run recovery, `COMPENSATING` recovery;
 - repeated recovery idempotence;
@@ -163,7 +169,7 @@ python -m pytest -q \
   tests/test_publication_5b5_task1.py \
   tests/test_publication_5b5_task2_qdrant.py \
   tests/test_publication_5b5_task3.py --disable-warnings
-66 passed in 70.51s
+68 passed in 73.65s
 ```
 
 ### 4.3 Phase 5A/5B/5B-R, knowledge, policy/auth, budget, runtime, write-back
@@ -182,7 +188,7 @@ python -m pytest -q \
   tests/test_closeout_authority.py \
   tests/test_completion_single_authority.py \
   tests/test_audit_20260928_policy.py --disable-warnings
-312 passed, 28 subtests passed in 45.20s
+312 passed, 28 subtests passed in 43.28s
 ```
 
 ### 4.4 Documents regression
@@ -238,15 +244,24 @@ Existing collections were not modified. `kb_hybrid` was not used.
   feature is not wired into runtime.
 - **`transition_publication` remains the Task 1 repository primitive.** It is
   not exposed to runtime and is used by the orchestrator/recovery state machine.
+- **Independent review notes addressed.** The first audit returned APPROVED
+  WITH NOTES and one MEDIUM: `publication_epoch` was not MAC-covered. The
+  finalization gate was changed to the newest MAC-protected publication run;
+  `publication_epoch` remains advisory. LOW findings (finalization error
+  classification, document/version MAC checks in the final transaction,
+  schema check in recovery, `max_points` bound), and stale-run recovery not
+  mutating a newer run, were also fixed. A second read-only audit of the final
+  HEAD is required.
 - **Full suite not run** for the resource reasons above.
 - **Legacy Docling failures remain** and are not Task 3 regressions.
 
 ## 7. Evidence hashes
 
 ```text
-8b2b271e5113b3df791c92b7ab38e18cfff1b702dd9bcd4ce2b7063cf56fc024  task3-final-task3.log
-d10ad328cd141b62cdf2699b95faebbcea633bf26a96fae26ed2b3482f9227aa  task3-final-task123.log
-b51e20d904bce7ee13031693ccb6e1ed40ae68b84a045732ffd1f8219cab5a61  task3-final-directed.log
+5647443ca87394caf23cd36a5cdd88720df792bb0cb9a6c9d9d62798499ac97d  task3-poststale-test.log
+8b8d2e453227d57c63cc5c138527d5d0e3568e8b5de4e493a9572b753f8b06fa  task3-final3-task123.log
+bc002d5a4666768ccad6e9b91dc98961060d0faca8a040c66401efdf2c83c8f5  task3-final3-directed.log
+fd7e4f4e4f37b56c45b99a9d2b47d63536328cb6ae600b1ef0241a4ceb9038d7  task3-documents.log
 ```
 
 The evidence document hash is recorded in the final delivery report after the

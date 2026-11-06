@@ -84,7 +84,8 @@ class PublicationOrchestrator:
         self.schema_version = int(schema_version)
         self.page_size = int(page_size)
         self.max_points = int(max_points)
-        if self.page_size < 1 or self.page_size > 2000 or self.max_points < 1:
+        if (self.page_size < 1 or self.page_size > 2000
+                or self.max_points < 1 or self.max_points > 2000):
             raise OrchestrationError("limites de publicação inválidos")
 
     def _chunk_rows(self, binding, version_id: str):
@@ -200,6 +201,37 @@ class PublicationOrchestrator:
 
     def _set_failure(self, binding, run, chunks, error: str) -> None:
         current = run.get("state", "")
+        # A stale run must not alter the document/version now owned by a newer
+        # run. Abort it, remove only its exact points and leave the newer run
+        # untouched. A verified stale run is even less entitled to mutate the
+        # newer publication.
+        try:
+            latest = self.store.latest_publication_id(
+                binding, run["document_id"])
+        except Exception:
+            latest = None
+        if latest is not None and latest != run["run_id"]:
+            if current in ("PREPARED", "UPSERTING", "UPSERTED", "VERIFYING"):
+                try:
+                    self.store.transition_publication(
+                        binding, run["run_id"], current, "ABORTED_STALE",
+                        error="stale publication run")
+                except Exception:
+                    pass
+            if current in ("PREPARED", "UPSERTING", "UPSERTED", "VERIFYING",
+                           "FAILED", "COMPENSATING"):
+                try:
+                    self.client.delete_exact(self.collection, {
+                        "project_id": run["project_id"],
+                        "document_id": run["document_id"],
+                        "version_id": run["version_id"],
+                        "publication_run_id": run["run_id"],
+                        "model_digest": run["model_digest"],
+                        "schema_version": run["schema_version"],
+                    })
+                except Exception:
+                    pass
+            return
         # A VERIFIED run already crossed the proof gate. Never delete it in a
         # generic failure path; it requires explicit recovery/reconciliation.
         if current == "VERIFIED":
@@ -325,6 +357,7 @@ class PublicationOrchestrator:
         if run.get("state") == "VERIFIED":
             raise OrchestrationError(
                 "run VERIFIED sem replay independente; recovery explícito necessário")
+        finalizing = False
         try:
             if doc["state"] == "CLASSIFIED":
                 self.store.update_document_state(binding, document_id, "INDEXING")
@@ -349,6 +382,7 @@ class PublicationOrchestrator:
                 run = self.store.transition_publication(
                     binding, run["run_id"], "UPSERTED", "VERIFYING")
             self._verify(run, manifest)
+            finalizing = True
             run = self.store._finalize_publication(
                 binding, run["run_id"], expected_version_id=version_id)
             return PublicationResult(run["run_id"], document_id, version_id,
@@ -357,7 +391,7 @@ class PublicationOrchestrator:
             current = self.store.get_publication(binding, run["run_id"])
             # A state-transition race belongs to another worker. This worker
             # must not compensate a run it did not fail and must not advance it.
-            if (isinstance(e, PublicationStateError)
+            if (not finalizing and isinstance(e, PublicationStateError)
                     and current.get("state") in (
                         "PREPARED", "UPSERTING", "UPSERTED", "VERIFYING")):
                 raise OrchestrationError(
@@ -365,8 +399,7 @@ class PublicationOrchestrator:
             self._set_failure(binding, current, chunk_rows, str(e))
             raise OrchestrationError(f"publicação falhou (fail-closed): {e}") from e
 
-    def recover(self, binding, run_id: str, chunks, *,
-                allow_retry: bool = False) -> PublicationResult:
+    def recover(self, binding, run_id: str, chunks) -> PublicationResult:
         run = self.store.get_publication(binding, run_id)
         if run["state"] == "COMPENSATED":
             # Idempotent cleanup catches a late write after the original
@@ -387,6 +420,7 @@ class PublicationOrchestrator:
                                      run["version_id"], "COMPENSATED", 0)
         if run["state"] == "ABORTED_STALE":
             raise OrchestrationError("run stale; nunca READY")
+        self.client.inspect_schema(self.collection)
         doc = self.store.get_document(binding, run["document_id"])
         ver = self.store.get_version(binding, run["version_id"])
         rows = self._validate_chunks(binding, doc, ver, chunks)
