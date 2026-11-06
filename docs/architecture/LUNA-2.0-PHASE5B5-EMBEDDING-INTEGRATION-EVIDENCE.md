@@ -49,23 +49,23 @@ build_knowledge(config)
   -> vetor validado -> Qdrant query
 ```
 
-Fluxo de publicação documental (componente separado, **não ligado** ao
-`ingest_bound` nesta missão):
+Fluxo de publicação documental (opt-in isolado):
 
 ```text
-DocumentStore.ingest_bound(binding)
+DocumentStore.ingest_bound(binding, publish_qdrant=True)
   -> parser/classification/proveniência SQLite
-  -> CLASSIFIED / publication=BLOCKED   (fim actual; não chama o orchestrator)
-
-PublicationOrchestrator(embedding_provider=...)
+  -> PublicationOrchestrator(embedding_provider=...)
   -> batches <=32, identidade revalidada
   -> verificação Qdrant -> finalização SQLite READY
+  -> só devolve READY se o estado persistido for READY
 ```
 
-O caminho seguro `ingest_bound` não publica automaticamente e não cria
-`ai_documents`; continua a devolver `publication="BLOCKED"`. A ativação de
-publicação e a criação persistente da coleção continuam gates operacionais
-separados.
+`publish_qdrant` é `False` por omissão; nesse caso `ingest_bound` termina em
+`CLASSIFIED`/`publication=BLOCKED`. Para publicar exige um
+`PublicationOrchestrator` explicitamente injectado e uma coleção temporária ou
+administrativa já existente; não cria `ai_documents` implicitamente. A
+integração foi demonstrada apenas com SQLite/Qdrant temporários e provider
+determinístico, sem documento real.
 
 ### Garantias
 
@@ -88,6 +88,9 @@ separados.
   fornecido;
 - `agent/knowledge.py` — `QdrantKnowledge` com provider opcional e factory;
 - `agent/documents.py` — `DocumentStore`/factory com provider;
+- `agent/documents.py` — `ingest_bound(publish_qdrant=True)` com orchestrator
+  explícito e transição só para READY após verificação; factory desativa o
+  caminho legacy (`allow_legacy=False`);
 - `agent/memory.py` — `MemoryStore`/factory com provider;
 - `agent/skills.py` — `SkillRegistry`/factory com provider;
 - `tests/test_embedding_integration_5b5.py` — testes de integração sem rede;
@@ -101,8 +104,9 @@ python -m pytest -q \
   tests/test_publication_5b5_task2_qdrant.py \
   tests/test_publication_5b5_task3.py \
   tests/test_embeddings_5b5_task4.py \
-  tests/test_embedding_integration_5b5.py --disable-warnings
-87 passed in 78.75s
+  tests/test_embedding_integration_5b5.py \
+  tests/test_document_publication_5b5.py --disable-warnings
+92 passed in 82.92s
 ```
 
 ```text
@@ -113,7 +117,7 @@ python -m pytest -q \
   tests/test_knowledge.py tests/test_memory.py \
   tests/test_skill_governance.py tests/test_documents_cli_prefix.py \
   tests/test_doc_sheet_write.py --disable-warnings
-206 passed, 9 skipped in 36.56s
+206 passed, 9 skipped in 36.31s
 ```
 
 ```text
@@ -125,7 +129,7 @@ python -m pytest -q \
   tests/test_m26_1_runtime.py tests/test_closeout_authority.py \
   tests/test_completion_single_authority.py tests/test_audit_20260928_policy.py \
   --disable-warnings
-310 passed, 2 skipped, 28 subtests passed in 43.83s
+310 passed, 2 skipped, 28 subtests passed in 43.95s
 ```
 
 ```text

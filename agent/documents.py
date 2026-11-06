@@ -222,7 +222,8 @@ class DocumentStore:
                  limits: Optional[IngestionLimits] = None,
                  quarantine_dir: Optional[Path] = None,
                  parser_workspace_root: Optional[Path] = None,
-                 embedding_provider=None):
+                 embedding_provider=None, publication_orchestrator=None,
+                 allow_legacy: bool = True):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -235,6 +236,8 @@ class DocumentStore:
             scoped=True, top_k=top_k, timeout=timeout,
             embedding_provider=embedding_provider)
         self.embedding_provider = embedding_provider
+        self.publication_orchestrator = publication_orchestrator
+        self.allow_legacy = bool(allow_legacy)
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
         # Phase 5B secure entry point. The legacy ingest(project_id=...) stays
@@ -366,7 +369,7 @@ class DocumentStore:
     def _secure_failure(self, store, binding, document_id: str, version_id: str,
                         *, state: str, error: str, content_hash: str,
                         extracted_hash: str, extractor: str,
-                        extractor_version: str) -> dict:
+                        extractor_version: str, publication: str = "BLOCKED") -> dict:
         state = "FAILED" if state != "REJECTED" else "REJECTED"
         vid = version_id
         if vid:
@@ -389,10 +392,11 @@ class DocumentStore:
             pass
         safe_error = redact_secrets(str(error))[:300]
         self._mirror_secure(binding, document_id, state=state,
-                            hash=content_hash, error=safe_error)
+                            hash=content_hash, error=safe_error,
+                            publication=publication)
         return {"document_id": document_id, "doc_id": document_id,
                 "version_id": vid, "state": state,
-                "publication": "BLOCKED", "error": safe_error}
+                "publication": publication, "error": safe_error}
 
     def recover_secure(self, binding, *, older_than: Optional[float] = None,
                        quarantine_max_age: float = 3600.0) -> list[dict]:
@@ -481,12 +485,14 @@ class DocumentStore:
             os.close(src_fd)
 
     def ingest_bound(self, path: Path, *, binding, scope: str = Scope.PROJECT,
-                     force: bool = False, lease_id: str = "") -> dict:
-        """Admit and parse a document using an authoritative ProjectBinding.
+                     force: bool = False, lease_id: str = "",
+                     publish_qdrant: bool = False) -> dict:
+        """Admit/parse a bound document and optionally publish it.
 
-        This path deliberately stops at CLASSIFIED: Qdrant publication is not
-        implemented in Phase 5B. It never returns READY, never calls the writer,
-        and never accepts a caller-supplied project_id.
+        Publication is opt-in (`publish_qdrant=True`), requires an explicitly
+        injected `PublicationOrchestrator`, and only this path can produce
+        READY. It never accepts a caller-supplied project_id and never creates
+        a collection implicitly.
         """
         if binding is None:
             raise BindingError("binding ausente")
@@ -654,6 +660,7 @@ class DocumentStore:
                             extracted_hash=extracted_hash, extractor=extractor,
                             extractor_version=extractor_version,
                             state="CLASSIFIED")
+                    publication_chunks = []
                     for i, ch in enumerate(chunks):
                         text = redact_secrets(ch.text).strip()
                         if not text:
@@ -664,6 +671,9 @@ class DocumentStore:
                             page=ch.page, section=safe_label(ch.section, max_len=200),
                             tokens_est=max(1, (len(text) + 3) // 4),
                             chunker_version="phase5b-1", state="CANDIDATE")
+                        publication_chunks.append({
+                            "ordinal": i, "text": text,
+                            "content_type": ch.kind})
                     store.update_document_state(
                         b, document_id, "PARSED",
                         current_version_id=ver["version_id"])
@@ -682,9 +692,54 @@ class DocumentStore:
                     source_path=canonical, filename=filename,
                     mime_type=admission.mime, scope=scope,
                     title=title, n_blocks=len(blocks), n_chunks=len(chunks))
+                if not publish_qdrant:
+                    return {"document_id": document_id, "doc_id": document_id,
+                            "version_id": ver["version_id"], "state": "CLASSIFIED",
+                            "chunks": len(chunks), "publication": "BLOCKED",
+                            "extracted_hash": extracted_hash,
+                            "project_id": b.project_id}
+                if self.publication_orchestrator is None:
+                    raise DocError(
+                        "publish_qdrant=True requer um PublicationOrchestrator explícito")
+                try:
+                    result = self.publication_orchestrator.publish(
+                        b, document_id, ver["version_id"], publication_chunks)
+                except Exception as e:
+                    safe_error = redact_secrets(str(e))[:300]
+                    row = store.get_document(b, document_id)
+                    self._mirror_secure(
+                        b, document_id, state=row["state"],
+                        hash=admission.content_hash, version=ver["version"],
+                        source_path=canonical, filename=filename,
+                        mime_type=admission.mime, scope=scope,
+                        title=title, n_blocks=len(blocks),
+                        n_chunks=len(publication_chunks),
+                        publication="FAILED", error=safe_error)
+                    return {"document_id": document_id, "doc_id": document_id,
+                            "version_id": ver["version_id"], "state": row["state"],
+                            "chunks": len(publication_chunks),
+                            "publication": "FAILED", "error": safe_error,
+                            "extracted_hash": extracted_hash,
+                            "project_id": b.project_id}
+                if result.state != "READY":
+                    raise DocError(
+                        f"publicação não concluiu READY: {result.state}")
+                row = store.get_document(b, document_id)
+                if row["state"] != "READY":
+                    raise DocError(
+                        f"orchestrator devolveu READY mas o documento está {row['state']}")
+                self._mirror_secure(
+                    b, document_id, state="READY",
+                    hash=admission.content_hash, version=ver["version"],
+                    source_path=canonical, filename=filename,
+                    mime_type=admission.mime, scope=scope,
+                    title=title, n_blocks=len(blocks),
+                    n_chunks=len(publication_chunks), publication="READY",
+                    publication_run_id=result.run_id)
                 return {"document_id": document_id, "doc_id": document_id,
-                        "version_id": ver["version_id"], "state": "CLASSIFIED",
-                        "chunks": len(chunks), "publication": "BLOCKED",
+                        "version_id": ver["version_id"], "state": "READY",
+                        "chunks": len(publication_chunks),
+                        "publication": "READY", "run_id": result.run_id,
                         "extracted_hash": extracted_hash,
                         "project_id": b.project_id}
             finally:
@@ -703,6 +758,10 @@ class DocumentStore:
     # -- ingestão legacy (não é fronteira de autorização) ------------------
     def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
                force: bool = False) -> dict:
+        if not self.allow_legacy:
+            raise DocError(
+                "ingest(project_id=...) está desativado nas factories de "
+                "produção; usa ingest_bound(binding=...)")
         if self.config is not None and getattr(
                 self.config, "knowledge_plane_enabled", False):
             raise DocError(
@@ -937,4 +996,5 @@ def build_document_store(config) -> Optional["DocumentStore"]:
         parse_timeout=config.doc_parse_timeout, config=config,
         authorized_roots=config.workspace_roots, limits=limits,
         quarantine_dir=config.documents_dir / "quarantine",
-        embedding_provider=build_ollama_embedding_provider(config))
+        embedding_provider=build_ollama_embedding_provider(config),
+        allow_legacy=False)
