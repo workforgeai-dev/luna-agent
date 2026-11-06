@@ -521,8 +521,12 @@ def _validate_mount_roots(req: ExecutionRequest) -> str:
         if not any(_is_under_path(rp, r) for r in allowed_rw):
             return f"writable_root fora da allowlist: {rp}"
         # docling só pode escrever no diretório de output criado para ele.
+        # O output pode ficar num temp_root autorizado (não necessariamente
+        # dentro do cwd, que é read-only); tem de ser um único diretório com
+        # prefixo fixo sob uma workspace root autorizada, nunca o state root.
         if str(req.purpose).startswith("docling"):
-            if not (rp.parent == td and rp.name.startswith("luna-docling-")):
+            if not (rp.name.startswith("luna-docling-")
+                    and any(_is_under_path(rp.parent, r) for r in allowed_rw)):
                 return f"writable_root de docling inválido: {rp}"
     return ""
 

@@ -820,9 +820,35 @@ class KnowledgeStore:
         b = self.verifier.verify(binding)
         with self._tx() as conn:
             self._ensure_identity(conn, b)
+            max_row = conn.execute(
+                "SELECT MAX(generation) AS g FROM project_bindings WHERE project_id=?",
+                (b.project_id,)).fetchone()
+            max_gen = int(max_row["g"] or 0) if max_row else 0
+            if b.generation < max_gen:
+                raise BindingError(
+                    f"binding antigo (geração {b.generation} < {max_gen})")
             exists = conn.execute("SELECT binding_id FROM project_bindings WHERE binding_id=?",
                                   (b.binding_id,)).fetchone()
             if exists:
+                if b.generation < max_gen:
+                    raise BindingError("binding antigo reutilizado")
+                return b
+            same = conn.execute(
+                "SELECT * FROM project_bindings WHERE project_id=? AND generation=?",
+                (b.project_id, b.generation)).fetchone()
+            if same is not None:
+                # Upgrade path: an older database may already contain generation 1
+                # before the persistent generation counter existed. Reuse it only
+                # if every signed identity field matches; never merge two owners,
+                # roots, tasks or scope sets.
+                same_identity = (
+                    same["root"] == b.root and same["root_dev"] == b.root_dev
+                    and same["root_ino"] == b.root_ino and same["owner"] == b.owner
+                    and same["task_id"] == b.task_id
+                    and json.loads(same["scopes"]) == list(b.scopes)
+                    and same["key_id"] == b.key_id)
+                if not same_identity:
+                    raise BindingError("geração de binding em conflito de identidade")
                 return b
             conn.execute(
                 "INSERT INTO project_bindings(binding_id, project_id, root, root_dev, root_ino,"
@@ -842,6 +868,17 @@ class KnowledgeStore:
         if b.task_id:
             if not self.task_id or b.task_id != self.task_id:
                 raise BindingError("binding pertence a outra task")
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT MAX(generation) AS g FROM project_bindings WHERE project_id=?",
+                (b.project_id,)).fetchone()
+        finally:
+            conn.close()
+        max_gen = int(row["g"] or 0) if row else 0
+        if max_gen and b.generation < max_gen:
+            raise BindingError(
+                f"binding antigo (geração {b.generation} < {max_gen})")
         return b
 
     def _ensure_identity_for_write(self, conn, binding: ProjectBinding) -> None:

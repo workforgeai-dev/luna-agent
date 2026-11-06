@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -28,6 +29,7 @@ from .ingestion import (
     IngestionLimits,
     ParserLimitError,
     admit_to_quarantine,
+    cleanup_orphan_admissions,
     cleanup_stale_quarantine,
     measure_blocks,
     safe_filename,
@@ -73,12 +75,12 @@ class DoclingParser:
     def __init__(self, timeout: float = 300.0):
         self.timeout = timeout
 
-    def parse(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="", params=None) -> tuple[list[Block], dict]:
+    def parse(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="", params=None, temp_root=None) -> tuple[list[Block], dict]:
         ext = path.suffix.lower()
         if ext in _TEXT_EXT:
             return self._parse_text(path)
         if ext in _DOCLING_EXT:
-            return self._parse_docling(path, protected=protected, read_only=read_only, lease_id=lease_id, tool_name=tool_name, args_hash=args_hash, task_id=task_id, workspace=workspace, params=params)
+            return self._parse_docling(path, protected=protected, read_only=read_only, lease_id=lease_id, tool_name=tool_name, args_hash=args_hash, task_id=task_id, workspace=workspace, params=params, temp_root=temp_root)
         raise DocParseError(f"formato não suportado: {ext}")
 
     def _parse_text(self, path: Path) -> tuple[list[Block], dict]:
@@ -96,7 +98,7 @@ class DoclingParser:
                 blocks.append(Block(text=para, kind="text", section=section))
         return blocks or [Block(text=raw.strip())], {"title": path.stem}
 
-    def _parse_docling(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="", params=None) -> tuple[list[Block], dict]:
+    def _parse_docling(self, path: Path, *, protected=(), read_only=False, lease_id="", tool_name="", args_hash="", task_id="", workspace="", params=None, temp_root=None) -> tuple[list[Block], dict]:
         # P1-C Fase 1: nada de `uvx` (que pode descarregar código) durante uma
         # task. Usa o binário docling já instalado, dentro do executor; sem
         # binário ou sem sandbox, recusa explicitamente.
@@ -112,11 +114,18 @@ class DoclingParser:
                 task_id="*", tool="*", network="none",
                 privileged=False, ttl=60, max_uses=64)
 
-        with tempfile.TemporaryDirectory(prefix="luna-docling-") as td:
+        work = Path(workspace).expanduser().resolve() if workspace else path.parent.resolve()
+        if not work.is_dir():
+            raise DocParseError(f"workspace de parsing inexistente: {work}")
+        temp_base = Path(temp_root).expanduser().resolve() if temp_root else work
+        if not temp_base.is_dir():
+            raise DocParseError(f"temp_root de parsing inexistente: {temp_base}")
+        with tempfile.TemporaryDirectory(prefix="luna-docling-",
+                                         dir=str(temp_base)) as td:
             r = runtime_exec.execute(runtime_exec.ExecutionRequest(
                 argv=(binpath, "convert", str(path), "--to", "json",
                       "--output", td),
-                cwd=path.parent.resolve(), protected=tuple(protected),
+                cwd=work, protected=tuple(protected),
                 read_only_workspace=read_only,
                 writable_roots=(Path(td),),
                 readonly_roots=tuple(
@@ -129,7 +138,7 @@ class DoclingParser:
                      "TRANSFORMERS_OFFLINE": "1"},
                 lease_id=lease_id, timeout=self.timeout, args_hash=args_hash,
                 params=dict(params or {}), task_id=task_id,
-                workspace=str(path.parent.resolve()),
+                workspace=str(work),
                 tool=(tool_name or "docling"), purpose="docling"))
             if r.state in ("SANDBOX_REFUSED", "INVALID", "SPAWN_ERROR"):
                 raise DocParseError(f"docling recusado: {r.refusal_reason}")
@@ -211,7 +220,8 @@ class DocumentStore:
                  top_k: int = 6, timeout: float = 8.0, parse_timeout: float = 300.0,
                  config=None, authorized_roots=(), task_id: str = "",
                  limits: Optional[IngestionLimits] = None,
-                 quarantine_dir: Optional[Path] = None):
+                 quarantine_dir: Optional[Path] = None,
+                 parser_workspace_root: Optional[Path] = None):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -233,6 +243,12 @@ class DocumentStore:
         self.limits = limits or IngestionLimits(parse_timeout=parse_timeout)
         self.quarantine_root = (Path(quarantine_dir) if quarantine_dir is not None
                                 else self.state_dir / "quarantine")
+        if parser_workspace_root is not None:
+            self.parser_workspace_root = Path(parser_workspace_root)
+        elif config is not None:
+            self.parser_workspace_root = Path(config.state_root).parent / "ingest-workspaces"
+        else:
+            self.parser_workspace_root = None
         self._verifier = None
         self._secure_guard = threading.Lock()
         self._secure_locks: dict[tuple[str, str], threading.Lock] = {}
@@ -388,6 +404,14 @@ class DocumentStore:
                 b, ("ADMITTED", "QUARANTINED", "PARSING", "INDEXING"),
                 older_than=older_than):
             try:
+                # Reconcile the version-first interruption before failing the
+                # document, otherwise a CLASSIFIED version would make a later
+                # retry return skipped success while the document is FAILED.
+                for ver in store.versions_for_document(b, doc["document_id"]):
+                    if ver["state"] in ("PARSED", "PARSED_INCOMPLETE",
+                                        "CLASSIFIED"):
+                        store.update_version_state(
+                            b, ver["version_id"], "FAILED")
                 row = store.update_document_state(
                     b, doc["document_id"], "FAILED")
                 self._mirror_secure(
@@ -400,10 +424,60 @@ class DocumentStore:
                             "state": "ERROR", "error": str(e)[:200]})
         cleanup_stale_quarantine(
             self.quarantine_root, max_age=quarantine_max_age)
+        cleanup_orphan_admissions(
+            self.quarantine_root, max_age=quarantine_max_age)
         return out
 
+    def _make_parser_workspace(self, binding) -> Path:
+        root = self.parser_workspace_root
+        if root is None:
+            raise DocError("sem parser_workspace_root para Docling")
+        root = Path(root)
+        if root.is_symlink():
+            raise DocError("parser workspace root é symlink")
+        root.mkdir(parents=True, exist_ok=True)
+        os.chmod(root, 0o700)
+        project = "".join(c if c.isalnum() or c in "._-" else "_"
+                          for c in binding.project_id)[:100] or "project"
+        parent = root / project
+        if parent.is_symlink():
+            raise DocError("parser project workspace é symlink")
+        parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(parent, 0o700)
+        ws = Path(tempfile.mkdtemp(prefix="ingest-", dir=str(parent)))
+        os.chmod(ws, 0o700)
+        return ws
+
+    @staticmethod
+    def _copy_parser_input(admission, workspace: Path) -> Path:
+        src_fd = os.open(str(admission.quarantine_path),
+                         os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(src_fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise DocError("quarentena não é ficheiro regular")
+            name = safe_filename(admission.original_name)
+            if not Path(name).suffix.lower() and admission.ext:
+                name += admission.ext
+            dst = workspace / name
+            dst_fd = os.open(str(dst),
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600)
+            try:
+                while True:
+                    chunk = os.read(src_fd, 65536)
+                    if not chunk:
+                        break
+                    os.write(dst_fd, chunk)
+                os.fsync(dst_fd)
+            finally:
+                os.close(dst_fd)
+            return dst
+        finally:
+            os.close(src_fd)
+
     def ingest_bound(self, path: Path, *, binding, scope: str = Scope.PROJECT,
-                     force: bool = False) -> dict:
+                     force: bool = False, lease_id: str = "") -> dict:
         """Admit and parse a document using an authoritative ProjectBinding.
 
         This path deliberately stops at CLASSIFIED: Qdrant publication is not
@@ -418,6 +492,8 @@ class DocumentStore:
             expected_task_id=self.task_id or None)
         with self._secure_lock(b, path):
             admission = None
+            parser_workspace = None
+            parser_temp_workspace = None
             try:
                 admission = admit_to_quarantine(
                     b, path, limits=self.limits,
@@ -438,8 +514,16 @@ class DocumentStore:
                 document_id = doc["document_id"]
                 existing = store.get_version_by_hash(
                     b, document_id, admission.content_hash)
+                # A version and its document must agree before an idempotent
+                # skip is valid. This catches a crash between version
+                # persistence and the final document transition instead of
+                # returning a false skipped success.
+                consistent = bool(
+                    existing is not None
+                    and doc["state"] == existing["state"]
+                    and doc["current_version_id"] == existing["version_id"])
                 retry = bool(existing is not None and (
-                    force or existing["state"] == "FAILED"))
+                    force or existing["state"] == "FAILED" or not consistent))
                 retry_version_id = existing["version_id"] if retry else ""
                 if existing is not None and not retry:
                     chunks = store.chunks_for_version(b, existing["version_id"])
@@ -473,8 +557,22 @@ class DocumentStore:
                 extractor = "docling" if admission.ext not in (
                     ".txt", ".md", ".markdown", ".rst", ".csv") else "text"
                 extractor_version = "docling" if extractor == "docling" else "utf8"
+                parse_input = Path(admission.quarantine_path)
+                parse_kwargs = {}
+                if admission.ext in _DOCLING_EXT:
+                    parser_workspace = self._make_parser_workspace(b)
+                    parse_input = self._copy_parser_input(admission, parser_workspace)
+                    parser_temp_workspace = Path(tempfile.mkdtemp(
+                        prefix="tmp-", dir=str(parser_workspace.parent)))
+                    os.chmod(parser_temp_workspace, 0o700)
+                    parse_kwargs = {
+                        "lease_id": lease_id,
+                        "task_id": self.task_id or b.task_id,
+                        "workspace": str(parser_workspace),
+                        "temp_root": str(parser_temp_workspace),
+                    }
                 try:
-                    blocks, meta = self.parser.parse(Path(admission.quarantine_path))
+                    blocks, meta = self.parser.parse(parse_input, **parse_kwargs)
                     measure_blocks(blocks, self.limits)
                 except (DocError, ParserLimitError, OSError, ValueError) as e:
                     state = "REJECTED" if isinstance(e, ParserLimitError) else "FAILED"
@@ -586,6 +684,10 @@ class DocumentStore:
                         "extracted_hash": extracted_hash,
                         "project_id": b.project_id}
             finally:
+                if parser_temp_workspace is not None:
+                    shutil.rmtree(str(parser_temp_workspace), ignore_errors=True)
+                if parser_workspace is not None:
+                    shutil.rmtree(str(parser_workspace), ignore_errors=True)
                 if admission is not None:
                     try:
                         admission.cleanup()
@@ -667,18 +769,58 @@ class DocumentStore:
                                            "created_at": base["created_at"], "modified_at": base["modified_at"]}})
             self.writer.ensure_collection(self.collection)
             self.writer.upsert(self.collection, points)
+            self._verify_legacy_published(project_id, doc_id, version,
+                                          content_hash, points)
             # A4: limpeza da versão anterior DEPOIS do upsert, guardando os
             # pontos novos. Faz parte do mesmo try: se falhar, a task cai no
             # caminho de falha (apaga TUDO do doc e marca FAILED) em vez de
             # ficar READY com v1 e v2 juntas. Sem points (documento só de texto
             # vazio) não há o que guardar e apagam-se todos os chunks do doc.
             self._delete_chunks(project_id, doc_id, keep=[p["id"] for p in points])
-        except (KnowledgeUnavailable, KeyError, OSError) as e:
+        except (KnowledgeUnavailable, KeyError, OSError, DocError) as e:
             self._delete_chunks(project_id, doc_id)       # sem chunks parciais
             self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
             raise DocError(f"indexação falhou (estado FAILED, sem chunks parciais): {e}")
         self._set_state(project_id, doc_id, state=READY, n_chunks=len(points))
         return {"doc_id": doc_id, "state": READY, "chunks": len(points), "title": title}
+
+    def _verify_legacy_published(self, project_id: str, doc_id: str,
+                                 version: str, content_hash: str,
+                                 points: list[dict]) -> None:
+        """Minimal post-upsert proof for the legacy path.
+
+        Phase 5B.5 will add the full versioned publication protocol. Until
+        then, legacy cannot write READY on the strength of an upsert alone:
+        the exact count, IDs and critical payload fields must be observed.
+        """
+        if len(points) > 10_000:
+            raise DocError("demasiados pontos para verificação legacy")
+        flt = {"must": [
+            {"key": "document_id", "match": {"value": doc_id}},
+            {"key": "project_id", "match": {"value": project_id}},
+            {"key": "version", "match": {"value": version}},
+            {"key": "hash", "match": {"value": content_hash}},
+        ]}
+        count = self.writer.count(self.collection, flt)
+        if count != len(points):
+            raise DocError(
+                f"verificação pós-upsert: esperados {len(points)} pontos, "
+                f"encontrados {count}")
+        if not points:
+            return
+        scrolled = self.writer.scroll(self.collection, flt,
+                                      limit=max(1, len(points) + 1))
+        got = {str(p.get("id")): p for p in scrolled}
+        expected = {str(p["id"]) for p in points}
+        if set(got) != expected:
+            raise DocError("verificação pós-upsert: conjunto de IDs divergente")
+        for pid, point in got.items():
+            payload = point.get("payload") or {}
+            if (str(payload.get("document_id")) != doc_id
+                    or str(payload.get("project_id")) != project_id
+                    or str(payload.get("version")) != version
+                    or str(payload.get("hash")) != content_hash):
+                raise DocError(f"verificação pós-upsert: payload divergente em {pid}")
 
     def _delete_chunks(self, project_id: str, doc_id: str,
                        keep: Optional[list] = None) -> None:

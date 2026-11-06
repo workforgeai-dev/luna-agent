@@ -9,10 +9,12 @@ estiver desligada (default).
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import stat
 import tempfile
@@ -154,35 +156,49 @@ def _read_key(path: Path) -> bytes:
 
 def load_or_create_key(config, key_path: Optional[Path] = None) -> bytes:
     p = _key_dir(config, key_path)
+    lock_path = p.parent / (p.name + ".lock")
+    lock_fd = os.open(str(lock_path),
+                      os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            return _read_key(p)
+        except BindingError:
+            if p.exists() and not p.is_symlink():
+                # A different creator may have won; the lock guarantees the
+                # file is complete before we re-read it.
+                return _read_key(p)
+            if p.is_symlink():
+                raise
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".keytmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(secrets.token_bytes(KEY_LEN))
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.link(tmp, str(p))       # nunca substitui; corrida converge
+            except FileExistsError:
+                pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+        dfd = os.open(str(p.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(dfd)
+        except OSError:
+            pass
+        finally:
+            os.close(dfd)
         return _read_key(p)
-    except BindingError:
-        if p.exists() or p.is_symlink():
-            raise
-    fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".keytmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            os.fchmod(f.fileno(), 0o600)
-            f.write(secrets.token_bytes(KEY_LEN))
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            os.link(tmp, str(p))       # nunca substitui; corrida converge
-        except FileExistsError:
-            pass
     finally:
         try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
-    dfd = os.open(str(p.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-    try:
-        os.fsync(dfd)
-    except OSError:
-        pass
-    finally:
-        os.close(dfd)
-    return _read_key(p)
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
 
 
 def load_key(config, key_path: Optional[Path] = None) -> bytes:
@@ -275,6 +291,68 @@ def _validate_task(task_id: str) -> str:
     return task_id
 
 
+def _generation_file(config, project_id: str) -> tuple[Path, Path]:
+    """Return (counter, lock) paths for a project's monotonic generation.
+
+    Generation is persisted outside the signed binding so a fresh process
+    cannot silently reissue generation 1 for a project that already has a
+    binding. The lock serializes concurrent issuers.
+    """
+    auth = Path(config.authorization_dir).expanduser()
+    if not auth.is_absolute():
+        raise BindingError("authorization dir não absoluto")
+    if auth.is_symlink():
+        raise BindingError("authorization dir é symlink")
+    auth.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(auth, 0o700)
+    except OSError:
+        pass
+    gdir = auth / "knowledge.generations"
+    if gdir.is_symlink():
+        raise BindingError("diretório de gerações é symlink")
+    gdir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(gdir, 0o700)
+    except OSError:
+        pass
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(project_id))[:100]
+    if not name:
+        raise BindingError("project_id inválido para geração")
+    return gdir / f"{name}.gen", gdir / f"{name}.lock"
+
+
+def _next_generation(config, project_id: str) -> int:
+    counter, lock = _generation_file(config, project_id)
+    lock_fd = os.open(str(lock), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            fd = os.open(str(counter), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                         0o600)
+        except OSError as e:
+            raise BindingError(f"contador de geração ilegível: {e}") from e
+        try:
+            raw = os.read(fd, 64).strip()
+            try:
+                current = int(raw or b"0")
+            except ValueError as e:
+                raise BindingError("contador de geração corrompido") from e
+            nxt = current + 1
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.ftruncate(fd, 0)
+            os.write(fd, str(nxt).encode())
+            os.fsync(fd)
+            return nxt
+        finally:
+            os.close(fd)
+    finally:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
+
+
 class ProjectBindingIssuer:
     """Emissor usado apenas na fronteira do Control Plane."""
 
@@ -298,13 +376,15 @@ class ProjectBindingIssuer:
             raise BindingError("ttl inválido")
         ttl = min(float(ttl), MAX_TTL_SECONDS)
         key = load_or_create_key(self.config, self.key_path)
+        project_id = _derive_project_id(owner, root_p)
+        generation = _next_generation(self.config, project_id)
         now = time.time()
         b = ProjectBinding(
             binding_id=uuid.uuid4().hex,
-            project_id=_derive_project_id(owner, root_p),
+            project_id=project_id,
             root=str(root_p), root_dev=dev, root_ino=ino,
             owner=owner, scopes=scopes_t, task_id=task_id,
-            generation=1, key_id=key_id(key),
+            generation=generation, key_id=key_id(key),
             issued_at=now, expires_at=now + ttl,
             provenance=str(provenance)[:200], version=1, mac="",
         )

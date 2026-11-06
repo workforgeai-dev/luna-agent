@@ -196,6 +196,8 @@ class _WriterQdrantEmBaixo:
         pass
     def upsert(self, c, points):
         self.upserted = points
+    def count(self, c, flt=None):
+        return 0
     def delete_by_filter(self, c, flt):
         self.deletes.append(flt)
         raise KnowledgeUnavailable("qdrant indisponível")

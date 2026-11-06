@@ -327,21 +327,20 @@ def main(argv=None) -> int:
     from .config import AgentConfig
     config = AgentConfig().ensure()
     checks = run_checks(config, fix=do_fix)
+    n_fail = sum(1 for c in checks if c.state == FAIL)
+    verdict = FAIL if n_fail else (WARN if any(c.state == WARN for c in checks) else OK)
 
     if as_json:
         print(json.dumps([c.__dict__ for c in checks], ensure_ascii=False, indent=1))
-        return 0
+        return 0 if verdict != FAIL else 1
 
     print(BOLD("ai doctor — diagnóstico da plataforma (local)"))
-    n_fail = 0
     for c in checks:
         col = {OK: GRN, WARN: YEL, FAIL: RED}[c.state]
         mark = {OK: "✓", WARN: "!", FAIL: "✗"}[c.state]
         print(f"  {col(mark)} {c.name:10} {col(c.state):5} {DIM(c.detail)}")
         if c.fix and not (do_fix and c.fix_fn):
             print(f"      {DIM('→ ' + c.fix)}")
-        if c.state == FAIL:
-            n_fail += 1
     if do_fix:
         print(DIM("\n--fix: reparações seguras aplicadas (acima, marcadas)."))
     print(BOLD("\ncapacidades"))
@@ -349,7 +348,6 @@ def main(argv=None) -> int:
         col = GRN if state == "OK" else (RED if state == "FAIL" else YEL)
         print(f"  {name:14} {col(state):11} {DIM(detail)}")
     print()
-    verdict = FAIL if n_fail else (WARN if any(c.state == WARN for c in checks) else OK)
     print({OK: GRN("PLATAFORMA SAUDÁVEL"), WARN: YEL("OPERACIONAL COM AVISOS"),
            FAIL: RED("PROBLEMAS CRÍTICOS")}[verdict])
     return 0 if verdict != FAIL else 1

@@ -8,8 +8,10 @@ untrusted-content classifiers.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import io
+import json
 import os
 import re
 import secrets
@@ -105,17 +107,28 @@ class Admission:
     mtime_ns: int
     ext: str
     created_at: float = field(default_factory=time.time)
+    lock_path: Optional[Path] = None
+    meta_path: Optional[Path] = None
+    lock_fd: int = field(default=-1, repr=False, compare=False)
 
     def cleanup(self) -> None:
-        try:
-            os.unlink(str(self.quarantine_path))
-        except FileNotFoundError:
-            pass
-        except OSError:
-            # A quarantine cleanup failure must not turn a rejected document
-            # into READY. It is therefore visible in the caller's audit/state
-            # path rather than silently ignored.
-            raise
+        """Release this admission's ownership lock and remove only its files."""
+        if self.lock_fd >= 0:
+            try:
+                os.close(self.lock_fd)
+            finally:
+                self.lock_fd = -1
+        for path in (self.quarantine_path, self.meta_path, self.lock_path):
+            if path is None:
+                continue
+            try:
+                os.unlink(str(path))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                # A cleanup failure must not turn a rejected document into
+                # READY; the caller/recovery path observes the leftover.
+                raise
 
 
 @dataclass(frozen=True)
@@ -367,8 +380,36 @@ def admit_to_quarantine(binding, path, *, limits: IngestionLimits,
                 pass
             qfd = os.open(qdir.name, flags_dir | os.O_DIRECTORY,
                           dir_fd=qroot_fd)
+        token = secrets.token_hex(16)
+        lock_name = f".{token}.lock"
+        meta_name = f".{token}.json"
+        final_name = f"{digest}-{token}{ext}"
+        lock_fd = -1
         try:
-            tmp_name = f".admit-{secrets.token_hex(16)}.tmp"
+            lock_fd = os.open(
+                lock_name, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW,
+                0o600, dir_fd=qfd)
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as e:
+                raise AdmissionError(f"quarentena já bloqueada: {e}") from e
+            meta = {
+                "final": final_name,
+                "project_id": binding.project_id,
+                "digest": digest,
+                "pid": os.getpid(),
+                "created_at": time.time(),
+            }
+            meta_fd = os.open(
+                meta_name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                0o600, dir_fd=qfd)
+            try:
+                os.write(meta_fd, json.dumps(meta, sort_keys=True).encode())
+                os.fsync(meta_fd)
+            finally:
+                os.close(meta_fd)
+
+            tmp_name = f".admit-{token}.tmp"
             fd = os.open(tmp_name,
                          os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                          0o600, dir_fd=qfd)
@@ -377,25 +418,36 @@ def admit_to_quarantine(binding, path, *, limits: IngestionLimits,
                     f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
-                final_name = f"{digest}{ext}"
                 os.replace(tmp_name, final_name, src_dir_fd=qfd, dst_dir_fd=qfd)
             except Exception:
+                for name in (tmp_name, final_name):
+                    try:
+                        os.unlink(name, dir_fd=qfd)
+                    except FileNotFoundError:
+                        pass
+                raise
+        except Exception:
+            for name in (meta_name, lock_name):
                 try:
-                    os.unlink(tmp_name, dir_fd=qfd)
+                    os.unlink(name, dir_fd=qfd)
                 except FileNotFoundError:
                     pass
-                raise
+            if lock_fd >= 0:
+                os.close(lock_fd)
+            raise
         finally:
             os.close(qfd)
     finally:
         os.close(qroot_fd)
-    final = qdir / f"{digest}{ext}"
+    final = qdir / final_name
 
     return Admission(
         canonical_path=str(root / rel), quarantine_path=final,
         content_hash=digest, size=len(data), mime=mime,
         original_name=rel.name, dev=st.st_dev, ino=st.st_ino,
         mtime_ns=st.st_mtime_ns, ext=ext,
+        lock_path=qdir / lock_name, meta_path=qdir / meta_name,
+        lock_fd=lock_fd,
     )
 
 
@@ -424,6 +476,92 @@ def cleanup_stale_quarantine(quarantine_root: Path, *, max_age: float = 3600.0,
                 removed += 1
             except OSError:
                 continue
+    return removed
+
+
+def _read_admission_meta(path: Path) -> Optional[dict]:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        raw = os.read(fd, 4097)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    final = data.get("final")
+    if (not isinstance(final, str) or not final or "/" in final
+            or final in (".", "..")):
+        return None
+    return data
+
+
+def cleanup_orphan_admissions(quarantine_root: Path, *, max_age: float = 0.0,
+                              now: Optional[float] = None) -> int:
+    """Remove only lock-free quarantine records; active locks are preserved.
+
+    A SIGKILL releases the per-admission flock. The metadata names the exact
+    final file, so cleanup never deletes by wildcard or by content digest alone.
+    """
+    root = Path(quarantine_root)
+    if not root.is_dir() or root.is_symlink():
+        return 0
+    t = time.time() if now is None else float(now)
+    removed = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for meta_name in filenames:
+            if not meta_name.endswith(".json"):
+                continue
+            meta_p = Path(dirpath) / meta_name
+            try:
+                st = os.lstat(meta_p)
+                if not stat.S_ISREG(st.st_mode) or t - st.st_mtime < max_age:
+                    continue
+            except OSError:
+                continue
+            meta = _read_admission_meta(meta_p)
+            if meta is None:
+                # Corrupt/ambiguous ownership: fail closed, never delete.
+                continue
+            lock_p = meta_p.with_name(meta_name[:-5] + ".lock")
+            final_p = Path(dirpath) / meta["final"]
+            lock_fd = -1
+            try:
+                try:
+                    lock_fd = os.open(str(lock_p),
+                                      os.O_RDWR | os.O_NOFOLLOW)
+                except FileNotFoundError:
+                    pass
+                else:
+                    try:
+                        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except OSError:
+                        # Another ingestion still owns this admission.
+                        continue
+                for p in (final_p, meta_p, lock_p):
+                    try:
+                        os.unlink(str(p))
+                    except FileNotFoundError:
+                        pass
+                removed += 1
+            except OSError:
+                continue
+            finally:
+                if lock_fd >= 0:
+                    try:
+                        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    finally:
+                        os.close(lock_fd)
     return removed
 
 

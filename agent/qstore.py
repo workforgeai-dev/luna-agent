@@ -102,11 +102,17 @@ class QdrantWriter:
             return False
 
     def count(self, collection: str, flt: dict | None = None) -> int:
+        """Exact count. Unavailability is an error, never an empty result.
+
+        Callers that need a best-effort/empty-on-error count must handle the
+        KnowledgeUnavailable exception explicitly; silently returning zero made
+        infrastructure failure indistinguishable from a verified empty set.
+        """
         body = {"exact": True}
         if flt:
             body["filter"] = flt
-        try:
-            res = self._req("POST", f"/collections/{collection}/points/count", body)
-            return res.get("result", {}).get("count", 0)
-        except KnowledgeUnavailable:
-            return 0
+        res = self._req("POST", f"/collections/{collection}/points/count", body)
+        result = res.get("result")
+        if not isinstance(result, dict) or not isinstance(result.get("count"), int):
+            raise KnowledgeUnavailable("resposta de count inválida")
+        return result["count"]
