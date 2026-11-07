@@ -25,6 +25,7 @@ from .documents import DocError, build_document_store
 from .ingestion import AdmissionError
 from .knowledge import KnowledgeUnavailable, Scope
 from .project_binding import BindingError, ProjectBinding
+from .knowledge_governance import KnowledgeDenied, KnowledgeQuotaExceeded
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -163,7 +164,8 @@ def _dispatch(argv) -> int:
                 raw = _read_binding_file(args.binding)
                 binding = ProjectBinding.from_dict(json.loads(raw))
                 chunks = st.search_bound(query, binding=binding)
-            except (OSError, ValueError, BindingError, DocError) as e:
+            except (OSError, ValueError, BindingError, DocError,
+                    KnowledgeDenied, KnowledgeQuotaExceeded) as e:
                 print(RED(f"pesquisa segura recusada: {e}"), file=sys.stderr)
                 return 1
         elif cfg.knowledge_plane_enabled:

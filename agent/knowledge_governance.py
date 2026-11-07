@@ -238,12 +238,13 @@ class KnowledgeGovernance:
         if self.qdrant is not None:
             conn = self.store._connect()
             try:
-                rows = list(conn.execute(
-                    "SELECT collection, schema_version, model_digest, version_id,"
-                    " run_id FROM publication_runs WHERE project_id=? AND document_id=?",
-                    (binding.project_id, document_id)))
+                run_ids = [r["run_id"] for r in conn.execute(
+                    "SELECT run_id FROM publication_runs"
+                    " WHERE project_id=? AND document_id=?",
+                    (binding.project_id, document_id))]
             finally:
                 conn.close()
+            rows = [self.store.get_publication(binding, rid) for rid in run_ids]
             for r in rows:
                 self.qdrant.delete_exact(r["collection"], {
                     "project_id": binding.project_id,
@@ -281,9 +282,21 @@ class KnowledgeGovernance:
             doc = self._doc(b, c.doc_id)
             if doc is None or doc.get("state") != "READY":
                 continue
-            if doc.get("current_version_id"):
-                version = c.chunk_id.split(":", 1)[0] if c.chunk_id else ""
-                if version and version != doc.get("current_version_id"):
+            current = doc.get("current_version_id")
+            if current:
+                # Qdrant publication payloads carry version_id; chunk_id is a
+                # UUID5 and must never be parsed as version:ordinal.
+                if c.version_id:
+                    if c.version_id != current:
+                        continue
+                elif c.content_hash:
+                    try:
+                        ver = self.store.get_version(b, current)
+                    except Exception:
+                        continue
+                    if c.content_hash != ver.get("content_hash"):
+                        continue
+                else:
                     continue
             out.append(c)
             if max_results is not None and len(out) >= max_results:

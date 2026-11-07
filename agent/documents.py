@@ -647,11 +647,27 @@ class DocumentStore:
                             "project_id": b.project_id}
 
                 chunks = chunk_blocks(blocks)
-                governance.check_ingest_quota(
-                    bytes_count=admission.size, chunks=len(chunks),
-                    documents=len(self.list(b.project_id)),
-                    project_bytes=sum(int(e.get("bytes", 0) or 0)
-                                      for e in self.list(b.project_id)))
+                conn = store._connect()
+                try:
+                    documents_count = int(conn.execute(
+                        "SELECT COUNT(*) FROM documents WHERE project_id=?",
+                        (b.project_id,)).fetchone()[0])
+                finally:
+                    conn.close()
+                try:
+                    governance.check_ingest_quota(
+                        bytes_count=admission.size, chunks=len(chunks),
+                        documents=documents_count,
+                        project_bytes=sum(int(e.get("bytes", 0) or 0)
+                                          for e in self.list(b.project_id)))
+                except Exception as e:
+                    return self._secure_failure(
+                        store, b, document_id, retry_version_id,
+                        state="REJECTED", error=str(e),
+                        content_hash=admission.content_hash,
+                        extracted_hash=extracted_hash, extractor=extractor,
+                        extractor_version=extractor_version,
+                        publication="BLOCKED")
                 if len(chunks) > self.limits.max_chunks:
                     return self._secure_failure(
                         store, b, document_id, retry_version_id, state="REJECTED",
@@ -969,17 +985,26 @@ class DocumentStore:
             counts[e.get("state", "?")] = counts.get(e.get("state", "?"), 0) + 1
         return {"project_id": project_id, "documents": len(self.list(project_id)), "by_state": counts}
 
-    def search(self, query: str, *, project_id: str, top_k: Optional[int] = None) -> list[Chunk]:
+    def _search_candidates(self, query: str, *, project_id: str,
+                           top_k: Optional[int] = None) -> list[Chunk]:
         return self._so_versao_activa(project_id, self.reader.search(
             query, project_id=project_id,
             scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
             top_k=top_k or self.top_k))
 
+    def search(self, query: str, *, project_id: str,
+               top_k: Optional[int] = None) -> list[Chunk]:
+        if (self.config is not None
+                and getattr(self.config, "knowledge_plane_enabled", False)
+                and not self.allow_legacy):
+            raise DocError("search(project_id=...) requer search_bound(binding=...)")
+        return self._search_candidates(query, project_id=project_id, top_k=top_k)
+
     def search_bound(self, query: str, *, binding, top_k: Optional[int] = None) -> list[Chunk]:
         """Authorized retrieval path. Direct project_id search remains internal."""
         from .knowledge_governance import KnowledgeGovernance
         b = self._secure_verifier().verify(binding)
-        chunks = self.search(query, project_id=b.project_id, top_k=top_k)
+        chunks = self._search_candidates(query, project_id=b.project_id, top_k=top_k)
         gov = self.governance or KnowledgeGovernance(self._knowledge_for(b))
         gov.check_retrieval(candidates=len(chunks),
                             context_chars=sum(len(getattr(c, "text", "")) for c in chunks))

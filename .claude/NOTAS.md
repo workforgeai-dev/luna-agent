@@ -6,7 +6,7 @@
 - `agent/knowledge_governance.py`: operações documentais explícitas, decisões auditadas, binding authority, quotas, revogação/tombstone e filtro pós-retrieval; `Chunk.content_hash` propagado à proveniência.
 - `DocumentStore.search_bound(binding, ...)` aplica autorização pós-retrieval; `search --binding` no CLI. `ingest_bound` aplica governação/quota no caminho seguro.
 - Revogação usa `INVALIDATED`/`FAILED`; delete é tombstone com cleanup Qdrant por identidade exata e retenção de proveniência SQLite; reconciliação física completa e CLI mutável permanecem fora do âmbito.
-- Testes Phase5C 7 passed; core com Qdrant 198 passed; directed 312+28 subtests; offline 44 passed.
+- Testes Phase5C 7 passed; core com Qdrant 198 passed; directed 312+28 subtests; offline 44 passed. Correções de auditoria: version_id, quota fail-closed, SQLite count, search guard, delete MAC.
 - `AI_KNOWLEDGE_PLANE` OFF; `ai_documents` persistente não tocada; nenhum documento real publicado. Evidência: `docs/architecture/LUNA-2.0-PHASE5C-GOVERNANCE.md`.
 
 ## 2026-11-07 · LUNA 2.0 Phase 5B.6 — persistent ai_documents
