@@ -314,12 +314,18 @@ class KnowledgeGovernance:
             row = conn.execute(
                 "SELECT * FROM knowledge_operation_leases WHERE op_id=?",
                 (str(op_id),)).fetchone()
+            key = load_or_create_key(self.store.config, self.store.key_path)
+            if row is not None:
+                lf = {"op_id": row["op_id"], "owner": row["owner"],
+                      "expires_at": row["expires_at"], "fence": row["fence"]}
+                if not __import__("hmac").compare_digest(
+                        _mac(key, "knowledge_operation_lease", lf), row["mac"]):
+                    raise KnowledgeDenied("MAC inválido da lease")
             if row is not None and float(row["expires_at"]) > now                     and row["owner"] != str(owner):
                 raise KnowledgeDenied("operação tem lease ativa de outro owner")
             fence = int(row["fence"]) + 1 if row is not None else 1
             fields = {"op_id": str(op_id), "owner": str(owner)[:200],
                       "expires_at": now + float(ttl), "fence": fence}
-            key = load_or_create_key(self.store.config, self.store.key_path)
             mac = _mac(key, "knowledge_operation_lease", fields)
             conn.execute(
                 "INSERT INTO knowledge_operation_leases(op_id,owner,expires_at,fence,mac)"
