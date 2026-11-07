@@ -1,0 +1,124 @@
+{
+  "status": "OK",
+  "generated_at": 1794068639.496,
+  "sizes": [
+    12,
+    36,
+    72
+  ],
+  "k": 5,
+  "results": [
+    {
+      "size": 12,
+      "docs": 14,
+      "cases": 10,
+      "metrics": {
+        "k": 5,
+        "cases": 10,
+        "precision": 0.16,
+        "recall": 0.7,
+        "mrr": 0.7,
+        "ndcg": 0.7,
+        "stale_leakage": 0,
+        "future_leakage": 0,
+        "stale_leakage_rate": 0.0,
+        "cross_project_leakage": 0,
+        "cross_project_leakage_rate": 0.0,
+        "future_leakage_rate": 0.0,
+        "temporal_validity_accuracy": 1.0,
+        "conflict_preservation_rate": 1.0,
+        "context_assembly_correctness": 1.0,
+        "empty_ok": null,
+        "latency_ms": {
+          "p50": 24.57,
+          "p95": 26.277,
+          "p99": 26.933
+        }
+      },
+      "embedding_ms": {
+        "mean": 61.24,
+        "p95": 99.74
+      }
+    },
+    {
+      "size": 36,
+      "docs": 38,
+      "cases": 10,
+      "metrics": {
+        "k": 5,
+        "cases": 10,
+        "precision": 0.16,
+        "recall": 0.7,
+        "mrr": 0.7,
+        "ndcg": 0.7,
+        "stale_leakage": 0,
+        "future_leakage": 0,
+        "stale_leakage_rate": 0.0,
+        "cross_project_leakage": 0,
+        "cross_project_leakage_rate": 0.0,
+        "future_leakage_rate": 0.0,
+        "temporal_validity_accuracy": 1.0,
+        "conflict_preservation_rate": 1.0,
+        "context_assembly_correctness": 1.0,
+        "empty_ok": null,
+        "latency_ms": {
+          "p50": 23.992,
+          "p95": 25.027,
+          "p99": 25.142
+        }
+      },
+      "embedding_ms": {
+        "mean": 64.72,
+        "p95": 129.54
+      }
+    },
+    {
+      "size": 72,
+      "docs": 74,
+      "cases": 10,
+      "metrics": {
+        "k": 5,
+        "cases": 10,
+        "precision": 0.16,
+        "recall": 0.7,
+        "mrr": 0.7,
+        "ndcg": 0.7,
+        "stale_leakage": 0,
+        "future_leakage": 0,
+        "stale_leakage_rate": 0.0,
+        "cross_project_leakage": 0,
+        "cross_project_leakage_rate": 0.0,
+        "future_leakage_rate": 0.0,
+        "temporal_validity_accuracy": 1.0,
+        "conflict_preservation_rate": 1.0,
+        "context_assembly_correctness": 1.0,
+        "empty_ok": null,
+        "latency_ms": {
+          "p50": 25.207,
+          "p95": 26.166,
+          "p99": 26.326
+        }
+      },
+      "embedding_ms": {
+        "mean": 41.78,
+        "p95": 81.83
+      }
+    }
+  ],
+  "empty_collection_ok": true,
+  "overhead": {
+    "events": 1000,
+    "total_ms": 16.89,
+    "per_event_us": 16.89
+  },
+  "resources": {
+    "cpu_user_s": 0.643,
+    "cpu_system_s": 0.083,
+    "max_rss_kb": 36812
+  },
+  "limitations": [
+    "corpus sintético, não representa recall de documentos reais",
+    "latência local inclui Qdrant e bge-m3; não é um SLA",
+    "sem reranker/sparse nesta campanha de memória"
+  ]
+}

@@ -18,6 +18,7 @@ from enum import Enum
 from typing import Iterable, Optional
 
 from .knowledge import Chunk, Scope
+from .knowledge_observability import classify_reason
 from .knowledge_store import IntegrityError, KnowledgeStore, _mac
 from .project_binding import load_key, load_or_create_key
 from .qdrant_documents import make_point_id
@@ -91,13 +92,14 @@ class Decision:
 
 class KnowledgeGovernance:
     def __init__(self, store: KnowledgeStore, *, quotas: Optional[GovernanceQuotas] = None,
-                 qdrant=None, actor: str = "knowledge-governance"):
+                 qdrant=None, actor: str = "knowledge-governance", observer=None):
         self.store = store
         self.quotas = quotas or GovernanceQuotas()
         self.quotas.validate()
         self.qdrant = qdrant
         self.actor = str(actor)[:200]
         self.policy_version = "5c-v1"
+        self.observer = observer
 
     def _ensure_ops(self) -> None:
         with self.store._tx() as conn:
@@ -381,6 +383,15 @@ class KnowledgeGovernance:
             before_hash=decision.project_id,
             after_hash=("ALLOW" if decision.allowed else "DENY") + ":" +
                        decision.operation)
+        if self.observer is not None:
+            try:
+                self.observer.record(
+                    "knowledge.authorization", project_id=decision.project_id,
+                    outcome="OK" if decision.allowed else "DENIED",
+                    operation=decision.operation.split(".", 1)[-1],
+                    reason_code=classify_reason(decision.reason))
+            except Exception:
+                pass
 
     def _binding(self, binding, scope: str = ""):
         # Existing authority: signature, expiry, generation, task/scope.

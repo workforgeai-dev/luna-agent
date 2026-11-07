@@ -224,7 +224,7 @@ class DocumentStore:
                  parser_workspace_root: Optional[Path] = None,
                  embedding_provider=None, publication_orchestrator=None,
                  publication_factory=None, governance=None,
-                 allow_legacy: bool = False):
+                 observer=None, allow_legacy: bool = False):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -240,6 +240,7 @@ class DocumentStore:
         self.publication_orchestrator = publication_orchestrator
         self.publication_factory = publication_factory
         self.governance = governance
+        self.observer = observer
         self.allow_legacy = bool(allow_legacy)
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
@@ -513,7 +514,8 @@ class DocumentStore:
                     quarantine_root=self.quarantine_root)
                 store = self._knowledge_for(b)
                 from .knowledge_governance import KnowledgeGovernance, Operation
-                governance = self.governance or KnowledgeGovernance(store)
+                governance = self.governance or KnowledgeGovernance(
+                    store, observer=self.observer)
                 governance.require(b, Operation.CREATE, scope=scope)
                 canonical = admission.canonical_path
                 source = store.register_source(
@@ -1005,7 +1007,8 @@ class DocumentStore:
         from .knowledge_governance import KnowledgeGovernance
         b = self._secure_verifier().verify(binding)
         chunks = self._search_candidates(query, project_id=b.project_id, top_k=top_k)
-        gov = self.governance or KnowledgeGovernance(self._knowledge_for(b))
+        gov = self.governance or KnowledgeGovernance(
+            self._knowledge_for(b), observer=self.observer)
         gov.check_retrieval(candidates=len(chunks),
                             context_chars=sum(len(getattr(c, "text", "")) for c in chunks))
         return gov.filter_chunks(
@@ -1068,7 +1071,8 @@ class DocumentStore:
 
 
 def build_document_store(config, *, publication_enabled: bool = False,
-                         publication_factory=None, governance=None) -> Optional["DocumentStore"]:
+                         publication_factory=None, governance=None,
+                         observer=None) -> Optional["DocumentStore"]:
     if not getattr(config, "documents_enabled", True):
         return None
     from .embeddings import build_ollama_embedding_provider
@@ -1087,6 +1091,7 @@ def build_document_store(config, *, publication_enabled: bool = False,
         embedding_provider=build_ollama_embedding_provider(config),
         publication_factory=publication_factory,
         governance=governance,
+        observer=observer,
         allow_legacy=False)
 
 

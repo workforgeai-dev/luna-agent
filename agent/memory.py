@@ -122,7 +122,7 @@ class MemoryStore:
     def __init__(self, *, qdrant_url: str, embed_endpoint: str, embed_model: str,
                  collection: str = "ai_memory", sparse_url: str = "", rerank_url: str = "",
                  top_k: int = 6, timeout: float = 8.0,
-                 embedding_provider=None):
+                 embedding_provider=None, observer=None):
         self.collection = collection
         self.writer = QdrantWriter(qdrant_url=qdrant_url, embed_endpoint=embed_endpoint,
                                    embed_model=embed_model, timeout=timeout,
@@ -134,6 +134,18 @@ class MemoryStore:
             embedding_provider=embedding_provider)
         self.embedding_provider = embedding_provider
         self.top_k = top_k
+        self.observer = observer
+
+    def _observe(self, event: str, *, project_id: str = "", outcome: str = "OK",
+                 **fields) -> None:
+        """Telemetria best-effort: nunca altera o resultado da operação."""
+        obs = self.observer
+        if obs is None:
+            return
+        try:
+            obs.record(event, project_id=project_id, outcome=outcome, **fields)
+        except Exception:
+            pass
 
     # -- escrita -----------------------------------------------------------
     def add(self, content: str, *, project_id: str, type: Optional[str] = None,
@@ -164,6 +176,9 @@ class MemoryStore:
         vec = self.writer.embed(content)
         self.writer.upsert(self.collection, [{"id": _uuid(item.project_id, item.id), "vector": vec,
                                               "payload": item.payload()}])
+        self._observe("knowledge.memory.add", project_id=project_id,
+                      status=item.status, type=item.type, confidence=item.confidence,
+                      scope=item.scope)
         return item
 
     def supersede(self, old_id: str, new_content: str, *, project_id: str,
@@ -179,11 +194,15 @@ class MemoryStore:
         if old is None:
             raise MemoryError_(f"memória {old_id} não encontrada neste projeto")
         self._set_status(old_id, project_id, SUPERSEDED)
-        return self.add(new_content, project_id=project_id, type=type,
+        item = self.add(new_content, project_id=project_id, type=type,
                         confidence=confidence, scope=scope, tags=tags,
                         supersedes=old_id, subject=subject, expires_at=expires_at,
                         meta=meta, valid_from=valid_from, valid_until=valid_until,
                         verification=verification)
+        self._observe("knowledge.memory.supersede", project_id=project_id,
+                      status=SUPERSEDED, type=item.type, confidence=item.confidence,
+                      scope=item.scope)
+        return item
 
     def forget(self, mem_id: str, *, project_id: str, reason: str = "user_forget") -> bool:
         """Elimina o conteúdo e deixa um recibo tombstone sem conteúdo.
@@ -211,8 +230,13 @@ class MemoryStore:
                 self.writer.upsert(self.collection, [{
                     "id": tomb_id, "vector": [0.0] * self.writer.dim,
                     "payload": pending}])
+                self._observe("knowledge.memory.forget", project_id=project_id,
+                              outcome="RECOVERED", status=TOMBSTONED)
                 return True
-            return bool(self.get_tombstone(mem_id, project_id=project_id))
+            done = bool(self.get_tombstone(mem_id, project_id=project_id))
+            self._observe("knowledge.memory.forget", project_id=project_id,
+                          outcome="OK" if done else "SKIP", status=TOMBSTONED)
+            return done
         payloads = []
         for p in live:
             pl = dict(p.get("payload") or {})
@@ -233,19 +257,26 @@ class MemoryStore:
                     "created_at": pl.get("created_at"), "updated_at": now,
                 }})
         self.writer.upsert(self.collection, payloads)
-        self.writer.delete_by_filter(self.collection, {"must": [
-            {"key": "mem_id", "match": {"value": mem_id}},
-            {"key": "project_id", "match": {"value": project_id}}]})
-        remaining = self.writer.count(self.collection, {"must": [
-            {"key": "mem_id", "match": {"value": mem_id}},
-            {"key": "project_id", "match": {"value": project_id}}]})
-        if remaining:
-            raise MemoryError_("forget não conseguiu remover o conteúdo original")
-        final = dict(payloads[-1]["payload"])
-        final["status"] = TOMBSTONED
-        final["updated_at"] = time.time()
-        self.writer.upsert(self.collection, [{
-            "id": tomb_id, "vector": [0.0] * self.writer.dim, "payload": final}])
+        try:
+            self.writer.delete_by_filter(self.collection, {"must": [
+                {"key": "mem_id", "match": {"value": mem_id}},
+                {"key": "project_id", "match": {"value": project_id}}]})
+            remaining = self.writer.count(self.collection, {"must": [
+                {"key": "mem_id", "match": {"value": mem_id}},
+                {"key": "project_id", "match": {"value": project_id}}]})
+            if remaining:
+                raise MemoryError_("forget não conseguiu remover o conteúdo original")
+            final = dict(payloads[-1]["payload"])
+            final["status"] = TOMBSTONED
+            final["updated_at"] = time.time()
+            self.writer.upsert(self.collection, [{
+                "id": tomb_id, "vector": [0.0] * self.writer.dim, "payload": final}])
+        except Exception:
+            self._observe("knowledge.memory.forget", project_id=project_id,
+                          outcome="ERROR", reason_code="other", status=TOMBSTONE_PENDING)
+            raise
+        self._observe("knowledge.memory.forget", project_id=project_id,
+                      outcome="OK", status=TOMBSTONED)
         return True
 
     def _pending_tombstone(self, tomb_id: str, project_id: str) -> Optional[dict]:
@@ -265,13 +296,19 @@ class MemoryStore:
 
     def invalidate(self, mem_id: str, *, project_id: str) -> bool:
         if self.inspect(mem_id, project_id=project_id) is None:
+            self._observe("knowledge.memory.invalidate", project_id=project_id,
+                          outcome="SKIP", status=INVALIDATED)
             return False
         self._set_status(mem_id, project_id, INVALIDATED)
+        self._observe("knowledge.memory.invalidate", project_id=project_id,
+                      outcome="OK", status=INVALIDATED)
         return True
 
     def purge(self, project_id: str) -> int:
         n = self.writer.count(self.collection, self._proj_filter(project_id))
         self.writer.delete_by_filter(self.collection, self._proj_filter(project_id))
+        self._observe("knowledge.memory.forget", project_id=project_id,
+                      outcome="OK", count=n, status=TOMBSTONED)
         return n
 
     def sweep_expired(self, project_id: str) -> int:
@@ -286,6 +323,9 @@ class MemoryStore:
             if is_expired(pl):
                 self._set_status(pl["mem_id"], project_id, EXPIRED)
                 n += 1
+        if n:
+            self._observe("knowledge.memory.expire", project_id=project_id,
+                          outcome="OK", expired=n, status=EXPIRED)
         return n
 
     def count_expired(self, project_id: str) -> int:
@@ -326,14 +366,22 @@ class MemoryStore:
             raise MemoryError_("evidência de revalidação exige source e observed_at")
         pl = self.inspect(mem_id, project_id=project_id)
         if pl is None:
+            self._observe("knowledge.memory.revalidate", project_id=project_id,
+                          outcome="SKIP", reason_code="not_found")
             return None
         if pl.get("status") != ACTIVE:
+            self._observe("knowledge.memory.revalidate", project_id=project_id,
+                          outcome="DENIED", reason_code="state", status=pl.get("status"))
             raise MemoryError_(f"memória {mem_id} não está ACTIVE")
         if is_expired(pl, now=now):
+            self._observe("knowledge.memory.revalidate", project_id=project_id,
+                          outcome="DENIED", reason_code="stale")
             raise MemoryError_(f"memória {mem_id} está stale; revalidação não a torna actual")
         current_hash = hashlib.sha256(str(pl.get("content", "")).encode()).hexdigest()
         declared = evidence.get("content_hash")
         if declared is not None and declared != current_hash:
+            self._observe("knowledge.memory.revalidate", project_id=project_id,
+                          outcome="DENIED", reason_code="evidence")
             raise MemoryError_("content_hash da evidência não corresponde ao conteúdo actual")
         at = now if now is not None else time.time()
         verification = {
@@ -342,6 +390,8 @@ class MemoryStore:
         }
         updated = self._update_payload(mem_id, project_id, lambda p: p.update(
             last_verified_at=at, verification=verification))
+        self._observe("knowledge.memory.revalidate", project_id=project_id,
+                      outcome="OK", status=ACTIVE)
         return updated
 
     def record_conflict(self, *, project_id: str, a_id: str, b_id: str,
@@ -375,6 +425,10 @@ class MemoryStore:
             meta["conflicts"] = conflicts[-50:]     # limite determinístico
             self._update_payload(mid, project_id, lambda p, m=meta: p.update(meta=m))
             touched = True
+        if touched:
+            self._observe("knowledge.memory.conflict", project_id=project_id,
+                          outcome="OK", resolved=bool(resolved),
+                          tie=not bool(resolved), reason_code="conflict")
         return touched
 
     # -- leitura -----------------------------------------------------------
@@ -414,6 +468,7 @@ class MemoryStore:
 
     def search(self, query: str, *, project_id: str, top_k: Optional[int] = None,
                types: Optional[list] = None) -> list[Chunk]:
+        started = time.perf_counter()
         extra = [{"key": "status", "match": {"value": ACTIVE}}]
         if types:
             extra.append({"key": "type", "match": {"any": list(types)}})
@@ -431,7 +486,19 @@ class MemoryStore:
             {"expires_at": c.expires_at, "valid_until": c.valid_until,
              "valid_from": c.valid_from}, now=now)
                    and (c.valid_from is None or c.valid_from <= now)]
-        return current[:limit]
+        stale = sum(1 for c in chunks if is_expired(
+            {"expires_at": c.expires_at, "valid_until": c.valid_until}, now=now))
+        future = sum(1 for c in chunks
+                     if c.valid_from is not None and c.valid_from > now)
+        out = current[:limit]
+        self._observe("knowledge.memory.search", project_id=project_id,
+                      outcome="EMPTY" if not out else "OK",
+                      candidates=len(chunks), accepted=len(out),
+                      rejected=max(0, len(chunks) - len(current)),
+                      stale_filtered=stale, future_filtered=future,
+                      empty=1 if not out else 0,
+                      duration_ms=(time.perf_counter() - started) * 1000)
+        return out
 
     def recall(self, query: str, *, project_id: str, top_k: Optional[int] = None) -> list[Chunk]:
         return self.search(query, project_id=project_id, top_k=top_k)
@@ -510,7 +577,7 @@ def _uuid(project_id: str, short: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_OID, f"mem::{project_id}::{short}"))
 
 
-def build_memory_store(config) -> Optional["MemoryStore"]:
+def build_memory_store(config, *, observer=None) -> Optional["MemoryStore"]:
     if not getattr(config, "memory_enabled", True):
         return None
     from .embeddings import build_ollama_embedding_provider
@@ -519,4 +586,5 @@ def build_memory_store(config) -> Optional["MemoryStore"]:
         embed_model=config.embed_model, collection=config.memory_collection,
         rerank_url=config.rerank_url, top_k=config.memory_top_k,
         timeout=config.rag_timeout,
-        embedding_provider=build_ollama_embedding_provider(config))
+        embedding_provider=build_ollama_embedding_provider(config),
+        observer=observer)

@@ -807,6 +807,9 @@ def main(argv=None) -> int:
     if argv and argv[0] == "documents":
         from . import documents_cli
         return documents_cli.main(argv[1:])
+    if argv and argv[0] == "knowledge":
+        from . import knowledge_cli
+        return knowledge_cli.main(argv[1:])
     if argv and argv[0] == "task":
         from . import task_cli
         return task_cli.main(argv[1:])

@@ -227,6 +227,20 @@
   EXIT 1 (as mesmas 12 falhas ambientais).
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
 
+## Fase 5E — Observabilidade e avaliação (2026-11-07)
+
+- **Estado:** implementada; G5E PASS no âmbito explícito (eventos, métricas,
+  privacidade, ground truth e campanha real pequena), com limitações.
+- **Entrega:** `knowledge_observability.py` (catálogo fechado, sink JSONL
+  pseudonimizado, agregação e métricas de ranking), projecção read-only do
+  AuditLog, CLI `ai knowledge metrics|eval`, datasets sintéticos e campanha
+  Qdrant/bge-m3 em colecções temporárias.
+- **Evidência:** `LUNA-2.0-PHASE5E-OBSERVABILITY.md` e
+  `LUNA-2.0-PHASE5E-EVAL.json`; zero stale/future/cross leaks, conflito
+  preservado 1.0, overhead 16.89 µs/evento.
+- **Limitações:** corpus sintético pequeno, sem reranker/sparse, sem documentos
+  reais, sem teste SIGKILL/rotação sob disco cheio, suite integral NOT RUN.
+
 ## Fase 5D — Memória e obsolescência (2026-11-07)
 
 - **Estado:** implementada em worktree isolado a partir de `c812326`;

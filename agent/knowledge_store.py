@@ -601,6 +601,34 @@ class KnowledgeStore:
              fields["after_hash"], fields["prev_hash"], fields["mac"]))
         return aid
 
+    def audit_events(self, *, limit: int = 10_000) -> list[dict]:
+        """Eventos de lifecycle/autorização derivados do AuditLog existente.
+
+        Não é uma segunda auditoria: é uma projecção read-only, sem conteúdo,
+        usada apenas por observabilidade/avaliação. O AuditLog continua a ser
+        a autoridade e não é alterado.
+        """
+        if not self.db_path.exists():
+            return []
+        conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, timeout=3.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT seq, at, actor, action, entity_kind, entity_id,"
+                " before_hash, after_hash FROM audit_log ORDER BY seq DESC LIMIT ?",
+                (max(1, int(limit)),)).fetchall()
+        finally:
+            conn.close()
+        return [{
+            "ts": float(r["at"]), "event": "knowledge.audit",
+            "category": "audit",
+            "outcome": "DENIED" if "denied" in str(r["action"]).lower() else "OK",
+            "audit_seq": int(r["seq"]), "action": str(r["action"]),
+            "entity_kind": str(r["entity_kind"]),
+            "entity_id": str(r["entity_id"]),
+            "before_hash": str(r["before_hash"]), "after_hash": str(r["after_hash"]),
+        } for r in reversed(rows)]
+
     def append_audit(self, actor: str, action: str, entity_kind: str,
                      entity_id: str, *, before_hash: str = "",
                      after_hash: str = "", at: Optional[float] = None) -> str:

@@ -66,6 +66,17 @@ _DEFAULT_TTL_SECONDS = {
 _DUP_RATIO = 0.92   # difflib.SequenceMatcher: >=92% -> mesmo facto, não dois
 _CONFIDENCE_RANK = {"CONFIRMED": 0, "USER_STATED": 1, "INFERRED": 2, "MODEL_INFERRED": 3}
 
+
+def _observe_store(store, event: str, **fields) -> None:
+    """Best-effort; um store fake/sem observer continua exactamente igual."""
+    obs = getattr(store, "observer", None)
+    if obs is None:
+        return
+    try:
+        obs.record(event, project_id=fields.pop("project_id", ""), **fields)
+    except Exception:
+        pass
+
 # Fase 23: directivas explícitas do utilizador sobre memória — interpretação
 # determinística (sem LLM), só frases inequívocas. "FORGET" é detectado mas
 # NUNCA executado automaticamente por texto livre (apagar o item errado é
@@ -281,6 +292,10 @@ def evaluate_candidate(candidate: MemoryCandidate, store: MemoryStore, *,
         cand_rank = _CONFIDENCE_RANK.get(candidate.confidence, 3)
         old_rank = _CONFIDENCE_RANK.get(match.get("confidence", ""), 3)
         if directive != "EXPLICIT_STORE" and cand_rank > old_rank:
+            _observe_store(store, "knowledge.memory.downgrade_blocked",
+                           project_id=candidate.project_id, outcome="SKIP",
+                           reason_code="downgrade",
+                           confidence=candidate.confidence)
             return PromotionDecision(
                 "SKIP",
                 f"candidato {candidate.confidence} não substitui memória "
@@ -736,4 +751,11 @@ def consolidate(store: MemoryStore, project_id: str, *, dry_run: bool = False) -
                         project_id=project_id, a_id=winner.get("mem_id", ""),
                         b_id=other.get("mem_id", ""), reason="tied_confidence",
                         resolved=False)
+    if not dry_run:
+        _observe_store(store, "knowledge.memory.consolidate", project_id=project_id,
+                       outcome="OK", expired=summary["expired"],
+                       conflicts_detected=(summary["conflicts_resolved"]
+                                           + summary["conflicts_unresolved"]),
+                       conflicts_resolved=summary["conflicts_resolved"],
+                       conflicts_pending=summary["conflicts_unresolved"])
     return summary
