@@ -64,7 +64,9 @@ def test_qdrant_knowledge_uses_provider_for_query_embeddings():
 
 
 def test_production_factories_construct_provider_without_network(tmp_path):
-    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False,
+                      rag_enabled=True, memory_enabled=True,
+                      documents_enabled=True, skills_enabled=True)
     from agent.documents import build_document_store
     from agent.knowledge import build_knowledge
     from agent.memory import build_memory_store
@@ -94,7 +96,9 @@ def test_consumer_does_not_reprobe_identity_after_provider_batch():
 def test_production_factory_wires_orchestrator_only_on_explicit_opt_in(tmp_path):
     from agent.documents import build_document_store, build_publication_orchestrator
     from agent.publication import PublicationOrchestrator
-    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False,
+                      rag_enabled=True, memory_enabled=True,
+                      documents_enabled=True, skills_enabled=True)
     default = build_document_store(cfg)
     assert default.publication_factory is None
     explicit = build_document_store(cfg, publication_enabled=True)
@@ -108,7 +112,9 @@ def test_production_factory_wires_orchestrator_only_on_explicit_opt_in(tmp_path)
 
 def test_production_factory_forwards_explicit_publication_factory(tmp_path):
     from agent.documents import build_document_store
-    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False,
+                      rag_enabled=True, memory_enabled=True,
+                      documents_enabled=True, skills_enabled=True)
     marker = lambda store: "orchestrator"
     ds = build_document_store(cfg, publication_factory=marker)
     assert ds.publication_factory is marker

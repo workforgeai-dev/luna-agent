@@ -76,7 +76,7 @@ DOCUMENT. Estado inicial: M-A FEITO (sectools), tudo o resto por fazer.
 - Catalog drift: pull qwen3-vl:30b-a3b + bench, ou rebaixar entrada com justificação.
 
 ## F5 — P3 (após F0-F4)
-Benchmark runner L0-L5 · UM790 watchdog no proactive (M24) · activação MCP 1-a-1 ·
+Benchmark runner L0-L4 · UM790 watchdog no proactive (M24) · activação MCP 1-a-1 ·
 instalar volatility3/radare2/binwalk/impacket e registar em sectools · KVM VMs (Windows
 eval + AD lab) só quando podman-MVP for insuficiente.
 

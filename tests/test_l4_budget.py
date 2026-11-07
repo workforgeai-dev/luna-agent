@@ -23,9 +23,9 @@ import time
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("AI_MEMORY", "0")
-os.environ.setdefault("AI_DOCUMENTS", "0")
-os.environ.setdefault("AI_RAG", "0")
+# Hermeticidade local: não mutar os.environ global no import — essa mutação
+# contaminava testes de factories 5B.5 na suite combinada. Cada teste que
+# precisa desliga RAG/memória na sua própria configuração.
 
 import agent.runtime as rt_mod                                   # noqa: E402
 from agent import budget as bud                                 # noqa: E402

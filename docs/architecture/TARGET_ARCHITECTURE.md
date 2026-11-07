@@ -79,7 +79,7 @@ directamente com o interior de outro.
 
 ## Caminhos de benchmark
 tests/ (2602+) por PR · benchmark_m24..m33 por missão · next_generation_benchmark
-(qualidade) · bench_model.sh (modelos, PRIMARY exige) · [alvo: runner único L0-L5,
+(qualidade) · bench_model.sh (modelos, PRIMARY exige) · [alvo: runner único L0-L4,
 nunca self-assigned].
 
 ---

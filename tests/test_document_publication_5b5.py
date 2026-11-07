@@ -151,7 +151,9 @@ def test_publication_requires_explicit_orchestrator(env):
 def test_production_factory_disables_legacy_ingest(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
-    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False,
+                      rag_enabled=True, memory_enabled=True,
+                      documents_enabled=True, skills_enabled=True)
     ds = build_document_store(cfg)
     assert ds is not None and ds.allow_legacy is False
     with pytest.raises(DocError):

@@ -20,7 +20,7 @@
 | Resource governor | Implementado e testado | `governor.py`, L4.5 | métricas reais |
 | Observability | EventLog/stores + snapshot `ai control` read-only | `control.py`, `doctor` | métricas agregadas |
 | Session / teardown | Mission begin/end/verify; sem teardown de host | `session_cli.py` | verificação de limpeza sem operações destrutivas |
-| Benchmarks L0–L5 | Benchmarks por missão; sem runner único | `benchmark_m*` | runner congelado |
+| Benchmarks L0–L4 | Runner de autonomia em `benchmarks/autonomy/runner.py`; benchmarks por missão continuam separados | `benchmark_m*`, `benchmarks/autonomy` | runner congelado |
 | UI/approval surface | CLI + team progress | `cli.py` | estado/evidência unificados |
 
 ## Fases
@@ -33,7 +33,7 @@
 - **Fase 4:** Model Gateway/capabilities explícitas e métricas.
 - **Fase 5:** Knowledge Plane com proveniência e obsolescência.
 - **Fase 6:** avaliação de especialistas/delegação com benchmark.
-- **Fase 7:** UI/approval, runner L0–L5, auditoria final.
+- **Fase 7:** UI/approval, runner L0–L4, auditoria final.
 
 ## Regras
 
@@ -229,16 +229,19 @@
 
 ## Fase 7 — Interface, aprovação, runner e auditoria final (2026-11-07)
 
-- **Estado:** **PARTIAL** — L0–L4, interface read-only e aprovação verificados;
-  L5 BLOCKED por ausência de definição formal em `benchmarks/autonomy/LEVELS.md`;
-  runner live e suite integral NOT VERIFIED.
+- **Estado:** **PARTIAL** — vertente funcional e de segurança verificada;
+  suite integral com 3 falhas Docling read-only; produção não demonstrada.
+- **Formal:** L0–L4 é o contrato operacional normativo (`benchmarks/autonomy/LEVELS.md`);
+  SPEC/MATURITY/GAP/ROADMAP alinhados. Não existe L5 e não foi inventado.
 - **Interface:** `ai control status|tasks` expõe aprovação pendente, delegação,
   equipa, evidência, artefactos e resultado redigido, sem autoridade.
 - **Aprovação:** fingerprint exacto, revalidação no resume, `human_only` não
-  anulável por `--yes`/scope, `ai job approve` de uma ação.
-- **Testes:** 148 passed + 89 subtests (interface/aprovação/autorização);
-  runner live não executado para não carregar modelos.
-- **Decisão:** não inventar L5; não declarar LUNA 2.0 totalmente completa.
+  anulável por `--yes`/scope, `ai job approve` de uma ação; validação TTY real.
+- **Runner live:** `qwen3.6:35b-a3b`, **9/9 L0–L4**, 25 993 tokens, 150.4 s,
+  zero false completion.
+- **Suite:** 8844 passed, 3 failed (Docling `/workspace` read-only), 1 skipped,
+  3473 subtests, 791.13 s.
+- **Decisão:** não declarar PASS global; a suite integral não está limpa.
 
 ## Fase 6 — Agentic avançado: especialistas, delegação e replanning (2026-11-07)
 

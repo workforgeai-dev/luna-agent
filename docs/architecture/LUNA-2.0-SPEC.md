@@ -212,7 +212,7 @@ latência por modelo e taxa de conclusão verificada.
 - Recuperação: crash, worker lost, resume, cancelamento e cleanup.
 - LLM real separado: endpoint/modelo registados; mocks apenas para orquestração.
 - Suite limpa sem endpoint; teste live separado; nunca confundir os dois.
-- Benchmarks L0–L5 com dataset congelado e baselines.
+- Benchmarks L0–L4 com dataset congelado e baselines. A designação histórica anterior era aspiracional; a definição operacional normativa é `benchmarks/autonomy/LEVELS.md` (L0–L4).
 
 ## 14. Benchmarks e critérios de aceitação
 
@@ -253,7 +253,7 @@ Critérios de fase:
 4. **Fase 4:** gateway de modelos explícito, capability registry e métricas de inferência.
 5. **Fase 5:** knowledge plane — proveniência/obsolescência e recuperação segura.
 6. **Fase 6:** agentic avançado — avaliação de especialistas, delegação e replanning.
-7. **Fase 7:** interface, benchmarks L0–L5 e auditoria final.
+7. **Fase 7:** interface, benchmarks L0–L4 e auditoria final.
 
 Cada fase tem commit, testes, evidência e gate próprio. Nenhuma fase integra a main.
 
@@ -283,4 +283,4 @@ redigidos. O snapshot não inclui assinaturas, chave HMAC, prompts ou respostas 
 tem autoridade.
 
 Próximo: snapshot agregado de saúde/recursos e teardown verificável, seguido de
-benchmarks L0–L5.
+benchmarks L0–L4 (ver `benchmarks/autonomy/LEVELS.md`).
