@@ -625,8 +625,6 @@ class KnowledgeStore:
             "outcome": "DENIED" if "denied" in str(r["action"]).lower() else "OK",
             "audit_seq": int(r["seq"]), "action": str(r["action"]),
             "entity_kind": str(r["entity_kind"]),
-            "entity_id": str(r["entity_id"]),
-            "before_hash": str(r["before_hash"]), "after_hash": str(r["after_hash"]),
         } for r in reversed(rows)]
 
     def append_audit(self, actor: str, action: str, entity_kind: str,

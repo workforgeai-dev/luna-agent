@@ -38,7 +38,7 @@ def build_synthetic_dataset(size: int, *, seed: int = 20261107) -> dict:
         label = f"d{i:04d}"
         token = f"LABEL_{label}_"
         project = "eval-other" if i % 13 == 0 else "eval"
-        content = f"{token} synthetic knowledge item {i % 5} {token}"
+        content = f"{token} synthetic knowledge item {i % 5} seed {seed} {token}"
         expires = now - 3600 if i % 7 == 0 else None
         valid_from = now + 3600 if i % 11 == 0 else None
         docs.append({
@@ -106,6 +106,18 @@ def _up(url: str) -> bool:
         return False
 
 
+def _sweep_stale_eval_collections(url: str) -> None:
+    """Remove apenas colecções de avaliação com prefixo 5E, nunca user data."""
+    try:
+        data = json.load(urllib.request.urlopen(f"{url}/collections", timeout=5))
+        names = [c.get("name", "") for c in data.get("result", {}).get("collections", [])]
+    except Exception:
+        return
+    for name in names:
+        if name.startswith(("luna_5e_eval_", "luna_5e_empty_")):
+            _drop(url, name)
+
+
 def run_live_campaign(*, qdrant_url: str = "http://127.0.0.1:6333",
                       ollama_url: str = "http://127.0.0.1:11434",
                       sizes=(12, 36, 72), k: int = 5) -> dict:
@@ -118,6 +130,7 @@ def run_live_campaign(*, qdrant_url: str = "http://127.0.0.1:6333",
     from .memory_governance import consolidate
     from .knowledge_observability import evaluate_cases
 
+    _sweep_stale_eval_collections(qdrant_url)
     provider = OllamaEmbeddingProvider(
         endpoint=f"{ollama_url}/api/embed", model="bge-m3", timeout=120)
     results = []
@@ -126,7 +139,8 @@ def run_live_campaign(*, qdrant_url: str = "http://127.0.0.1:6333",
         project = f"eval-{size}"
         data = build_synthetic_dataset(size)
         # project_id do dataset é "eval"; a campanha usa um projecto isolado.
-        observer = KnowledgeObserver(Path(f"/tmp/luna-5e-metrics-{uuid.uuid4().hex}.jsonl"))
+        observer_path = Path(f"/tmp/luna-5e-metrics-{uuid.uuid4().hex}.jsonl")
+        observer = KnowledgeObserver(observer_path)
         st = MemoryStore(
             qdrant_url=qdrant_url, embed_endpoint=f"{ollama_url}/api/embed",
             embed_model="bge-m3", collection=coll, timeout=120,
@@ -162,6 +176,10 @@ def run_live_campaign(*, qdrant_url: str = "http://127.0.0.1:6333",
             })
         finally:
             _drop(qdrant_url, coll)
+            try:
+                observer_path.unlink()
+            except OSError:
+                pass
     # resultado vazio numa colecção real, sem pontos
     empty_coll = f"luna_5e_empty_{uuid.uuid4().hex[:8]}"
     empty_ok = None
@@ -176,12 +194,17 @@ def run_live_campaign(*, qdrant_url: str = "http://127.0.0.1:6333",
     finally:
         _drop(qdrant_url, empty_coll)
     # overhead de instrumentação isolado
-    obs = KnowledgeObserver(Path(f"/tmp/luna-5e-overhead-{uuid.uuid4().hex}.jsonl"))
+    overhead_path = Path(f"/tmp/luna-5e-overhead-{uuid.uuid4().hex}.jsonl")
+    obs = KnowledgeObserver(overhead_path)
     t0 = time.perf_counter()
     for i in range(1000):
         obs.record("knowledge.memory.search", project_id="overhead",
                    candidates=i, accepted=1, duration_ms=0.1)
     overhead_ms = (time.perf_counter() - t0) * 1000
+    try:
+        overhead_path.unlink()
+    except OSError:
+        pass
     rss = resource.getrusage(resource.RUSAGE_SELF)
     return {
         "status": "OK", "generated_at": round(time.time(), 3),

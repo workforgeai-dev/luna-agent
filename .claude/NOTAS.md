@@ -5,8 +5,8 @@
 - Fase formal: `LUNA-2.0-KNOWLEDGE-PLANE.md` §9 (5E); gate G5E.
 - `knowledge_observability.py`: catálogo fechado, sink JSONL limitado/pseudonimizado, agregação, métricas P@K/R@K/MRR/nDCG, stale/future/cross leakage e conflitos; projecção read-only do AuditLog.
 - CLI `ai knowledge metrics|eval`; observer opt-in nos factories; eventos de memória/retrieval/conflito e decisões de governance.
-- Campanha real 12/36/72 docs sintéticos com Qdrant temporário e `bge-m3`: stale=future=cross=0, conflict preservation 1.0, context 1.0; overhead 16.89 µs/evento; empty collection OK.
-- Testes 5E 12 unit + 1 live; regressão core 205. Limitações: corpus pequeno/sintético, sem reranker/sparse, sem SIGKILL/rotação sob disco cheio, suite integral NOT RUN.
+- Campanha real 12/36/72 docs sintéticos com Qdrant temporário e `bge-m3`: stale=future=cross=0, conflict preservation 1.0, context 1.0; overhead 17.06 µs/evento; empty collection OK.
+- Testes 5E 13 unit + 1 live; regressão core 206. Limitações: corpus pequeno/sintético, sem reranker/sparse, sem SIGKILL/rotação sob disco cheio, suite integral NOT RUN.
 - Evidência: `docs/architecture/LUNA-2.0-PHASE5E-OBSERVABILITY.md` e `...-EVAL.json`.
 
 ## 2026-11-07 · LUNA 2.0 Phase 5D — memória e obsolescência

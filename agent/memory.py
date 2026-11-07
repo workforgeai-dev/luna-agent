@@ -486,10 +486,13 @@ class MemoryStore:
             {"expires_at": c.expires_at, "valid_until": c.valid_until,
              "valid_from": c.valid_from}, now=now)
                    and (c.valid_from is None or c.valid_from <= now)]
-        stale = sum(1 for c in chunks if is_expired(
-            {"expires_at": c.expires_at, "valid_until": c.valid_until}, now=now))
         future = sum(1 for c in chunks
                      if c.valid_from is not None and c.valid_from > now)
+        stale = sum(1 for c in chunks
+                    if (c.valid_from is None or c.valid_from <= now)
+                    and is_expired({
+                        "expires_at": c.expires_at, "valid_until": c.valid_until},
+                        now=now))
         out = current[:limit]
         self._observe("knowledge.memory.search", project_id=project_id,
                       outcome="EMPTY" if not out else "OK",

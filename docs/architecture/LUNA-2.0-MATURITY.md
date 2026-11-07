@@ -237,7 +237,7 @@
   Qdrant/bge-m3 em colecções temporárias.
 - **Evidência:** `LUNA-2.0-PHASE5E-OBSERVABILITY.md` e
   `LUNA-2.0-PHASE5E-EVAL.json`; zero stale/future/cross leaks, conflito
-  preservado 1.0, overhead 16.89 µs/evento.
+  preservado 1.0, overhead 17.06 µs/evento.
 - **Limitações:** corpus sintético pequeno, sem reranker/sparse, sem documentos
   reais, sem teste SIGKILL/rotação sob disco cheio, suite integral NOT RUN.
 

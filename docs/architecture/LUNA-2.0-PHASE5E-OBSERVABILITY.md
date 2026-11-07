@@ -27,7 +27,7 @@ brutos não são armazenados. Só campos numéricos, booleanos e enums fechados
 são aceites. `content`, `text`, `prompt`, `embedding`, `chunk`, `path`,
 credenciais e campos desconhecidos são descartados. `reason` é convertido num
 `reason_code` fechado. Eventos de lifecycle/autorização vêm do AuditLog
-existente (`KnowledgeStore.audit_events()`), sem duplicar a autoridade.
+existente (`read_audit_events()`/`KnowledgeStore.audit_events()`), sem duplicar a autoridade.
 
 ## 2. Métricas
 
@@ -85,17 +85,17 @@ Ver `LUNA-2.0-PHASE5E-EVAL.json` para o relatório bruto. Resumo:
 
 | Corpus | Precision@5 | Recall@5 | MRR | nDCG@5 | stale/future/cross | conflito | contexto | p50 retrieval |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 12 | 0.16 | 0.70 | 0.70 | 0.70 | 0 / 0 / 0 | 1.00 | 1.00 | 24.57 ms |
-| 36 | 0.16 | 0.70 | 0.70 | 0.70 | 0 / 0 / 0 | 1.00 | 1.00 | 23.99 ms |
-| 72 | 0.16 | 0.70 | 0.70 | 0.70 | 0 / 0 / 0 | 1.00 | 1.00 | 25.21 ms |
+| 12 | 0.16 | 0.70 | 0.65 | 0.663 | 0 / 0 / 0 | 1.00 | 1.00 | 23.92 ms |
+| 36 | 0.16 | 0.70 | 0.65 | 0.663 | 0 / 0 / 0 | 1.00 | 1.00 | 24.87 ms |
+| 72 | 0.16 | 0.70 | 0.65 | 0.663 | 0 / 0 / 0 | 1.00 | 1.00 | 24.42 ms |
 
 A precisão baixa é consequência do `top_k=5` com um relevante por consulta
 sintética e do caso de conflito com dois lados; **não** é um resultado de
 qualidade de documentos reais. O recall de 0.70 inclui os casos temporais e
 cross-project, deliberadamente sem relevante devolvido.
 
-Overhead de instrumentação: **1000 eventos em 16.89 ms = 16.89 µs/evento**.
-Recursos da campanha: CPU user 0.643 s, system 0.083 s, max RSS 36 812 KiB.
+Overhead de instrumentação: **1000 eventos em 17.06 ms = 17.06 µs/evento**.
+Recursos da campanha: CPU user 0.630 s, system 0.100 s, max RSS 36 752 KiB.
 Embedding real: ~45–56 ms média, p95 ~92–120 ms. A colecção vazia devolveu
 0 resultados (`empty_collection_ok=true`).
 
@@ -110,4 +110,6 @@ Embedding real: ~45–56 ms média, p95 ~92–120 ms. A colecção vazia devolve
   Knowledge Plane continua OFF e não há documentos reais.
 - **NOT VERIFIED:** overhead em produção sob carga, SIGKILL a meio do append,
   rotação testada em disco cheio, telemetria multi-host e campanha com
-  documentos reais.
+  documentos reais. O `empty_ok` da métrica de ranking é `null` porque o
+  dataset não inclui um caso explicitamente vazio; o vazio é provado pela
+  colecção real vazia (`empty_collection_ok=true`).

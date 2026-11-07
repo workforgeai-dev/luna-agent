@@ -1,6 +1,6 @@
 {
   "status": "OK",
-  "generated_at": 1794068639.496,
+  "generated_at": 1794069696.941,
   "sizes": [
     12,
     36,
@@ -17,8 +17,8 @@
         "cases": 10,
         "precision": 0.16,
         "recall": 0.7,
-        "mrr": 0.7,
-        "ndcg": 0.7,
+        "mrr": 0.65,
+        "ndcg": 0.6631,
         "stale_leakage": 0,
         "future_leakage": 0,
         "stale_leakage_rate": 0.0,
@@ -30,14 +30,14 @@
         "context_assembly_correctness": 1.0,
         "empty_ok": null,
         "latency_ms": {
-          "p50": 24.57,
-          "p95": 26.277,
-          "p99": 26.933
+          "p50": 23.918,
+          "p95": 25.881,
+          "p99": 26.063
         }
       },
       "embedding_ms": {
-        "mean": 61.24,
-        "p95": 99.74
+        "mean": 40.03,
+        "p95": 64.83
       }
     },
     {
@@ -49,8 +49,8 @@
         "cases": 10,
         "precision": 0.16,
         "recall": 0.7,
-        "mrr": 0.7,
-        "ndcg": 0.7,
+        "mrr": 0.65,
+        "ndcg": 0.6631,
         "stale_leakage": 0,
         "future_leakage": 0,
         "stale_leakage_rate": 0.0,
@@ -62,14 +62,14 @@
         "context_assembly_correctness": 1.0,
         "empty_ok": null,
         "latency_ms": {
-          "p50": 23.992,
-          "p95": 25.027,
-          "p99": 25.142
+          "p50": 24.869,
+          "p95": 25.674,
+          "p99": 25.769
         }
       },
       "embedding_ms": {
-        "mean": 64.72,
-        "p95": 129.54
+        "mean": 69.82,
+        "p95": 132.63
       }
     },
     {
@@ -81,8 +81,8 @@
         "cases": 10,
         "precision": 0.16,
         "recall": 0.7,
-        "mrr": 0.7,
-        "ndcg": 0.7,
+        "mrr": 0.65,
+        "ndcg": 0.6631,
         "stale_leakage": 0,
         "future_leakage": 0,
         "stale_leakage_rate": 0.0,
@@ -94,27 +94,27 @@
         "context_assembly_correctness": 1.0,
         "empty_ok": null,
         "latency_ms": {
-          "p50": 25.207,
-          "p95": 26.166,
-          "p99": 26.326
+          "p50": 24.416,
+          "p95": 25.59,
+          "p99": 25.605
         }
       },
       "embedding_ms": {
-        "mean": 41.78,
-        "p95": 81.83
+        "mean": 58.2,
+        "p95": 125.77
       }
     }
   ],
   "empty_collection_ok": true,
   "overhead": {
     "events": 1000,
-    "total_ms": 16.89,
-    "per_event_us": 16.89
+    "total_ms": 17.06,
+    "per_event_us": 17.06
   },
   "resources": {
-    "cpu_user_s": 0.643,
-    "cpu_system_s": 0.083,
-    "max_rss_kb": 36812
+    "cpu_user_s": 0.63,
+    "cpu_system_s": 0.1,
+    "max_rss_kb": 36752
   },
   "limitations": [
     "corpus sintético, não representa recall de documentos reais",

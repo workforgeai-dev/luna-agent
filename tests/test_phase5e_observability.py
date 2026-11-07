@@ -209,3 +209,16 @@ def test_observer_append_is_safe_under_threads(tmp_path):
     assert len(lines) == 100
     for line in lines:
         json.loads(line)
+
+
+def test_denied_is_not_double_counted_across_observer_and_audit(tmp_path):
+    path = tmp_path / "metrics.jsonl"
+    obs = KnowledgeObserver(path)
+    obs.record("knowledge.authorization", project_id="p", outcome="DENIED",
+               operation="read", reason_code="binding")
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    audit = [{"event": "knowledge.audit", "outcome": "DENIED",
+              "action": "knowledge.policy.denied"}]
+    m = aggregate(events, audit)
+    assert m["isolation"]["denied"] == 1
+    assert m["by_outcome"]["DENIED"] == 1

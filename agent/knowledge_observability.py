@@ -237,9 +237,11 @@ def aggregate(events: Iterable[dict], audit: Iterable[dict] = ()) -> dict:
     au = [a for a in audit if isinstance(a, dict)]
     by_event: dict[str, int] = {}
     by_outcome: dict[str, int] = {}
-    for e in ev + au:
+    for e in ev:
         by_event[e.get("event", "?")] = by_event.get(e.get("event", "?"), 0) + 1
         by_outcome[e.get("outcome", "?")] = by_outcome.get(e.get("outcome", "?"), 0) + 1
+    for a in au:
+        by_event[a.get("event", "?")] = by_event.get(a.get("event", "?"), 0) + 1
 
     def nums(name):
         return [float(e.get(name, 0) or 0) for e in ev if isinstance(e.get(name), (int, float))]
@@ -253,11 +255,15 @@ def aggregate(events: Iterable[dict], audit: Iterable[dict] = ()) -> dict:
         c = e.get("confidence", "")
         if c:
             confidence[c] = confidence.get(c, 0) + 1
-    denied = sum(1 for e in ev
-                 if str(e.get("outcome", "")).upper() == "DENIED"
-                 and (e.get("event") == "knowledge.authorization"
-                      or e.get("category") == "isolation"))
-    denied += sum(1 for a in au if str(a.get("outcome", "")).upper() == "DENIED")
+    auth_denied = sum(1 for e in ev
+                      if str(e.get("outcome", "")).upper() == "DENIED"
+                      and (e.get("event") == "knowledge.authorization"
+                           or e.get("category") == "isolation"))
+    audit_denied = sum(1 for a in au
+                       if str(a.get("outcome", "")).upper() == "DENIED")
+    # A mesma decisão aparece no observer e no AuditLog; não somar as duas
+    # fontes. Se há AuditLog, ele é a projecção autoritativa para denied.
+    denied = audit_denied if au else auth_denied
     cross = sum(1 for e in ev
                 if bool(e.get("cross_project")) or e.get("reason_code") == "cross_project")
     cross += sum(1 for a in au
