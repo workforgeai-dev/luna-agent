@@ -777,7 +777,8 @@ class DocumentStore:
                     mime_type=admission.mime, scope=scope,
                     title=title, n_blocks=len(blocks),
                     n_chunks=len(publication_chunks), publication="READY",
-                    publication_run_id=result.run_id)
+                    publication_run_id=result.run_id,
+                    bytes=admission.size, version_id=ver["version_id"])
                 return {"document_id": document_id, "doc_id": document_id,
                         "version_id": ver["version_id"], "state": "READY",
                         "chunks": len(publication_chunks),
@@ -995,8 +996,7 @@ class DocumentStore:
     def search(self, query: str, *, project_id: str,
                top_k: Optional[int] = None) -> list[Chunk]:
         if (self.config is not None
-                and getattr(self.config, "knowledge_plane_enabled", False)
-                and not self.allow_legacy):
+                and getattr(self.config, "knowledge_plane_enabled", False)):
             raise DocError("search(project_id=...) requer search_bound(binding=...)")
         return self._search_candidates(query, project_id=project_id, top_k=top_k)
 
@@ -1035,9 +1035,23 @@ class DocumentStore:
                 continue
             if entrada.get("state") != READY:
                 continue                           # PARSING/INDEXING/FAILED não se lê
-            versao = c.chunk_id.split(":")[0] if c.chunk_id else ""
-            if versao and versao != entrada.get("version"):
-                continue                           # versão antiga sobrevivente
+            current_version_id = entrada.get("version_id")
+            if current_version_id:
+                if c.version_id and c.version_id != current_version_id:
+                    continue                       # versão antiga sobrevivente
+                if not c.version_id and c.content_hash:
+                    # Legacy payloads have no version_id; compare the content
+                    # hash prefix recorded in the display manifest.
+                    if c.content_hash[:12] != entrada.get("version"):
+                        continue
+                if not c.version_id and not c.content_hash:
+                    continue
+            else:
+                # Legacy manifest only: old chunk_id convention, never used by
+                # the secure publication path.
+                versao = c.chunk_id.split(":")[0] if c.chunk_id else ""
+                if versao and versao != entrada.get("version"):
+                    continue
             out.append(c)
         return out
 

@@ -164,6 +164,11 @@ def test_document_store_search_bound_applies_governance(tmp_path):
     bad = Chunk(text="no", project_id=b.project_id, scope=Scope.PRIVATE,
                 doc_id=doc["document_id"], chunk_id=cid,
                 version_id=ver["version_id"])
-    ds._search_candidates = lambda *a, **k: [good, bad]
+    ds._save_manifest(b.project_id, {"documents": {doc["document_id"]: {
+        "document_id": doc["document_id"], "state": "READY",
+        "version": ver["version"], "version_id": ver["version_id"]}}})
+    class Reader:
+        def search(self, *a, **k): return [good, bad]
+    ds.reader = Reader()
     out = ds.search_bound("query", binding=b, top_k=10)
     assert [x.text for x in out] == ["ok"]

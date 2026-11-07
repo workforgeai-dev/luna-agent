@@ -65,7 +65,7 @@ facade; secure document retrieval is `DocumentStore.search_bound`.
 
 - documents per project;
 - document bytes;
-- project bytes;
+- project bytes (best-effort para documentos históricos sem tamanho espelhado);
 - chunks per document;
 - retrieval candidates;
 - context characters.

@@ -33,7 +33,7 @@ complete new lifecycle persistence and production activation **NOT VERIFIED**.
 Core governance + Phase5A/5B/5B-R + publication + embedding integration:
 
 ```text
-198 passed in 117.68s
+198 passed in 151.13s
 ```
 
 Directed policy/auth/budget/runtime/write-back/audit:
@@ -64,11 +64,14 @@ Known legacy Docling failures (`test_docx`, `test_pdf`,
 ## 3.1 Correções após revisão adversarial
 
 - H1: o filtro de versão passou a usar `Chunk.version_id` (identidade Qdrant),
-  não `chunk_id.split(':')`; chunks com UUID5 real já não são descartados.
+  não `chunk_id.split(':')`; `_so_versao_activa` também usa `version_id` no
+  manifesto. Chunks reais UUID5 já não são descartados no `search_bound`.
 - M1: falha de quota em `ingest_bound` passa por `_secure_failure` e termina
   `REJECTED`, sem deixar documento em `PARSING`.
 - M2: contagem de documentos vem da tabela SQLite `documents`, não do manifesto
-  display-only; bytes são espelhados para a quota.
+  display-only. Documentos novos espelham `bytes` no manifesto ao chegar a
+  READY; entradas antigas sem `bytes` não são contabilizadas. `max_project_bytes`
+  é, por isso, best-effort para dados históricos — limitação explícita.
 - M3: `DocumentStore.search`/`recall` são bloqueados com Knowledge Plane ativo
   e store sem legacy; retenção autorizada usa `search_bound`.
 - L1: `delete()` verifica MAC dos publication runs via `get_publication`.
