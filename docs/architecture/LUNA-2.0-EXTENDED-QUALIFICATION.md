@@ -98,8 +98,11 @@ completa):
 - warmup 14.868 s; baseline 98.0 tok/s; light 98.6; moderate 88.8;
   concorrência 2 89.0; concorrência 3 83.5; sustentado 86.3 tok/s
   (275 pedidos, min 59.2, max 97.3);
-- Tctl máximo 82.1 °C; edge máximo 77.0 °C (63 amostras, ~5 s); não foi
-  recolhida telemetria explícita de throttling;
+- latência global p50 1.178 s / p95 1.385 s; throughput p50 87.93 tok/s /
+  p95 94.38 tok/s; no sustentado, wall p50 1.179 s / p95 1.350 s;
+- Tctl máximo 82.1 °C; edge máximo 77.0 °C (63 amostras, ~5 s); uma leitura
+  imediata pós-soak marcou 88.0 °C Tctl, sem erro; não foi recolhida
+  telemetria explícita de throttling;
 - `size_vram` 22.06 GB; GPU busy 79–85% durante a carga;
 - MemAvailable mínimo 17.72 GiB; swap/zram usado subiu ~4.36 GiB durante a
   janela, sem OOM nem falhas;
