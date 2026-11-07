@@ -227,6 +227,19 @@
   EXIT 1 (as mesmas 12 falhas ambientais).
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
 
+## Fase 7 — Interface, aprovação, runner e auditoria final (2026-11-07)
+
+- **Estado:** **PARTIAL** — L0–L4, interface read-only e aprovação verificados;
+  L5 BLOCKED por ausência de definição formal em `benchmarks/autonomy/LEVELS.md`;
+  runner live e suite integral NOT VERIFIED.
+- **Interface:** `ai control status|tasks` expõe aprovação pendente, delegação,
+  equipa, evidência, artefactos e resultado redigido, sem autoridade.
+- **Aprovação:** fingerprint exacto, revalidação no resume, `human_only` não
+  anulável por `--yes`/scope, `ai job approve` de uma ação.
+- **Testes:** 148 passed + 89 subtests (interface/aprovação/autorização);
+  runner live não executado para não carregar modelos.
+- **Decisão:** não inventar L5; não declarar LUNA 2.0 totalmente completa.
+
 ## Fase 6 — Agentic avançado: especialistas, delegação e replanning (2026-11-07)
 
 - **Estado:** PASS no âmbito formal; componentes existentes reutilizados e

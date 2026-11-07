@@ -58,6 +58,77 @@ def _budget_view(task) -> Optional[dict]:
     return {k: raw.get(k) for k in keys if k in raw}
 
 
+
+def _pending_approval_view(task) -> Optional[dict]:
+    pc = getattr(task, "pending_confirmation", None)
+    if not isinstance(pc, dict) or not pc:
+        return None
+    return {
+        "n": pc.get("n"),
+        "tool": str(pc.get("tool", ""))[:120],
+        "risk": str(pc.get("risk", ""))[:40],
+        "reason": redact_secrets(str(pc.get("reason", "")))[:300],
+        "args": _redact_tree(pc.get("args") or {}),
+        "args_sha": str(pc.get("args_sha", ""))[:128],
+        "fingerprint": str(pc.get("fingerprint", ""))[:128],
+        "resume": f"ai --resume {task.id}",
+    }
+
+
+def _delegation_view(task) -> Optional[dict]:
+    d = (task.context or {}).get("delegation")
+    if not isinstance(d, dict) or not isinstance(d.get("subtasks"), dict):
+        return None
+    subs = []
+    counts: dict[str, int] = {}
+    gaps, conflicts = [], []
+    for sid in d.get("order", []):
+        sub = d["subtasks"].get(sid)
+        if not isinstance(sub, dict):
+            continue
+        status = str(sub.get("status", ""))
+        counts[status] = counts.get(status, 0) + 1
+        if sub.get("required") and status != "OBSOLETE" and not (
+                status == "COMPLETED" and sub.get("verified")):
+            gaps.append(sid)
+        subs.append({
+            "subtask_id": sid,
+            "objective": redact_secrets(str(sub.get("objective", "")))[:160],
+            "status": status,
+            "capability": str(sub.get("capability", ""))[:40],
+            "relation": str(sub.get("relation", ""))[:40],
+            "verified": bool(sub.get("verified")),
+            "attempts": int(sub.get("attempts", 0) or 0),
+            "stop": redact_secrets(str(sub.get("stop", "")))[:200],
+        })
+    for c in d.get("conflicts", []) or []:
+        if isinstance(c, dict) and c.get("status") == "OPEN":
+            conflicts.append(str(c.get("conflict_id", ""))[:80])
+    return {
+        "active": True,
+        "parent_task_id": str(d.get("parent_task_id", ""))[:80],
+        "counts": dict(sorted(counts.items())),
+        "subtasks": subs,
+        "gaps": gaps,
+        "conflicts": conflicts,
+    }
+
+
+def _team_view(task) -> Optional[dict]:
+    t = (task.context or {}).get("team")
+    if not isinstance(t, dict):
+        return None
+    agents = t.get("agents") or []
+    return {
+        "composition": t.get("composition", ""),
+        "agents": [{"role": str(a.get("role", ""))[:40],
+                    "capability": str(a.get("capability", ""))[:40]}
+                   for a in agents if isinstance(a, dict)][:32],
+        "conflicts": len(t.get("conflicts") or []),
+        "verification": _redact_tree(t.get("verification") or {}),
+    }
+
+
 def task_snapshot(config: AgentConfig, task_id: str) -> dict:
     tm = TaskManager(config)
     task = tm.get(task_id)
@@ -101,6 +172,16 @@ def task_snapshot(config: AgentConfig, task_id: str) -> dict:
         "steps": steps,
         "errors": [redact_secrets(e)[:300] for e in task.errors[-20:]],
         "events": {"count": len(events), "last_at": events[-1].get("ts") if events else None},
+        "approval": _pending_approval_view(task),
+        "delegation": _delegation_view(task),
+        "team": _team_view(task),
+        "result": redact_secrets(task.result or "")[:1000],
+        "artifacts": [redact_secrets(str(a))[:300] for a in (task.artifacts or [])],
+        "resource_placement": _redact_tree((task.context or {}).get("resource_placement")),
+        "cancellation": {
+            "requested": bool((task.context or {}).get("cancel_requested")),
+            "worker_lost": bool(getattr(task, "worker_lost", lambda: False)()),
+        },
     }
 
 

@@ -62,3 +62,39 @@ def test_budget_snapshot_exposes_limits_and_redacts_validation(tmp_path):
     assert snap["budget"]["max_tokens"] == 99
     assert "signature" not in snap["budget"]
     assert "SuperSecret99" not in str(snap["validation"])
+
+
+def test_snapshot_exposes_approval_delegation_team_and_evidence_read_only(tmp_path):
+    cfg = _cfg(tmp_path)
+    ws = tmp_path / "ws"; ws.mkdir()
+    tm = TaskManager(cfg)
+    task = tm.create("pedido", working_directory=str(ws))
+    task.pending_confirmation = {
+        "n": 2, "tool": "run", "args": {"command": "echo segredo"},
+        "risk": "EXTERNAL", "reason": "exige confirmação",
+        "args_sha": "a" * 64, "fingerprint": "b" * 64,
+    }
+    task.context["delegation"] = {
+        "subtasks": {"sub-a": {"objective": "ler a", "status": "COMPLETED",
+                               "verified": True, "capability": "DOCS",
+                               "relation": "PARALLEL", "attempts": 1, "stop": ""}},
+        "order": ["sub-a"], "conflicts": [],
+    }
+    task.context["team"] = {"composition": "SPECIALIST_TEAM",
+                            "agents": [{"role": "SPECIALIST", "capability": "DOCS"}],
+                            "conflicts": [], "verification": {"verdict": "PASS"}}
+    task.validation = {"verdict": "PASS", "checks": []}
+    task.artifacts = ["art-a"]
+    task.result = "resultado com token ghp_" + "a" * 36
+    tm.store.save(task)
+    before = task.to_dict()
+    snap = control.task_snapshot(cfg, task.id)
+    after = tm.get(task.id).to_dict()
+    assert before["context"] == after["context"]  # read-only
+    assert snap["approval"]["tool"] == "run"
+    assert snap["approval"]["resume"] == f"ai --resume {task.id}"
+    assert snap["delegation"]["counts"] == {"COMPLETED": 1}
+    assert snap["team"]["agents"][0]["role"] == "SPECIALIST"
+    assert snap["result"] and "ghp_" not in snap["result"]
+    assert "args_sha" in snap["approval"]
+    assert "signature" not in str(snap).lower()

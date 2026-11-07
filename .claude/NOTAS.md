@@ -1,5 +1,14 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 7 — interface, aprovação, runner e auditoria
+
+- Fase formal: `LUNA-2.0-SPEC.md` §16; `MATURITY.md`; `benchmarks/autonomy/LEVELS.md`.
+- Interface: `ai control` reforçado (read-only) com aprovação pendente, delegação, equipa, evidência, artefactos e resultado redigido; sem autoridade.
+- Aprovação: fingerprint exacto, resume revalida, `--yes` nunca aprova `human_only`, `ai job approve` aprova uma acção.
+- Runner: L0–L4 canónico; L5 não existe em `LEVELS.md` — **BLOCKED**, não inventado. Runner live não executado.
+- Testes: 148 passed + 89 subtests (interface/aprovação/autorização/runner lógica), 224.48 s; suite integral NOT RUN.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE7-EVIDENCE.md`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 6 — agentic avançado
 
 - Fase formal: `LUNA-2.0-SPEC.md` §16; `LUNA-2.0-MATURITY.md` (avaliação de especialistas/delegação).

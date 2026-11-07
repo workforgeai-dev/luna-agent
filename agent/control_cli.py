@@ -33,7 +33,22 @@ def main(argv=None) -> int:
             if data.get("mission"):
                 m = data["mission"]
                 print(f"  missão={m.get('mission_id')} expired={m.get('expired')} bound={m.get('bound')}")
-            print(f"  validação={data.get('validation', {}).get('verdict') if data.get('validation') else None}")
+            val = data.get("validation") or {}
+            print(f"  validação={val.get('verdict')}  artefactos={len(data.get('artifacts') or [])}")
+            if data.get("approval"):
+                ap = data["approval"]
+                print(f"  aprovação pendente: {ap.get('tool')} [{ap.get('risk')}]"
+                      f" — {ap.get('reason')}")
+                print(f"  retomar: {ap.get('resume')}")
+            if data.get("delegation"):
+                d = data["delegation"]
+                print(f"  delegação: {len(d.get('subtasks') or [])} subtarefas "
+                      f"{d.get('counts')} gaps={len(d.get('gaps') or [])}")
+            if data.get("team"):
+                tm = data["team"]
+                print(f"  equipa: {tm.get('composition')} agentes={len(tm.get('agents') or [])}")
+            if data.get("result"):
+                print(f"  resultado: {data['result'][:200]}")
         return 0 if data.get("found") else 1
     rows = control.recent_tasks(cfg, args.limit)
     if args.json:
