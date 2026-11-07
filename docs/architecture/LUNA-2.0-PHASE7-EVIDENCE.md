@@ -1,14 +1,14 @@
 # LUNA 2.0 — Phase 7 closeout: interface, aprovação, runner e auditoria final
 
-**Decisão global:** **PARTIAL — software scope verified, full-suite gate not clean,
-production readiness not demonstrated.**
+**Decisão global:** **PASS — SOFTWARE SCOPE COMPLETE.** A suite canónica está
+limpa; a prontidão de produção continua pendente de validação externa.
 
 | Veredicto | Estado |
 |---|---|
 | Functional completeness | **PASS** no âmbito L0–L4 + interface + aprovação |
 | Security assurance | **PASS** no âmbito testado (sem CRITICAL/HIGH/MEDIUM) |
-| Operational readiness | **PARTIAL / NOT PRODUCTION READY** |
-| Full suite | **8844 passed, 3 failed, 1 skipped, 3473 subtests**, 791.13 s |
+| Operational readiness | **PARTIAL — PRODUCTION NOT DEMONSTRATED** |
+| Full suite | **8851 passed, 0 failed, 1 skipped, 3473 subtests**, 806.54 s, exit 0 |
 | Live runner L0–L4 | **9/9 verified**, zero false completion |
 | L5 | **não existe na definição operacional** — não inventado |
 
@@ -89,23 +89,35 @@ Foi tentado primeiro `qwen3-vl:8b` e `qwen3:4b`: falharam fechado porque o
 primeiro só declara `VISION` e o segundo não está instalado. O runner não
 tratou falha de capability como sucesso.
 
-## 4. Full suite
+## 4. Full suite e correção Docling
+
+### Root cause
+
+`purpose="docling"` monta o workspace como read-only, mas `_map_workspace_args`
+reescrevia o diretório de output (um `writable_root` filho do cwd) para
+`/workspace/...` — a cópia read-only. O mount RW explícito existia, mas o argv
+apontava para o caminho errado.
+
+### Correção
+
+`agent/runtime_exec.py` preserva no argv os caminhos que pertencem a um
+`writable_root` estritamente filho do workspace; o cwd e os restantes caminhos
+continuam mapeados para `/workspace`. O mount read-only do workspace não foi
+alterado, nenhuma permissão foi alargada e só o diretório de output explícito
+fica no caminho host RW.
+
+Regressões:
+- `tests/test_phase7_docling_temp.py` (cwd vs writable child);
+- `TestRealOfficeIngestion` inclui cleanup de `luna-docling-*`;
+- os 3 testes Docling reais passaram: **4 passed em 15.00 s** (com cleanup).
+
+### Suite canónica
 
 Comando: `AI_KNOWLEDGE_PLANE=0 python3 -m pytest -q`.
 
-Resultado: **8844 passed, 3 failed, 1 skipped, 3473 subtests, 791.13 s, exit 1**.
+Resultado: **8851 passed, 0 failed, 1 skipped, 3473 subtests, 806.54 s, exit 0**.
 
-As 3 falhas são Docling, também reproduzidas isoladamente:
-- `test_docx`
-- `test_pdf`
-- `test_xlsx_table_structure`
-
-Causa demonstrada: `docling rc=1`, `OSError [Errno 30] Read-only file system:
-/workspace/luna-docling-*/doc.json`. O output temporário do Docling cai num
-caminho read-only do sandbox. É uma limitação de ambiente/parsing, não uma
-regressão Phase 7; impede declarar a suite limpa.
-
-Foi corrigida uma contaminação de testes que impedia a suite de ser
+Também foi corrigida uma contaminação de testes que impedia a suite de ser
 representativa:
 - `test_l3_authorization.py`, `test_l4_budget.py` e `test_budget_effects.py`
   deixaram de mutar `AI_MEMORY`/`AI_DOCUMENTS`/`AI_RAG` no import;
@@ -119,7 +131,7 @@ Isto é isolamento de testes, não enfraquecimento de gates.
 |---|---|
 | interface/aprovação/runner autorização/taskmanager/closeout/docs | **151 passed, 89 subtests**, 15.88 s |
 | `test_phase5e_observability.py` | 13 passed |
-| suite integral | 8844/3/1 acima |
+| suite integral | **8851 passed, 1 skipped**, exit 0 |
 
 Cobrem L0–L4, `--yes` vs human_only, scope, confirmação, locks, resume,
 taskmanager, env protection, interface read-only e consistência documental.
@@ -140,12 +152,13 @@ taskmanager, env protection, interface read-only e consistência documental.
 
 ## 7. Limitações
 
-- **FAILED:** suite integral limpa, por 3 testes Docling read-only.
+- **VERIFIED:** suite integral limpa, L0–L4 live, interface e aprovação.
 - **PARTIALLY VERIFIED:** produção, GPU/CPU sob carga, multi-host, tokens/custo
   de cargas reais; o runner mediu tokens/latência mas não um SLA.
 - **NOT VERIFIED:** aprovação interactiva em todos os fluxos de job/TUI e
   validação independente fora deste host.
 - **L5:** inexistente/fora do contrato; não aplicável.
+- **FAILED:** nenhum no software scope após a correção.
 
 ## 8. Git e ambiente
 
@@ -158,6 +171,6 @@ taskmanager, env protection, interface read-only e consistência documental.
 
 ## 9. Próxima acção
 
-Corrigir/justificar o temp-root do Docling no sandbox para tornar a suite
-integral verde; depois repetir a suite e fechar a vertente operacional. Não é
+O software scope está fechado. A próxima ação não é software: obter validação
+operacional/produção (hardware, carga, custo e serviços externos). Não é
 necessária uma Phase 8.

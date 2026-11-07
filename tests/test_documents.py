@@ -230,6 +230,12 @@ class TestRealOfficeIngestion(unittest.TestCase):
         # a estrutura da tabela é preservada (cabeçalho + linhas), não texto plano solto
         self.assertTrue(any("PostgreSQL" in c.text and "|" in c.text for c in hits))
 
+    def test_docling_temp_is_cleaned(self):
+        before = set(self.docs.glob("luna-docling-*"))
+        r = self.st.ingest(self.docs / "doc.pdf", project_id="alpha")
+        self.assertEqual(r["state"], "READY")
+        self.assertEqual(set(self.docs.glob("luna-docling-*")), before)
+
 
 if __name__ == "__main__":
     unittest.main()

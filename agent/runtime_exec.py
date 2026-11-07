@@ -434,18 +434,29 @@ class ExecutionResult:
         return self.state == "OK"
 
 
-def _map_workspace_args(argv, cwd: Path) -> list[str]:
+def _map_workspace_args(argv, cwd: Path, writable_roots=()) -> list[str]:
     """Reescreve caminhos absolutos sob o workspace para /workspace.
 
     A root mínima monta o cwd em /workspace; sem isto, uma ferramenta que
     recebe o caminho host (media/docling/grep) não o vê dentro do sandbox.
+
+    Excepção deliberada: um ``writable_root`` filho do cwd (o output temporário
+    do Docling) fica no caminho host, onde o mount RW explícito o torna
+    escrevível. Mapeá-lo para /workspace apontava para a cópia read-only e
+    produzia ``Read-only file system``. O próprio cwd continua a ser mapeado.
     """
     base = Path(cwd).resolve()
+    writable = tuple(Path(r).resolve() for r in writable_roots)
     out = []
     for a in argv:
         try:
             p = Path(a)
             if p.is_absolute() and (p == base or base in p.parents):
+                # Um root RW estritamente filho do workspace é montado no
+                # caminho host; não o redireccionar para a cópia RO.
+                if any(w != base and (p == w or w in p.parents) for w in writable):
+                    out.append(a)
+                    continue
                 out.append("/workspace" if p == base else "/workspace/" + str(p.relative_to(base)))
             else:
                 out.append(a)
@@ -595,7 +606,7 @@ def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] =
         mounts = tuple(Mount(p, str(p), "ro") for p in readonly) + tuple(
             Mount(p, str(p), "rw") for p in writable)
         argv = (["/bin/bash", "-c", cmd] if req.command
-                else _map_workspace_args(list(req.argv), cwd))
+                else _map_workspace_args(list(req.argv), cwd, req.writable_roots))
         sbox = build_argv(
             argv, cwd=cwd,
             workspace_mode=_workspace_mode(req),
@@ -696,7 +707,8 @@ def _run_proxy(req: ExecutionRequest, started: float,
             for r in req.writable_roots)
         try:
             sbox = build_argv(
-                _map_workspace_args(list(req.argv), Path(req.cwd).resolve()),
+                _map_workspace_args(list(req.argv), Path(req.cwd).resolve(),
+                                    req.writable_roots),
                 cwd=Path(req.cwd).resolve(),
                 workspace_mode=_workspace_mode(req),
                 mounts=mounts, egress_socket=sock, network=True,

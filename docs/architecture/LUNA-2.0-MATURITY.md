@@ -229,8 +229,8 @@
 
 ## Fase 7 — Interface, aprovação, runner e auditoria final (2026-11-07)
 
-- **Estado:** **PARTIAL** — vertente funcional e de segurança verificada;
-  suite integral com 3 falhas Docling read-only; produção não demonstrada.
+- **Estado:** **PASS — SOFTWARE SCOPE COMPLETE**; produção não demonstrada
+  (limitação operacional externa, não defeito de software).
 - **Formal:** L0–L4 é o contrato operacional normativo (`benchmarks/autonomy/LEVELS.md`);
   SPEC/MATURITY/GAP/ROADMAP alinhados. Não existe L5 e não foi inventado.
 - **Interface:** `ai control status|tasks` expõe aprovação pendente, delegação,
@@ -239,9 +239,9 @@
   anulável por `--yes`/scope, `ai job approve` de uma ação; validação TTY real.
 - **Runner live:** `qwen3.6:35b-a3b`, **9/9 L0–L4**, 25 993 tokens, 150.4 s,
   zero false completion.
-- **Suite:** 8844 passed, 3 failed (Docling `/workspace` read-only), 1 skipped,
-  3473 subtests, 791.13 s.
-- **Decisão:** não declarar PASS global; a suite integral não está limpa.
+- **Suite:** 8851 passed, 0 failed, 1 skipped, 3473 subtests, 806.54 s, exit 0;
+  Docling temp-root corrigido sem tornar o mount read-only escrevível.
+- **Decisão:** software scope fechado; produção/operação externa pendente.
 
 ## Fase 6 — Agentic avançado: especialistas, delegação e replanning (2026-11-07)
 
