@@ -384,7 +384,7 @@ def test_republish_plan_uses_orchestrator_and_verifies_exact_ids(tmp_path):
                      state="PLANNED", expires_at=plan["expires_at"])
     class Orch:
         def __init__(self): self.calls = []
-        def publish(self, binding, document_id, version_id, chunks):
+        def repair_missing(self, binding, document_id, version_id, chunks):
             self.calls.append((document_id, version_id, chunks))
             return SimpleNamespace(state="READY")
     orch = Orch()

@@ -340,6 +340,12 @@ class KnowledgeGovernance:
                 (str(op_id),)).fetchone()
             if row is None:
                 return
+            key = load_or_create_key(self.store.config, self.store.key_path)
+            lf = {"op_id": row["op_id"], "owner": row["owner"],
+                  "expires_at": row["expires_at"], "fence": row["fence"]}
+            if not __import__("hmac").compare_digest(
+                    _mac(key, "knowledge_operation_lease", lf), row["mac"]):
+                raise KnowledgeDenied("MAC inválido da lease")
             if row["owner"] != str(owner) or int(row["fence"]) != int(fence):
                 raise KnowledgeDenied("lease perdida/stale")
             # Keep the row as a fence counter; only release the lease window.
@@ -765,7 +771,10 @@ class KnowledgeGovernance:
                 chunks = chunks_by_document.get(doc_id)
                 if not doc_id or not version_id or not chunks:
                     raise KnowledgeDenied("chunks ausentes para republish")
-                out = orchestrator.publish(binding, doc_id, version_id, chunks)
+                repair = getattr(orchestrator, "repair_missing", None)
+                if repair is None:
+                    raise KnowledgeDenied("orchestrator não suporta reparação de pontos")
+                out = repair(binding, doc_id, version_id, chunks)
                 if getattr(out, "state", "") != "READY":
                     raise KnowledgeDenied("republish não atingiu READY verificado")
                 published += 1

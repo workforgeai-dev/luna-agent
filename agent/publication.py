@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass
 
 from .embeddings import (
+    CONTRACT_VERSION,
     MAX_BATCH,
     EmbeddingError,
     EmbeddingModelIdentity,
@@ -439,6 +440,44 @@ class PublicationOrchestrator:
                     f"publicação concorrente; estado atual {current['state']}") from e
             self._set_failure(binding, current, chunk_rows, str(e))
             raise OrchestrationError(f"publicação falhou (fail-closed): {e}") from e
+
+    def repair_missing(self, binding, document_id: str, version_id: str,
+                       chunks) -> PublicationResult:
+        """Recreate missing Qdrant points for an already READY document.
+
+        Does not change SQLite lifecycle or publication runs. Reuses the
+        existing run identity, manifest, embedding contract and verifier.
+        """
+        doc = self.store.get_document(binding, document_id)
+        ver = self.store.get_version(binding, version_id)
+        if doc["state"] != "READY" or doc.get("current_version_id") != version_id:
+            raise OrchestrationError("repair apenas para a versão READY corrente")
+        run_id = self.store.latest_publication_id(binding, document_id)
+        run = self.store.get_publication(binding, run_id)
+        if run["state"] != "VERIFIED" or run["version_id"] != version_id:
+            raise OrchestrationError("run de reparação não VERIFIED/atual")
+        identity = self._identity()
+        if (identity.model_digest != run["model_digest"]
+                or identity.model_id != run["model_id"]
+                or identity.dim != run["dim"]
+                or identity.contract_version != CONTRACT_VERSION):
+            raise OrchestrationError("identidade de embedding incompatível com o run")
+        rows = self._validate_chunks(binding, doc, ver, chunks)
+        embedded = self._embed_chunks(binding, rows)
+        manifest = self._manifest(binding, doc, ver, embedded, identity)
+        if (len(manifest.points) != run["expected_points"]
+                or manifest.expected_ids_hash != run["expected_ids_hash"]
+                or manifest.expected_payload_hash != run["expected_payload_hash"]):
+            raise OrchestrationError("manifesto de reparação diverge do run")
+        points = []
+        for p in manifest.points:
+            q = {"id": p["id"], "vector": p["vector"], "payload": dict(p["payload"])}
+            q["payload"]["publication_run_id"] = run_id
+            points.append(q)
+        self.client.upsert_points(self.collection, points)
+        self._verify(run, manifest)
+        return PublicationResult(run_id, document_id, version_id, "READY",
+                                 len(points), skipped=False)
 
     def recover(self, binding, run_id: str, chunks) -> PublicationResult:
         run = self.store.get_publication(binding, run_id)

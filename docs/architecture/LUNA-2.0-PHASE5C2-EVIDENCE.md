@@ -36,11 +36,20 @@ durable-operation changes. Full suite not run.
 - No real documents; `ai_documents` remains 0 points and persistent.
 - Qdrant was started for tests and stopped; `AI_KNOWLEDGE_PLANE` OFF.
 
+## Leases and republish
+
+- Operation leases have owner/expiry/fence and MAC verification; stale-owner
+  acquisition is denied, expired leases can be reacquired with a higher fence.
+- `PublicationOrchestrator.repair_missing` reuses the existing run/manifest/
+  provider/verifier; `apply_republish_plan` verifies exact IDs after repair.
+- Tests use a controlled orchestrator; real-provider/persistent CLI republish
+  E2E remains NOT VERIFIED.
+
 ## Not demonstrated
 
-- Persistent E2E of republish through the CLI against real Qdrant; the method
-  uses the existing orchestrator with caller-supplied verified chunks and is
-  tested with a controlled orchestrator.
+- Persistent CLI E2E of republish against real Qdrant and a real provider.
+- Full SIGKILL injection at every mutation boundary.
+- Multi-process lease contention demonstration.
 - Full crash safety at every mutation boundary.
 - Multi-operator concurrency/leases.
 - Persistent mutable CLI E2E against real Qdrant.
