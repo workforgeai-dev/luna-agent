@@ -354,9 +354,12 @@ class KnowledgeGovernance:
                 raise KnowledgeDenied("MAC inválido da lease")
             if row["owner"] != str(owner) or int(row["fence"]) != int(fence):
                 raise KnowledgeDenied("lease perdida/stale")
-            # Keep the row as a fence counter; only release the lease window.
-            conn.execute("UPDATE knowledge_operation_leases SET expires_at=0"
-                         " WHERE op_id=?", (str(op_id),))
+            # Keep the row as a fence counter; only release the lease window,
+            # and re-sign the changed lease fields.
+            lf["expires_at"] = 0.0
+            new_mac = _mac(key, "knowledge_operation_lease", lf)
+            conn.execute("UPDATE knowledge_operation_leases SET expires_at=0,"
+                         " mac=? WHERE op_id=?", (new_mac, str(op_id)))
 
     def _decision(self, binding, op: Operation, *, allowed: bool, reason: str,
                   document_id: str = "", version_id: str = "",
