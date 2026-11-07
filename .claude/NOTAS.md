@@ -1,5 +1,14 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 6 — agentic avançado
+
+- Fase formal: `LUNA-2.0-SPEC.md` §16; `LUNA-2.0-MATURITY.md` (avaliação de especialistas/delegação).
+- Componentes reutilizados: `team.py`, `delegation.py`, `hierarchy.py`, `adaptive_planner.py`, `execution_controller.py`, `governor.py`, `validation.py`; sem segundo scheduler/policy engine nem novos especialistas redundantes.
+- 467 testes adversarial/agentic passaram (L5, M28, M36.3b/c/d, M37 concurrency/confirm, L4.3, team, adaptive planner), 53.95 s.
+- Benchmark `tests/benchmark_phase6_agentic.py`: single/delegation/specialist/replanning/auth-denied; 3 repetições; ciclo detetado; zero violações de auth; resultados em `LUNA-2.0-PHASE6-BENCH.json`.
+- Specialist: artefactos verificados mas pai não COMPLETED por falta de `app.py`; replanning INCOMPLETE por falta de evidência. Single é mais barato em tarefa simples; delegação só em ramos independentes.
+- Limitações: benchmark scripted sem LLM real/tokens; suite integral NOT RUN; `AI_KNOWLEDGE_PLANE` OFF.
+
 ## 2026-11-07 · LUNA 2.0 Phase 5E — observabilidade e avaliação
 
 - Fase formal: `LUNA-2.0-KNOWLEDGE-PLANE.md` §9 (5E); gate G5E.

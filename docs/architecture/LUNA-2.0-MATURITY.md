@@ -227,6 +227,19 @@
   EXIT 1 (as mesmas 12 falhas ambientais).
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
 
+## Fase 6 — Agentic avançado: especialistas, delegação e replanning (2026-11-07)
+
+- **Estado:** PASS no âmbito formal; componentes existentes reutilizados e
+  avaliados com benchmark comparativo determinístico.
+- **Decisão:** single agent continua preferível para tarefas simples;
+  delegação/especialistas só em ramos independentes; replanning limitado e
+  fail-closed.
+- **Evidência:** 467 testes adversarial/agentic passaram; benchmark em
+  `LUNA-2.0-PHASE6-BENCH.json`; zero scope blocks não intencionais, ciclo
+  estrutural detetado e rejeitado.
+- **Limitações:** benchmark scripted (sem LLM real), cenário specialist sem o
+  entregável `app.py`, suite integral NOT RUN.
+
 ## Fase 5E — Observabilidade e avaliação (2026-11-07)
 
 - **Estado:** implementada; G5E PASS no âmbito explícito (eventos, métricas,
