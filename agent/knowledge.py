@@ -58,6 +58,7 @@ class Chunk:
     section: str = ""
     source_path: str = ""
     filename: str = ""
+    content_hash: str = ""
     # M14: campos de MemoryItem (agent/memory.py) necessários para calcular
     # freshness() de fora do MemoryStore (agent/executive.py::recall_memory())
     # — mesmo padrão da correção da M12 para `confidence` (escrito no payload,
@@ -74,6 +75,7 @@ class Chunk:
         # só declara localização quando existe mesmo (não inventar)
         for k, v in (("source_path", self.source_path), ("filename", self.filename),
                      ("section", self.section), ("chunk_id", self.chunk_id),
+                     ("content_hash", self.content_hash),
                      ("confidence", self.confidence), ("mem_status", self.mem_status)):
             if v:
                 p[k] = v
@@ -450,6 +452,7 @@ class QdrantKnowledge(KnowledgeProvider):
                 tags=pl.get("tags", []) or [],
                 page=pl.get("page"), section=pl.get("section", "") or "",
                 source_path=pl.get("source_path", "") or "", filename=pl.get("filename", "") or "",
+                content_hash=pl.get("content_hash", "") or pl.get("hash", "") or "",
                 created_at=float(pl.get("created_at") or 0.0), expires_at=pl.get("expires_at"),
                 mem_status=pl.get("status", "") or ""))
         # Defesa: numa colecção NÃO-scoped não há filtro Qdrant; se algum ponto

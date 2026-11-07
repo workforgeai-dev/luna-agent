@@ -1,5 +1,14 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 5C — governance layer
+
+- Branch `evolution/luna-2.0-phase5c-knowledge-governance`, base `d187ce7`.
+- `agent/knowledge_governance.py`: operações documentais explícitas, decisões auditadas, binding authority, quotas, revogação/tombstone e filtro pós-retrieval; `Chunk.content_hash` propagado à proveniência.
+- `DocumentStore.search_bound(binding, ...)` aplica autorização pós-retrieval; `search --binding` no CLI. `ingest_bound` aplica governação/quota no caminho seguro.
+- Revogação usa `INVALIDATED`/`FAILED`; delete é tombstone com cleanup Qdrant por identidade exata e retenção de proveniência SQLite; reconciliação física completa e CLI mutável permanecem fora do âmbito.
+- Testes Phase5C 7 passed; core com Qdrant 198 passed; directed 312+28 subtests; offline 44 passed.
+- `AI_KNOWLEDGE_PLANE` OFF; `ai_documents` persistente não tocada; nenhum documento real publicado. Evidência: `docs/architecture/LUNA-2.0-PHASE5C-GOVERNANCE.md`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 5B.6 — persistent ai_documents
 
 - `ai_documents` criada via `DocumentCollectionAdmin` com schema 1024/Cosine/unnamed e índices `chunk_id, content_hash, document_id, project_id, scope, state, version_id`.

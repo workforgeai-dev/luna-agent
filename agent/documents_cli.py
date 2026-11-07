@@ -94,6 +94,8 @@ def _dispatch(argv) -> int:
                    help="ficheiro JSON de ProjectBinding (obrigatório com AI_KNOWLEDGE_PLANE=1)")
     sub.add_parser("list")
     p = sub.add_parser("search"); p.add_argument("query", nargs="+")
+    p.add_argument("--binding", default=None,
+                   help="ProjectBinding JSON obrigatório com Knowledge Plane ativo")
     p = sub.add_parser("inspect"); p.add_argument("document_id")
     p = sub.add_parser("remove"); p.add_argument("document_id")
     sub.add_parser("reindex")
@@ -155,7 +157,21 @@ def _dispatch(argv) -> int:
         print(DIM(f"\n{len(docs)} documentos · projeto={pid}"))
         return 0
     if args.cmd == "search":
-        chunks = st.search(" ".join(args.query), project_id=pid)
+        query = " ".join(args.query)
+        if args.binding:
+            try:
+                raw = _read_binding_file(args.binding)
+                binding = ProjectBinding.from_dict(json.loads(raw))
+                chunks = st.search_bound(query, binding=binding)
+            except (OSError, ValueError, BindingError, DocError) as e:
+                print(RED(f"pesquisa segura recusada: {e}"), file=sys.stderr)
+                return 1
+        elif cfg.knowledge_plane_enabled:
+            print(RED("AI_KNOWLEDGE_PLANE=1 exige --binding para pesquisa"),
+                  file=sys.stderr)
+            return 2
+        else:
+            chunks = st.search(query, project_id=pid)
         if not chunks:
             print(DIM("(sem resultados)")); return 0
         for c in chunks:

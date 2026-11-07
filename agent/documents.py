@@ -223,7 +223,8 @@ class DocumentStore:
                  quarantine_dir: Optional[Path] = None,
                  parser_workspace_root: Optional[Path] = None,
                  embedding_provider=None, publication_orchestrator=None,
-                 publication_factory=None, allow_legacy: bool = False):
+                 publication_factory=None, governance=None,
+                 allow_legacy: bool = False):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -238,6 +239,7 @@ class DocumentStore:
         self.embedding_provider = embedding_provider
         self.publication_orchestrator = publication_orchestrator
         self.publication_factory = publication_factory
+        self.governance = governance
         self.allow_legacy = bool(allow_legacy)
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
@@ -510,6 +512,9 @@ class DocumentStore:
                     b, path, limits=self.limits,
                     quarantine_root=self.quarantine_root)
                 store = self._knowledge_for(b)
+                from .knowledge_governance import KnowledgeGovernance, Operation
+                governance = self.governance or KnowledgeGovernance(store)
+                governance.require(b, Operation.CREATE, scope=scope)
                 canonical = admission.canonical_path
                 source = store.register_source(
                     b, kind="FILE", canonical_uri=f"file://{canonical}",
@@ -642,6 +647,11 @@ class DocumentStore:
                             "project_id": b.project_id}
 
                 chunks = chunk_blocks(blocks)
+                governance.check_ingest_quota(
+                    bytes_count=admission.size, chunks=len(chunks),
+                    documents=len(self.list(b.project_id)),
+                    project_bytes=sum(int(e.get("bytes", 0) or 0)
+                                      for e in self.list(b.project_id)))
                 if len(chunks) > self.limits.max_chunks:
                     return self._secure_failure(
                         store, b, document_id, retry_version_id, state="REJECTED",
@@ -965,6 +975,20 @@ class DocumentStore:
             scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
             top_k=top_k or self.top_k))
 
+    def search_bound(self, query: str, *, binding, top_k: Optional[int] = None) -> list[Chunk]:
+        """Authorized retrieval path. Direct project_id search remains internal."""
+        from .knowledge_governance import KnowledgeGovernance
+        b = self._secure_verifier().verify(binding)
+        chunks = self.search(query, project_id=b.project_id, top_k=top_k)
+        gov = self.governance or KnowledgeGovernance(self._knowledge_for(b))
+        gov.check_retrieval(candidates=len(chunks),
+                            context_chars=sum(len(getattr(c, "text", "")) for c in chunks))
+        return gov.filter_chunks(
+            b, chunks, max_results=(top_k or self.top_k))
+
+    def recall_bound(self, query: str, *, binding, top_k: Optional[int] = None) -> list[Chunk]:
+        return self.search_bound(query, binding=binding, top_k=top_k)
+
     def _so_versao_activa(self, project_id: str, chunks: list[Chunk]) -> list[Chunk]:
         """Audit 2026-09-28: o caminho de LEITURA respeita a mesma identidade e
         versão que o de escrita. A limpeza de A4 é pós-upsert e engole a
@@ -1000,7 +1024,7 @@ class DocumentStore:
 
 
 def build_document_store(config, *, publication_enabled: bool = False,
-                         publication_factory=None) -> Optional["DocumentStore"]:
+                         publication_factory=None, governance=None) -> Optional["DocumentStore"]:
     if not getattr(config, "documents_enabled", True):
         return None
     from .embeddings import build_ollama_embedding_provider
@@ -1018,6 +1042,7 @@ def build_document_store(config, *, publication_enabled: bool = False,
         quarantine_dir=config.documents_dir / "quarantine",
         embedding_provider=build_ollama_embedding_provider(config),
         publication_factory=publication_factory,
+        governance=governance,
         allow_legacy=False)
 
 
