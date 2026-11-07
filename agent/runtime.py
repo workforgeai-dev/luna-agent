@@ -615,9 +615,18 @@ class AgentRuntime:
                 # abaixo: chão INCOMPLETE, nunca FAILED, sem ronda de reparação.
                 if e.kind != "budget_exhausted":
                     raise
-                detail = task.context["_budget_exhausted"]
-                task.result = (f"budget esgotado: {detail['dimension']} "
-                               f"({detail['consumed']}/{detail['limit']})")
+                detail = task.context.get("_budget_exhausted")
+                if detail is None:
+                    # Invariante defensivo: um LLMError(budget_exhausted) pode
+                    # chegar de um gate externo que não preencheu o contexto.
+                    # Nunca transformar isso em KeyError após efeitos; o
+                    # desfecho continua INCOMPLETE, mas sem inventar números.
+                    task.result = "budget esgotado: detalhe de orçamento indisponível"
+                    task.context["_budget_exhausted"] = {
+                        "dimension": "budget", "consumed": None, "limit": None}
+                else:
+                    task.result = (f"budget esgotado: {detail['dimension']} "
+                                   f"({detail['consumed']}/{detail['limit']})")
             # não valida nem conclui se ficou suspensa/à espera/cancelada
             giveup = (task.context.pop("_planner_giveup", None)
                       if isinstance(task.context, dict) else None)
