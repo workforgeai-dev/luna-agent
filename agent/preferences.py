@@ -15,6 +15,8 @@ Preferências que não são de apresentação (ex. "prefiro pytest") continuam a
 chegar só pela recuperação semântica normal da memória, como antes."""
 from __future__ import annotations
 
+import time
+
 from .memory import ACTIVE, is_expired
 
 TYPE = "PREFERENCE"
@@ -46,8 +48,11 @@ def dimension(text: str) -> str:
 
 
 def _usable(pl: dict) -> bool:
+    vf = pl.get("valid_from")
     return (pl.get("type") == TYPE and pl.get("status") == ACTIVE
-            and pl.get("confidence") in TRUSTED_CONFIDENCE and not is_expired(pl))
+            and pl.get("confidence") in TRUSTED_CONFIDENCE and not is_expired(pl)
+            and (not isinstance(vf, (int, float)) or isinstance(vf, bool)
+                 or vf <= time.time()))
 
 
 def presentation_preferences(store, project_id: str) -> list[dict]:

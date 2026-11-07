@@ -1,10 +1,12 @@
 """Subcomando `ai memory`: memória persistente por projeto (colecção `ai_memory`).
   ai memory list      [--project P] [--type T] [--status S]
   ai memory search    [--project P] <query>
-  ai memory add       [--project P] [--type T] [--confidence C] [--scope S] <conteúdo>
+  ai memory add       [--project P] [--type T] [--confidence C] [--scope S]
+                      [--valid-from T] [--valid-until T] <conteúdo>
   ai memory supersede [--project P] <id> <novo conteúdo>
   ai memory inspect   [--project P] <id>
-  ai memory forget    [--project P] <id>
+  ai memory revalidate[--project P] <id> --source S [--observed-at T]
+  ai memory forget    [--project P] <id>       (deixa tombstone sem conteúdo)
   ai memory invalidate[--project P] <id>
   ai memory purge     [--project P] [--yes]
   ai memory audit     [--project P]
@@ -18,12 +20,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from .config import AgentConfig
 from .context import default_project_id
 from .knowledge import KnowledgeUnavailable, Scope
-from .memory import CONFIDENCE, SecretRejected, TYPES, build_memory_store, freshness as _freshness
+from .memory import (CONFIDENCE, SecretRejected, TOMBSTONED, TYPES,
+                     build_memory_store, freshness as _freshness)
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -45,7 +49,7 @@ def _store(cfg):
 
 def _row(pl: dict) -> str:
     mark = {"ACTIVE": GRN("●"), "SUPERSEDED": DIM("○"), "INVALIDATED": RED("✗"),
-           "EXPIRED": YEL("⏱")}.get(pl.get("status"), " ")
+           "EXPIRED": YEL("⏱"), TOMBSTONED: DIM("⌫")}.get(pl.get("status"), " ")
     return (f"{mark} {DIM(pl.get('mem_id','')[:12]):12} {BOLD(pl.get('type','')):13} "
             f"{DIM(pl.get('confidence','')):13} {pl.get('content','')[:70]}")
 
@@ -70,8 +74,13 @@ def _dispatch(argv) -> int:
     p.add_argument("--type", choices=TYPES); p.add_argument("--confidence", choices=CONFIDENCE, default="USER_STATED")
     p.add_argument("--scope", choices=(Scope.PROJECT, Scope.PRIVATE, Scope.GLOBAL), default=Scope.PROJECT)
     p.add_argument("--tags", default="")
+    p.add_argument("--valid-from", type=float, default=None)
+    p.add_argument("--valid-until", type=float, default=None)
     p = sub.add_parser("supersede"); p.add_argument("mem_id"); p.add_argument("content", nargs="+")
     p = sub.add_parser("inspect"); p.add_argument("mem_id")
+    p = sub.add_parser("revalidate"); p.add_argument("mem_id")
+    p.add_argument("--source", required=True)
+    p.add_argument("--observed-at", type=float, default=None)
     p = sub.add_parser("forget"); p.add_argument("mem_id")
     p = sub.add_parser("invalidate"); p.add_argument("mem_id")
     p = sub.add_parser("purge"); p.add_argument("--yes", action="store_true")
@@ -113,7 +122,8 @@ def _dispatch(argv) -> int:
         try:
             item = st.add(" ".join(args.content), project_id=pid, type=args.type,
                           confidence=args.confidence, scope=args.scope,
-                          tags=[t for t in args.tags.split(",") if t])
+                          tags=[t for t in args.tags.split(",") if t],
+                          valid_from=args.valid_from, valid_until=args.valid_until)
         except SecretRejected as e:
             print(RED(f"recusado: {e}"), file=sys.stderr); return 1
         print(GRN("guardado ") + f"{item.id}  {DIM(item.type)}  projeto={pid}")
@@ -127,12 +137,32 @@ def _dispatch(argv) -> int:
         if not pl:
             print(RED(f"memória {args.mem_id} não encontrada em {pid}"), file=sys.stderr); return 1
         for k in ("mem_id", "type", "confidence", "status", "scope", "source", "supersedes",
-                  "created_at", "updated_at", "content"):
-            print(f"  {k:12}: {pl.get(k)}")
+                  "created_at", "updated_at", "expires_at", "valid_from", "valid_until",
+                  "last_verified_at", "content_hash", "verification", "content"):
+            print(f"  {k:16}: {pl.get(k)}")
+        return 0
+    if args.cmd == "revalidate":
+        from .memory import MemoryError_
+        try:
+            pl = st.revalidate(args.mem_id, project_id=pid, evidence={
+                "source": args.source,
+                "observed_at": args.observed_at if args.observed_at is not None else time.time(),
+                "verifier": "cli",
+            })
+        except MemoryError_ as e:
+            print(RED(f"revalidação recusada: {e}"), file=sys.stderr); return 1
+        if pl is None:
+            print(RED(f"memória {args.mem_id} não encontrada em {pid}"), file=sys.stderr); return 1
+        print(GRN("revalidada ") + f"{args.mem_id}  last_verified_at={pl.get('last_verified_at')}")
         return 0
     if args.cmd == "forget":
         ok = st.forget(args.mem_id, project_id=pid)
-        print(GRN("esquecido") if ok else RED("não encontrado")); return 0 if ok else 1
+        if ok:
+            t = st.get_tombstone(args.mem_id, project_id=pid) or {}
+            print(GRN("esquecido") + DIM(f"  tombstone={t.get('mem_id','')} hash={t.get('content_hash','')[:12]}…"))
+        else:
+            print(RED("não encontrado"))
+        return 0 if ok else 1
     if args.cmd == "invalidate":
         ok = st.invalidate(args.mem_id, project_id=pid)
         print(GRN("invalidado (histórico mantido)") if ok else RED("não encontrado")); return 0 if ok else 1

@@ -64,6 +64,7 @@ _DEFAULT_TTL_SECONDS = {
 }
 
 _DUP_RATIO = 0.92   # difflib.SequenceMatcher: >=92% -> mesmo facto, não dois
+_CONFIDENCE_RANK = {"CONFIRMED": 0, "USER_STATED": 1, "INFERRED": 2, "MODEL_INFERRED": 3}
 
 # Fase 23: directivas explícitas do utilizador sobre memória — interpretação
 # determinística (sem LLM), só frases inequívocas. "FORGET" é detectado mas
@@ -164,6 +165,8 @@ class MemoryCandidate:
     rationale: str = ""             # porque é candidato — auditoria, nunca chain-of-thought
     epistemic_status: str = ""      # "" quando não vem de uma claim (ex.: episódio de falha)
     meta: dict = field(default_factory=dict)   # M20: ver MemoryItem.meta — vazio para todos os outros tipos
+    valid_from: Optional[float] = None          # 5D: validade herdada de uma claim
+    valid_until: Optional[float] = None
 
 
 @dataclass
@@ -272,6 +275,17 @@ def evaluate_candidate(candidate: MemoryCandidate, store: MemoryStore, *,
         if _texts_equivalent(candidate.content, match.get("content", "")):
             return PromotionDecision("SKIP", "duplicado — memória equivalente já activa", candidate,
                                      existing_id=match.get("mem_id", ""))
+        # 5D: uma candidato automático mais fraco nunca faz downgrade de uma
+        # crença mais forte. `EXPLICIT_STORE` é autoridade directa do
+        # utilizador e não é silencioso; continua a poder substituir.
+        cand_rank = _CONFIDENCE_RANK.get(candidate.confidence, 3)
+        old_rank = _CONFIDENCE_RANK.get(match.get("confidence", ""), 3)
+        if directive != "EXPLICIT_STORE" and cand_rank > old_rank:
+            return PromotionDecision(
+                "SKIP",
+                f"candidato {candidate.confidence} não substitui memória "
+                f"{match.get('confidence')} (sem downgrade silencioso)",
+                candidate, existing_id=match.get("mem_id", ""))
         return PromotionDecision(
             "SUPERSEDE", "mesmo subject, conteúdo mudou — substitui em vez de duplicar",
             candidate, existing_id=match.get("mem_id", ""))
@@ -287,6 +301,11 @@ def promote(decision: PromotionDecision, store: MemoryStore) -> Optional[MemoryI
     c = decision.candidate
     ttl = _DEFAULT_TTL_SECONDS.get(c.type)
     expires_at = (time.time() + ttl) if ttl else None
+    validity = {}
+    if c.valid_from is not None:
+        validity["valid_from"] = c.valid_from
+    if c.valid_until is not None:
+        validity["valid_until"] = c.valid_until
     try:
         if decision.action == "SUPERSEDE":
             # meta segue mesmo em SUPERSEDE (achado do verifier M20): hoje
@@ -297,10 +316,11 @@ def promote(decision: PromotionDecision, store: MemoryStore) -> Optional[MemoryI
             return store.supersede(decision.existing_id, c.content, project_id=c.project_id,
                                    type=c.type, confidence=c.confidence,
                                    subject=c.subject, scope=c.scope, tags=c.tags,
-                                   expires_at=expires_at, meta=c.meta)
+                                   expires_at=expires_at, meta=c.meta, **validity)
         return store.add(c.content, project_id=c.project_id, type=c.type, source=c.source,
                          confidence=c.confidence, scope=c.scope, tags=c.tags,
-                         subject=c.subject, expires_at=expires_at, meta=c.meta)
+                         subject=c.subject, expires_at=expires_at, meta=c.meta,
+                         **validity)
     except (SecretRejected, MemoryError_):
         return None
 
@@ -338,14 +358,16 @@ def candidate_from_claim(task, claim_id: str, *, type: str = "FACT",
     # como USER_STATED inventava proveniência e, ao ser recuperada, voltava como
     # RELIABLE_SECONDARY a apoiar a resposta seguinte (ciclo auto-reforçado).
     # Sem check determinístico (FACT) fica INFERRED, que é o que ela é.
-    basis = epi_state(task)["claims"][claim_id].get("basis")
+    claim = epi_state(task)["claims"][claim_id]
+    basis = claim.get("basis")
     if basis in ("INFERRED", "ASSUMED") and confidence == "USER_STATED":
         confidence = "INFERRED"
     return MemoryCandidate(
         content=ex["value"], project_id=project_id, subject=ex["subject"], type=type,
         source=source, confidence=confidence,
         scope=Scope.PROJECT, tags=[], rationale=f"claim {claim_id} status={ex['status']}",
-        epistemic_status=ex["status"])
+        epistemic_status=ex["status"],
+        valid_from=claim.get("valid_from"), valid_until=claim.get("valid_until"))
 
 
 def candidate_from_task_failure(task, *, summary: str, source: str = "system") -> Optional[MemoryCandidate]:
@@ -701,8 +723,18 @@ def consolidate(store: MemoryStore, project_id: str, *, dry_run: bool = False) -
                                           "kept": winner.get("mem_id", ""), "dropped": other.get("mem_id", "")})
                 if not dry_run:
                     store.invalidate(other.get("mem_id", ""), project_id=project_id)
+                    if hasattr(store, "record_conflict"):
+                        store.record_conflict(
+                            project_id=project_id, a_id=winner.get("mem_id", ""),
+                            b_id=other.get("mem_id", ""), reason="confidence_gap",
+                            resolved=True, winner=winner.get("mem_id", ""))
             else:
                 summary["conflicts_unresolved"] += 1
                 summary["details"].append({"action": "conflicting_unresolved",
                                           "a": winner.get("mem_id", ""), "b": other.get("mem_id", "")})
+                if not dry_run and hasattr(store, "record_conflict"):
+                    store.record_conflict(
+                        project_id=project_id, a_id=winner.get("mem_id", ""),
+                        b_id=other.get("mem_id", ""), reason="tied_confidence",
+                        resolved=False)
     return summary

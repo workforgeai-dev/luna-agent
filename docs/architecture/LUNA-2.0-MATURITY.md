@@ -227,6 +227,22 @@
   EXIT 1 (as mesmas 12 falhas ambientais).
 - **Docs:** `docs/architecture/LUNA-2.0-PHASE4.2-EVIDENCE.md`.
 
+## Fase 5D — Memória e obsolescência (2026-11-07)
+
+- **Estado:** implementada em worktree isolado a partir de `c812326`;
+  **G5D verificado no âmbito explícito**, com limites de cobertura.
+- **Entrega:** validade explícita (`valid_from`/`valid_until`), `last_verified_at`
+  só com evidência, exclusão de stale/futuro na leitura, tombstone sem conteúdo
+  no `forget` com verificação residual, conflitos persistidos no `meta` e
+  bloqueio de downgrade automático de confiança.
+- **Testes:** 17 novos (16 unitários + 1 integração real Qdrant/bge-m3);
+  grupos memory/knowledge 377, epistemic/research 539, publication 95,
+  auth/budget 111. Detalhe e limitações em
+  `docs/architecture/LUNA-2.0-PHASE5D-EVIDENCE.md`.
+- **Limitações:** crash/SIGKILL entre tombstone e delete, concorrência
+  multi-processo e suite integral **NOT VERIFIED**; não há audit log central
+  de memória nem eliminação física de recibos.
+
 ## Fase 5 — Knowledge Plane: desenho (2026-11-06)
 
 - **Estado:** especificação concluída; **sem implementação**. Nenhuma alteração

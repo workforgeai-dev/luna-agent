@@ -4849,6 +4849,7 @@ def recall_memory(task, memory_store, *, query: str = "") -> list[dict]:
         # conceito) é tratado como ACTIVE para efeitos de freshness — nunca
         # como STALE por omissão de um campo que não se aplica.
         pl = {"created_at": c.created_at, "expires_at": c.expires_at,
+             "valid_from": c.valid_from, "valid_until": c.valid_until,
              "status": prov.get("mem_status") or "ACTIVE"}
         out.append({"content": c.text, "confidence": prov.get("confidence", ""),
                    "freshness": _freshness(pl), "provenance": prov})

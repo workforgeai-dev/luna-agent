@@ -5,10 +5,13 @@ Cada memória é tipada, tem confiança e estado, e o passado nunca é apagado e
 silêncio (supersede/invalidate com histórico). Segredos são REJEITADOS na escrita.
 
 MEMORY != DOCUMENTS != RAG: um documento NÃO vira memória automaticamente.
+5D: validade explícita (`valid_from`/`valid_until`), revalidação com evidência,
+tombstone sem conteúdo no forget e conflitos persistidos no `meta`.
 stdlib-only.
 """
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -32,7 +35,8 @@ CONFIDENCE = ("CONFIRMED", "USER_STATED", "INFERRED", "MODEL_INFERRED")
 # venceu (agent/memory_governance.py::consolidate()), distinto de INVALIDATED
 # (alguém decidiu que estava errado) e de SUPERSEDED (substituído por algo
 # novo) — a RAZÃO da saída de circulação fica sempre explícita.
-ACTIVE, SUPERSEDED, INVALIDATED, EXPIRED = "ACTIVE", "SUPERSEDED", "INVALIDATED", "EXPIRED"
+ACTIVE, SUPERSEDED, INVALIDATED, EXPIRED, TOMBSTONED = (
+    "ACTIVE", "SUPERSEDED", "INVALIDATED", "EXPIRED", "TOMBSTONED")
 
 
 class MemoryError_(RuntimeError):
@@ -62,6 +66,18 @@ class MemoryItem:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     expires_at: Optional[float] = None
+    # 5D: validade explícita, separada do TTL de retenção. `valid_until` e
+    # `expires_at` são ambos aplicados; o menor vence. `last_verified_at` só
+    # pode ser escrito por revalidate() com evidência explícita.
+    valid_from: Optional[float] = None
+    valid_until: Optional[float] = None
+    last_verified_at: Optional[float] = None
+    verification: dict = field(default_factory=dict)
+    content_hash: str = ""
+
+    def __post_init__(self):
+        if not self.content_hash:
+            self.content_hash = hashlib.sha256(self.content.encode()).hexdigest()
     # M20: metadados estruturados, aditivos e OPCIONAIS — só usados por
     # type="OUTCOME" (agent/outcome_learning.py) para guardar as dimensões
     # contextuais agregáveis (estratégia/domínio/skill/trust/...) sem
@@ -77,7 +93,11 @@ class MemoryItem:
                 "scope": self.scope, "status": self.status, "tags": self.tags,
                 "mem_id": self.id, "supersedes": self.supersedes, "subject": self.subject,
                 "trust": "MEMORY", "content_type": self.type, "created_at": self.created_at,
-                "updated_at": self.updated_at, "expires_at": self.expires_at, "meta": self.meta}
+                "updated_at": self.updated_at, "expires_at": self.expires_at,
+                "valid_from": self.valid_from, "valid_until": self.valid_until,
+                "last_verified_at": self.last_verified_at,
+                "verification": self.verification, "content_hash": self.content_hash,
+                "meta": self.meta}
 
 
 def classify_type(content: str) -> str:
@@ -119,7 +139,10 @@ class MemoryStore:
             source: str = "user", confidence: str = "USER_STATED",
             scope: str = Scope.PROJECT, tags: Optional[list] = None,
             supersedes: str = "", subject: str = "",
-            expires_at: Optional[float] = None, meta: Optional[dict] = None) -> MemoryItem:
+            expires_at: Optional[float] = None, meta: Optional[dict] = None,
+            valid_from: Optional[float] = None,
+            valid_until: Optional[float] = None,
+            verification: Optional[dict] = None) -> MemoryItem:
         content = content.strip()
         if not content:
             raise MemoryError_("memória vazia")
@@ -128,11 +151,13 @@ class MemoryStore:
         for t in (tags or []):
             if looks_secret(str(t)):
                 raise SecretRejected(f"tag parece conter um segredo; recusado: {str(t)[:20]}…")
+        _validate_validity(valid_from, valid_until)
         item = MemoryItem(content=content, project_id=project_id,
                           type=(type or classify_type(content)), source=source,
                           confidence=confidence, scope=scope, tags=tags or [],
                           supersedes=supersedes, subject=subject, expires_at=expires_at,
-                          meta=meta or {})
+                          valid_from=valid_from, valid_until=valid_until,
+                          verification=dict(verification or {}), meta=meta or {})
         self.writer.ensure_collection(self.collection)
         vec = self.writer.embed(content)
         self.writer.upsert(self.collection, [{"id": _uuid(item.project_id, item.id), "vector": vec,
@@ -143,7 +168,9 @@ class MemoryStore:
                   type: Optional[str] = None, confidence: str = "USER_STATED",
                   subject: str = "", scope: str = Scope.PROJECT,
                   tags: Optional[list] = None, expires_at: Optional[float] = None,
-                  meta: Optional[dict] = None) -> MemoryItem:
+                  meta: Optional[dict] = None, valid_from: Optional[float] = None,
+                  valid_until: Optional[float] = None,
+                  verification: Optional[dict] = None) -> MemoryItem:
         """Nova informação contraditória: marca a antiga SUPERSEDED (histórico) e cria
         a nova a apontar para ela. NÃO apaga o passado."""
         old = self.inspect(old_id, project_id=project_id)
@@ -152,15 +179,64 @@ class MemoryStore:
         self._set_status(old_id, project_id, SUPERSEDED)
         return self.add(new_content, project_id=project_id, type=type,
                         confidence=confidence, scope=scope, tags=tags,
-                        supersedes=old_id, subject=subject, expires_at=expires_at, meta=meta)
+                        supersedes=old_id, subject=subject, expires_at=expires_at,
+                        meta=meta, valid_from=valid_from, valid_until=valid_until,
+                        verification=verification)
 
-    def forget(self, mem_id: str, *, project_id: str) -> bool:
-        if self.inspect(mem_id, project_id=project_id) is None:
-            return False
+    def forget(self, mem_id: str, *, project_id: str, reason: str = "user_forget") -> bool:
+        """Elimina o conteúdo e deixa um recibo tombstone sem conteúdo.
+
+        O tombstone é escrito ANTES da remoção física, mas tem `mem_id`
+        diferente e payload sem `text`/`content`; assim o delete exacto do
+        original nunca o apanha. Se a remoção falhar, a operação levanta e não
+        declara sucesso. Um segundo forget é idempotente (True se o recibo já
+        existe)."""
+        pts = self.writer.scroll(self.collection, {"must": [
+            {"key": "mem_id", "match": {"value": mem_id}},
+            {"key": "project_id", "match": {"value": project_id}}]},
+            limit=4, with_vector=True)
+        live = [p for p in pts if (p.get("payload") or {}).get("status") != TOMBSTONED]
+        if not live:
+            return bool(self.get_tombstone(mem_id, project_id=project_id))
+        now = time.time()
+        tombstones = []
+        for p in live:
+            pl = dict(p.get("payload") or {})
+            tomb_id = _uuid(project_id, f"tombstone::{mem_id}")
+            tombstones.append({
+                "id": tomb_id,
+                # vector neutro: o recibo não conserva o embedding do conteúdo
+                "vector": [0.0] * self.writer.dim,
+                "payload": {
+                    "mem_id": tomb_id, "tombstone_for": mem_id,
+                    "project_id": project_id, "status": TOMBSTONED,
+                    "tombstone": True, "content": "", "text": "",
+                    "content_hash": pl.get("content_hash") or hashlib.sha256(
+                        str(pl.get("content", "")).encode()).hexdigest(),
+                    "original_type": pl.get("type", ""),
+                    "original_scope": pl.get("scope", ""),
+                    "original_confidence": pl.get("confidence", ""),
+                    "reason": str(reason)[:80], "deleted_at": now,
+                    "created_at": pl.get("created_at"), "updated_at": now,
+                }})
+        self.writer.upsert(self.collection, tombstones)
         self.writer.delete_by_filter(self.collection, {"must": [
             {"key": "mem_id", "match": {"value": mem_id}},
             {"key": "project_id", "match": {"value": project_id}}]})
+        remaining = self.writer.count(self.collection, {"must": [
+            {"key": "mem_id", "match": {"value": mem_id}},
+            {"key": "project_id", "match": {"value": project_id}}]})
+        if remaining:
+            raise MemoryError_("forget não conseguiu remover o conteúdo original")
         return True
+
+    def get_tombstone(self, mem_id: str, *, project_id: str) -> Optional[dict]:
+        """Recibo de eliminação, sem conteúdo. None se nunca foi eliminado."""
+        pts = self.writer.scroll(self.collection, {"must": [
+            {"key": "tombstone_for", "match": {"value": mem_id}},
+            {"key": "project_id", "match": {"value": project_id}},
+            {"key": "status", "match": {"value": TOMBSTONED}}]}, limit=1)
+        return dict(pts[0].get("payload") or {}) if pts else None
 
     def invalidate(self, mem_id: str, *, project_id: str) -> bool:
         if self.inspect(mem_id, project_id=project_id) is None:
@@ -192,14 +268,89 @@ class MemoryStore:
         return sum(1 for pl in self.list(project_id, status=ACTIVE, limit=1000) if is_expired(pl))
 
     def _set_status(self, mem_id: str, project_id: str, status: str) -> None:
+        self._update_payload(mem_id, project_id, lambda pl: pl.update(status=status))
+
+    def _update_payload(self, mem_id: str, project_id: str, mutate) -> Optional[dict]:
         pts = self.writer.scroll(self.collection, {"must": [
             {"key": "mem_id", "match": {"value": mem_id}},
             {"key": "project_id", "match": {"value": project_id}}]}, limit=4, with_vector=True)
+        updated = None
         for p in pts:
             pl = dict(p.get("payload", {}))
-            pl["status"] = status
+            if pl.get("status") == TOMBSTONED:
+                continue
+            mutate(pl)
             pl["updated_at"] = time.time()
-            self.writer.upsert(self.collection, [{"id": p["id"], "vector": p.get("vector"), "payload": pl}])
+            self.writer.upsert(self.collection, [{"id": p["id"], "vector": p.get("vector"),
+                                                  "payload": pl}])
+            updated = pl
+        return updated
+
+    def revalidate(self, mem_id: str, *, project_id: str, evidence: dict,
+                   now: Optional[float] = None) -> Optional[dict]:
+        """Marca uma memória ACTIVE como revalidada com evidência explícita.
+
+        Não ressuscita stale: um item expirado/fora de validade recusa a
+        operação. `last_verified_at` nunca é escrito sem `source`, `observed_at`
+        e confirmação do hash do conteúdo actual."""
+        if not isinstance(evidence, dict):
+            raise MemoryError_("revalidação exige evidência explícita")
+        source = str(evidence.get("source", "") or "").strip()
+        observed_at = evidence.get("observed_at")
+        if not source or not isinstance(observed_at, (int, float)) or isinstance(observed_at, bool):
+            raise MemoryError_("evidência de revalidação exige source e observed_at")
+        pl = self.inspect(mem_id, project_id=project_id)
+        if pl is None:
+            return None
+        if pl.get("status") != ACTIVE:
+            raise MemoryError_(f"memória {mem_id} não está ACTIVE")
+        if is_expired(pl, now=now):
+            raise MemoryError_(f"memória {mem_id} está stale; revalidação não a torna actual")
+        current_hash = hashlib.sha256(str(pl.get("content", "")).encode()).hexdigest()
+        declared = evidence.get("content_hash")
+        if declared is not None and declared != current_hash:
+            raise MemoryError_("content_hash da evidência não corresponde ao conteúdo actual")
+        at = now if now is not None else time.time()
+        verification = {
+            "source": source, "observed_at": float(observed_at),
+            "content_hash": current_hash, "verifier": str(evidence.get("verifier", "user")),
+        }
+        updated = self._update_payload(mem_id, project_id, lambda p: p.update(
+            last_verified_at=at, verification=verification))
+        return updated
+
+    def record_conflict(self, *, project_id: str, a_id: str, b_id: str,
+                        reason: str, resolved: bool = False, winner: str = "") -> bool:
+        """Persiste um conflito no `meta` dos dois itens, sem apagar nenhum.
+
+        O `consolidate()` só reconcilia o que já passou pelos gates; este
+        registo torna o conflito (resolvido ou empatado) auditável e estável
+        entre execuções, em vez de viver apenas no resumo efémero do comando.
+        """
+        if not a_id or not b_id or a_id == b_id:
+            return False
+        record = {"a": a_id, "b": b_id, "reason": str(reason)[:160],
+                  "resolved": bool(resolved), "winner": winner, "at": time.time()}
+        touched = False
+        for mid in (a_id, b_id):
+            pl = self.inspect(mid, project_id=project_id)
+            if pl is None:
+                continue
+            meta = dict(pl.get("meta") or {})
+            conflicts = list(meta.get("conflicts") or [])
+            same = next((c for c in conflicts
+                         if c.get("a") == record["a"] and c.get("b") == record["b"]
+                         and c.get("reason") == record["reason"]
+                         and c.get("resolved") == record["resolved"]), None)
+            if same is not None:
+                same["at"] = record["at"]
+                same["winner"] = record["winner"]
+            else:
+                conflicts.append(record)
+            meta["conflicts"] = conflicts[-50:]     # limite determinístico
+            self._update_payload(mid, project_id, lambda p, m=meta: p.update(meta=m))
+            touched = True
+        return touched
 
     # -- leitura -----------------------------------------------------------
     def list(self, project_id: str, *, type: Optional[str] = None,
@@ -229,17 +380,32 @@ class MemoryStore:
     def inspect(self, mem_id: str, *, project_id: str) -> Optional[dict]:
         pts = self.writer.scroll(self.collection, {"must": [
             {"key": "mem_id", "match": {"value": mem_id}},
-            {"key": "project_id", "match": {"value": project_id}}]}, limit=1)
-        return pts[0].get("payload") if pts else None
+            {"key": "project_id", "match": {"value": project_id}}]}, limit=4)
+        for p in pts:
+            pl = p.get("payload") or {}
+            if pl.get("status") != TOMBSTONED:
+                return pl
+        return None
 
     def search(self, query: str, *, project_id: str, top_k: Optional[int] = None,
                types: Optional[list] = None) -> list[Chunk]:
         extra = [{"key": "status", "match": {"value": ACTIVE}}]
         if types:
             extra.append({"key": "type", "match": {"any": list(types)}})
-        return self.reader.search(query, project_id=project_id,
-                                  scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
-                                  top_k=top_k or self.top_k, extra_must=extra)
+        limit = top_k or self.top_k
+        # Pedir mais candidatos porque a validade explícita é aplicada também
+        # em Python (o filtro Qdrant não cobre `valid_from` futuro e campos
+        # antigos sem validade). Nunca devolver STALE como actual.
+        chunks = self.reader.search(
+            query, project_id=project_id,
+            scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
+            top_k=max(limit * 4, 20), extra_must=extra)
+        now = time.time()
+        current = [c for c in chunks if not is_expired(
+            {"expires_at": c.expires_at, "valid_until": c.valid_until,
+             "valid_from": c.valid_from}, now=now)
+                   and (c.valid_from is None or c.valid_from <= now)]
+        return current[:limit]
 
     def recall(self, query: str, *, project_id: str, top_k: Optional[int] = None) -> list[Chunk]:
         return self.search(query, project_id=project_id, top_k=top_k)
@@ -251,27 +417,44 @@ class MemoryStore:
         return {"must": [{"key": "project_id", "match": {"value": project_id}}]}
 
 
+def _validate_validity(valid_from: Optional[float], valid_until: Optional[float]) -> None:
+    for name, value in (("valid_from", valid_from), ("valid_until", valid_until)):
+        if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+            raise MemoryError_(f"{name} inválido")
+    if (valid_from is not None and valid_until is not None
+            and valid_until < valid_from):
+        raise MemoryError_("valid_until anterior a valid_from")
+
+
+def effective_expiry(payload: dict) -> Optional[float]:
+    """Menor entre TTL (`expires_at`) e validade explícita (`valid_until`)."""
+    vals = [v for v in (payload.get("expires_at"), payload.get("valid_until"))
+            if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return min(vals) if vals else None
+
+
 def is_expired(payload: dict, *, now: Optional[float] = None) -> bool:
-    """M14 Fase 12: True só quando expires_at está definido E passou. Itens
-    sem expires_at (todo o histórico pré-M14 + tudo escrito manualmente via
-    `ai memory add`) nunca expiram por tempo."""
-    exp = payload.get("expires_at")
-    if not exp:
+    """True quando a validade efectiva (TTL ou `valid_until`) passou. Itens
+    sem qualquer limite (histórico pré-M14 e `ai memory add` sem validade)
+    nunca expiram por tempo."""
+    exp = effective_expiry(payload)
+    if exp is None:
         return False
     return (now if now is not None else time.time()) >= exp
 
 
 def freshness(payload: dict, *, now: Optional[float] = None) -> str:
-    """M14 Fase 12/13: FRESH/AGING/STALE — propriedade de LEITURA, não requer
-    consolidação prévia (ao contrário de sweep_expired(), que só corre
-    explicitamente). status!=ACTIVE é sempre STALE (já saiu de circulação,
-    por expiração/invalidação/substituição — a razão fica no próprio
-    `status`)."""
+    """M14 Fase 12/13 + 5D: FRESH/AGING/STALE — propriedade de LEITURA, não
+    requer consolidação prévia. status!=ACTIVE (incluindo TOMBSTONED) é
+    sempre STALE; validade futura também nunca é apresentada como actual."""
     if payload.get("status") != ACTIVE:
         return "STALE"
     now = now if now is not None else time.time()
-    exp = payload.get("expires_at")
-    if not exp:
+    vf = payload.get("valid_from")
+    if isinstance(vf, (int, float)) and not isinstance(vf, bool) and now < vf:
+        return "STALE"
+    exp = effective_expiry(payload)
+    if exp is None:
         return "FRESH"
     if now >= exp:
         return "STALE"

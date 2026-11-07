@@ -67,6 +67,9 @@ class Chunk:
     # este conceito.
     created_at: float = 0.0
     expires_at: Optional[float] = None
+    valid_from: Optional[float] = None
+    valid_until: Optional[float] = None
+    last_verified_at: Optional[float] = None
     mem_status: str = ""
 
     def provenance(self) -> dict:
@@ -87,6 +90,12 @@ class Chunk:
             p["created_at"] = self.created_at
         if self.expires_at is not None:
             p["expires_at"] = self.expires_at
+        if self.valid_from is not None:
+            p["valid_from"] = self.valid_from
+        if self.valid_until is not None:
+            p["valid_until"] = self.valid_until
+        if self.last_verified_at is not None:
+            p["last_verified_at"] = self.last_verified_at
         return p
 
 
@@ -457,6 +466,8 @@ class QdrantKnowledge(KnowledgeProvider):
                 content_hash=pl.get("content_hash", "") or pl.get("hash", "") or "",
                 version_id=str(pl.get("version_id", "") or ""),
                 created_at=float(pl.get("created_at") or 0.0), expires_at=pl.get("expires_at"),
+                valid_from=pl.get("valid_from"), valid_until=pl.get("valid_until"),
+                last_verified_at=pl.get("last_verified_at"),
                 mem_status=pl.get("status", "") or ""))
         # Defesa: numa colecção NÃO-scoped não há filtro Qdrant; se algum ponto
         # declarar scope não-GLOBAL (ingestão errada, reuso futuro), descarta-o em
