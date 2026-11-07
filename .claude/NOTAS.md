@@ -4,8 +4,8 @@
 
 - Track A live BLOCKED: Ollama em baixo e não foi reiniciado; nenhuma chamada `/api/embed`, nenhum modelo carregado/GPU.
 - Track B: `QdrantWriter`, `QdrantKnowledge`, `DocumentStore`, `MemoryStore` e `SkillRegistry` aceitam o `OllamaEmbeddingProvider`; factories de produção passam o provider. Chamadas diretas sem provider mantêm o caminho legacy só para compatibilidade/testes.
-- `ingest_bound` continua a devolver `publication=BLOCKED`; não cria `ai_documents` nem publica documentos reais.
-- Testes: Task1–4+integração+ingestão 92; integração dirigida 206 (9 skips); directed 310 (2 skips)+28 subtests; documentos 30 (11 skips por Ollama em baixo). Suite completa NOT RUN.
+- `ingest_bound` publica apenas com `publish_qdrant=True` e orchestrator explícito, em ambiente isolado; por omissão continua `CLASSIFIED`/`BLOCKED`. `allow_legacy` é False por omissão; só testes legacy optam explicitamente por `allow_legacy=True`. Não cria `ai_documents` nem publica documentos reais.
+- Testes: Task1–4+integração+ingestão 93; integração dirigida 206 (9 skips); directed 310 (2 skips)+28 subtests; documentos 30 (11 skips por Ollama em baixo). Suite completa NOT RUN.
 - Evidência: `docs/architecture/LUNA-2.0-PHASE5B5-EMBEDDING-INTEGRATION-EVIDENCE.md`.
 
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 4 — embedding contract

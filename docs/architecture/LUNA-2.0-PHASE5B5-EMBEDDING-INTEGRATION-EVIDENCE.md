@@ -106,7 +106,7 @@ python -m pytest -q \
   tests/test_embeddings_5b5_task4.py \
   tests/test_embedding_integration_5b5.py \
   tests/test_document_publication_5b5.py --disable-warnings
-92 passed in 82.92s
+93 passed in 91.08s
 ```
 
 ```text
@@ -117,7 +117,7 @@ python -m pytest -q \
   tests/test_knowledge.py tests/test_memory.py \
   tests/test_skill_governance.py tests/test_documents_cli_prefix.py \
   tests/test_doc_sheet_write.py --disable-warnings
-206 passed, 9 skipped in 36.31s
+206 passed, 9 skipped in 38.69s
 ```
 
 ```text
@@ -129,7 +129,7 @@ python -m pytest -q \
   tests/test_m26_1_runtime.py tests/test_closeout_authority.py \
   tests/test_completion_single_authority.py tests/test_audit_20260928_policy.py \
   --disable-warnings
-310 passed, 2 skipped, 28 subtests passed in 43.95s
+310 passed, 2 skipped, 28 subtests passed in 48.03s
 ```
 
 ```text

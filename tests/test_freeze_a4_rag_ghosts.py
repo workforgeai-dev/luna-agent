@@ -83,7 +83,8 @@ class VersaoActivaInequivoca(unittest.TestCase):
 
     def _store(self):
         return DocumentStore(qdrant_url=self.cfg.qdrant_url, embed_endpoint=self.cfg.embed_endpoint,
-                             embed_model=self.cfg.embed_model, state_dir=self.state, collection=self.coll)
+                             embed_model=self.cfg.embed_model, state_dir=self.state,
+                             collection=self.coll, allow_legacy=True)
 
     def _doc(self, texto: str) -> Path:
         p = Path(self.tmp.name) / "manual.md"
@@ -215,7 +216,8 @@ class FalhaNoDeletePosUpsert(unittest.TestCase):
     def _store(self):
         s = DocumentStore(qdrant_url="http://127.0.0.1:1",
                           embed_endpoint="http://127.0.0.1:1/api/embed", embed_model="x",
-                          state_dir=Path(self.tmp.name) / "state", collection=COLL)
+                          state_dir=Path(self.tmp.name) / "state", collection=COLL,
+                          allow_legacy=True)
         s.writer = _WriterQdrantEmBaixo()
         return s
 

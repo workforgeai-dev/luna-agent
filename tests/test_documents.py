@@ -73,7 +73,8 @@ class TestOffline(unittest.TestCase):
 
     def test_ingest_rejects_bad_input(self):
         st = DocumentStore(qdrant_url="http://127.0.0.1:9", embed_endpoint="http://127.0.0.1:9/x",
-                           embed_model="bge-m3", state_dir=Path(tempfile.mkdtemp()), timeout=0.3)
+                           embed_model="bge-m3", state_dir=Path(tempfile.mkdtemp()), timeout=0.3,
+                           allow_legacy=True)
         with self.assertRaises(DocError):
             st.ingest(Path("/nao/existe.pdf"), project_id="p")
         with tempfile.TemporaryDirectory() as td:
@@ -91,7 +92,8 @@ class TestTextIngestion(unittest.TestCase):
         cls.coll = f"ai_doctest_{uuid.uuid4().hex[:8]}"
         cls.state = Path(tempfile.mkdtemp())
         cls.st = DocumentStore(qdrant_url=QDRANT, embed_endpoint=EMBED, embed_model="bge-m3",
-                               state_dir=cls.state, collection=cls.coll, rerank_url="", top_k=6)
+                               state_dir=cls.state, collection=cls.coll, rerank_url="", top_k=6,
+                               allow_legacy=True)
         cls.tmp = Path(tempfile.mkdtemp())
 
     @classmethod
@@ -195,7 +197,7 @@ class TestRealOfficeIngestion(unittest.TestCase):
                                 [["Componente", "Tecnologia"], ["Base de dados", "PostgreSQL"], ["Backend", "FastAPI"]])
         cls.st = DocumentStore(qdrant_url=QDRANT, embed_endpoint=EMBED, embed_model="bge-m3",
                                state_dir=cls.state, collection=cls.coll, rerank_url="", top_k=8,
-                               parse_timeout=300)
+                               parse_timeout=300, allow_legacy=True)
 
     @classmethod
     def tearDownClass(cls):

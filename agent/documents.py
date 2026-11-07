@@ -223,7 +223,7 @@ class DocumentStore:
                  quarantine_dir: Optional[Path] = None,
                  parser_workspace_root: Optional[Path] = None,
                  embedding_provider=None, publication_orchestrator=None,
-                 allow_legacy: bool = True):
+                 allow_legacy: bool = False):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -707,6 +707,18 @@ class DocumentStore:
                 except Exception as e:
                     safe_error = redact_secrets(str(e))[:300]
                     row = store.get_document(b, document_id)
+                    # A pre-begin publication failure can leave the document at
+                    # CLASSIFIED. Mark both document and version FAILED so a
+                    # retry is a real retry, not an idempotent BLOCKED skip.
+                    if row["state"] == "CLASSIFIED":
+                        return self._secure_failure(
+                            store, b, document_id, ver["version_id"],
+                            state="FAILED", error=safe_error,
+                            content_hash=admission.content_hash,
+                            extracted_hash=extracted_hash,
+                            extractor=extractor,
+                            extractor_version=extractor_version,
+                            publication="FAILED")
                     self._mirror_secure(
                         b, document_id, state=row["state"],
                         hash=admission.content_hash, version=ver["version"],

@@ -156,3 +156,22 @@ def test_production_factory_disables_legacy_ingest(tmp_path):
     assert ds is not None and ds.allow_legacy is False
     with pytest.raises(DocError):
         ds.ingest(root / "x.md", project_id="p")
+
+
+def test_retry_after_pre_begin_failure_is_a_real_retry(env):
+    store = env["ds"]._knowledge_for(env["b"])
+    bad = PublicationOrchestrator(
+        store, QdrantDocuments(QDRANT, timeout=5),
+        embedding_provider=Provider(fail=True), collection=env["coll"])
+    env["ds"].publication_orchestrator = bad
+    failed = env["ds"].ingest_bound(
+        env["root"] / "doc.md", binding=env["b"], publish_qdrant=True)
+    assert failed["state"] == "FAILED"
+    assert failed["publication"] == "FAILED"
+    env["ds"].publication_orchestrator = PublicationOrchestrator(
+        store, QdrantDocuments(QDRANT, timeout=5),
+        embedding_provider=Provider(), collection=env["coll"])
+    retried = env["ds"].ingest_bound(
+        env["root"] / "doc.md", binding=env["b"], publish_qdrant=True)
+    assert retried["state"] == "READY"
+    assert retried["publication"] == "READY"

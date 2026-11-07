@@ -82,7 +82,7 @@ def store(tmp_path, *, task_id="t1", roots=None, parser_workspace=None,
         qdrant_url="http://127.0.0.1:9", embed_endpoint="http://127.0.0.1:9/e",
         embed_model="bge-m3", state_dir=tmp_path / "state" / "documents",
         config=c, authorized_roots=roots or (ws(tmp_path),), task_id=task_id,
-        parser_workspace_root=parser_workspace,
+        parser_workspace_root=parser_workspace, allow_legacy=True,
     )
 
 
@@ -285,7 +285,8 @@ def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch)
     s = DocumentStore(
         qdrant_url="http://127.0.0.1:6333",
         embed_endpoint="http://127.0.0.1:9/e", embed_model="bge-m3",
-        state_dir=tmp_path / "state" / "documents", collection=coll, config=c)
+        state_dir=tmp_path / "state" / "documents", collection=coll, config=c,
+        allow_legacy=True)
     monkeypatch.setattr(s.writer, "embed", lambda text: [0.01] * 1024)
     p = write(tmp_path, "verified.md", "conteudo verificado no qdrant")
     try:
