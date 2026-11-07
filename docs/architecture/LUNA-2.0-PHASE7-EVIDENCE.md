@@ -115,7 +115,7 @@ Regressões:
 
 Comando: `AI_KNOWLEDGE_PLANE=0 python3 -m pytest -q`.
 
-Resultado: **8851 passed, 0 failed, 1 skipped, 3473 subtests, 806.54 s, exit 0**.
+Resultado: **8851 passed, 0 failed, 1 skipped, 3473 subtests, 806.54 s**; o exit 0 foi observado no comando que lançou o pytest (o log do pytest não imprime o exit code).
 
 Também foi corrigida uma contaminação de testes que impedia a suite de ser
 representativa:
@@ -163,7 +163,8 @@ taskmanager, env protection, interface read-only e consistência documental.
 ## 8. Git e ambiente
 
 - Branch: `evolution/luna-2.0-phase7-closeout`
-- Base: `3a904ea523f7f69dd2c8497c238977f10b6f7ac6`
+- Base da branch: `3a904ea523f7f69dd2c8497c238977f10b6f7ac6`
+- Pai do commit de correção final: `a741970e1e04337a0cd6f099f73725ae5937a457`
 - Sem push/merge/rebase/deploy.
 - `AI_KNOWLEDGE_PLANE` OFF; sem documentos reais.
 - Qdrant parado no fim; Ollama ativo com o modelo descarregado no fim.
