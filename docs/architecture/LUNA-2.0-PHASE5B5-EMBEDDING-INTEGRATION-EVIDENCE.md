@@ -154,9 +154,12 @@ modelos/ocupar GPU.
 - A qualificação live permanece BLOCKED e não deve ser apresentada como
   integração E2E demonstrada.
 
-Revisão independente final: **APPROVED** em `49dcc8f`, após fechar os findings
-MEDIUM-1 (probes redundantes) e LOW-2 (timeout do POST). A única alteração
-posterior é documental; live continua BLOCKED.
+Revisão independente final: **APPROVED** em `6cdc8e5`, após fechar os findings
+MEDIUM-1 (probes redundantes), LOW-2 (timeout do POST), a semântica de retry
+após falha pré-`begin_publication` e o caminho legacy por omissão. A única
+dimensão ainda não demonstrada é a inferência live, BLOCKED por ausência de
+Ollama. A última verificação de `ai_documents` foi feita com Qdrant disponível
+e confirmou ausência; Qdrant estava em baixo na reauditoria final.
 
 ## 6. Confirmações operacionais
 
