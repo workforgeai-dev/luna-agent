@@ -1,0 +1,176 @@
+# baseline
+2026-11-07T22:11:20+00:00
+## os
+Linux cachyoselr 7.3.1-1-cachyos #1 SMP PREEMPT_DYNAMIC Sat, 31 Oct 2026 06:43:52 +0000 x86_64 GNU/Linux
+NAME="CachyOS Linux"
+PRETTY_NAME="CachyOS"
+ID=cachyos
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;23;147;209"
+HOME_URL="https://cachyos.org/"
+DOCUMENTATION_URL="https://wiki.cachyos.org/"
+SUPPORT_URL="https://discuss.cachyos.org/"
+BUG_REPORT_URL="https://github.com/cachyos"
+PRIVACY_POLICY_URL="https://terms.archlinux.org/docs/privacy-policy/"
+LOGO=cachyos
+## cpu
+Arquitectura:                              x86_64
+Modos de operação da CPU:                  32-bit, 64-bit
+Tamanhos de endereços:                     48 bits physical, 48 bits virtual
+Ordem de byte:                             Little Endian
+CPU(s):                                    24
+Lista das CPUs online:                     0-23
+ID de fornecedor:                          AuthenticAMD
+Nome do modelo:                            AMD RYZEN AI MAX+ 392 w/ Radeon 8060S
+Família da CPU:                            26
+Modelo:                                    112
+Tópicos por núcleo:                        2
+Núcleos por socket:                        12
+Sockets:                                   1
+Passos:                                    0
+Versão do micro-código:                    0xb700037
+Aumento de frequência:                     activado
+CPU(s) MHz de escala:                      60%
+CPU MHz máximos:                           5057,4668
+CPU MHz mínimos:                           609,3340
+BogoMIPS:                                  6388,14
+Bandeiras:                                 fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d amd_lbr_pmc_freeze
+Virtualização:                             AMD-V
+cache L1d:                                 576 KiB (12 instâncias)
+cache L1i:                                 384 KiB (12 instâncias)
+cache L2:                                  12 MiB (12 instâncias)
+cache L3:                                  64 MiB (2 instâncias)
+Nós NUMA:                                  1
+CPUs de nó0 NUMA:                          0-23
+Vulnerabilidade Gather data sampling:      Not affected
+Vulnerabilidade Ghostwrite:                Not affected
+Vulnerabilidade Indirect target selection: Not affected
+Vulnerabilidade Itlb multihit:             Not affected
+Vulnerabilidade L1tf:                      Not affected
+Vulnerabilidade Mds:                       Not affected
+Vulnerabilidade Meltdown:                  Not affected
+Vulnerabilidade Mmio stale data:           Not affected
+Vulnerabilidade Old microcode:             Not affected
+Vulnerabilidade Reg file data sampling:    Not affected
+Vulnerabilidade Retbleed:                  Not affected
+Vulnerabilidade Spec rstack overflow:      Mitigation; IBPB on VMEXIT only
+Vulnerabilidade Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerabilidade Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerabilidade Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP always-on; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerabilidade Srbds:                     Not affected
+Vulnerabilidade Tsa:                       Not affected
+Vulnerabilidade Tsx async abort:           Not affected
+Vulnerabilidade Vmscape:                   Mitigation; IBPB on VMEXIT
+## memory
+               total        used        free      shared  buff/cache   available
+Mem:            61Gi        12Gi        27Gi       465Mi        22Gi        48Gi
+Swap:           30Gi       3,4Gi        27Gi
+## pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=168027443
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+some avg10=0.00 avg60=0.00 avg300=0.00 total=16358694
+full avg10=0.00 avg60=0.00 avg300=0.00 total=16029036
+some avg10=0.00 avg60=0.04 avg300=0.02 total=318072981
+full avg10=0.00 avg60=0.03 avg300=0.01 total=300991521
+## disk
+Sistema de ficheiros                                  Tipo  Tamanho   Uso Livre Uso% Montado em
+/dev/mapper/luks-1f6a92ad-24c8-4e6c-bffb-317ca0ebd087 btrfs    954G  468G  482G  50% /
+tmpfs                                                 tmpfs     31G  736M   31G   3% /tmp
+/dev/mapper/luks-1f6a92ad-24c8-4e6c-bffb-317ca0ebd087 btrfs    954G  468G  482G  50% /home
+## zram
+NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
+/dev/zram0 zstd           31G 3,2G    1G  1,1G         [SWAP]
+## gpu
+pcilib: Error reading /sys/bus/pci/devices/0000:00:08.3/label: Operation not permitted
+64:00.0 Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S Graphics] [1002:1586] (rev c3)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1724]
+	Kernel driver in use: amdgpu
+	Kernel modules: amdgpu
+64:00.1 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Radeon High Definition Audio Controller [1002:1640]
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1724]
+	Kernel driver in use: snd_hda_intel
+## drm
+/sys/class/drm/card1/device/gpu_busy_percent=5
+/sys/class/drm/card1/device/mem_info_vram_used=454926336
+/sys/class/drm/card1/device/mem_info_vram_total=536870912
+## sensors
+asus_custom_fan_curve-isa-000a
+Adapter: ISA adapter
+pwm1:             N/A
+pwm2:             N/A
+
+k10temp-pci-00c3
+Adapter: PCI adapter
+Tctl:         +45.0°C  
+
+ucsi_source_psy_USBC000:002-isa-0000
+Adapter: ISA adapter
+in0:           0.00 V  (min =  +0.00 V, max =  +0.00 V)
+curr1:         0.00 A  (max =  +0.00 A)
+
+nvme-pci-6300
+Adapter: PCI adapter
+Composite:    +39.9°C  (low  = -273.1°C, high = +84.8°C)
+                       (crit = +84.8°C)
+Sensor 1:     +40.9°C  (low  = -273.1°C, high = +65261.8°C)
+Sensor 2:     +39.9°C  (low  = -273.1°C, high = +65261.8°C)
+
+acpitz-acpi-0
+Adapter: ACPI interface
+temp1:        +45.0°C  
+
+ucsi_source_psy_USBC000:001-isa-0000
+Adapter: ISA adapter
+in0:           0.00 V  (min =  +0.00 V, max =  +0.00 V)
+curr1:         0.00 A  (max =  +0.00 A)
+
+asus-isa-000a
+Adapter: ISA adapter
+cpu_fan:     3900 RPM
+gpu_fan:     3600 RPM
+pwm1:             N/A
+pwm2:             N/A
+
+mt7921_phy0-pci-6200
+Adapter: PCI adapter
+temp1:        +46.0°C  
+
+amdgpu-pci-6400
+Adapter: PCI adapter
+vddgfx:        0.00 V  
+vddnb:         0.00 V  
+edge:         +42.0°C  
+PPT:          16.74 W  (avg =  16.74 W)
+sclk:           1 GHz 
+
+BAT0-acpi-0
+Adapter: ACPI interface
+in0:          17.49 V  
+power1:        0.00 W  
+
+acpi_fan-isa-0000
+Adapter: ISA adapter
+fan1:        3960 RPM
+
+## amdgpu
+amdgpu_top 0.11.5
+
+
+USAGE:
+    cargo run -- [options ..] or <amdgpu_top> [options ..]
+
+FLAGS:
+   -d, --dump
+       Dump AMDGPU info. (Specifications, VRAM, PCI, ResizableBAR, VBIOS, Video caps)
+       This option can be combined with the "-J" option.
+   --list
+       Display a list of AMDGPU devices.
+   -J, --json
+       Output JSON formatted data.
+       This option can be combined with the "-d" option.
+   --gui
+       Launch GUI mode.
+   --single-gui
+       Launch Single GUI mode.
+   --tab-gui

@@ -1,0 +1,101 @@
+## kernel/cgroup
+7.3.1-1-cachyos
+BOOT_IMAGE=/@/boot/vmlinuz-linux-cachyos root=UUID=b001db2d-42d0-4465-8d02-3e36791ad99a rw rootflags=subvol=@ nowatchdog nvme_load=YES rd.luks.uuid=1f6a92ad-24c8-4e6c-bffb-317ca0ebd087 rd.luks.key=/crypto_keyfile.bin splash loglevel=3 amdgpu.gttsize=131072 ttm.pages_limit=31457280
+devtmpfs on /dev type devtmpfs (rw,nosuid,size=32385756k,nr_inodes=8096439,mode=755,inode64,huge=advise)
+tmpfs on /dev/shm type tmpfs (rw,nosuid,nodev,inode64,huge=advise,usrquota)
+cgroup2 on /sys/fs/cgroup type cgroup2 (rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot,memory_hugetlb_accounting)
+bpf on /sys/fs/bpf type bpf (rw,nosuid,nodev,noexec,relatime,mode=700)
+tmpfs on /run type tmpfs (rw,nosuid,nodev,size=12989512k,nr_inodes=819200,mode=755,inode64,huge=advise)
+none on /run/credentials/systemd-cryptsetup@luks\x2d1f6a92ad\x2d24c8\x2d4e6c\x2dbffb\x2d317ca0ebd087.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,huge=advise,noswap)
+none on /run/credentials/systemd-journald.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,huge=advise,noswap)
+none on /run/credentials/systemd-resolved.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,huge=advise,noswap)
+tmpfs on /tmp type tmpfs (rw,noatime,inode64,huge=advise)
+tmpfs on /home/elromeu/osint-tmp type tmpfs (rw,nosuid,nodev,noatime,size=2097152k,mode=700,uid=1000,gid=1000,inode64,huge=advise)
+tmpfs on /run/user/1000 type tmpfs (rw,nosuid,nodev,relatime,size=6494752k,nr_inodes=1623688,mode=700,uid=1000,gid=1000,inode64,huge=advise)
+tmpfs on /run/netns type tmpfs (rw,nosuid,nodev,size=12989512k,nr_inodes=819200,mode=755,inode64,huge=advise)
+ananicy_test_cgroup2
+cgroup.controllers
+cgroup.max.depth
+cgroup.max.descendants
+cgroup.pressure
+cgroup.procs
+cgroup.stat
+cgroup.subtree_control
+cgroup.threads
+cpu.pressure
+## namespaces
+total 0
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 cgroup -> cgroup:[4026531835]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 ipc -> ipc:[4026531839]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 mnt -> mnt:[4026531832]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 net -> net:[4026531833]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 pid -> pid:[4026531836]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 pid_for_children -> pid:[4026531836]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 time -> time:[4026531834]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 time_for_children -> time:[4026531834]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 user -> user:[4026531837]
+lrwxrwxrwx 1 elromeu elromeu 0 nov  7 22:11 uts -> uts:[4026531838]
+## seccomp
+CapEff:	0000000000000000
+NoNewPrivs:	0
+Seccomp:	0
+Seccomp_filters:	0
+## limits
+real-time non-blocking time  (microseconds, -R) unlimited
+core file size              (blocks, -c) unlimited
+data seg size               (kbytes, -d) unlimited
+scheduling priority                 (-e) 31
+file size                   (blocks, -f) unlimited
+pending signals                     (-i) 253438
+max locked memory           (kbytes, -l) 8192
+max memory size             (kbytes, -m) unlimited
+open files                          (-n) 1048576
+pipe size                (512 bytes, -p) 8
+POSIX message queues         (bytes, -q) 819200
+real-time priority                  (-r) 99
+stack size                  (kbytes, -s) 8192
+cpu time                   (seconds, -t) unlimited
+max user processes                  (-u) 253438
+virtual memory              (kbytes, -v) unlimited
+file locks                          (-x) unlimited
+## firewall
+/usr/bin/nft
+/usr/bin/ufw
+## systemd
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+
+0 loaded units listed.
+## services
+  UNIT                          LOAD   ACTIVE SUB     DESCRIPTION
+  ananicy-cpp.service           loaded active running Ananicy-Cpp - ANother Auto NICe daemon in C++
+  bluetooth.service             loaded active running Bluetooth service
+  bolt.service                  loaded active running Thunderbolt system service
+  clamav-freshclam.service      loaded active running ClamAV virus database updater
+  dbus-broker.service           loaded active running D-Bus System Message Bus
+  NetworkManager.service        loaded active running Network Manager
+  ollama.service                loaded active running Ollama Service
+  plasmalogin.service           loaded active running Plasma Login Manager
+  polkit.service                loaded active running Authorization Manager
+  power-profiles-daemon.service loaded active running Power Profiles daemon
+  systemd-journald.service      loaded active running Journal Service
+  systemd-logind.service        loaded active running User Login Management
+  systemd-machined.service      loaded active running Virtual Machine and Container Registration Service
+  systemd-oomd.service          loaded active running Userspace Out-Of-Memory (OOM) Killer
+  systemd-resolved.service      loaded active running Network Name Resolution
+  systemd-timesyncd.service     loaded active running Network Time Synchronization
+  systemd-udevd.service         loaded active running Rule-based Manager for Device Events and Files
+  systemd-userdbd.service       loaded active running User Database Manager
+  tailscaled.service            loaded active running Tailscale node agent
+  tor.service                   loaded active running Anonymizing overlay network for TCP
+  udisks2.service               loaded active running Disk Manager
+  upower.service                loaded active running Daemon for power management
+  usbguard.service              loaded active running USBGuard daemon
+  user@1000.service             loaded active running User Manager for UID 1000
+  vpn-watchdog.service          loaded active running VPN auto-recovery watchdog (Surfshark WireGuard)
+  wpa_supplicant.service        loaded active running WPA supplicant
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+26 loaded units listed.
