@@ -8,7 +8,7 @@ republish, full crash injection and persistent mutable E2E remain NOT VERIFIED.
 
 ```text
 python -m pytest -q tests/test_knowledge_governance_5c.py
-15 passed
+16 passed
 ```
 
 ```text
@@ -44,3 +44,12 @@ durable-operation changes. Full suite not run.
 - Persistent mutable CLI E2E against real Qdrant.
 - Full count proof for every delete path.
 - Physical deletion of SQLite provenance/audit.
+
+
+## Audit correction
+
+Recovery of `document.delete` now repeats the exact Qdrant `delete_exact`
+step for every recorded publication run regardless of `physical_content`;
+only SQLite chunk deletion is gated by `physical_content`. This closes the
+HIGH finding where recovery could report `COMPLETED` while Qdrant points
+remained. A dedicated regression test was added.

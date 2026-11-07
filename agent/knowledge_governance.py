@@ -246,10 +246,11 @@ class KnowledgeGovernance:
                     if op["document_id"]:
                         row = self._revoke_state(binding, op["document_id"],
                                                  reason="recovery")
-                        if op["op_type"] == "document.delete" and payload.get("physical_content"):
+                        if op["op_type"] == "document.delete":
+                            # delete() removes Qdrant points regardless of the
+                            # physical-content flag; recovery must repeat that
+                            # exact step before it may claim completion.
                             if qdrant is not None:
-                                # Repeating exact deletion is idempotent; the
-                                # original identity is in the payload.
                                 for run in payload.get("runs", []):
                                     qdrant.delete_exact(run["collection"], {
                                         "project_id": op["project_id"],
@@ -259,15 +260,16 @@ class KnowledgeGovernance:
                                         "model_digest": run["model_digest"],
                                         "schema_version": int(run["schema_version"]),
                                     })
-                            with self.store._tx() as conn:
-                                versions = [r["version_id"] for r in conn.execute(
-                                    "SELECT version_id FROM document_versions"
-                                    " WHERE project_id=? AND document_id=?",
-                                    (op["project_id"], op["document_id"]))]
-                                for vid in versions:
-                                    conn.execute("DELETE FROM chunks WHERE project_id=?"
-                                                 " AND version_id=?",
-                                                 (op["project_id"], vid))
+                            if payload.get("physical_content"):
+                                with self.store._tx() as conn:
+                                    versions = [r["version_id"] for r in conn.execute(
+                                        "SELECT version_id FROM document_versions"
+                                        " WHERE project_id=? AND document_id=?",
+                                        (op["project_id"], op["document_id"]))]
+                                    for vid in versions:
+                                        conn.execute("DELETE FROM chunks WHERE project_id=?"
+                                                     " AND version_id=?",
+                                                     (op["project_id"], vid))
                     self._update_operation(binding, op["op_id"], state="COMPLETED",
                                            progress={"recovered": True},
                                            increment_attempt=True)

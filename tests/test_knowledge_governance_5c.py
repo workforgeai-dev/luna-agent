@@ -322,3 +322,24 @@ def test_bounded_recovery_resumes_authorized_revoke(tmp_path):
     # Repeating recovery is idempotent.
     g.recover_operations(b, limit=5)
     assert g.get_operation(b, op["op_id"])["state"] == "COMPLETED"
+
+
+def test_recovery_delete_always_retries_exact_qdrant_cleanup(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    class Q(FakeQdrant):
+        def __init__(self): super().__init__(); self.exact=[]
+        def delete_exact(self, collection, flt):
+            self.exact.append((collection, dict(flt)))
+    q = Q()
+    g = KnowledgeGovernance(s, qdrant=q)
+    # Simulate a durable delete op with one exact run, but crash before effects.
+    op = g._new_operation(
+        b, "document.delete", document_id=doc["document_id"],
+        payload={"physical_content": False,
+                 "runs": [{"run_id": "r1", "collection": "c",
+                           "version_id": ver["version_id"],
+                           "model_digest": "d" * 64, "schema_version": 1}]})
+    out = g.recover_operations(b, qdrant=q)
+    assert any(x["op_id"] == op["op_id"] and x["state"] == "COMPLETED"
+               for x in out)
+    assert q.exact and q.exact[0][1]["publication_run_id"] == "r1"
