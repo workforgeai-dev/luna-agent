@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import statistics
 import sys
 import tempfile
@@ -136,6 +137,7 @@ def _cycle_probe() -> dict:
 
 
 def main() -> int:
+    before = resource.getrusage(resource.RUSAGE_SELF)
     kinds = ("single", "delegation", "specialist", "replanning",
              "authorization_denied")
     rows = []
@@ -159,9 +161,15 @@ def main() -> int:
             "scope_blocks": sum(r["scope_block_seen"] for r in subset),
             "latency_ms_p50": round(statistics.median(r["latency_ms"] for r in subset), 2),
         }
+    after = resource.getrusage(resource.RUSAGE_SELF)
     report = {
         "phase": "6",
         "mode": "deterministic-scripted",
+        "resources": {
+            "cpu_user_s": round(after.ru_utime - before.ru_utime, 3),
+            "cpu_system_s": round(after.ru_stime - before.ru_stime, 3),
+            "max_rss_kb": int(after.ru_maxrss),
+        },
         "limitations": [
             "LLM e tools são scripted/fake; não mede qualidade de modelo",
             "tokens reais não disponíveis; llm_calls é a métrica de admissão",

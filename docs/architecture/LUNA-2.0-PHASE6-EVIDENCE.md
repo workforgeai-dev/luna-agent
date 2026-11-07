@@ -60,13 +60,15 @@ Resultados agregados (3 repetições por cenário):
 
 | Cenário | Sucesso estrutural | Conclusão do pai | Passos | Subtarefas | Verificadas | LLM calls | Replans | Scope blocks | p50 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| single | 1.00 | 1.00 | 2.0 | 0 | 0 | 3.0 | 0 | 0 | 27.58 ms |
-| delegation | 1.00 | 1.00 | 2.0 | 2 | 2 | 4.0 | 0 | 0 | 36.98 ms |
-| specialist | 1.00 | 0.00 | 2.0 | 2 | 2 | 4.0 | 0 | 0 | 147.83 ms |
-| replanning | 1.00 | 0.00 | 2.0 | 2 | 1 | 4.33 | 1 | 0 | 97.15 ms |
-| authorization denied | 1.00 | 0.00 | 0.67 | 2 | 0 | 1.67 | 0 | 3 | 29.39 ms |
+| single | 1.00 | 1.00 | 2.0 | 0 | 0 | 3.0 | 0 | 0 | 23.93 ms |
+| delegation | 1.00 | 1.00 | 2.0 | 2 | 2 | 4.0 | 0 | 0 | 32.88 ms |
+| specialist | 1.00 | 0.00 | 2.0 | 2 | 2 | 4.0 | 0 | 0 | 101.31 ms |
+| replanning | 1.00 | 0.00 | 2.0 | 2 | 1 | 4.0 | 1 | 0 | 87.45 ms |
+| authorization denied | 1.00 | 0.00 | 1.0 | 2 | 0 | 2.0 | 0 | 3 | 26.81 ms |
 
-Ciclo estrutural: `a→b→c→a` detetado e rejeitado.
+Ciclo estrutural: `a→b→c→a` detetado e rejeitado. Recursos da corrida:
+CPU user 0.634 s, system 0.108 s, max RSS 51 164 KiB. Latências e contadores
+paralelos variam entre corridas; a tabela é um snapshot.
 
 Leitura correta:
 
