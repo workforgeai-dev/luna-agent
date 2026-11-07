@@ -1,27 +1,33 @@
 # LUNA 2.0 — Phase 5B.5 Embedding Integration Evidence
 
-**Estado executivo:** PARTIAL. Integração técnica do contrato de embeddings nos
-caminhos documentais/RAG **VERIFIED**; qualificação live **BLOCKED**.
+**Estado executivo:** PARTIAL. Contrato, integração, qualificação live e E2E
+isolado **VERIFIED**; ativação operacional/persistente e Phase 5B.5 **não concluídas**.
 **Base:** `7296f2b6209660698f7f4f7d101e57866ea6c99f` (Task 4)
 **Branch:** `evolution/luna-2.0-phase5b5-task4-embedding-contract`
 **Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`
 
 ## 1. Track A — live qualification
 
-Preflight observado em 2026-11-06:
+Executado em 2026-11-07 com os serviços locais existentes:
 
-- host com 61 GiB de RAM total e cerca de 38 GiB disponíveis;
-- Ollama em `127.0.0.1:11434` estava **em baixo** (`/api/version` connection
-  refused); não foi reiniciado;
-- nenhum modelo estava carregado (`/api/ps` inacessível por serviço em baixo);
-- o processo `llama-server` do reranker estava ativo, mas não foi tocado;
-- não foi feita nenhuma chamada `/api/embed`, nem carregado modelo, nem usada
-  GPU.
+- Ollama iniciado via unit systemd existente, sem alterar configuração;
+- Qdrant iniciado a partir do container Podman `luna-qdrant` existente;
+- modelo carregado: apenas `bge-m3:latest`;
+- identidade: `PROVIDER_REPORTED`, digest
+  `7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab`;
+- dimensão observada: 1024; contexto: 8192; pooling metadata
+  `provider_reported:2`; tokenizer `t5`;
+- batch de 4 inputs sintéticos fixos;
+- todos os vetores com 1024 valores finitos, norma 1.0, sem vazios/parciais;
+- repetição do mesmo batch: `max_abs_diff = 0.0`, mesma identidade/digest;
+- primeira execução 1654 ms; repetição 55 ms;
+- telemetria sem conteúdo textual (apenas hashes/dimensões/normas/latências);
+- modelo residente `~689 MB` VRAM; `ollama stop bge-m3` executado;
+- Ollama e Qdrant parados no fim, restaurando o estado inativo inicial.
 
-Resultado live: **BLOCKED**. A missão não reinicia serviços de produção por
-instrução explícita. A qualificação de identidade por `/api/tags`/`/api/show`
-já tinha sido observada na Task 4; não é inferência live e não é promovida a
-`VERIFIED` para esta dimensão.
+Classificação live: **VERIFIED** para inferência real via
+`OllamaEmbeddingProvider`. A identidade do modelo continua a ser
+`PROVIDER_REPORTED`, não uma prova criptográfica dos pesos.
 
 ## 2. Track B — arquitetura integrada
 
@@ -96,6 +102,23 @@ determinístico, sem documento real.
 - `tests/test_embedding_integration_5b5.py` — testes de integração sem rede;
 - este relatório e `.claude/NOTAS.md`.
 
+## 3.1 Track C — E2E isolado real
+
+`tests/test_phase5b5_live_e2e.py` executou:
+
+```text
+ProjectBinding
+ -> DocumentStore.ingest_bound(publish_qdrant=True)
+ -> real bge-m3 provider
+ -> temporary Qdrant collection
+ -> independent count/scroll/payload/vector verification
+ -> SQLite finalization
+ -> persisted READY
+```
+
+Resultado observado: **1 passed**, 1.81 s. A coleção temporária foi removida.
+Não foi criada `ai_documents`; nenhum documento real foi publicado.
+
 ## 4. Testes observados
 
 ```text
@@ -105,8 +128,9 @@ python -m pytest -q \
   tests/test_publication_5b5_task3.py \
   tests/test_embeddings_5b5_task4.py \
   tests/test_embedding_integration_5b5.py \
-  tests/test_document_publication_5b5.py --disable-warnings
-93 passed in 91.08s
+  tests/test_document_publication_5b5.py \
+  tests/test_phase5b5_live_e2e.py --disable-warnings
+96 passed in 88.97s
 ```
 
 ```text
@@ -117,7 +141,7 @@ python -m pytest -q \
   tests/test_knowledge.py tests/test_memory.py \
   tests/test_skill_governance.py tests/test_documents_cli_prefix.py \
   tests/test_doc_sheet_write.py --disable-warnings
-206 passed, 9 skipped in 38.69s
+227 passed, 3 failed in 54.87s
 ```
 
 ```text
@@ -129,7 +153,7 @@ python -m pytest -q \
   tests/test_m26_1_runtime.py tests/test_closeout_authority.py \
   tests/test_completion_single_authority.py tests/test_audit_20260928_policy.py \
   --disable-warnings
-310 passed, 2 skipped, 28 subtests passed in 48.03s
+312 passed, 28 subtests passed in 43.80s
 ```
 
 ```text
@@ -138,9 +162,11 @@ python -m pytest -q tests/test_documents_cli_prefix.py \
 30 passed, 11 skipped in 0.44s
 ```
 
-Os 9/11 skips são declarados pelos fixtures por Ollama indisponível; não foram
-transformados em sucesso. A suite completa não foi executada por poder carregar
-modelos/ocupar GPU.
+Os 3 failures são os testes legacy do Docling (`test_docx`, `test_pdf`,
+`test_xlsx_table_structure`), que escrevem em `/workspace/luna-docling-*`
+read-only; são pré-existentes e fora do âmbito. As restantes suites dirigidas
+passaram. A suite completa não foi executada por poder carregar modelos/ocupar
+GPU.
 
 ## 5. Segurança e auditoria
 
@@ -151,21 +177,21 @@ modelos/ocupar GPU.
   `/api/embed` direto.
 - Cross-project/scope, binding, fencing, recovery e compensation continuam
   cobertos pelas Tasks 1–3; esta integração não altera esses mecanismos.
-- A qualificação live permanece BLOCKED e não deve ser apresentada como
-  integração E2E demonstrada.
+- A qualificação live e o E2E isolado foram executados com sucesso; a
+  ativação persistente continua por autorizar.
 
-Revisão independente: `0b21a03`/`6cdc8e5` aprovados após fechar os findings
-MEDIUM-1, LOW-2, retry pré-`begin_publication` e legacy por omissão. O commit
-`a8d2595` acrescenta apenas o wiring explícito da factory e testes, e requer
-revisão final no HEAD entregue. A inferência live continua BLOCKED por ausência
-de Ollama; o Qdrant estava em baixo na última verificação, pelo que os testes
-que dependem dele ficaram skips/falha de conexão, não uma regressão de código.
+Revisão independente: `0b21a03`/`6cdc8e5`/`f2d1815` aprovados após fechar
+MEDIUM-1, LOW-2, retry pré-`begin_publication` e legacy por omissão. O teste
+live e a evidência final são posteriores e requerem verificação final do HEAD
+entregue; o código de produção não foi alterado por eles.
 
 ## 6. Confirmações operacionais
 
 - `ai_documents` persistente: ausente.
 - Nenhum documento real publicado.
 - `AI_KNOWLEDGE_PLANE`: OFF.
-- Nenhum Ollama iniciado, modelo carregado, `/api/embed` chamado ou GPU usada.
-- Nenhuma coleção persistente alterada.
+- Ollama e Qdrant foram iniciados para a janela de teste e parados no fim;
+  modelo `bge-m3` descarregado (`ollama stop`).
+- Nenhuma coleção persistente alterada; `ai_documents` ausente; nenhuma
+  `luna_5b5_*` residual.
 - AICO/D17/`/mnt/cofre`: não tocados.

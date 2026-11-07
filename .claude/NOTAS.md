@@ -2,10 +2,10 @@
 
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 embedding integration
 
-- Track A live BLOCKED: Ollama em baixo e não foi reiniciado; nenhuma chamada `/api/embed`, nenhum modelo carregado/GPU.
+- Track A live VERIFIED em 2026-11-07: Ollama/Qdrant locais iniciados e parados; `bge-m3` real, digest `7907646426070047…`, 4 vetores 1024, norma 1.0, repetição `max_abs_diff=0.0`; modelo descarregado no fim.
 - Track B: `QdrantWriter`, `QdrantKnowledge`, `DocumentStore`, `MemoryStore` e `SkillRegistry` aceitam o `OllamaEmbeddingProvider`; factories de produção passam o provider. Chamadas diretas sem provider mantêm o caminho legacy só para compatibilidade/testes.
-- `ingest_bound` publica apenas com `publish_qdrant=True` e orchestrator explícito, em ambiente isolado; por omissão continua `CLASSIFIED`/`BLOCKED`. `allow_legacy` é False por omissão; só testes legacy optam explicitamente por `allow_legacy=True`. Não cria `ai_documents` nem publica documentos reais.
-- Testes: Task1–4+integração+ingestão 93; integração dirigida 206 (9 skips); directed 310 (2 skips)+28 subtests; documentos 30 (11 skips por Ollama em baixo). Suite completa NOT RUN.
+- `ingest_bound` publica apenas com `publish_qdrant=True` e orchestrator/factory explícitos, em ambiente isolado; E2E real `tests/test_phase5b5_live_e2e.py` passou. Por omissão continua `CLASSIFIED`/`BLOCKED`. `allow_legacy` é False por omissão; só testes legacy optam explicitamente por `allow_legacy=True`. Não cria `ai_documents` nem publica documentos reais.
+- Testes: core live 96 passed; integração 227 passed/3 falhas Docling legacy; directed 312+28 subtests; E2E live 1 passed. Suite completa NOT RUN.
 - Evidência: `docs/architecture/LUNA-2.0-PHASE5B5-EMBEDDING-INTEGRATION-EVIDENCE.md`.
 
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 4 — embedding contract
