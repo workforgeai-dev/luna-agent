@@ -1047,11 +1047,16 @@ class DocumentStore:
                 if not c.version_id and not c.content_hash:
                     continue
             else:
-                # Legacy manifest only: old chunk_id convention, never used by
-                # the secure publication path.
-                versao = c.chunk_id.split(":")[0] if c.chunk_id else ""
-                if versao and versao != entrada.get("version"):
-                    continue
+                # Historical manifests have no version_id. Prefer the content
+                # hash recorded in the Qdrant payload; only old payloads
+                # without a hash fall back to the legacy chunk_id convention.
+                if c.content_hash:
+                    if c.content_hash[:12] != entrada.get("version"):
+                        continue
+                else:
+                    versao = c.chunk_id.split(":")[0] if c.chunk_id else ""
+                    if versao and versao != entrada.get("version"):
+                        continue
             out.append(c)
         return out
 

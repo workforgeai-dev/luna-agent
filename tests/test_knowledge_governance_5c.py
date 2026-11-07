@@ -172,3 +172,24 @@ def test_document_store_search_bound_applies_governance(tmp_path):
     ds.reader = Reader()
     out = ds.search_bound("query", binding=b, top_k=10)
     assert [x.text for x in out] == ["ok"]
+
+
+def test_search_bound_handles_historical_manifest_without_version_id(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    from agent.documents import DocumentStore
+    ds = DocumentStore(
+        qdrant_url="http://127.0.0.1:9", embed_endpoint="http://127.0.0.1:9/x",
+        embed_model="bge-m3", state_dir=tmp_path / "docs2", collection="c",
+        config=c, authorized_roots=(Path(b.root),), task_id="t5c",
+        allow_legacy=False)
+    cid = s.chunks_for_version(b, ver["version_id"])[0]["chunk_id"]
+    old = Chunk(text="historico", project_id=b.project_id, scope=Scope.PROJECT,
+                doc_id=doc["document_id"], chunk_id=cid,
+                content_hash="b" * 64, version_id=ver["version_id"])
+    ds._save_manifest(b.project_id, {"documents": {doc["document_id"]: {
+        "document_id": doc["document_id"], "state": "READY",
+        "version": ver["version"]}}})
+    class Reader:
+        def search(self, *a, **k): return [old]
+    ds.reader = Reader()
+    assert [x.text for x in ds.search_bound("q", binding=b, top_k=5)] == ["historico"]

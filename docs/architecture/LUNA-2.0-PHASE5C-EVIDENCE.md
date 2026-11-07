@@ -33,7 +33,7 @@ complete new lifecycle persistence and production activation **NOT VERIFIED**.
 Core governance + Phase5A/5B/5B-R + publication + embedding integration:
 
 ```text
-198 passed in 151.13s
+199 passed in 152.03s
 ```
 
 Directed policy/auth/budget/runtime/write-back/audit:
@@ -45,7 +45,7 @@ Directed policy/auth/budget/runtime/write-back/audit:
 Governance-only:
 
 ```text
-7 passed
+8 passed
 ```
 
 Offline targeted core:
@@ -64,8 +64,10 @@ Known legacy Docling failures (`test_docx`, `test_pdf`,
 ## 3.1 Correções após revisão adversarial
 
 - H1: o filtro de versão passou a usar `Chunk.version_id` (identidade Qdrant),
-  não `chunk_id.split(':')`; `_so_versao_activa` também usa `version_id` no
-  manifesto. Chunks reais UUID5 já não são descartados no `search_bound`.
+  não `chunk_id.split(':')`; `_so_versao_activa` usa `version_id` quando o
+  manifesto o tem e, para manifestos históricos sem esse campo, compara o
+  `content_hash` do ponto com o prefixo de versão do manifesto. Chunks UUID5
+  reais e pontos históricos com content_hash já não são descartados.
 - M1: falha de quota em `ingest_bound` passa por `_secure_failure` e termina
   `REJECTED`, sem deixar documento em `PARSING`.
 - M2: contagem de documentos vem da tabela SQLite `documents`, não do manifesto
