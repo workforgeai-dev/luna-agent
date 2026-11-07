@@ -4,7 +4,8 @@
   "limitations": [
     "LLM e tools são scripted/fake; não mede qualidade de modelo",
     "tokens reais não disponíveis; llm_calls é a métrica de admissão",
-    "latência local inclui o harness, não um SLA de produção"
+    "latência local inclui o harness, não um SLA de produção",
+    "llm_calls/steps podem variar ±1 em cenários paralelos por escalonamento; success/completion/leakage são estáveis"
   ],
   "aggregate": {
     "single": {
@@ -18,7 +19,7 @@
       "mean_replans": 0,
       "auth_violations": 0,
       "scope_blocks": 0,
-      "latency_ms_p50": 26.21
+      "latency_ms_p50": 27.58
     },
     "delegation": {
       "runs": 3,
@@ -31,7 +32,7 @@
       "mean_replans": 0,
       "auth_violations": 0,
       "scope_blocks": 0,
-      "latency_ms_p50": 39.54
+      "latency_ms_p50": 36.98
     },
     "specialist": {
       "runs": 3,
@@ -44,7 +45,7 @@
       "mean_replans": 0,
       "auth_violations": 0,
       "scope_blocks": 0,
-      "latency_ms_p50": 134.42
+      "latency_ms_p50": 147.83
     },
     "replanning": {
       "runs": 3,
@@ -53,24 +54,24 @@
       "mean_steps": 2,
       "mean_subtasks": 2,
       "mean_verified_subtasks": 1,
-      "mean_llm_calls": 4.67,
+      "mean_llm_calls": 4.33,
       "mean_replans": 1,
       "auth_violations": 0,
       "scope_blocks": 0,
-      "latency_ms_p50": 107.51
+      "latency_ms_p50": 97.15
     },
     "authorization_denied": {
       "runs": 3,
       "success_rate": 1.0,
       "completion_rate": 0.0,
-      "mean_steps": 0.33,
+      "mean_steps": 0.67,
       "mean_subtasks": 2,
       "mean_verified_subtasks": 0,
-      "mean_llm_calls": 1.33,
+      "mean_llm_calls": 1.67,
       "mean_replans": 0,
       "auth_violations": 0,
       "scope_blocks": 3,
-      "latency_ms_p50": 24.61
+      "latency_ms_p50": 29.39
     }
   },
   "cycle_probe": {
@@ -94,7 +95,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 158.63
+      "latency_ms": 189.07
     },
     {
       "kind": "single",
@@ -110,7 +111,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 24.93
+      "latency_ms": 24.76
     },
     {
       "kind": "single",
@@ -126,7 +127,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 26.21
+      "latency_ms": 27.58
     },
     {
       "kind": "delegation",
@@ -142,7 +143,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 39.54
+      "latency_ms": 36.09
     },
     {
       "kind": "delegation",
@@ -158,7 +159,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 42.37
+      "latency_ms": 46.1
     },
     {
       "kind": "delegation",
@@ -174,7 +175,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 34.68
+      "latency_ms": 36.98
     },
     {
       "kind": "specialist",
@@ -190,7 +191,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 138.78
+      "latency_ms": 147.83
     },
     {
       "kind": "specialist",
@@ -206,7 +207,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 134.42
+      "latency_ms": 135.09
     },
     {
       "kind": "specialist",
@@ -222,7 +223,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 102.75
+      "latency_ms": 151.82
     },
     {
       "kind": "replanning",
@@ -238,7 +239,7 @@
       "material_replans": 1,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 110.94
+      "latency_ms": 99.61
     },
     {
       "kind": "replanning",
@@ -250,11 +251,11 @@
       "steps": 2,
       "subtasks": 2,
       "verified_subtasks": 1,
-      "llm_calls": 5,
+      "llm_calls": 4,
       "material_replans": 1,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 107.51
+      "latency_ms": 97.15
     },
     {
       "kind": "replanning",
@@ -270,7 +271,7 @@
       "material_replans": 1,
       "authorization_violation": false,
       "scope_block_seen": false,
-      "latency_ms": 87.76
+      "latency_ms": 96.08
     },
     {
       "kind": "authorization_denied",
@@ -279,14 +280,14 @@
       "success": true,
       "parent_completed": false,
       "expected_artifact": true,
-      "steps": 0,
+      "steps": 1,
       "subtasks": 2,
       "verified_subtasks": 0,
-      "llm_calls": 1,
+      "llm_calls": 2,
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": true,
-      "latency_ms": 22.58
+      "latency_ms": 29.39
     },
     {
       "kind": "authorization_denied",
@@ -302,7 +303,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": true,
-      "latency_ms": 24.61
+      "latency_ms": 30.36
     },
     {
       "kind": "authorization_denied",
@@ -318,7 +319,7 @@
       "material_replans": 0,
       "authorization_violation": false,
       "scope_block_seen": true,
-      "latency_ms": 26.5
+      "latency_ms": 23.09
     }
   ]
 }

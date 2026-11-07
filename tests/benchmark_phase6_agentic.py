@@ -166,6 +166,7 @@ def main() -> int:
             "LLM e tools são scripted/fake; não mede qualidade de modelo",
             "tokens reais não disponíveis; llm_calls é a métrica de admissão",
             "latência local inclui o harness, não um SLA de produção",
+            "llm_calls/steps podem variar ±1 em cenários paralelos por escalonamento; success/completion/leakage são estáveis",
         ],
         "aggregate": agg,
         "cycle_probe": cycle,
