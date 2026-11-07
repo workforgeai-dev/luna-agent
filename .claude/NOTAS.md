@@ -1,5 +1,15 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 5C.2 — durable operations
+
+- Branch `evolution/luna-2.0-phase5c2-durable-operations`, base `eb0434c`.
+- `knowledge_operations` aditiva com MAC, estados, progresso, tentativas e plano persistente; revoke/delete/reconcile registam intento e resultado.
+- Plan APPLY reutiliza operação durável, recusa replay, fingerprints alterados, expiração, cross-project, source fingerprint mudado e ações não-destrutivas; recovery limitado para revoke/delete.
+- CLI operation-status/operations-list/recover/reconcile; sem `--force`; binding obrigatório.
+- Testes governação 15; core 206 com Qdrant. Republish APPLY, crash injection completo, concorrência multi-operador e E2E persistente mutável continuam NOT VERIFIED.
+- `ai_documents` 0/persistente; Qdrant parado; `AI_KNOWLEDGE_PLANE` OFF; sem documentos reais.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE5C2-EVIDENCE.md`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 5C.1 — controlled operations
 
 - Branch `evolution/luna-2.0-phase5c-knowledge-governance`, base `d187ce7`.

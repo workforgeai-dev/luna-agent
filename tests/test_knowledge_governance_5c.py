@@ -261,3 +261,64 @@ def test_physical_content_deletion_is_exact_and_retains_provenance(tmp_path):
     assert s.get_document(b, doc["document_id"])["state"] == "INVALIDATED"
     # Audit/provenance still exist.
     assert s.verify_audit_chain()["events"] > 0
+
+
+def test_durable_revoke_and_operation_status(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    g = KnowledgeGovernance(s, qdrant=FakeQdrant())
+    row = g.revoke(b, doc["document_id"], reason="durable")
+    op_id = row["operation_id"]
+    op = g.get_operation(b, op_id)
+    assert op["op_type"] == "document.revoke" and op["state"] == "COMPLETED"
+    assert any(x["op_id"] == op_id for x in g.list_operations(b))
+    # Reopen the same SQLite database; the durable record survives.
+    g2 = KnowledgeGovernance(s)
+    assert g2.get_operation(b, op_id)["state"] == "COMPLETED"
+
+
+def test_durable_plan_replay_does_not_repeat_deletion(tmp_path):
+    c, s, b, doc, ver = make(tmp_path)
+    q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000010",
+                     "payload": {"project_id": b.project_id,
+                                 "document_id": doc["document_id"],
+                                 "version_id": ver["version_id"],
+                                 "state": "PENDING"}}])
+    g = KnowledgeGovernance(s, qdrant=q)
+    plan = g.reconciliation_plan(b, q, collection="temp")
+    first = g.apply_reconciliation_plan(b, q, plan)
+    second = g.apply_reconciliation_plan(b, q, plan)
+    assert first["deleted_points"] == 1
+    assert second["already_completed"] is True
+    assert second["deleted_points"] == 0
+    assert g.get_operation(b, plan["operation_id"])["state"] == "COMPLETED"
+
+
+def test_durable_operation_mac_tamper_is_rejected(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    g = KnowledgeGovernance(s, qdrant=FakeQdrant())
+    op_id = g.revoke(b, doc["document_id"])["operation_id"]
+    import sqlite3
+    con = sqlite3.connect(s.db_path)
+    try:
+        con.execute("UPDATE knowledge_operations SET state='FAILED' WHERE op_id=?",
+                    (op_id,))
+        con.commit()
+    finally:
+        con.close()
+    with pytest.raises(KnowledgeDenied):
+        g.get_operation(b, op_id)
+
+
+def test_bounded_recovery_resumes_authorized_revoke(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    g = KnowledgeGovernance(s, qdrant=FakeQdrant())
+    op = g._new_operation(b, "document.revoke", document_id=doc["document_id"],
+                          payload={"reason": "crash"})
+    # Simulate crash after durable intent but before mutation.
+    out = g.recover_operations(b, limit=5)
+    assert any(x["op_id"] == op["op_id"] and x["state"] == "COMPLETED" for x in out)
+    assert s.get_document(b, doc["document_id"])["state"] == "INVALIDATED"
+    assert g.get_operation(b, op["op_id"])["state"] == "COMPLETED"
+    # Repeating recovery is idempotent.
+    g.recover_operations(b, limit=5)
+    assert g.get_operation(b, op["op_id"])["state"] == "COMPLETED"

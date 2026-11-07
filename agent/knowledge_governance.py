@@ -18,7 +18,8 @@ from enum import Enum
 from typing import Iterable, Optional
 
 from .knowledge import Chunk, Scope
-from .knowledge_store import IntegrityError, KnowledgeStore
+from .knowledge_store import IntegrityError, KnowledgeStore, _mac
+from .project_binding import load_key, load_or_create_key
 from .qdrant_documents import make_point_id
 
 
@@ -97,6 +98,201 @@ class KnowledgeGovernance:
         self.qdrant = qdrant
         self.actor = str(actor)[:200]
         self.policy_version = "5c-v1"
+
+    def _ensure_ops(self) -> None:
+        with self.store._tx() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS knowledge_operations (
+                op_id TEXT PRIMARY KEY,
+                op_type TEXT NOT NULL,
+                project_id TEXT NOT NULL,
+                binding_id TEXT NOT NULL,
+                binding_generation INTEGER NOT NULL,
+                document_id TEXT NOT NULL DEFAULT '',
+                version_id TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                progress TEXT NOT NULL DEFAULT '{}',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                expires_at REAL,
+                mac TEXT NOT NULL
+            )""")
+            conn.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_operation_project
+                ON knowledge_operations(project_id, state, updated_at)""")
+
+    def _op_fields(self, r: dict) -> dict:
+        return {k: r[k] for k in (
+            "op_id", "op_type", "project_id", "binding_id",
+            "binding_generation", "document_id", "version_id", "state",
+            "payload", "progress", "attempts", "last_error", "created_at",
+            "updated_at", "expires_at")}
+
+    def _new_operation(self, binding, op_type: str, *, document_id: str = "",
+                       version_id: str = "", payload: Optional[dict] = None,
+                       op_id: Optional[str] = None, state: str = "AUTHORIZED",
+                       expires_at: Optional[float] = None) -> dict:
+        b = self._binding(binding)
+        self._ensure_ops()
+        op_id = op_id or uuid.uuid4().hex
+        now = time.time()
+        fields = {
+            "op_id": op_id, "op_type": str(op_type)[:80],
+            "project_id": b.project_id, "binding_id": b.binding_id,
+            "binding_generation": b.generation,
+            "document_id": str(document_id), "version_id": str(version_id),
+            "state": str(state)[:40],
+            "payload": json.dumps(payload or {}, sort_keys=True,
+                                  separators=(",", ":")),
+            "progress": "{}", "attempts": 0, "last_error": "",
+            "created_at": now, "updated_at": now, "expires_at": expires_at,
+        }
+        key = load_or_create_key(self.store.config, self.store.key_path)
+        fields["mac"] = _mac(key, "knowledge_operation", fields)
+        with self.store._tx() as conn:
+            conn.execute(
+                "INSERT INTO knowledge_operations(op_id,op_type,project_id,binding_id,"
+                "binding_generation,document_id,version_id,state,payload,progress,"
+                "attempts,last_error,created_at,updated_at,expires_at,mac)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (fields["op_id"], fields["op_type"], fields["project_id"],
+                 fields["binding_id"], fields["binding_generation"],
+                 fields["document_id"], fields["version_id"], fields["state"],
+                 fields["payload"], fields["progress"], 0, "", now, now,
+                 expires_at, fields["mac"]))
+        self.store.append_audit(self.actor, f"knowledge.operation.{state}",
+                                "knowledge_operation", op_id,
+                                after_hash=fields["mac"])
+        return fields
+
+    def get_operation(self, binding, op_id: str) -> dict:
+        b = self._binding(binding)
+        self._ensure_ops()
+        conn = self.store._connect()
+        try:
+            r = conn.execute("SELECT * FROM knowledge_operations WHERE op_id=?",
+                             (str(op_id),)).fetchone()
+        finally:
+            conn.close()
+        if r is None or r["project_id"] != b.project_id:
+            raise KnowledgeDenied("operação inexistente ou de outro projeto")
+        key = load_key(self.store.config, self.store.key_path)
+        fields = self._op_fields(dict(r))
+        if not __import__("hmac").compare_digest(
+                _mac(key, "knowledge_operation", fields), r["mac"]):
+            raise KnowledgeDenied("MAC inválido da operação")
+        if (r["binding_id"] != b.binding_id
+                or int(r["binding_generation"]) != b.generation):
+            raise KnowledgeDenied("operação ligada a outro binding/geração")
+        return dict(r)
+
+    def _update_operation(self, binding, op_id: str, *, state: str,
+                          progress: Optional[dict] = None,
+                          error: str = "", increment_attempt: bool = False) -> dict:
+        b = self._binding(binding)
+        self._ensure_ops()
+        with self.store._tx() as conn:
+            r = conn.execute("SELECT * FROM knowledge_operations WHERE op_id=?",
+                             (str(op_id),)).fetchone()
+            if r is None or r["project_id"] != b.project_id:
+                raise KnowledgeDenied("operação inexistente")
+            fields = self._op_fields(dict(r))
+            fields["state"] = str(state)[:40]
+            if progress is not None:
+                fields["progress"] = json.dumps(progress, sort_keys=True,
+                                                separators=(",", ":"))
+            fields["last_error"] = str(error)[:500]
+            fields["attempts"] = int(r["attempts"]) + (1 if increment_attempt else 0)
+            fields["updated_at"] = time.time()
+            key = load_or_create_key(self.store.config, self.store.key_path)
+            mac = _mac(key, "knowledge_operation", fields)
+            conn.execute(
+                "UPDATE knowledge_operations SET state=?, progress=?, attempts=?,"
+                " last_error=?, updated_at=?, mac=? WHERE op_id=? AND project_id=?",
+                (fields["state"], fields["progress"], fields["attempts"],
+                 fields["last_error"], fields["updated_at"], mac, op_id,
+                 b.project_id))
+        self.store.append_audit(self.actor, f"knowledge.operation.{state}",
+                                "knowledge_operation", op_id, after_hash=mac)
+        return dict(self.get_operation(binding, op_id))
+
+    def list_operations(self, binding, *, limit: int = 50) -> list[dict]:
+        b = self._binding(binding)
+        self._ensure_ops()
+        conn = self.store._connect()
+        try:
+            rows = list(conn.execute(
+                "SELECT * FROM knowledge_operations WHERE project_id=?"
+                " ORDER BY updated_at DESC LIMIT ?", (b.project_id, int(limit))))
+        finally:
+            conn.close()
+        return [self.get_operation(binding, r["op_id"]) for r in rows]
+
+    def recover_operations(self, binding, *, qdrant=None, limit: int = 20) -> list[dict]:
+        """Bounded recovery of durable mutation/plan operations.
+
+        Revoke/delete steps are replayed idempotently. Plans are only resumed
+        if still valid; ambiguous states remain RECOVERY_REQUIRED.
+        """
+        b = self._binding(binding)
+        out = []
+        for op in self.list_operations(binding, limit=limit):
+            if op["state"] in ("COMPLETED", "FAILED", "ABORTED_STALE"):
+                continue
+            try:
+                payload = json.loads(op["payload"] or "{}")
+                if op["op_type"] in ("document.revoke", "document.delete"):
+                    if op["document_id"]:
+                        row = self._revoke_state(binding, op["document_id"],
+                                                 reason="recovery")
+                        if op["op_type"] == "document.delete" and payload.get("physical_content"):
+                            if qdrant is not None:
+                                # Repeating exact deletion is idempotent; the
+                                # original identity is in the payload.
+                                for run in payload.get("runs", []):
+                                    qdrant.delete_exact(run["collection"], {
+                                        "project_id": op["project_id"],
+                                        "document_id": op["document_id"],
+                                        "version_id": run["version_id"],
+                                        "publication_run_id": run["run_id"],
+                                        "model_digest": run["model_digest"],
+                                        "schema_version": int(run["schema_version"]),
+                                    })
+                            with self.store._tx() as conn:
+                                versions = [r["version_id"] for r in conn.execute(
+                                    "SELECT version_id FROM document_versions"
+                                    " WHERE project_id=? AND document_id=?",
+                                    (op["project_id"], op["document_id"]))]
+                                for vid in versions:
+                                    conn.execute("DELETE FROM chunks WHERE project_id=?"
+                                                 " AND version_id=?",
+                                                 (op["project_id"], vid))
+                    self._update_operation(binding, op["op_id"], state="COMPLETED",
+                                           progress={"recovered": True},
+                                           increment_attempt=True)
+                    out.append({"op_id": op["op_id"], "state": "COMPLETED"})
+                elif op["op_type"] == "reconciliation.plan":
+                    self._update_operation(binding, op["op_id"], state="RECOVERY_REQUIRED",
+                                           error="plan requires explicit apply",
+                                           increment_attempt=True)
+                    out.append({"op_id": op["op_id"], "state": "RECOVERY_REQUIRED"})
+                else:
+                    self._update_operation(binding, op["op_id"],
+                                           state="RECOVERY_REQUIRED",
+                                           error="unsupported operation",
+                                           increment_attempt=True)
+                    out.append({"op_id": op["op_id"], "state": "RECOVERY_REQUIRED"})
+            except Exception as e:
+                try:
+                    self._update_operation(binding, op["op_id"],
+                                           state="RECOVERY_REQUIRED",
+                                           error=str(e)[:300])
+                except Exception:
+                    pass
+                out.append({"op_id": op["op_id"], "state": "RECOVERY_REQUIRED",
+                            "error": str(e)[:200]})
+        return out
 
     def _decision(self, binding, op: Operation, *, allowed: bool, reason: str,
                   document_id: str = "", version_id: str = "",
@@ -225,11 +421,22 @@ class KnowledgeGovernance:
 
     def revoke(self, binding, document_id: str, *, reason: str = "") -> dict:
         self.require(binding, Operation.REVOKE, document_id=document_id)
-        row = self._revoke_state(binding, document_id, reason=reason)
-        self.store.append_audit(
-            self.actor, "knowledge.document.revoked", "document", document_id,
-            after_hash=str(row.get("state", "")))
-        return row
+        op = self._new_operation(binding, "document.revoke",
+                                 document_id=document_id,
+                                 payload={"reason": reason})
+        try:
+            row = self._revoke_state(binding, document_id, reason=reason)
+            self.store.append_audit(
+                self.actor, "knowledge.document.revoked", "document", document_id,
+                after_hash=str(row.get("state", "")))
+            self._update_operation(binding, op["op_id"], state="COMPLETED",
+                                   progress={"state": row.get("state")})
+            row["operation_id"] = op["op_id"]
+            return row
+        except Exception as e:
+            self._update_operation(binding, op["op_id"], state="RECOVERY_REQUIRED",
+                                   error=str(e)[:300])
+            raise
 
     def delete(self, binding, document_id: str, *, reason: str = "",
                physical_content: bool = False) -> dict:
@@ -240,17 +447,24 @@ class KnowledgeGovernance:
         """
         self.require(binding, Operation.DELETE, document_id=document_id)
         doc = self.store.get_document(binding, document_id)
+        conn = self.store._connect()
+        try:
+            run_ids = [r["run_id"] for r in conn.execute(
+                "SELECT run_id FROM publication_runs"
+                " WHERE project_id=? AND document_id=?",
+                (binding.project_id, document_id))]
+        finally:
+            conn.close()
+        rows = [self.store.get_publication(binding, rid) for rid in run_ids]
+        op = self._new_operation(
+            binding, "document.delete", document_id=document_id,
+            payload={"reason": reason, "physical_content": bool(physical_content),
+                     "runs": [{"run_id": r["run_id"], "collection": r["collection"],
+                               "version_id": r["version_id"],
+                               "model_digest": r["model_digest"],
+                               "schema_version": r["schema_version"]} for r in rows]})
         deleted = 0
         if self.qdrant is not None:
-            conn = self.store._connect()
-            try:
-                run_ids = [r["run_id"] for r in conn.execute(
-                    "SELECT run_id FROM publication_runs"
-                    " WHERE project_id=? AND document_id=?",
-                    (binding.project_id, document_id))]
-            finally:
-                conn.close()
-            rows = [self.store.get_publication(binding, rid) for rid in run_ids]
             for r in rows:
                 self.qdrant.delete_exact(r["collection"], {
                     "project_id": binding.project_id,
@@ -281,9 +495,13 @@ class KnowledgeGovernance:
             self.actor, "knowledge.document.deleted", "document", document_id,
             before_hash=str(doc.get("state", "")),
             after_hash=f"{row.get('state','')}:qdrant_runs={deleted}:chunks={content_deleted}")
+        self._update_operation(binding, op["op_id"], state="COMPLETED",
+                               progress={"qdrant_runs": deleted,
+                                         "chunks": content_deleted,
+                                         "state": row.get("state")})
         return {"document_id": document_id, "state": row.get("state"),
                 "qdrant_runs_deleted": deleted, "content_chunks_deleted": content_deleted,
-                "retained_provenance": True}
+                "retained_provenance": True, "operation_id": op["op_id"]}
 
     def _source_state(self, binding, collection: str):
         """Return (fingerprint, expected_ids, expected_payloads) from SQLite."""
@@ -366,8 +584,10 @@ class KnowledgeGovernance:
                                 "reason": "SQLite READY point missing in Qdrant"})
         actions.sort(key=lambda a: (a["action"], a["id"]))
         now = time.time()
+        op_id = uuid.uuid4().hex
         plan = {
             "plan_id": uuid.uuid4().hex,
+            "operation_id": op_id,
             "project_id": b.project_id,
             "binding_id": b.binding_id,
             "binding_generation": b.generation,
@@ -379,6 +599,9 @@ class KnowledgeGovernance:
             "actions": actions,
         }
         plan["fingerprint"] = self._plan_fingerprint(plan)
+        self._new_operation(binding, "reconciliation.plan",
+                            payload=plan, op_id=op_id, state="PLANNED",
+                            expires_at=plan["expires_at"])
         self.store.append_audit(self.actor, "knowledge.reconcile.plan", "project",
                                 b.project_id, after_hash=plan["fingerprint"])
         return plan
@@ -397,6 +620,18 @@ class KnowledgeGovernance:
             raise KnowledgeDenied("reconciliação requer cliente Qdrant")
         if not isinstance(plan, dict) or plan.get("fingerprint") != self._plan_fingerprint(plan):
             raise KnowledgeDenied("fingerprint do plano inválido")
+        op_id = plan.get("operation_id")
+        if not op_id:
+            raise KnowledgeDenied("plano sem operação durável")
+        op = self.get_operation(binding, op_id)
+        if op["state"] == "COMPLETED":
+            return {"plan_id": plan.get("plan_id"), "already_completed": True,
+                    "deleted_points": 0, "planned_deletes": 0, "verified": True,
+                    "operation_id": op_id}
+        if op["state"] not in ("PLANNED", "APPLYING", "RECOVERY_REQUIRED"):
+            raise KnowledgeDenied(f"operação de plano em estado não aplicável: {op['state']}")
+        if op["payload"] != json.dumps(plan, sort_keys=True, separators=(",", ":")):
+            raise KnowledgeDenied("plano não coincide com a operação durável")
         if plan.get("project_id") != b.project_id or plan.get("binding_id") != b.binding_id                 or int(plan.get("binding_generation", 0)) != b.generation:
             raise KnowledgeDenied("plano ligado a outro projeto/binding")
         if time.time() > float(plan.get("expires_at", 0)):
@@ -413,6 +648,8 @@ class KnowledgeGovernance:
                 # Exact identity only; never delete an expected live point.
                 continue
             raise KnowledgeDenied("plano tenta apagar ponto esperado")
+        self._update_operation(binding, op_id, state="APPLYING",
+                               progress={"deletes": len(deletes)})
         before = qdrant.scan_bounded(plan.get("collection", "ai_documents"),
                                      page_size=256, max_points=2000)
         before_ids = {str(p.get("id")) for p in before}
@@ -427,8 +664,12 @@ class KnowledgeGovernance:
         actual_deleted = len((set(deletes) & before_ids) - remaining_ids)
         self.store.append_audit(self.actor, "knowledge.reconcile.apply", "project",
                                 b.project_id, after_hash=plan["fingerprint"])
+        self._update_operation(binding, op_id, state="COMPLETED",
+                               progress={"deleted_points": actual_deleted,
+                                         "planned_deletes": len(deletes)})
         return {"plan_id": plan.get("plan_id"), "deleted_points": actual_deleted,
-                "planned_deletes": len(deletes), "verified": True}
+                "planned_deletes": len(deletes), "verified": True,
+                "operation_id": op_id}
 
     def filter_chunks(self, binding, chunks: Iterable[Chunk], *,
                       max_results: Optional[int] = None) -> list[Chunk]:

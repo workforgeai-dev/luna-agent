@@ -106,6 +106,10 @@ def _dispatch(argv) -> int:
     p = sub.add_parser("delete"); p.add_argument("document_id"); p.add_argument("--binding", required=True)
     p.add_argument("--physical-content", action="store_true")
     p = sub.add_parser("deletion-status"); p.add_argument("document_id"); p.add_argument("--binding", required=True)
+    p = sub.add_parser("operation-status"); p.add_argument("operation_id"); p.add_argument("--binding", required=True)
+    p = sub.add_parser("operations-list"); p.add_argument("--binding", required=True)
+    p = sub.add_parser("recover"); p.add_argument("mode", choices=("inspect", "apply"))
+    p.add_argument("--binding", required=True)
     p = sub.add_parser("reconcile"); p.add_argument("mode", choices=("inspect", "plan", "apply"))
     p.add_argument("--binding", required=True); p.add_argument("--collection", default="ai_documents")
     p.add_argument("--plan-file", default=None)
@@ -190,7 +194,8 @@ def _dispatch(argv) -> int:
             print(f"  {GRN(f'{c.score:.3f}')}  {BOLD(c.content_type):8} {c.text[:80]}")
             print(DIM(f"        {c.provenance()}"))
         return 0
-    if args.cmd in ("revoke", "delete", "deletion-status", "reconcile"):
+    if args.cmd in ("revoke", "delete", "deletion-status", "reconcile",
+                    "operation-status", "operations-list", "recover"):
         try:
             raw = _read_binding_file(args.binding)
             binding = ProjectBinding.from_dict(json.loads(raw))
@@ -214,6 +219,22 @@ def _dispatch(argv) -> int:
                 print(json.dumps({"document_id": args.document_id,
                                   "state": row.get("state"),
                                   "retained_provenance": True}, sort_keys=True))
+                return 0
+            if args.cmd == "operation-status":
+                print(json.dumps(gov.get_operation(binding, args.operation_id),
+                                 sort_keys=True))
+                return 0
+            if args.cmd == "operations-list":
+                print(json.dumps(gov.list_operations(binding), sort_keys=True,
+                                 indent=2))
+                return 0
+            if args.cmd == "recover":
+                if args.mode == "inspect":
+                    print(json.dumps(gov.list_operations(binding), sort_keys=True,
+                                     indent=2))
+                    return 0
+                print(json.dumps(gov.recover_operations(binding, qdrant=gov.qdrant),
+                                 sort_keys=True))
                 return 0
             if args.cmd == "reconcile" and args.mode in ("inspect", "plan"):
                 plan = gov.reconciliation_plan(binding, gov.qdrant,
