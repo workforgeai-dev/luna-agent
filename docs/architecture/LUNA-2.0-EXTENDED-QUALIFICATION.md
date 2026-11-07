@@ -14,38 +14,45 @@
 
 Não foi criada uma Phase 8. A Phase 7 continua fechada.
 
-## 2. Causa raiz da ausência de delegação real
+## 2. Causa da ausência de delegação real
 
-O fluxo real é:
+O fluxo de código é:
 
 `AgentRuntime.run` (não-team) → `_decompose` → `hierarchy.build` →
 `delegation.decide` → `TeamCoordinator.run_delegated`.
 
-Condições observadas:
+Factos verificados no código:
 
 - `_decompose` só tenta decompor com `planning.complexity` MODERATE/COMPLEX e
   plano com ≥3 linhas.
-- O modelo real instalado propôs, para uma tarefa de três ficheiros
-  independentes, uma hierarquia **serial**: `5 nós, 4 folhas, 1 subobjectivo,
-  3 dependências`.
 - `delegation.decide` exige pelo menos **dois ramos independentes e seguros**
-  (`parallel_candidates`). Com uma cadeia de dependências, a decisão é não
-  delegar.
+  (`parallel_candidates`); uma cadeia de dependências leva a não delegar.
 - `AI_DELEGATION=1` ativa a capacidade; **não força** a decisão.
 - `--team` percorre `TeamCoordinator.run`, não o caminho `run_delegated`; é
   team kernel, não delegação.
 
-Tentativas live com `AI_DELEGATION=1` criaram `one.txt`, `two.txt` e
-`three.txt`, com hierarquia instalada, mas **sem `context["delegation"]`**.
-Não foi alterado nenhum threshold/prompt para fabricar uma delegação.
+Na tentativa live com o pedido de três ficheiros, o stdout mostra um plano
+resumido de **dois** passos (`one.txt`, `two.txt`), embora o runtime tenha
+criado também `three.txt`. O estado da task, o evento `delegation.decided` e a
+hierarquia interna **não foram conservados** (o diretório temporário foi
+removido); por isso, a contagem de nós/folhas/dependências e a razão exata da
+não-delegação ficam **NOT VERIFIED**. A hipótese principal é a ausência de
+ramos independentes na hierarquia proposta, mas não está provada por
+artefacto. Não foi alterado nenhum threshold/prompt para fabricar uma
+delegação.
+
+**Classificação:** causa imediata observada = nenhuma decisão de delegação
+capturada; causa estrutural = o caminho live não produziu/persistiu uma
+hierarquia delegável. A causa raiz completa permanece **NOT VERIFIED**.
 
 ## 3. Fluxo de delegação demonstrado
 
 **Não demonstrado end-to-end em live.** A lógica está demonstrada nos testes
 scripted L5: decisão, subtarefas, relações PARALLEL/DEPENDENCY/SPECIALIST,
 scope derivado, budget partilhado, placement, evidência, agregação e
-verificação. A operação real com o modelo disponível não gerou uma hierarquia
-com ramos independentes; a delegação live fica **NOT VERIFIED**.
+verificação. A operação real com o modelo disponível não deixou evidência de
+uma hierarquia com ramos independentes; a delegação live fica
+**NOT VERIFIED**.
 
 ## 4. Especialistas efetivamente utilizados
 
@@ -60,16 +67,17 @@ Benchmark Phase 6 (determinístico, não LLM real):
 - single/delegation/specialist/replanning com ground truth;
 - `success` separado de `parent_completed` e `verified`;
 - specialist atingiu artefactos e verificação, mas o pai não ficou COMPLETED
-  por falta do entregável `app.py`;
+  (`parent_completed=false`), apesar de `success_rate=1.0` nas subtarefas;
 - delegação só é benéfica em ramos independentes; single é mais barato em
   tarefas simples.
 
 Tarefas live desta qualificação:
 - `--team` COMPLETED, dois ficheiros; validação apenas de existência.
-- Três ficheiros independentes: ficheiros criados; hierarquia serial; task
-  FAILED por `KeyError: '_budget_exhausted'` após os efeitos — **falha
-  operacional real** a registar. Não foi possível confirmar conclusão
-  verificada.
+- Pedido de três ficheiros independentes: `one.txt`, `two.txt` e `three.txt`
+  foram criados; o planner resumiu apenas dois passos. A task terminou FAILED
+  por `KeyError: '_budget_exhausted'` após os efeitos — **falha operacional
+  real** antes da correção P1. Não foi possível confirmar conclusão
+  verificada nem a estrutura da hierarquia.
 - O conteúdo dos ficheiros não foi validado por um oráculo independente; a
   existência não é prova de qualidade.
 
@@ -77,7 +85,7 @@ Tarefas live desta qualificação:
 
 Medições GPU reais (modelo `qwen3.6:35b-a3b`, Q4_K_M):
 - TTFT curto 12.11 s (load 11.913 s);
-- 72–89 tokens/s;
+- ≈70–89 tokens/s (inclui 70.06 no `tool_call` e 71.54 no `long`);
 - GPU busy 45–69%;
 - `size_vram` ~21.96 GB;
 - concorrência 2: 0.725 s, 87–98 tok/s, 0 erros;
@@ -101,9 +109,16 @@ sob carga, leaks e degradação permanecem **NOT VERIFIED**.
 
 ## 8. Segurança
 
-- Sem CRITICAL/HIGH/MEDIUM no âmbito testado.
-- LOW: `args_sha`/fingerprint no snapshot; `--yes` é consentimento amplo;
-  especialistas herdam autoridade do pai sem allowlist adicional.
+- Os 270 testes de delegação, recovery, autorização, aprovação e L6 passaram.
+  Isto cobre invariantes testados; **não é um scan de segurança nem uma
+  auditoria adversarial completa**. Não foi executado semgrep/bandit nem
+  exploração live de specialist.
+- Não foi demonstrado nenhum P0/P1 pelos testes; conclusões sobre
+  CRITICAL/HIGH/MEDIUM ficam **NOT VERIFIED** por falta de scan dedicado.
+- LOW conhecidos de fases anteriores: `args_sha`/fingerprint no snapshot;
+  `--yes` é consentimento amplo; especialistas herdam autoridade do pai sem
+  allowlist adicional. Foram reavaliados por leitura/testes, não por ataque
+  live; mitigação permanece parcial.
 - Nenhuma alteração de autorização, scope, mission ou ToolSpec para os testes.
 - Nenhum resultado de especialista foi aceite como prova sem verificação.
 
@@ -146,10 +161,11 @@ Não foi alterada autorização, scope, thresholds de delegação ou políticas.
 ## 13. Limitações
 
 - **VERIFIED:** hardware real, inferência GPU, JSON, concorrência 2/3, testes
-  de delegação/recovery/segurança, full suite final.
-- **PARTIALLY VERIFIED:** recovery real, qualidade de artefactos, team kernel.
-- **NOT VERIFIED:** delegação live, soak prolongado, CPU-only, tool calling
-  bruto, custo/energia, multi-host.
+  de delegação/recovery/autorização, full suite final.
+- **PARTIALLY VERIFIED:** recovery real, qualidade de artefactos, team kernel,
+  security (apenas invariantes testados).
+- **NOT VERIFIED:** delegação live, causa raiz da hierarquia, soak prolongado,
+  CPU-only, tool calling bruto, custo/energia, multi-host, scan de segurança.
 - **BLOCKED:** CPU-only por `game-guard`; multi-host sem host autorizado.
 - **FAILED:** nenhum finding de software após a correção P1; a tarefa live
   que expôs o `KeyError` falhou antes da correção e não foi reexecutada com o
