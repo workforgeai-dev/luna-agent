@@ -110,9 +110,9 @@ def _dispatch(argv) -> int:
     p = sub.add_parser("operations-list"); p.add_argument("--binding", required=True)
     p = sub.add_parser("recover"); p.add_argument("mode", choices=("inspect", "apply"))
     p.add_argument("--binding", required=True)
-    p = sub.add_parser("reconcile"); p.add_argument("mode", choices=("inspect", "plan", "apply"))
+    p = sub.add_parser("reconcile"); p.add_argument("mode", choices=("inspect", "plan", "apply", "republish"))
     p.add_argument("--binding", required=True); p.add_argument("--collection", default="ai_documents")
-    p.add_argument("--plan-file", default=None)
+    p.add_argument("--plan-file", default=None); p.add_argument("--chunks-file", default=None)
     sub.add_parser("reindex")
     sub.add_parser("status")
     sub.add_parser("health")
@@ -241,15 +241,32 @@ def _dispatch(argv) -> int:
                                                 collection=args.collection)
                 print(json.dumps(plan, sort_keys=True, indent=2))
                 return 0
-            if args.cmd == "reconcile" and args.mode == "apply":
+            if args.cmd == "reconcile" and args.mode in ("apply", "republish"):
                 if not args.plan_file:
-                    print(RED("reconcile apply exige --plan-file"), file=sys.stderr)
+                    print(RED(f"reconcile {args.mode} exige --plan-file"), file=sys.stderr)
                     return 2
                 pth = Path(args.plan_file).expanduser()
                 if pth.stat().st_size > 1_000_000:
                     raise ValueError("plano demasiado grande")
                 plan = json.loads(pth.read_text(encoding="utf-8"))
-                out = gov.apply_reconciliation_plan(binding, gov.qdrant, plan)
+                if args.mode == "apply":
+                    out = gov.apply_reconciliation_plan(binding, gov.qdrant, plan)
+                else:
+                    if not args.chunks_file:
+                        print(RED("reconcile republish exige --chunks-file"), file=sys.stderr)
+                        return 2
+                    cp = Path(args.chunks_file).expanduser()
+                    if cp.stat().st_size > 10_000_000:
+                        raise ValueError("chunks demasiado grandes")
+                    chunks = json.loads(cp.read_text(encoding="utf-8"))
+                    from .embeddings import build_ollama_embedding_provider
+                    from .publication import PublicationOrchestrator
+                    provider = build_ollama_embedding_provider(cfg)
+                    orch = PublicationOrchestrator(
+                        store, gov.qdrant, embedding_provider=provider,
+                        collection=args.collection)
+                    out = gov.apply_republish_plan(binding, plan, orch, chunks,
+                                                   gov.qdrant)
                 print(json.dumps(out, sort_keys=True))
                 return 0
         except (OSError, ValueError, BindingError, DocError, KnowledgeDenied,

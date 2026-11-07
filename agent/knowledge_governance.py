@@ -121,6 +121,13 @@ class KnowledgeGovernance:
             )""")
             conn.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_operation_project
                 ON knowledge_operations(project_id, state, updated_at)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS knowledge_operation_leases (
+                op_id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                fence INTEGER NOT NULL,
+                mac TEXT NOT NULL
+            )""")
 
     def _op_fields(self, r: dict) -> dict:
         return {k: r[k] for k in (
@@ -295,6 +302,49 @@ class KnowledgeGovernance:
                 out.append({"op_id": op["op_id"], "state": "RECOVERY_REQUIRED",
                             "error": str(e)[:200]})
         return out
+
+    def acquire_operation_lease(self, binding, op_id: str, owner: str,
+                                *, ttl: float = 120.0) -> dict:
+        self.get_operation(binding, op_id)  # MAC/authority
+        if not owner or ttl <= 0:
+            raise KnowledgeDenied("lease inválida")
+        self._ensure_ops()
+        now = time.time()
+        with self.store._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM knowledge_operation_leases WHERE op_id=?",
+                (str(op_id),)).fetchone()
+            if row is not None and float(row["expires_at"]) > now                     and row["owner"] != str(owner):
+                raise KnowledgeDenied("operação tem lease ativa de outro owner")
+            fence = int(row["fence"]) + 1 if row is not None else 1
+            fields = {"op_id": str(op_id), "owner": str(owner)[:200],
+                      "expires_at": now + float(ttl), "fence": fence}
+            key = load_or_create_key(self.store.config, self.store.key_path)
+            mac = _mac(key, "knowledge_operation_lease", fields)
+            conn.execute(
+                "INSERT INTO knowledge_operation_leases(op_id,owner,expires_at,fence,mac)"
+                " VALUES (?,?,?,?,?) ON CONFLICT(op_id) DO UPDATE SET"
+                " owner=excluded.owner, expires_at=excluded.expires_at,"
+                " fence=excluded.fence, mac=excluded.mac",
+                (fields["op_id"], fields["owner"], fields["expires_at"],
+                 fence, mac))
+        return {**fields, "mac": mac}
+
+    def release_operation_lease(self, binding, op_id: str, owner: str,
+                                *, fence: int) -> None:
+        self.get_operation(binding, op_id)
+        self._ensure_ops()
+        with self.store._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM knowledge_operation_leases WHERE op_id=?",
+                (str(op_id),)).fetchone()
+            if row is None:
+                return
+            if row["owner"] != str(owner) or int(row["fence"]) != int(fence):
+                raise KnowledgeDenied("lease perdida/stale")
+            # Keep the row as a fence counter; only release the lease window.
+            conn.execute("UPDATE knowledge_operation_leases SET expires_at=0"
+                         " WHERE op_id=?", (str(op_id),))
 
     def _decision(self, binding, op: Operation, *, allowed: bool, reason: str,
                   document_id: str = "", version_id: str = "",
@@ -672,6 +722,70 @@ class KnowledgeGovernance:
         return {"plan_id": plan.get("plan_id"), "deleted_points": actual_deleted,
                 "planned_deletes": len(deletes), "verified": True,
                 "operation_id": op_id}
+
+    def apply_republish_plan(self, binding, plan: dict, orchestrator,
+                              chunks_by_document: dict, qdrant) -> dict:
+        """Apply only republish_required actions with verified source chunks.
+
+        Caller supplies chunk text; the existing PublicationOrchestrator
+        revalidates text hashes, embedding identity, Qdrant verification and
+        SQLite finalization. No new publication mechanism is introduced.
+        """
+        self.require(binding, Operation.RECONCILE)
+        b = self._binding(binding)
+        if not isinstance(plan, dict) or plan.get("fingerprint") != self._plan_fingerprint(plan):
+            raise KnowledgeDenied("fingerprint do plano inválido")
+        op_id = plan.get("operation_id")
+        if not op_id:
+            raise KnowledgeDenied("plano sem operação durável")
+        op = self.get_operation(binding, op_id)
+        if op["state"] == "COMPLETED":
+            return {"plan_id": plan.get("plan_id"), "already_completed": True,
+                    "republished": 0, "operation_id": op_id}
+        if op["payload"] != json.dumps(plan, sort_keys=True, separators=(",", ":")):
+            raise KnowledgeDenied("plano não coincide com a operação durável")
+        if plan.get("project_id") != b.project_id or plan.get("binding_id") != b.binding_id                 or int(plan.get("binding_generation", 0)) != b.generation:
+            raise KnowledgeDenied("plano ligado a outro projeto/binding")
+        if time.time() > float(plan.get("expires_at", 0)):
+            raise KnowledgeDenied("plano expirado")
+        source_fp, _expected = self._source_state(b, plan.get("collection", "ai_documents"))
+        if source_fp != plan.get("source_fingerprint"):
+            raise KnowledgeDenied("estado SQLite mudou desde o plano")
+        actions = [a for a in plan.get("actions", [])
+                   if a.get("action") == "republish_required"]
+        if len(actions) != len(plan.get("actions", [])):
+            raise KnowledgeDenied("plano mistura republish com outras ações")
+        self._update_operation(binding, op_id, state="APPLYING",
+                               progress={"republish": len(actions)})
+        published = 0
+        try:
+            for a in actions:
+                doc_id = str(a.get("document_id") or "")
+                version_id = str(a.get("version_id") or "")
+                chunks = chunks_by_document.get(doc_id)
+                if not doc_id or not version_id or not chunks:
+                    raise KnowledgeDenied("chunks ausentes para republish")
+                out = orchestrator.publish(binding, doc_id, version_id, chunks)
+                if getattr(out, "state", "") != "READY":
+                    raise KnowledgeDenied("republish não atingiu READY verificado")
+                published += 1
+            observed = qdrant.scan_bounded(plan.get("collection", "ai_documents"),
+                                           page_size=256, max_points=2000)
+            ids = {str(p.get("id")) for p in observed}
+            missing = [a["id"] for a in actions if str(a["id"]) not in ids]
+            if missing:
+                raise KnowledgeDenied("republish verification: pontos em falta")
+        except Exception as e:
+            self._update_operation(binding, op_id, state="RECOVERY_REQUIRED",
+                                   error=str(e)[:300])
+            raise
+        self.store.append_audit(self.actor, "knowledge.reconcile.republish",
+                                "project", b.project_id,
+                                after_hash=plan["fingerprint"])
+        self._update_operation(binding, op_id, state="COMPLETED",
+                               progress={"republished": published})
+        return {"plan_id": plan.get("plan_id"), "republished": published,
+                "verified": True, "operation_id": op_id}
 
     def filter_chunks(self, binding, chunks: Iterable[Chunk], *,
                       max_results: Optional[int] = None) -> list[Chunk]:

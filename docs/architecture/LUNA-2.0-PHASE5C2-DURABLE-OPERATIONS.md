@@ -80,7 +80,9 @@ Sem `--force`; binding obrigatório; sem conteúdo privado nos outputs.
 
 ## 6. Limitações
 
-- `republish_required` não é aplicado; falta reconstrução segura via provider.
+- `republish_required` tem `apply_republish_plan` via `PublicationOrchestrator`
+  com chunks fornecidos pelo caller e verificação de IDs; ainda não tem E2E
+  persistente da CLI contra Qdrant real.
 - Não há crash injection real entre todos os passos.
 - Não há E2E persistente dos comandos mutáveis contra Qdrant real.
 - Não há prova de count em todos os caminhos de delete; plan APPLY verifica

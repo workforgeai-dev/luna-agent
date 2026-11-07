@@ -8,7 +8,7 @@ republish, full crash injection and persistent mutable E2E remain NOT VERIFIED.
 
 ```text
 python -m pytest -q tests/test_knowledge_governance_5c.py
-16 passed
+18 passed
 ```
 
 ```text
@@ -19,7 +19,7 @@ python -m pytest -q \
   tests/test_publication_5b5_task3.py tests/test_embeddings_5b5_task4.py \
   tests/test_embedding_integration_5b5.py tests/test_document_publication_5b5.py \
   --disable-warnings
-206 passed in 117.73s
+209 passed in 116.25s
 ```
 
 Directed 312 passed + 28 subtests was previously observed; not rerun after the
@@ -38,7 +38,9 @@ durable-operation changes. Full suite not run.
 
 ## Not demonstrated
 
-- APPLY for missing/republish points.
+- Persistent E2E of republish through the CLI against real Qdrant; the method
+  uses the existing orchestrator with caller-supplied verified chunks and is
+  tested with a controlled orchestrator.
 - Full crash safety at every mutation boundary.
 - Multi-operator concurrency/leases.
 - Persistent mutable CLI E2E against real Qdrant.

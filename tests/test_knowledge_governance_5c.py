@@ -343,3 +343,56 @@ def test_recovery_delete_always_retries_exact_qdrant_cleanup(tmp_path):
     assert any(x["op_id"] == op["op_id"] and x["state"] == "COMPLETED"
                for x in out)
     assert q.exact and q.exact[0][1]["publication_run_id"] == "r1"
+
+
+def test_operation_lease_excludes_concurrent_owner_and_fences_release(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    g = KnowledgeGovernance(s, qdrant=FakeQdrant())
+    op_id = g.revoke(b, doc["document_id"])["operation_id"]
+    # revoke is complete; leases are still an operation primitive.
+    a = g.acquire_operation_lease(b, op_id, "worker-a", ttl=60)
+    with pytest.raises(KnowledgeDenied):
+        g.acquire_operation_lease(b, op_id, "worker-b", ttl=60)
+    with pytest.raises(KnowledgeDenied):
+        g.release_operation_lease(b, op_id, "worker-a", fence=a["fence"] + 1)
+    g.release_operation_lease(b, op_id, "worker-a", fence=a["fence"])
+    blease = g.acquire_operation_lease(b, op_id, "worker-b", ttl=60)
+    assert blease["fence"] > a["fence"]
+
+
+def test_republish_plan_uses_orchestrator_and_verifies_exact_ids(tmp_path):
+    from types import SimpleNamespace
+    c, s, b, doc, ver = make(tmp_path)
+    q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000020",
+                     "payload": {"project_id": b.project_id}}])
+    g = KnowledgeGovernance(s, qdrant=q)
+    fp, _ = g._source_state(b, "temp")
+    op_id = __import__("uuid").uuid4().hex
+    plan = {"plan_id": __import__("uuid").uuid4().hex, "operation_id": op_id,
+            "project_id": b.project_id, "binding_id": b.binding_id,
+            "binding_generation": b.generation, "collection": "temp",
+            "policy_version": "5c-v1", "source_fingerprint": fp,
+            "created_at": __import__("time").time(),
+            "expires_at": __import__("time").time() + 60,
+            "actions": [{"action": "republish_required",
+                         "id": "00000000-0000-4000-8000-000000000020",
+                         "document_id": doc["document_id"],
+                         "version_id": ver["version_id"],
+                         "reason": "test"}]}
+    plan["fingerprint"] = g._plan_fingerprint(plan)
+    g._new_operation(b, "reconciliation.plan", payload=plan, op_id=op_id,
+                     state="PLANNED", expires_at=plan["expires_at"])
+    class Orch:
+        def __init__(self): self.calls = []
+        def publish(self, binding, document_id, version_id, chunks):
+            self.calls.append((document_id, version_id, chunks))
+            return SimpleNamespace(state="READY")
+    orch = Orch()
+    out = g.apply_republish_plan(b, plan, orch,
+                                 {doc["document_id"]: [{"ordinal": 0, "text": "x"}]}, q)
+    assert out["republished"] == 1 and out["verified"]
+    assert orch.calls and orch.calls[0][0] == doc["document_id"]
+    again = g.apply_republish_plan(b, plan, orch,
+                                   {doc["document_id"]: [{"ordinal": 0, "text": "x"}]}, q)
+    assert again["already_completed"] is True
+    assert len(orch.calls) == 1
