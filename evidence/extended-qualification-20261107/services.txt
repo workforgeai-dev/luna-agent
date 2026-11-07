@@ -1,0 +1,18 @@
+## ollama
+{"version":"0.40.13"}
+{"models":[{"name":"qwen3.8:27b-opencode","model":"qwen3.8:27b-opencode","modified_at":"2026-10-21T21:47:33.416683445+01:00","size":17741872134,"digest":"2aaaba0e05f5e691ac074c810676d5e1a1bb065a5a206dd90e0f4a2987df3dc0","details":{"parent_model":"qwen3.8:27b","format":"gguf","family":"qwen35","families":["qwen35"],"parameter_size":"27.3B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":5120,"runner":"llamacpp"},"capabilities":["completion","vision","tools","thinking"]},{"name":"qwen3-vl:30b-a3b","model":"qwen3-vl:30b-a3b","modified_at":"2026-10-12T07:36:52.635914029+01:00","size":19643814529,"digest":"afa59bde3e845bc81a107630c994e40b57f167d4256733e793a8cb61a6abd6c8","details":{"parent_model":"","format":"gguf","family":"qwen3vlmoe","families":["qwen3vlmoe","clip"],"parameter_size":"31.1B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":2048,"runner":"llamacpp"},"capabilities":["completion","vision","tools","thinking"]},{"name":"qwen3-vl:8b","model":"qwen3-vl:8b","modified_at":"2026-10-09T14:44:20.660707494+01:00","size":6188820378,"digest":"e707b2c67b417eb0809c973270acbccdc2e28f2ba35116ca6af9ba5cf681ab21","details":{"parent_model":"","format":"gguf","family":"qwen3vl","families":["qwen3vl","clip"],"parameter_size":"8.8B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":4096,"runner":"llamacpp"},"capabilities":["completion","vision","tools","thinking"]},{"name":"qwen3.8:27b","model":"qwen3.8:27b","modified_at":"2026-09-28T08:03:27.779481241+01:00","size":17741872154,"digest":"aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813","details":{"parent_model":"qwen3.8:27b-q4_K_M","format":"gguf","family":"qwen35","families":["qwen35"],"parameter_size":"27.3B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":5120,"runner":"llamacpp"},"capabilities":["completion","vision","tools","thinking"]},{"name":"cy4k:latest","model":"cy4k:latest","modified_at":"2026-09-27T13:19:41.047656492+01:00","size":21713462605,"digest":"87673242962c566bd5eeed11625a71345548cd78d2d1c477d2b85aa8cfdb749c","details":{"parent_model":"CyberStrike-35B-Q4_K.gguf","format":"gguf","family":"qwen35moe","families":["qwen35moe"],"parameter_size":"35.5B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":2048,"runner":"ggml"},"capabilities":["tools","thinking","completion"]},{"name":"bge-m3:latest","model":"bge-m3:latest","modified_at":"2026-09-15T08:24:55.455694755+01:00","size":1157672605,"digest":"7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab","details":{"parent_model":"","format":"gguf","family":"bert","families":["bert"],"parameter_size":"566.70M","quantization_level":"F16","context_length":8192,"embedding_length":1024,"runner":"ggml"},"capabilities":["embedding"]},{"name":"qwen3.6:35b-a3b","model":"qwen3.6:35b-a3b","modified_at":"2026-09-13T21:45:43.786468118+01:00","size":22621314381,"digest":"096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47","details":{"parent_model":"qwen3.6-source:35b-a3b-mtp-q4_K_M-20260824","format":"gguf","family":"qwen35moe","families":["qwen35moe"],"parameter_size":"35.5B","quantization_level":"Q4_K_M","context_length":262144,"embedding_length":2048,"runner":"ggml"},"capabilities":["completion","vision","tools","thinking"]}]}
+{"models":[]}
+## qdrant
+curl: (7) Failed to connect to 127.0.0.1:6333 after 0 ms: Could not connect to server
+000
+## luna config
+AI_AGENT=opencode
+AI_MODEL_VISION=qwen3-vl:30b-a3b
+## python
+Python 3.14.9
+## packages
+ollama False
+qdrant_client False
+pytest True
+psutil True
+requests True

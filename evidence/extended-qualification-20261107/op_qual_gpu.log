@@ -1,0 +1,157 @@
+{
+  "model": "qwen3.6:35b-a3b",
+  "started": 1794089573.878367,
+  "ps_before": {
+    "models": []
+  },
+  "gpu_before": {
+    "busy": 9,
+    "vram": 465969152
+  },
+  "short": {
+    "ttft_s": 12.11,
+    "total_s": 12.554,
+    "load_s": 11.913,
+    "prompt_tokens": 22,
+    "output_tokens": 32,
+    "eval_s": 0.443,
+    "tokens_per_s": 72.22,
+    "done_reason": "length",
+    "text": "An inode (index node) is a fundamental data structure in Unix-like file systems that stores metadata about a file or directory, such as its size, owner,",
+    "thinking": ""
+  },
+  "short_samples": {
+    "samples": 116,
+    "gpu_busy_max": 45,
+    "gpu_busy_mean": 18.6,
+    "vram_sysfs_max": 476073984,
+    "ollama_rss_max_kb": 40988
+  },
+  "ps_loaded": {
+    "models": [
+      {
+        "name": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "size": 21959991622,
+        "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen35moe",
+          "families": [
+            "qwen35moe"
+          ],
+          "parameter_size": "35.5B",
+          "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2026-11-07T22:14:06.437992918Z",
+        "size_vram": 21959991622,
+        "context_length": 2048,
+        "runner": "llamacpp"
+      }
+    ]
+  },
+  "gpu_loaded": {
+    "busy": 47,
+    "vram": 472170496
+  },
+  "long": {
+    "ttft_s": null,
+    "total_s": 10.965,
+    "load_s": 8.986,
+    "prompt_tokens": 29,
+    "output_tokens": 128,
+    "eval_s": 1.789,
+    "tokens_per_s": 71.54,
+    "done_reason": "length",
+    "text": "1. **Verify Integrity**: Run checksums (e.g., SHA256) against the original source to ensure no data corruption occurred during backup.\n2. **Confirm Completeness**: Validate that all critical files, directories, and metadata are present and match the expected manifest.\n3. **Test Restore Procedure**: Perform a dry-run or actual restore on an isolated system to ensure data is accessible and software dependencies are met.\n4. **Check Compatibility**: Ensure the backup format and encryption methods are compatible with the target restoration environment or recovery tools.\n5. **Validate Permissions & Ownership**: Verify that file permissions, ownership,",
+    "thinking": ""
+  },
+  "json": {
+    "ttft_s": null,
+    "total_s": 9.373,
+    "load_s": 8.948,
+    "prompt_tokens": 31,
+    "output_tokens": 21,
+    "eval_s": 0.236,
+    "tokens_per_s": 89.05,
+    "done_reason": "stop",
+    "text": "{\n  \"answer\": \"4\",\n  \"confidence\": 1.0\n}",
+    "thinking": ""
+  },
+  "tool_call": {
+    "ttft_s": null,
+    "total_s": 0.438,
+    "load_s": 0.001,
+    "prompt_tokens": 24,
+    "output_tokens": 17,
+    "eval_s": 0.243,
+    "tokens_per_s": 70.06,
+    "done_reason": "stop",
+    "text": "```json\n{\n  \"type\": \"ping\"\n}\n```",
+    "thinking": ""
+  },
+  "concurrent_2": {
+    "wall_s": 0.725,
+    "results": [
+      {
+        "i": 1,
+        "ttft_s": null,
+        "total_s": 0.408,
+        "load_s": 0.001,
+        "prompt_tokens": 22,
+        "output_tokens": 23,
+        "eval_s": 0.236,
+        "tokens_per_s": 97.58,
+        "done_reason": "stop",
+        "text": "Unit tests provide immediate feedback on code correctness, allowing developers to catch and fix bugs early in the development process.",
+        "thinking": ""
+      },
+      {
+        "i": 0,
+        "ttft_s": null,
+        "total_s": 0.725,
+        "load_s": 0.001,
+        "prompt_tokens": 22,
+        "output_tokens": 23,
+        "eval_s": 0.264,
+        "tokens_per_s": 87.13,
+        "done_reason": "stop",
+        "text": "Unit tests provide immediate feedback on code correctness, allowing developers to detect and fix bugs early in the development process.",
+        "thinking": ""
+      }
+    ]
+  },
+  "ps_after": {
+    "models": [
+      {
+        "name": "qwen3.6:35b-a3b",
+        "model": "qwen3.6:35b-a3b",
+        "size": 21959991622,
+        "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen35moe",
+          "families": [
+            "qwen35moe"
+          ],
+          "parameter_size": "35.5B",
+          "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2026-11-07T22:14:27.941582191Z",
+        "size_vram": 21959991622,
+        "context_length": 2048,
+        "runner": "llamacpp"
+      }
+    ]
+  },
+  "gpu_after": {
+    "busy": 69,
+    "vram": 482983936
+  },
+  "ended": 1794089607.943902,
+  "ps_final": {
+    "models": []
+  }
+}

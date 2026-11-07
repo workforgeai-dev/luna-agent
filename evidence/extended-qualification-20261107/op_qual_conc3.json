@@ -1,0 +1,30 @@
+{
+  "wall_s": 10.116,
+  "results": [
+    {
+      "i": 1,
+      "total_s": 9.337,
+      "eval_count": 21,
+      "tokens_per_s": 88.14,
+      "text": "A reliable backup must be restorable and verifiable to ensure data can be fully recovered when needed.",
+      "done": "stop"
+    },
+    {
+      "i": 0,
+      "total_s": 9.79,
+      "eval_count": 25,
+      "tokens_per_s": 61.57,
+      "text": "A reliable backup must be regularly and successfully verified through restoration testing to ensure it is complete, consistent, and retrievable.",
+      "done": "stop"
+    },
+    {
+      "i": 2,
+      "total_s": 10.114,
+      "eval_count": 19,
+      "tokens_per_s": 73.09,
+      "text": "A reliable backup must be regularly tested to ensure that data can be successfully recovered when needed.",
+      "done": "stop"
+    }
+  ],
+  "errors": []
+}
