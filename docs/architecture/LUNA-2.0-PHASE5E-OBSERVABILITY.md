@@ -96,7 +96,7 @@ cross-project, deliberadamente sem relevante devolvido.
 
 Overhead de instrumentação: **1000 eventos em 17.06 ms = 17.06 µs/evento**.
 Recursos da campanha: CPU user 0.630 s, system 0.100 s, max RSS 36 752 KiB.
-Embedding real: ~45–56 ms média, p95 ~92–120 ms. A colecção vazia devolveu
+Embedding real: ~40–70 ms média, p95 ~65–133 ms. A colecção vazia devolveu
 0 resultados (`empty_collection_ok=true`).
 
 ## 6. Privacidade e limites

@@ -614,8 +614,8 @@ class KnowledgeStore:
         conn.row_factory = sqlite3.Row
         try:
             rows = conn.execute(
-                "SELECT seq, at, actor, action, entity_kind, entity_id,"
-                " before_hash, after_hash FROM audit_log ORDER BY seq DESC LIMIT ?",
+                "SELECT seq, at, action, entity_kind"
+                " FROM audit_log ORDER BY seq DESC LIMIT ?",
                 (max(1, int(limit)),)).fetchall()
         finally:
             conn.close()

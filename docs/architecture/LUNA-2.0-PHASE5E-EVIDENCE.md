@@ -66,7 +66,7 @@ Tamanhos 12/36/72 docs; 10 casos/corpus; Qdrant real + bge-m3 local.
 | 72 | 0.16 | 0.70 | 0.65 | 0.663 | 0 / 0 / 0 | 1.00 | 1.00 |
 
 Latência retrieval p50 ≈ 23.9–24.9 ms; p95 ≈ 25.6–25.9 ms. Embedding mean
-≈ 45–56 ms, p95 ≈ 92–120 ms. `empty_collection_ok=true`. Overhead 1000 eventos
+≈ 40–70 ms, p95 ≈ 65–133 ms. `empty_collection_ok=true`. Overhead 1000 eventos
 = 17.06 ms (17.06 µs/evento); CPU user 0.630 s, system 0.100 s, max RSS
 36 752 KiB.
 

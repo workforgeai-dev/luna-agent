@@ -203,7 +203,7 @@ def read_audit_events(db_path: Path, *, limit: int = 20_000) -> list[dict]:
         conn.row_factory = sqlite3.Row
         try:
             rows = conn.execute(
-                "SELECT seq, at, action, entity_kind, before_hash, after_hash "
+                "SELECT seq, at, action, entity_kind "
                 "FROM audit_log ORDER BY seq DESC LIMIT ?", (int(limit),)).fetchall()
         finally:
             conn.close()
