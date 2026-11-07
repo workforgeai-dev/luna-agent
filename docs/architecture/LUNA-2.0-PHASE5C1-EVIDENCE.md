@@ -60,3 +60,16 @@ with 28 subtests; not rerun after the final governance change.
   `ai_documents`.
 - Full suite not run.
 - Three legacy Docling failures remain outside scope.
+
+## Audit fixes
+
+- `_source_state` now raises on inconsistent READY provenance instead of
+  silently omitting the document from the authoritative expected set.
+- Physical chunk deletion no longer requires a Qdrant client; Qdrant cleanup is
+  a separate exact-identity step.
+- CLI catches `QdrantDocumentError` and `IntegrityError`.
+- Plan apply measures actual deleted point IDs and reports planned vs actual.
+- `deletion-status` uses the governance decision path.
+- Reconciliation apply refuses any non-delete actions and revalidates source
+  fingerprint, plan fingerprint, binding/generation and expiry.
+- INSPECT/PLAN remain read-only except for the intentional audit record.

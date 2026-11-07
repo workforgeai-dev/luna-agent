@@ -263,8 +263,6 @@ class KnowledgeGovernance:
                 deleted += 1
         content_deleted = 0
         if physical_content:
-            if self.qdrant is None:
-                raise KnowledgeDenied("deleção física exige cliente Qdrant")
             conn = self.store._connect()
             try:
                 versions = [r["version_id"] for r in conn.execute(
@@ -305,10 +303,13 @@ class KnowledgeGovernance:
                 run_id = self.store.latest_publication_id(b, d["document_id"])
                 run = self.store.get_publication(b, run_id)
                 if run["state"] != "VERIFIED":
-                    continue
+                    raise KnowledgeDenied("documento READY sem run VERIFIED")
                 chunks = self.store.chunks_for_version(b, d["current_version_id"])
-            except Exception:
-                continue
+            except KnowledgeDenied:
+                raise
+            except Exception as e:
+                raise KnowledgeDenied(
+                    f"documento READY com proveniência inconsistente: {e}") from e
             for ch in chunks:
                 pid = make_point_id(
                     b.project_id, d["document_id"], d["current_version_id"],
@@ -412,6 +413,9 @@ class KnowledgeGovernance:
                 # Exact identity only; never delete an expected live point.
                 continue
             raise KnowledgeDenied("plano tenta apagar ponto esperado")
+        before = qdrant.scan_bounded(plan.get("collection", "ai_documents"),
+                                     page_size=256, max_points=2000)
+        before_ids = {str(p.get("id")) for p in before}
         if deletes:
             qdrant.delete_point_ids(plan.get("collection", "ai_documents"), deletes)
         # Verify deletion independently for the exact IDs.
@@ -420,10 +424,11 @@ class KnowledgeGovernance:
         remaining_ids = {str(p.get("id")) for p in remaining}
         if any(pid in remaining_ids for pid in deletes):
             raise KnowledgeDenied("deleção de reconciliação não verificada")
+        actual_deleted = len((set(deletes) & before_ids) - remaining_ids)
         self.store.append_audit(self.actor, "knowledge.reconcile.apply", "project",
                                 b.project_id, after_hash=plan["fingerprint"])
-        return {"plan_id": plan.get("plan_id"), "deleted_points": len(deletes),
-                "verified": True}
+        return {"plan_id": plan.get("plan_id"), "deleted_points": actual_deleted,
+                "planned_deletes": len(deletes), "verified": True}
 
     def filter_chunks(self, binding, chunks: Iterable[Chunk], *,
                       max_results: Optional[int] = None) -> list[Chunk]:

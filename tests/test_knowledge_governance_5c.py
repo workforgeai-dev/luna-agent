@@ -211,7 +211,7 @@ class FakeQdrant:
 
 def test_reconciliation_plan_apply_is_bounded_and_fingerprinted(tmp_path):
     from agent.knowledge_governance import KnowledgeGovernance
-    c, s, b, doc, ver = ready(tmp_path)
+    c, s, b, doc, ver = make(tmp_path)
     q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000001",
                      "payload": {"project_id": b.project_id,
                                  "document_id": doc["document_id"],
@@ -230,7 +230,7 @@ def test_reconciliation_plan_apply_is_bounded_and_fingerprinted(tmp_path):
 
 def test_reconciliation_plan_rejects_stale_source_and_cross_project(tmp_path):
     from agent.knowledge_governance import KnowledgeGovernance
-    c, s, b, doc, ver = ready(tmp_path)
+    c, s, b, doc, ver = make(tmp_path)
     q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000002",
                      "payload": {"project_id": b.project_id}}])
     g = KnowledgeGovernance(s, qdrant=q)

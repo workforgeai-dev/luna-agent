@@ -25,8 +25,10 @@ from .documents import DocError, build_document_store
 from .ingestion import AdmissionError
 from .knowledge import KnowledgeUnavailable, Scope
 from .project_binding import BindingError, ProjectBinding
-from .knowledge_governance import KnowledgeDenied, KnowledgeGovernance, KnowledgeQuotaExceeded
-from .qdrant_documents import QdrantDocuments
+from .knowledge_governance import (KnowledgeDenied, KnowledgeGovernance,
+                                   KnowledgeQuotaExceeded, Operation)
+from .knowledge_store import IntegrityError
+from .qdrant_documents import QdrantDocumentError, QdrantDocuments
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -206,6 +208,8 @@ def _dispatch(argv) -> int:
                 print(json.dumps(row, sort_keys=True))
                 return 0
             if args.cmd == "deletion-status":
+                gov.require(binding, Operation.AUDIT_READ,
+                            document_id=args.document_id)
                 row = store.get_document(binding, args.document_id)
                 print(json.dumps({"document_id": args.document_id,
                                   "state": row.get("state"),
