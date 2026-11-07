@@ -232,7 +232,7 @@ def _dispatch(argv) -> int:
                 print(json.dumps(out, sort_keys=True))
                 return 0
         except (OSError, ValueError, BindingError, DocError, KnowledgeDenied,
-                KnowledgeQuotaExceeded) as e:
+                KnowledgeQuotaExceeded, QdrantDocumentError, IntegrityError) as e:
             print(RED(f"operação recusada: {e}"), file=sys.stderr)
             return 1
         return 2
