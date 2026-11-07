@@ -1,5 +1,16 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Operational qualification
+
+- Veredicto: **READY_WITH_LIMITATIONS** para operação local single-host; **NOT_READY** para produção/multi-host.
+- Hardware real: AMD Ryzen AI MAX+ 392, 24 threads, 61 GiB, Radeon 8060S, Vulkan 1.4.363, kernel 7.3.1-cachyos.
+- Inferência real: qwen3.6:35b-a3b Q4_K_M; TTFT 12.11 s incl. load, 72–89 tok/s, JSON válido, concorrência 2/3 sem erros; GPU busy 45–69%, `size_vram` ~21.96 GB.
+- CPU-only interrompido pelo `game-guard` externo (`jogo detetado: a parar o ollama`), evidência em `game_guard_journal.txt`; Ollama restaurado.
+- Tarefas reais: runner L0–L4 9/9; `--team` COMPLETED (2 ficheiros); `AI_DELEGATION=1` sem contexto de delegação em duas tarefas — delegação live NOT VERIFIED.
+- Full suite: 8851 passed, 1 skipped, 3473 subtests, exit 0, 806.54 s.
+- Multi-host BLOCKED (sem segundo host autorizado); AICO/D17/cofre não tocados; Qdrant parado; AI_KNOWLEDGE_PLANE OFF.
+- Evidência: `docs/architecture/LUNA-2.0-OPERATIONAL-QUALIFICATION.md` e `evidence/operational-qualification-20261107/`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 7 closeout — interface, aprovação, runner
 
 - Fase formal: `LUNA-2.0-SPEC.md` §16; `MATURITY.md`; `benchmarks/autonomy/LEVELS.md`.

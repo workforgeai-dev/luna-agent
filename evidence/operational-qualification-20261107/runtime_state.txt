@@ -1,0 +1,16 @@
+# runtime environment at qualification
+2026-11-07T22:24:14+00:00
+AI_KNOWLEDGE_PLANE=<unset>
+AI_DELEGATION=<unset>
+AI_RAG=<unset>
+AI_MEMORY=<unset>
+AI_DOCUMENTS=<unset>
+
+## ollama service
+active
+ollama version is 0.40.13
+## ollama ps
+{"models":[]}
+## qdrant
+curl: (7) Failed to connect to 127.0.0.1:6333 after 0 ms: Could not connect to server
+http=000

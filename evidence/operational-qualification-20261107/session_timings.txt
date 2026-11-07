@@ -1,0 +1,7 @@
+# shell-observed timings (not an external benchmark)
+team_task_seconds=35
+delegation2_seconds=38
+delegation3_seconds=267
+live_runner_seconds=150.4
+full_suite_seconds=806.54
+generated=2026-11-07T22:24:22+00:00

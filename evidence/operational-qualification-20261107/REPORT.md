@@ -29,7 +29,7 @@ de código.
 
 Modelo único: **qwen3.6:35b-a3b**, Q4_K_M, 35.5B,
 digest `096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47`,
-contexto 32768 reportado. Um único modelo; sem downloads.
+contexto **2048** reportado em `/api/ps` para esta execução; o modelo declara 262144, mas não foi pedido/validado 32768. Um único modelo; sem downloads.
 
 | Teste | Resultado |
 |---|---|
@@ -40,10 +40,9 @@ contexto 32768 reportado. Um único modelo; sem downloads.
 | Concorrência 2 | wall 0.725 s; 87–98 tok/s; 0 erros |
 | Concorrência 3 | wall 10.116 s; 61–88 tok/s; 0 erros |
 | GPU busy | máx. 45–69% durante geração; `size_vram` ~21.96 GB |
-| Modelo final | qwen3.6 descarregado; outra sessão AICO manteve qwen3.8:27b-opencode carregado |
+| Modelo final | qwen3.6 descarregado; no snapshot final `/api/ps` vazio. Outra sessão AICO usou qwen3.8:27b-opencode (~17.7 GB instalado) num momento concorrente; não foi tocado |
 
-A tentativa **CPU-only** foi interrompida pelo `game-guard` externo
-(`jogo detetado: a parar o ollama`), não por um erro da LUNA. O Ollama foi
+A tentativa **CPU-only** foi interrompida pelo `game-guard` externo; a evidência literal está em `game_guard_journal.txt` / `game_guard_process.txt` (`jogo detetado: a parar o ollama`). Não foi um erro da LUNA. O Ollama foi
 restaurado; a inferência CPU fica **NOT VERIFIED/BLOCKED pelo ambiente**. Não
 foi repetida uma carga que pudesse voltar a colidir com outros trabalhos.
 
@@ -51,8 +50,7 @@ foi repetida uma carga que pudesse voltar a colidir com outros trabalhos.
 
 - Live runner L0–L4: **9/9 verified**, 25 993 tokens, 150.4 s, 0 false
   completion (evidência da Phase 7).
-- Tarefa real `--team`: **COMPLETED** em 35 s; dois ficheiros criados; validação
-  apenas de existência, sem declarar conteúdo verificado.
+- Tarefa real `--team`: **COMPLETED** (timer de shell ~35 s; ver `session_timings.txt`), dois ficheiros criados; validação apenas de existência, sem declarar conteúdo verificado.
 - Tarefas `--deep` com `AI_DELEGATION=1`: duas tarefas executaram e criaram os
   ficheiros; uma ficou INCOMPLETE por falta de prova de conteúdo, a outra
   COMPLETED. **Não foi criado contexto de delegação**: a decisão estrutural
@@ -70,19 +68,19 @@ revalida o fingerprint. Sem TTY, a confirmação é diferida.
 
 ## 6. Serviços e concorrência externa
 
-- Ollama: ativo; no fim outra sessão OpenCode/AICO carregou
-  `qwen3.8:27b-opencode` (~17.5 GB). **Não foi tocado.**
+- Ollama: ativo; no snapshot final `/api/ps` está vazio. Outra sessão OpenCode/AICO
+  usou `qwen3.8:27b-opencode` (~17.7 GB instalado) num momento concorrente; não foi tocada.
 - Qdrant: parado; Knowledge Plane OFF; sem documentos reais.
-- Outra sessão OpenCode/AICO mantém `qwen3.8:27b-opencode` carregado (~17.5 GB); não foi tocada.
-- `game-guard` (bash, PID 2216) pode parar o Ollama quando deteta um jogo.
+- `game-guard` (bash, PID 2216; ver `game_guard_process.txt`) pode parar o Ollama quando deteta um jogo; a mensagem literal está registada.
   Isto é uma dependência externa de disponibilidade, não um comportamento da
   LUNA.
 - AICO/D17/`/mnt/cofre`: não tocados.
 
 ## 7. Recuperação e multi-host
 
-- Full suite: **8851 passed, 1 skipped, 3473 subtests, exit 0, 806.54 s**;
-  inclui L6/M37 de crash/resume/cancelamento.
+- Full suite: **8851 passed, 1 skipped, 3473 subtests, exit 0, 806.54 s**
+  (`phase7-full-suite4.log`, proveniente do base `670c317`); inclui L6/M37
+  de crash/resume/cancelamento.
 - Crash real desta sessão: **não executado**; `PARTIALLY VERIFIED` por testes
   de fault injection/isolamento existentes.
 - Multi-host: **BLOCKED**; não existe segundo host autorizado. Não se usou
