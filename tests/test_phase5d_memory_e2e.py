@@ -39,6 +39,8 @@ def _drop(name):
 
 def test_live_validity_revalidation_and_tombstone(tmp_path):
     coll = f"luna_5d_mem_{uuid.uuid4().hex[:8]}"
+    # 120s: a primeira chamada pode carregar bge-m3 (o teste não corre
+    # durante um benchmark de GPU; ver AGENTS.md sobre recursos partilhados).
     provider = OllamaEmbeddingProvider(
         endpoint=f"{OLLAMA}/api/embed", model="bge-m3", timeout=120)
     st = MemoryStore(

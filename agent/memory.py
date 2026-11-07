@@ -241,7 +241,7 @@ class MemoryStore:
             {"key": "project_id", "match": {"value": project_id}}]})
         if remaining:
             raise MemoryError_("forget não conseguiu remover o conteúdo original")
-        final = dict(payloads[0]["payload"])
+        final = dict(payloads[-1]["payload"])
         final["status"] = TOMBSTONED
         final["updated_at"] = time.time()
         self.writer.upsert(self.collection, [{

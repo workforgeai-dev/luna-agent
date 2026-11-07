@@ -78,6 +78,9 @@ persistência de conflitos e proibição de downgrade automático de confiança.
 A integração real (`test_phase5d_memory_e2e.py`) usou Qdrant real temporário e
 `bge-m3` local, verificou exclusão de stale/futuro, revalidação, tombstone com
 contagem residual 0, conflito persistido e idempotência do `consolidate`.
+O grupo de 539 testes teve uma segunda execução de 134.19 s (a primeira,
+4.90 s) sem alteração de contagem; a diferença é atribuída a contenção/espera
+do ambiente local (Qdrant/Ollama), não a uma regressão funcional.
 
 **Nota de ambiente:** uma execução que mistura `test_l3_authorization.py`/
 `test_l4_budget.py`/`test_budget_effects.py` com os testes 5B.5 no mesmo

@@ -68,9 +68,11 @@ class FakeWriter:
 class FakeReader:
     def __init__(self, chunks):
         self.chunks = list(chunks)
+        self.last = {}
 
     def search(self, query, *, project_id="", scopes=None, top_k=None, rerank_k=None,
                extra_must=None):
+        self.last = {"top_k": top_k, "rerank_k": rerank_k}
         return list(self.chunks)
 
 
@@ -266,6 +268,10 @@ class TestSearchValidity(unittest.TestCase):
         ])
         out = st.search("q", project_id="p", top_k=10)
         self.assertEqual([c.text for c in out], ["current"])
+        # a janela pedida ao reader tem de propagar rerank_k, não ficar no
+        # default 24 de QdrantKnowledge (regressão possível silenciosa).
+        self.assertGreaterEqual(st.reader.last["rerank_k"], 40)
+        self.assertEqual(st.reader.last["top_k"], 40)
 
 
 class TestPromotionConfidence(unittest.TestCase):
