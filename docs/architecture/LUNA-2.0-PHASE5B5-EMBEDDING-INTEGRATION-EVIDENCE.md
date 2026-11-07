@@ -154,12 +154,12 @@ modelos/ocupar GPU.
 - A qualificação live permanece BLOCKED e não deve ser apresentada como
   integração E2E demonstrada.
 
-Revisão independente final: **APPROVED** em `6cdc8e5`, após fechar os findings
-MEDIUM-1 (probes redundantes), LOW-2 (timeout do POST), a semântica de retry
-após falha pré-`begin_publication` e o caminho legacy por omissão. A única
-dimensão ainda não demonstrada é a inferência live, BLOCKED por ausência de
-Ollama. A última verificação de `ai_documents` foi feita com Qdrant disponível
-e confirmou ausência; Qdrant estava em baixo na reauditoria final.
+Revisão independente: `0b21a03`/`6cdc8e5` aprovados após fechar os findings
+MEDIUM-1, LOW-2, retry pré-`begin_publication` e legacy por omissão. O commit
+`a8d2595` acrescenta apenas o wiring explícito da factory e testes, e requer
+revisão final no HEAD entregue. A inferência live continua BLOCKED por ausência
+de Ollama; o Qdrant estava em baixo na última verificação, pelo que os testes
+que dependem dele ficaram skips/falha de conexão, não uma regressão de código.
 
 ## 6. Confirmações operacionais
 
