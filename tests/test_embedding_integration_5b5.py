@@ -89,3 +89,27 @@ def test_consumer_does_not_reprobe_identity_after_provider_batch():
                      embed_model="bge-m3", embedding_provider=p)
     assert w.embed("hello") == VEC
     assert p.identity_calls == 0
+
+
+def test_production_factory_wires_orchestrator_only_on_explicit_opt_in(tmp_path):
+    from agent.documents import build_document_store, build_publication_orchestrator
+    from agent.publication import PublicationOrchestrator
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    default = build_document_store(cfg)
+    assert default.publication_factory is None
+    explicit = build_document_store(cfg, publication_enabled=True)
+    assert explicit.publication_factory is not None
+    assert explicit.publication_orchestrator is None
+    made = build_publication_orchestrator(
+        cfg, object(), embedding_provider=Provider(), client=object())
+    assert isinstance(made, PublicationOrchestrator)
+    assert made.model is None
+
+
+def test_production_factory_forwards_explicit_publication_factory(tmp_path):
+    from agent.documents import build_document_store
+    cfg = AgentConfig(state_root=tmp_path / "state", knowledge_plane_enabled=False)
+    marker = lambda store: "orchestrator"
+    ds = build_document_store(cfg, publication_factory=marker)
+    assert ds.publication_factory is marker
+    assert ds.publication_orchestrator is None

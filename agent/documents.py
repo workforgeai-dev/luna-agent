@@ -223,7 +223,7 @@ class DocumentStore:
                  quarantine_dir: Optional[Path] = None,
                  parser_workspace_root: Optional[Path] = None,
                  embedding_provider=None, publication_orchestrator=None,
-                 allow_legacy: bool = False):
+                 publication_factory=None, allow_legacy: bool = False):
         self.collection = collection
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -237,6 +237,7 @@ class DocumentStore:
             embedding_provider=embedding_provider)
         self.embedding_provider = embedding_provider
         self.publication_orchestrator = publication_orchestrator
+        self.publication_factory = publication_factory
         self.allow_legacy = bool(allow_legacy)
         self.parser = DoclingParser(timeout=parse_timeout)
         self.top_k = top_k
@@ -698,11 +699,14 @@ class DocumentStore:
                             "chunks": len(chunks), "publication": "BLOCKED",
                             "extracted_hash": extracted_hash,
                             "project_id": b.project_id}
-                if self.publication_orchestrator is None:
+                orchestrator = self.publication_orchestrator
+                if orchestrator is None and self.publication_factory is not None:
+                    orchestrator = self.publication_factory(store)
+                if orchestrator is None:
                     raise DocError(
                         "publish_qdrant=True requer um PublicationOrchestrator explícito")
                 try:
-                    result = self.publication_orchestrator.publish(
+                    result = orchestrator.publish(
                         b, document_id, ver["version_id"], publication_chunks)
                 except Exception as e:
                     safe_error = redact_secrets(str(e))[:300]
@@ -995,10 +999,14 @@ class DocumentStore:
         return self.reader.health()
 
 
-def build_document_store(config) -> Optional["DocumentStore"]:
+def build_document_store(config, *, publication_enabled: bool = False,
+                         publication_factory=None) -> Optional["DocumentStore"]:
     if not getattr(config, "documents_enabled", True):
         return None
     from .embeddings import build_ollama_embedding_provider
+    if publication_enabled and publication_factory is None:
+        publication_factory = lambda store: build_publication_orchestrator(
+            config, store)
     limits = IngestionLimits(parse_timeout=config.doc_parse_timeout)
     return DocumentStore(
         qdrant_url=config.qdrant_url, embed_endpoint=config.embed_endpoint,
@@ -1009,4 +1017,24 @@ def build_document_store(config) -> Optional["DocumentStore"]:
         authorized_roots=config.workspace_roots, limits=limits,
         quarantine_dir=config.documents_dir / "quarantine",
         embedding_provider=build_ollama_embedding_provider(config),
+        publication_factory=publication_factory,
         allow_legacy=False)
+
+
+def build_publication_orchestrator(config, store, *, collection=None,
+                                   client=None, embedding_provider=None):
+    """Compose the publication boundary without creating a collection.
+
+    This is the explicit production wiring helper; callers must still request
+    publication per ingestion and the collection must already exist.
+    """
+    from .embeddings import build_ollama_embedding_provider
+    from .publication import PublicationOrchestrator
+    from .qdrant_documents import QdrantDocuments
+    if embedding_provider is None:
+        embedding_provider = build_ollama_embedding_provider(config)
+    if client is None:
+        client = QdrantDocuments(config.qdrant_url, timeout=config.rag_timeout)
+    return PublicationOrchestrator(
+        store, client, embedding_provider=embedding_provider,
+        collection=collection or config.documents_collection)
