@@ -1,5 +1,15 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 5B.6 — persistent ai_documents
+
+- `ai_documents` criada via `DocumentCollectionAdmin` com schema 1024/Cosine/unnamed e índices `chunk_id, content_hash, document_id, project_id, scope, state, version_id`.
+- E2E sintético real `ProjectBinding → ingest_bound → bge-m3 → ai_documents → verificação → SQLite READY` passou; limpeza exata e total voltou a 0.
+- Restart Qdrant `podman stop/start` confirmou persistência do schema e contagem 0; coleções existentes inalteradas.
+- Factory wiring/default-deny mantidos; `publication_enabled=False`, `publish_qdrant=False`, `allow_legacy=False`.
+- Testes: 97 core; 215 integração; 312 directed+28 subtests; 38 docs passed/3 Docling legacy failures. Suite completa NOT RUN.
+- Qdrant parado no fim (inativo antes); Ollama ativo antes foi preservado e `bge-m3` descarregado.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE5B6-EVIDENCE.md`.
+
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 embedding integration
 
 - Track A live VERIFIED em 2026-11-07: Ollama/Qdrant locais iniciados e parados; `bge-m3` real, digest `7907646426070047…`, 4 vetores 1024, norma 1.0, repetição `max_abs_diff=0.0`; modelo descarregado no fim.
