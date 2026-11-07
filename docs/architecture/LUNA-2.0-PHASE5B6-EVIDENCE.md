@@ -196,3 +196,19 @@ A suite completa não foi executada por poder carregar modelos/ocupar GPU.
   - directed: `bbad7ce711035c99c85849f086256acfcf0585e4ce69607065006ea41481fdec`
   - documentos: `ed1b6463c9d2f1c2d9ef80c0ad8ec7ec82ba230da566f7ac6422315f09f32fe9`
   - E2E persistente: `a132c74d7b7c74739e7571fb00cd0a8be848d9686b936586ce31a93451c151b2`
+
+## 10. Revisão independente
+
+Revisão read-only do HEAD `d644251` concluída com **APPROVED**:
+
+- sem findings CRITICAL/HIGH/MEDIUM;
+- `ai_documents` schema/índices consistentes com o código;
+- E2E persistente usa limpeza exata e baseline total;
+- default-deny, ProjectBinding, fencing, MAC, recovery e compensação
+  preservados;
+- LOW: os logs SHA-256 estão em `/tmp` e não foram commitados; os resultados
+  foram reconciliados aritmeticamente, não reexecutados na auditoria;
+- INFO: Qdrant estava parado na auditoria; o estado vivo foi confirmado antes
+  da paragem.
+
+Esta secção é documental; o código de produção é idêntico ao HEAD auditado.
