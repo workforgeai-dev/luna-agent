@@ -83,18 +83,32 @@ Tarefas live desta qualificação:
 
 ## 6. Soak e concorrência
 
-Medições GPU reais (modelo `qwen3.6:35b-a3b`, Q4_K_M):
-- TTFT curto 12.11 s (load 11.913 s);
-- ≈70–89 tokens/s (inclui 70.06 no `tool_call` e 71.54 no `long`);
-- GPU busy 45–69%;
-- `size_vram` ~21.96 GB;
+Medições GPU reais (modelo `qwen3.6:35b-a3b`, Q4_K_M, digest
+`096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47`):
+- TTFT curto 12.11 s (load 11.913 s) em medição anterior;
+- ≈70–89 tokens/s nos testes anteriores;
+- GPU busy 45–69% nos testes anteriores;
+- `size_vram` ~21.96 GB nos testes anteriores;
 - concorrência 2: 0.725 s, 87–98 tok/s, 0 erros;
 - concorrência 3: 10.116 s, 61–88 tok/s, 0 erros.
 
-**Soak prolongado não executado**: o `game-guard` externo parou o Ollama
-durante a tentativa CPU-only e outra sessão AICO ocupou o modelo/VRAM. Não se
-insistiu para não interferir. Por isso, throughput sustentado, temperaturas
-sob carga, leaks e degradação permanecem **NOT VERIFIED**.
+**Soak curto executado (2026-11-07):** 361.04 s, 290 pedidos, **290 ok / 0
+falhas / 0 timeouts**, via API Ollama direta (não é uma campanha agentic
+completa):
+- warmup 14.868 s; baseline 98.0 tok/s; light 98.6; moderate 88.8;
+  concorrência 2 89.0; concorrência 3 83.5; sustentado 86.3 tok/s
+  (275 pedidos, min 59.2, max 97.3);
+- Tctl máximo 82.1 °C; edge máximo 77.0 °C (63 amostras, ~5 s); não foi
+  recolhida telemetria explícita de throttling;
+- `size_vram` 22.06 GB; GPU busy 79–85% durante a carga;
+- MemAvailable mínimo 17.72 GiB; swap/zram usado subiu ~4.36 GiB durante a
+  janela, sem OOM nem falhas;
+- `/api/ps` ficou vazio após o unload do modelo; nenhum evento de game-guard
+  foi observado durante a janela.
+
+**Soak prolongado de até 4 h continua NOT VERIFIED.** O soak curto não
+substitui a campanha longa nem prova ausência de leaks, degradação térmica ou
+throttling sustentado.
 
 ## 7. Recovery
 
@@ -160,12 +174,13 @@ Não foi alterada autorização, scope, thresholds de delegação ou políticas.
 
 ## 13. Limitações
 
-- **VERIFIED:** hardware real, inferência GPU, JSON, concorrência 2/3, testes
-  de delegação/recovery/autorização, full suite final.
+- **VERIFIED:** hardware real, inferência GPU, JSON, concorrência 2/3, soak
+  curto de 6 min, testes de delegação/recovery/autorização, full suite final.
 - **PARTIALLY VERIFIED:** recovery real, qualidade de artefactos, team kernel,
-  security (apenas invariantes testados).
-- **NOT VERIFIED:** delegação live, causa raiz da hierarquia, soak prolongado,
-  CPU-only, tool calling bruto, custo/energia, multi-host, scan de segurança.
+  security (apenas invariantes testados), estabilidade de curto prazo.
+- **NOT VERIFIED:** delegação live, causa raiz da hierarquia, soak prolongado
+  de até 4 h, CPU-only, tool calling bruto, custo/energia, multi-host, scan de
+  segurança.
 - **BLOCKED:** CPU-only por `game-guard`; multi-host sem host autorizado.
 - **FAILED:** nenhum finding de software após a correção P1; a tarefa live
   que expôs o `KeyError` falhou antes da correção e não foi reexecutada com o

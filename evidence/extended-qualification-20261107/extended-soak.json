@@ -1,0 +1,5865 @@
+{
+  "model": "qwen3.6:35b-a3b",
+  "digest": null,
+  "duration_target_s": 360.0,
+  "duration_s": 361.04,
+  "stop_reason": null,
+  "started": "2026-11-07T23:08:40.977800+00:00",
+  "requests": [
+    {
+      "tag": "warmup",
+      "i": 0,
+      "ok": true,
+      "wall_s": 14.8683,
+      "eval_count": 80,
+      "eval_s": 0.8689,
+      "tok_s": 92.07,
+      "load_ms": 13674.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:08:55.906060+00:00"
+    },
+    {
+      "tag": "baseline",
+      "i": 1,
+      "ok": true,
+      "wall_s": 1.0467,
+      "eval_count": 80,
+      "eval_s": 0.819,
+      "tok_s": 97.68,
+      "load_ms": 7.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:08:56.965910+00:00"
+    },
+    {
+      "tag": "baseline",
+      "i": 2,
+      "ok": true,
+      "wall_s": 1.0287,
+      "eval_count": 80,
+      "eval_s": 0.8136,
+      "tok_s": 98.33,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:08:57.994661+00:00"
+    },
+    {
+      "tag": "light",
+      "i": 1,
+      "ok": true,
+      "wall_s": 1.0265,
+      "eval_count": 80,
+      "eval_s": 0.8057,
+      "tok_s": 99.29,
+      "load_ms": 1.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:08:59.032340+00:00"
+    },
+    {
+      "tag": "light",
+      "i": 2,
+      "ok": true,
+      "wall_s": 1.0129,
+      "eval_count": 80,
+      "eval_s": 0.7966,
+      "tok_s": 100.43,
+      "load_ms": 0.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:00.045329+00:00"
+    },
+    {
+      "tag": "light",
+      "i": 3,
+      "ok": true,
+      "wall_s": 1.0609,
+      "eval_count": 80,
+      "eval_s": 0.8322,
+      "tok_s": 96.14,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:01.106311+00:00"
+    },
+    {
+      "tag": "moderate",
+      "i": 1,
+      "ok": true,
+      "wall_s": 1.0731,
+      "eval_count": 80,
+      "eval_s": 0.8564,
+      "tok_s": 93.41,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:02.193380+00:00"
+    },
+    {
+      "tag": "moderate",
+      "i": 2,
+      "ok": true,
+      "wall_s": 1.1275,
+      "eval_count": 80,
+      "eval_s": 0.9061,
+      "tok_s": 88.29,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:03.320970+00:00"
+    },
+    {
+      "tag": "moderate",
+      "i": 3,
+      "ok": true,
+      "wall_s": 1.1632,
+      "eval_count": 80,
+      "eval_s": 0.9369,
+      "tok_s": 85.39,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:04.484243+00:00"
+    },
+    {
+      "tag": "moderate",
+      "i": 4,
+      "ok": true,
+      "wall_s": 1.1315,
+      "eval_count": 80,
+      "eval_s": 0.9094,
+      "tok_s": 87.97,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:05.615773+00:00"
+    },
+    {
+      "tag": "conc2",
+      "i": 1,
+      "ok": true,
+      "wall_s": 1.0907,
+      "eval_count": 80,
+      "eval_s": 0.861,
+      "tok_s": 92.91,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:06.720950+00:00"
+    },
+    {
+      "tag": "conc2",
+      "i": 2,
+      "ok": true,
+      "wall_s": 2.2283,
+      "eval_count": 80,
+      "eval_s": 0.9393,
+      "tok_s": 85.17,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:07.858913+00:00"
+    },
+    {
+      "tag": "conc3",
+      "i": 2,
+      "ok": true,
+      "wall_s": 1.1661,
+      "eval_count": 80,
+      "eval_s": 0.9614,
+      "tok_s": 83.21,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:09.040711+00:00"
+    },
+    {
+      "tag": "conc3",
+      "i": 1,
+      "ok": true,
+      "wall_s": 2.3448,
+      "eval_count": 80,
+      "eval_s": 0.9567,
+      "tok_s": 83.62,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:10.218971+00:00"
+    },
+    {
+      "tag": "conc3",
+      "i": 3,
+      "ok": true,
+      "wall_s": 3.5196,
+      "eval_count": 80,
+      "eval_s": 0.9553,
+      "tok_s": 83.74,
+      "load_ms": 1.6,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:11.394521+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 100,
+      "ok": true,
+      "wall_s": 1.0911,
+      "eval_count": 80,
+      "eval_s": 0.8694,
+      "tok_s": 92.02,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:12.503188+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 101,
+      "ok": true,
+      "wall_s": 1.0686,
+      "eval_count": 80,
+      "eval_s": 0.8511,
+      "tok_s": 93.99,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:13.572619+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 102,
+      "ok": true,
+      "wall_s": 1.0549,
+      "eval_count": 80,
+      "eval_s": 0.831,
+      "tok_s": 96.27,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:14.627999+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 103,
+      "ok": true,
+      "wall_s": 1.0679,
+      "eval_count": 80,
+      "eval_s": 0.8453,
+      "tok_s": 94.64,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:15.696356+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 104,
+      "ok": true,
+      "wall_s": 1.0665,
+      "eval_count": 80,
+      "eval_s": 0.847,
+      "tok_s": 94.45,
+      "load_ms": 1.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:16.763564+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 105,
+      "ok": true,
+      "wall_s": 1.038,
+      "eval_count": 80,
+      "eval_s": 0.8382,
+      "tok_s": 95.44,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:17.820068+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 106,
+      "ok": true,
+      "wall_s": 1.0784,
+      "eval_count": 80,
+      "eval_s": 0.871,
+      "tok_s": 91.85,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:18.899310+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 107,
+      "ok": true,
+      "wall_s": 1.1158,
+      "eval_count": 80,
+      "eval_s": 0.8985,
+      "tok_s": 89.04,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:20.015853+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 108,
+      "ok": true,
+      "wall_s": 1.0923,
+      "eval_count": 80,
+      "eval_s": 0.8693,
+      "tok_s": 92.03,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:21.108941+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 109,
+      "ok": true,
+      "wall_s": 1.0628,
+      "eval_count": 80,
+      "eval_s": 0.8539,
+      "tok_s": 93.69,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:22.172731+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 110,
+      "ok": true,
+      "wall_s": 1.1458,
+      "eval_count": 80,
+      "eval_s": 0.9341,
+      "tok_s": 85.65,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:23.334740+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 111,
+      "ok": true,
+      "wall_s": 1.0698,
+      "eval_count": 80,
+      "eval_s": 0.8559,
+      "tok_s": 93.47,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:24.405124+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 112,
+      "ok": true,
+      "wall_s": 1.2382,
+      "eval_count": 80,
+      "eval_s": 1.0272,
+      "tok_s": 77.89,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:25.643862+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 113,
+      "ok": true,
+      "wall_s": 1.1117,
+      "eval_count": 80,
+      "eval_s": 0.8804,
+      "tok_s": 90.86,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:26.756118+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 114,
+      "ok": true,
+      "wall_s": 1.2448,
+      "eval_count": 80,
+      "eval_s": 1.0129,
+      "tok_s": 78.98,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:28.001733+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 115,
+      "ok": true,
+      "wall_s": 1.1135,
+      "eval_count": 80,
+      "eval_s": 0.8759,
+      "tok_s": 91.34,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:29.128129+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 116,
+      "ok": true,
+      "wall_s": 1.1127,
+      "eval_count": 80,
+      "eval_s": 0.8768,
+      "tok_s": 91.24,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:30.241339+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 117,
+      "ok": true,
+      "wall_s": 1.1325,
+      "eval_count": 80,
+      "eval_s": 0.8942,
+      "tok_s": 89.46,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:31.374280+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 118,
+      "ok": true,
+      "wall_s": 1.0783,
+      "eval_count": 80,
+      "eval_s": 0.855,
+      "tok_s": 93.56,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:32.453216+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 119,
+      "ok": true,
+      "wall_s": 1.0575,
+      "eval_count": 80,
+      "eval_s": 0.844,
+      "tok_s": 94.79,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:33.511307+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 120,
+      "ok": true,
+      "wall_s": 1.0884,
+      "eval_count": 80,
+      "eval_s": 0.8686,
+      "tok_s": 92.1,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:34.644617+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 121,
+      "ok": true,
+      "wall_s": 1.0779,
+      "eval_count": 80,
+      "eval_s": 0.8477,
+      "tok_s": 94.38,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:35.723262+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 122,
+      "ok": true,
+      "wall_s": 1.1413,
+      "eval_count": 80,
+      "eval_s": 0.9129,
+      "tok_s": 87.63,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:36.865397+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 123,
+      "ok": true,
+      "wall_s": 1.2298,
+      "eval_count": 80,
+      "eval_s": 0.9835,
+      "tok_s": 81.35,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:38.095680+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 124,
+      "ok": true,
+      "wall_s": 1.1019,
+      "eval_count": 80,
+      "eval_s": 0.8661,
+      "tok_s": 92.37,
+      "load_ms": 1.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:39.198513+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 125,
+      "ok": true,
+      "wall_s": 1.144,
+      "eval_count": 80,
+      "eval_s": 0.9005,
+      "tok_s": 88.84,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:40.360749+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 126,
+      "ok": true,
+      "wall_s": 1.0979,
+      "eval_count": 80,
+      "eval_s": 0.852,
+      "tok_s": 93.9,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:41.459359+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 127,
+      "ok": true,
+      "wall_s": 1.1493,
+      "eval_count": 80,
+      "eval_s": 0.9041,
+      "tok_s": 88.49,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:42.609405+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 128,
+      "ok": true,
+      "wall_s": 1.1496,
+      "eval_count": 80,
+      "eval_s": 0.9021,
+      "tok_s": 88.68,
+      "load_ms": 8.5,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:43.759583+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 129,
+      "ok": true,
+      "wall_s": 1.1493,
+      "eval_count": 80,
+      "eval_s": 0.9052,
+      "tok_s": 88.38,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:44.909479+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 130,
+      "ok": true,
+      "wall_s": 1.1382,
+      "eval_count": 80,
+      "eval_s": 0.8962,
+      "tok_s": 89.27,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:46.064035+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 131,
+      "ok": true,
+      "wall_s": 1.1303,
+      "eval_count": 80,
+      "eval_s": 0.8855,
+      "tok_s": 90.34,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:47.194815+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 132,
+      "ok": true,
+      "wall_s": 1.1554,
+      "eval_count": 80,
+      "eval_s": 0.8945,
+      "tok_s": 89.43,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:48.350844+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 133,
+      "ok": true,
+      "wall_s": 1.1832,
+      "eval_count": 80,
+      "eval_s": 0.9241,
+      "tok_s": 86.57,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:49.534500+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 134,
+      "ok": true,
+      "wall_s": 1.107,
+      "eval_count": 80,
+      "eval_s": 0.8665,
+      "tok_s": 92.33,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:50.642127+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 135,
+      "ok": true,
+      "wall_s": 1.0767,
+      "eval_count": 80,
+      "eval_s": 0.8387,
+      "tok_s": 95.39,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:51.735919+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 136,
+      "ok": true,
+      "wall_s": 1.226,
+      "eval_count": 80,
+      "eval_s": 0.9964,
+      "tok_s": 80.29,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:52.962653+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 137,
+      "ok": true,
+      "wall_s": 1.0833,
+      "eval_count": 80,
+      "eval_s": 0.8553,
+      "tok_s": 93.54,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:54.046496+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 138,
+      "ok": true,
+      "wall_s": 1.0428,
+      "eval_count": 80,
+      "eval_s": 0.8245,
+      "tok_s": 97.03,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:55.089861+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 139,
+      "ok": true,
+      "wall_s": 1.0939,
+      "eval_count": 80,
+      "eval_s": 0.8751,
+      "tok_s": 91.42,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:56.184882+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 140,
+      "ok": true,
+      "wall_s": 1.1636,
+      "eval_count": 80,
+      "eval_s": 0.9387,
+      "tok_s": 85.22,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:57.366876+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 141,
+      "ok": true,
+      "wall_s": 1.1019,
+      "eval_count": 80,
+      "eval_s": 0.8807,
+      "tok_s": 90.84,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:58.469382+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 142,
+      "ok": true,
+      "wall_s": 1.1121,
+      "eval_count": 80,
+      "eval_s": 0.8502,
+      "tok_s": 94.1,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:09:59.582286+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 143,
+      "ok": true,
+      "wall_s": 1.1476,
+      "eval_count": 80,
+      "eval_s": 0.9119,
+      "tok_s": 87.73,
+      "load_ms": 7.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:00.730678+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 144,
+      "ok": true,
+      "wall_s": 1.1753,
+      "eval_count": 80,
+      "eval_s": 0.9455,
+      "tok_s": 84.61,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:01.906500+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 145,
+      "ok": true,
+      "wall_s": 1.122,
+      "eval_count": 80,
+      "eval_s": 0.8727,
+      "tok_s": 91.67,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:03.039967+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 146,
+      "ok": true,
+      "wall_s": 1.0938,
+      "eval_count": 80,
+      "eval_s": 0.8742,
+      "tok_s": 91.52,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:04.134396+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 147,
+      "ok": true,
+      "wall_s": 1.1265,
+      "eval_count": 80,
+      "eval_s": 0.8542,
+      "tok_s": 93.65,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:05.261381+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 148,
+      "ok": true,
+      "wall_s": 1.2609,
+      "eval_count": 80,
+      "eval_s": 1.0266,
+      "tok_s": 77.93,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:06.522803+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 149,
+      "ok": true,
+      "wall_s": 1.1573,
+      "eval_count": 80,
+      "eval_s": 0.9111,
+      "tok_s": 87.8,
+      "load_ms": 2.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:07.681066+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 150,
+      "ok": true,
+      "wall_s": 1.1069,
+      "eval_count": 80,
+      "eval_s": 0.868,
+      "tok_s": 92.17,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:08.804163+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 151,
+      "ok": true,
+      "wall_s": 1.1559,
+      "eval_count": 80,
+      "eval_s": 0.9248,
+      "tok_s": 86.5,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:09.960677+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 152,
+      "ok": true,
+      "wall_s": 1.0756,
+      "eval_count": 80,
+      "eval_s": 0.8546,
+      "tok_s": 93.62,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:11.036817+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 153,
+      "ok": true,
+      "wall_s": 1.235,
+      "eval_count": 80,
+      "eval_s": 0.9755,
+      "tok_s": 82.01,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:12.272420+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 154,
+      "ok": true,
+      "wall_s": 1.1458,
+      "eval_count": 80,
+      "eval_s": 0.9084,
+      "tok_s": 88.07,
+      "load_ms": 2.5,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:13.419099+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 155,
+      "ok": true,
+      "wall_s": 1.0932,
+      "eval_count": 80,
+      "eval_s": 0.8687,
+      "tok_s": 92.1,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:14.533513+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 156,
+      "ok": true,
+      "wall_s": 1.1129,
+      "eval_count": 80,
+      "eval_s": 0.9041,
+      "tok_s": 88.48,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:15.647231+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 157,
+      "ok": true,
+      "wall_s": 1.1179,
+      "eval_count": 80,
+      "eval_s": 0.8925,
+      "tok_s": 89.64,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:16.765894+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 158,
+      "ok": true,
+      "wall_s": 1.2288,
+      "eval_count": 80,
+      "eval_s": 0.9936,
+      "tok_s": 80.52,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:17.995288+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 159,
+      "ok": true,
+      "wall_s": 1.1134,
+      "eval_count": 80,
+      "eval_s": 0.9226,
+      "tok_s": 86.71,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:19.109192+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 160,
+      "ok": true,
+      "wall_s": 1.1934,
+      "eval_count": 80,
+      "eval_s": 0.9703,
+      "tok_s": 82.45,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:20.317178+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 161,
+      "ok": true,
+      "wall_s": 1.1568,
+      "eval_count": 80,
+      "eval_s": 0.9255,
+      "tok_s": 86.44,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:21.474600+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 162,
+      "ok": true,
+      "wall_s": 1.176,
+      "eval_count": 80,
+      "eval_s": 0.9412,
+      "tok_s": 85.0,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:22.651515+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 163,
+      "ok": true,
+      "wall_s": 1.1329,
+      "eval_count": 80,
+      "eval_s": 0.905,
+      "tok_s": 88.4,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:23.785199+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 164,
+      "ok": true,
+      "wall_s": 1.1493,
+      "eval_count": 80,
+      "eval_s": 0.9132,
+      "tok_s": 87.61,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:24.935092+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 165,
+      "ok": true,
+      "wall_s": 1.1341,
+      "eval_count": 80,
+      "eval_s": 0.9052,
+      "tok_s": 88.38,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:26.084170+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 166,
+      "ok": true,
+      "wall_s": 1.1812,
+      "eval_count": 80,
+      "eval_s": 0.9125,
+      "tok_s": 87.67,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:27.265960+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 167,
+      "ok": true,
+      "wall_s": 1.0928,
+      "eval_count": 80,
+      "eval_s": 0.8654,
+      "tok_s": 92.44,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:28.359297+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 168,
+      "ok": true,
+      "wall_s": 1.0548,
+      "eval_count": 80,
+      "eval_s": 0.8469,
+      "tok_s": 94.47,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:29.414651+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 169,
+      "ok": true,
+      "wall_s": 1.0715,
+      "eval_count": 80,
+      "eval_s": 0.8559,
+      "tok_s": 93.46,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:30.486797+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 170,
+      "ok": true,
+      "wall_s": 1.1259,
+      "eval_count": 80,
+      "eval_s": 0.8834,
+      "tok_s": 90.56,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:31.651474+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 171,
+      "ok": true,
+      "wall_s": 1.2162,
+      "eval_count": 80,
+      "eval_s": 0.955,
+      "tok_s": 83.77,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:32.868188+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 172,
+      "ok": true,
+      "wall_s": 1.1918,
+      "eval_count": 80,
+      "eval_s": 0.9383,
+      "tok_s": 85.26,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:34.060529+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 173,
+      "ok": true,
+      "wall_s": 1.0958,
+      "eval_count": 80,
+      "eval_s": 0.8523,
+      "tok_s": 93.86,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:35.156987+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 174,
+      "ok": true,
+      "wall_s": 1.1194,
+      "eval_count": 80,
+      "eval_s": 0.8727,
+      "tok_s": 91.67,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:36.276859+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 175,
+      "ok": true,
+      "wall_s": 1.0612,
+      "eval_count": 80,
+      "eval_s": 0.8225,
+      "tok_s": 97.26,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:37.352817+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 176,
+      "ok": true,
+      "wall_s": 1.1122,
+      "eval_count": 80,
+      "eval_s": 0.8666,
+      "tok_s": 92.31,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:38.465513+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 177,
+      "ok": true,
+      "wall_s": 1.1877,
+      "eval_count": 80,
+      "eval_s": 0.9534,
+      "tok_s": 83.91,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:39.653778+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 178,
+      "ok": true,
+      "wall_s": 1.1219,
+      "eval_count": 80,
+      "eval_s": 0.8828,
+      "tok_s": 90.62,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:40.776310+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 179,
+      "ok": true,
+      "wall_s": 1.1179,
+      "eval_count": 80,
+      "eval_s": 0.8865,
+      "tok_s": 90.24,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:41.894994+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 180,
+      "ok": true,
+      "wall_s": 1.1249,
+      "eval_count": 80,
+      "eval_s": 0.8895,
+      "tok_s": 89.94,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:43.038676+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 181,
+      "ok": true,
+      "wall_s": 1.1861,
+      "eval_count": 80,
+      "eval_s": 0.9333,
+      "tok_s": 85.72,
+      "load_ms": 0.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:44.225261+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 182,
+      "ok": true,
+      "wall_s": 1.1611,
+      "eval_count": 80,
+      "eval_s": 0.9126,
+      "tok_s": 87.66,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:45.386918+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 183,
+      "ok": true,
+      "wall_s": 1.2229,
+      "eval_count": 80,
+      "eval_s": 0.9874,
+      "tok_s": 81.02,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:46.611395+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 184,
+      "ok": true,
+      "wall_s": 1.0951,
+      "eval_count": 80,
+      "eval_s": 0.8665,
+      "tok_s": 92.32,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:47.707058+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 185,
+      "ok": true,
+      "wall_s": 1.1155,
+      "eval_count": 80,
+      "eval_s": 0.8799,
+      "tok_s": 90.92,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:48.840088+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 186,
+      "ok": true,
+      "wall_s": 1.1364,
+      "eval_count": 80,
+      "eval_s": 0.8796,
+      "tok_s": 90.95,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:49.976977+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 187,
+      "ok": true,
+      "wall_s": 1.1389,
+      "eval_count": 80,
+      "eval_s": 0.904,
+      "tok_s": 88.49,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:51.116562+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 188,
+      "ok": true,
+      "wall_s": 1.1379,
+      "eval_count": 80,
+      "eval_s": 0.8949,
+      "tok_s": 89.39,
+      "load_ms": 2.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:52.254978+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 189,
+      "ok": true,
+      "wall_s": 1.1798,
+      "eval_count": 80,
+      "eval_s": 0.9286,
+      "tok_s": 86.15,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:53.435264+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 190,
+      "ok": true,
+      "wall_s": 1.102,
+      "eval_count": 80,
+      "eval_s": 0.8683,
+      "tok_s": 92.14,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:54.551876+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 191,
+      "ok": true,
+      "wall_s": 1.2299,
+      "eval_count": 80,
+      "eval_s": 0.9709,
+      "tok_s": 82.4,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:55.782166+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 192,
+      "ok": true,
+      "wall_s": 1.1711,
+      "eval_count": 80,
+      "eval_s": 0.9059,
+      "tok_s": 88.31,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:56.953713+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 193,
+      "ok": true,
+      "wall_s": 1.1365,
+      "eval_count": 80,
+      "eval_s": 0.8742,
+      "tok_s": 91.52,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:58.090871+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 194,
+      "ok": true,
+      "wall_s": 1.0944,
+      "eval_count": 80,
+      "eval_s": 0.8571,
+      "tok_s": 93.34,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:10:59.185934+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 195,
+      "ok": true,
+      "wall_s": 1.1478,
+      "eval_count": 80,
+      "eval_s": 0.8825,
+      "tok_s": 90.65,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:00.352761+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 196,
+      "ok": true,
+      "wall_s": 1.1062,
+      "eval_count": 80,
+      "eval_s": 0.8573,
+      "tok_s": 93.32,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:01.459575+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 197,
+      "ok": true,
+      "wall_s": 1.129,
+      "eval_count": 80,
+      "eval_s": 0.8543,
+      "tok_s": 93.64,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:02.589147+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 198,
+      "ok": true,
+      "wall_s": 1.178,
+      "eval_count": 80,
+      "eval_s": 0.922,
+      "tok_s": 86.77,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:03.767806+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 199,
+      "ok": true,
+      "wall_s": 1.1326,
+      "eval_count": 80,
+      "eval_s": 0.8851,
+      "tok_s": 90.39,
+      "load_ms": 2.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:04.901166+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 200,
+      "ok": true,
+      "wall_s": 1.1641,
+      "eval_count": 80,
+      "eval_s": 0.9195,
+      "tok_s": 87.0,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:06.080498+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 201,
+      "ok": true,
+      "wall_s": 1.1744,
+      "eval_count": 80,
+      "eval_s": 0.9123,
+      "tok_s": 87.69,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:07.255414+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 202,
+      "ok": true,
+      "wall_s": 1.0937,
+      "eval_count": 80,
+      "eval_s": 0.8529,
+      "tok_s": 93.8,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:08.349908+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 203,
+      "ok": true,
+      "wall_s": 1.1186,
+      "eval_count": 80,
+      "eval_s": 0.8991,
+      "tok_s": 88.98,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:09.469009+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 204,
+      "ok": true,
+      "wall_s": 1.1209,
+      "eval_count": 80,
+      "eval_s": 0.886,
+      "tok_s": 90.3,
+      "load_ms": 1.5,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:10.590527+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 205,
+      "ok": true,
+      "wall_s": 1.1044,
+      "eval_count": 80,
+      "eval_s": 0.8811,
+      "tok_s": 90.8,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:11.717318+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 206,
+      "ok": true,
+      "wall_s": 1.1255,
+      "eval_count": 80,
+      "eval_s": 0.8957,
+      "tok_s": 89.31,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:12.843438+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 207,
+      "ok": true,
+      "wall_s": 1.1701,
+      "eval_count": 80,
+      "eval_s": 0.9159,
+      "tok_s": 87.34,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:14.014193+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 208,
+      "ok": true,
+      "wall_s": 1.1514,
+      "eval_count": 80,
+      "eval_s": 0.9034,
+      "tok_s": 88.55,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:15.166138+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 209,
+      "ok": true,
+      "wall_s": 1.2213,
+      "eval_count": 80,
+      "eval_s": 0.9773,
+      "tok_s": 81.85,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:16.388294+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 210,
+      "ok": true,
+      "wall_s": 1.1529,
+      "eval_count": 80,
+      "eval_s": 0.9078,
+      "tok_s": 88.13,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:17.554552+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 211,
+      "ok": true,
+      "wall_s": 1.1341,
+      "eval_count": 80,
+      "eval_s": 0.8883,
+      "tok_s": 90.06,
+      "load_ms": 1.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:18.689602+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 212,
+      "ok": true,
+      "wall_s": 1.1895,
+      "eval_count": 80,
+      "eval_s": 0.964,
+      "tok_s": 82.99,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:19.879658+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 213,
+      "ok": true,
+      "wall_s": 1.1785,
+      "eval_count": 80,
+      "eval_s": 0.9216,
+      "tok_s": 86.81,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:21.058649+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 214,
+      "ok": true,
+      "wall_s": 1.2286,
+      "eval_count": 80,
+      "eval_s": 0.9632,
+      "tok_s": 83.05,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:22.287839+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 215,
+      "ok": true,
+      "wall_s": 1.1489,
+      "eval_count": 80,
+      "eval_s": 0.8781,
+      "tok_s": 91.11,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:23.454630+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 216,
+      "ok": true,
+      "wall_s": 1.1426,
+      "eval_count": 80,
+      "eval_s": 0.8841,
+      "tok_s": 90.48,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:24.597799+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 217,
+      "ok": true,
+      "wall_s": 1.229,
+      "eval_count": 80,
+      "eval_s": 0.9553,
+      "tok_s": 83.74,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:25.827774+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 218,
+      "ok": true,
+      "wall_s": 1.1356,
+      "eval_count": 80,
+      "eval_s": 0.8688,
+      "tok_s": 92.08,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:26.963909+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 219,
+      "ok": true,
+      "wall_s": 1.133,
+      "eval_count": 80,
+      "eval_s": 0.882,
+      "tok_s": 90.7,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:28.097676+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 220,
+      "ok": true,
+      "wall_s": 1.1105,
+      "eval_count": 80,
+      "eval_s": 0.889,
+      "tok_s": 89.99,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:29.226245+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 221,
+      "ok": true,
+      "wall_s": 1.0964,
+      "eval_count": 80,
+      "eval_s": 0.8765,
+      "tok_s": 91.27,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:30.323345+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 222,
+      "ok": true,
+      "wall_s": 1.3617,
+      "eval_count": 80,
+      "eval_s": 1.0949,
+      "tok_s": 73.07,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:31.685553+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 223,
+      "ok": true,
+      "wall_s": 1.2641,
+      "eval_count": 80,
+      "eval_s": 0.9959,
+      "tok_s": 80.33,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:32.950571+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 224,
+      "ok": true,
+      "wall_s": 1.3383,
+      "eval_count": 80,
+      "eval_s": 1.0988,
+      "tok_s": 72.81,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:34.289631+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 225,
+      "ok": true,
+      "wall_s": 1.2269,
+      "eval_count": 80,
+      "eval_s": 0.9805,
+      "tok_s": 81.59,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:35.535097+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 226,
+      "ok": true,
+      "wall_s": 1.1713,
+      "eval_count": 80,
+      "eval_s": 0.927,
+      "tok_s": 86.3,
+      "load_ms": 10.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:36.706921+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 227,
+      "ok": true,
+      "wall_s": 1.212,
+      "eval_count": 80,
+      "eval_s": 0.9689,
+      "tok_s": 82.56,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:37.919643+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 228,
+      "ok": true,
+      "wall_s": 1.3351,
+      "eval_count": 80,
+      "eval_s": 1.0981,
+      "tok_s": 72.85,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:39.255614+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 229,
+      "ok": true,
+      "wall_s": 1.1539,
+      "eval_count": 80,
+      "eval_s": 0.9139,
+      "tok_s": 87.54,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:40.410259+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 230,
+      "ok": true,
+      "wall_s": 1.1655,
+      "eval_count": 80,
+      "eval_s": 0.9214,
+      "tok_s": 86.83,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:41.588351+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 231,
+      "ok": true,
+      "wall_s": 1.1552,
+      "eval_count": 80,
+      "eval_s": 0.9119,
+      "tok_s": 87.73,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:42.744277+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 232,
+      "ok": true,
+      "wall_s": 1.1733,
+      "eval_count": 80,
+      "eval_s": 0.9183,
+      "tok_s": 87.12,
+      "load_ms": 2.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:43.918275+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 233,
+      "ok": true,
+      "wall_s": 1.2766,
+      "eval_count": 80,
+      "eval_s": 1.0207,
+      "tok_s": 78.37,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:45.195402+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 234,
+      "ok": true,
+      "wall_s": 1.1449,
+      "eval_count": 80,
+      "eval_s": 0.9025,
+      "tok_s": 88.64,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:46.340810+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 235,
+      "ok": true,
+      "wall_s": 1.1371,
+      "eval_count": 80,
+      "eval_s": 0.897,
+      "tok_s": 89.19,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:47.498419+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 236,
+      "ok": true,
+      "wall_s": 1.1739,
+      "eval_count": 80,
+      "eval_s": 0.9192,
+      "tok_s": 87.04,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:48.672835+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 237,
+      "ok": true,
+      "wall_s": 1.1892,
+      "eval_count": 80,
+      "eval_s": 0.9302,
+      "tok_s": 86.01,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:49.862664+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 238,
+      "ok": true,
+      "wall_s": 1.0979,
+      "eval_count": 80,
+      "eval_s": 0.8537,
+      "tok_s": 93.71,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:50.961613+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 239,
+      "ok": true,
+      "wall_s": 1.1619,
+      "eval_count": 80,
+      "eval_s": 0.8758,
+      "tok_s": 91.34,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:52.124286+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 240,
+      "ok": true,
+      "wall_s": 1.1362,
+      "eval_count": 80,
+      "eval_s": 0.8953,
+      "tok_s": 89.36,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:53.278334+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 241,
+      "ok": true,
+      "wall_s": 1.1576,
+      "eval_count": 80,
+      "eval_s": 0.8974,
+      "tok_s": 89.15,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:54.436597+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 242,
+      "ok": true,
+      "wall_s": 1.1677,
+      "eval_count": 80,
+      "eval_s": 0.8834,
+      "tok_s": 90.56,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:55.604936+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 243,
+      "ok": true,
+      "wall_s": 1.1995,
+      "eval_count": 80,
+      "eval_s": 0.9078,
+      "tok_s": 88.13,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:56.804924+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 244,
+      "ok": true,
+      "wall_s": 1.3,
+      "eval_count": 80,
+      "eval_s": 0.9831,
+      "tok_s": 81.37,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:58.105736+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 245,
+      "ok": true,
+      "wall_s": 1.1874,
+      "eval_count": 80,
+      "eval_s": 0.8938,
+      "tok_s": 89.5,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:11:59.311430+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 246,
+      "ok": true,
+      "wall_s": 1.1888,
+      "eval_count": 80,
+      "eval_s": 0.916,
+      "tok_s": 87.33,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:00.500679+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 247,
+      "ok": true,
+      "wall_s": 1.3352,
+      "eval_count": 80,
+      "eval_s": 1.0447,
+      "tok_s": 76.58,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:01.836435+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 248,
+      "ok": true,
+      "wall_s": 1.156,
+      "eval_count": 80,
+      "eval_s": 0.8817,
+      "tok_s": 90.73,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:02.993106+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 249,
+      "ok": true,
+      "wall_s": 1.1786,
+      "eval_count": 80,
+      "eval_s": 0.9096,
+      "tok_s": 87.95,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:04.172276+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 250,
+      "ok": true,
+      "wall_s": 1.2116,
+      "eval_count": 80,
+      "eval_s": 0.9268,
+      "tok_s": 86.32,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:05.403045+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 251,
+      "ok": true,
+      "wall_s": 1.3994,
+      "eval_count": 80,
+      "eval_s": 1.1052,
+      "tok_s": 72.39,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:06.802915+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 252,
+      "ok": true,
+      "wall_s": 1.1709,
+      "eval_count": 80,
+      "eval_s": 0.8892,
+      "tok_s": 89.97,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:07.974313+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 253,
+      "ok": true,
+      "wall_s": 1.2412,
+      "eval_count": 80,
+      "eval_s": 0.9288,
+      "tok_s": 86.14,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:09.216193+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 254,
+      "ok": true,
+      "wall_s": 1.1517,
+      "eval_count": 80,
+      "eval_s": 0.8729,
+      "tok_s": 91.65,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:10.368606+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 255,
+      "ok": true,
+      "wall_s": 1.1764,
+      "eval_count": 80,
+      "eval_s": 0.9228,
+      "tok_s": 86.7,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:11.572521+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 256,
+      "ok": true,
+      "wall_s": 1.2517,
+      "eval_count": 80,
+      "eval_s": 0.9601,
+      "tok_s": 83.33,
+      "load_ms": 1.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:12.824850+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 257,
+      "ok": true,
+      "wall_s": 1.1979,
+      "eval_count": 80,
+      "eval_s": 0.9307,
+      "tok_s": 85.96,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:14.023652+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 258,
+      "ok": true,
+      "wall_s": 1.2464,
+      "eval_count": 80,
+      "eval_s": 0.959,
+      "tok_s": 83.42,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:15.270593+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 259,
+      "ok": true,
+      "wall_s": 1.1487,
+      "eval_count": 80,
+      "eval_s": 0.9191,
+      "tok_s": 87.05,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:16.419927+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 260,
+      "ok": true,
+      "wall_s": 1.1587,
+      "eval_count": 80,
+      "eval_s": 0.8854,
+      "tok_s": 90.35,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:17.595819+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 261,
+      "ok": true,
+      "wall_s": 1.1592,
+      "eval_count": 80,
+      "eval_s": 0.9051,
+      "tok_s": 88.39,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:18.755619+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 262,
+      "ok": true,
+      "wall_s": 1.2086,
+      "eval_count": 80,
+      "eval_s": 0.9297,
+      "tok_s": 86.05,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:19.964927+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 263,
+      "ok": true,
+      "wall_s": 1.1895,
+      "eval_count": 80,
+      "eval_s": 0.897,
+      "tok_s": 89.19,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:21.154997+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 264,
+      "ok": true,
+      "wall_s": 1.1872,
+      "eval_count": 80,
+      "eval_s": 0.9109,
+      "tok_s": 87.82,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:22.342773+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 265,
+      "ok": true,
+      "wall_s": 1.2324,
+      "eval_count": 80,
+      "eval_s": 0.9322,
+      "tok_s": 85.82,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:23.591444+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 266,
+      "ok": true,
+      "wall_s": 1.254,
+      "eval_count": 80,
+      "eval_s": 0.8975,
+      "tok_s": 89.13,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:24.846247+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 267,
+      "ok": true,
+      "wall_s": 1.3233,
+      "eval_count": 80,
+      "eval_s": 1.048,
+      "tok_s": 76.34,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:26.170494+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 268,
+      "ok": true,
+      "wall_s": 1.209,
+      "eval_count": 80,
+      "eval_s": 0.9091,
+      "tok_s": 88.0,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:27.380050+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 269,
+      "ok": true,
+      "wall_s": 1.3153,
+      "eval_count": 80,
+      "eval_s": 1.0014,
+      "tok_s": 79.89,
+      "load_ms": 1.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:28.695940+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 270,
+      "ok": true,
+      "wall_s": 1.2948,
+      "eval_count": 80,
+      "eval_s": 0.9584,
+      "tok_s": 83.48,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:30.006567+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 271,
+      "ok": true,
+      "wall_s": 1.3606,
+      "eval_count": 80,
+      "eval_s": 1.032,
+      "tok_s": 77.52,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:31.367790+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 272,
+      "ok": true,
+      "wall_s": 1.186,
+      "eval_count": 80,
+      "eval_s": 0.9154,
+      "tok_s": 87.4,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:32.554383+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 273,
+      "ok": true,
+      "wall_s": 1.4053,
+      "eval_count": 80,
+      "eval_s": 1.0262,
+      "tok_s": 77.96,
+      "load_ms": 51.6,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:33.960221+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 274,
+      "ok": true,
+      "wall_s": 1.3231,
+      "eval_count": 80,
+      "eval_s": 1.0153,
+      "tok_s": 78.79,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:35.283840+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 275,
+      "ok": true,
+      "wall_s": 1.1297,
+      "eval_count": 80,
+      "eval_s": 0.8893,
+      "tok_s": 89.96,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:36.430130+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 276,
+      "ok": true,
+      "wall_s": 1.2204,
+      "eval_count": 80,
+      "eval_s": 0.9092,
+      "tok_s": 87.99,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:37.651158+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 277,
+      "ok": true,
+      "wall_s": 1.1738,
+      "eval_count": 80,
+      "eval_s": 0.8985,
+      "tok_s": 89.04,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:38.825508+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 278,
+      "ok": true,
+      "wall_s": 1.2172,
+      "eval_count": 80,
+      "eval_s": 0.9075,
+      "tok_s": 88.15,
+      "load_ms": 0.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:40.043194+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 279,
+      "ok": true,
+      "wall_s": 1.2374,
+      "eval_count": 80,
+      "eval_s": 0.9229,
+      "tok_s": 86.68,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:41.281178+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 280,
+      "ok": true,
+      "wall_s": 1.2816,
+      "eval_count": 80,
+      "eval_s": 0.9171,
+      "tok_s": 87.23,
+      "load_ms": 8.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:42.579339+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 281,
+      "ok": true,
+      "wall_s": 1.245,
+      "eval_count": 80,
+      "eval_s": 0.9079,
+      "tok_s": 88.11,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:43.824856+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 282,
+      "ok": true,
+      "wall_s": 1.1782,
+      "eval_count": 80,
+      "eval_s": 0.8995,
+      "tok_s": 88.94,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:45.003575+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 283,
+      "ok": true,
+      "wall_s": 1.163,
+      "eval_count": 80,
+      "eval_s": 0.8999,
+      "tok_s": 88.9,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:46.167058+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 284,
+      "ok": true,
+      "wall_s": 1.3497,
+      "eval_count": 80,
+      "eval_s": 1.0806,
+      "tok_s": 74.03,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:47.517537+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 285,
+      "ok": true,
+      "wall_s": 1.1912,
+      "eval_count": 80,
+      "eval_s": 0.9032,
+      "tok_s": 88.57,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:48.727267+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 286,
+      "ok": true,
+      "wall_s": 1.1969,
+      "eval_count": 80,
+      "eval_s": 0.9259,
+      "tok_s": 86.41,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:49.924946+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 287,
+      "ok": true,
+      "wall_s": 1.2953,
+      "eval_count": 80,
+      "eval_s": 1.0103,
+      "tok_s": 79.19,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:51.220979+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 288,
+      "ok": true,
+      "wall_s": 1.2024,
+      "eval_count": 80,
+      "eval_s": 0.9017,
+      "tok_s": 88.72,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:52.424078+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 289,
+      "ok": true,
+      "wall_s": 1.1875,
+      "eval_count": 80,
+      "eval_s": 0.9074,
+      "tok_s": 88.17,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:53.612345+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 290,
+      "ok": true,
+      "wall_s": 1.1873,
+      "eval_count": 80,
+      "eval_s": 0.9358,
+      "tok_s": 85.49,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:54.817510+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 291,
+      "ok": true,
+      "wall_s": 1.2643,
+      "eval_count": 80,
+      "eval_s": 0.9995,
+      "tok_s": 80.04,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:56.082562+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 292,
+      "ok": true,
+      "wall_s": 1.2113,
+      "eval_count": 80,
+      "eval_s": 0.9399,
+      "tok_s": 85.12,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:57.294793+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 293,
+      "ok": true,
+      "wall_s": 1.1623,
+      "eval_count": 80,
+      "eval_s": 0.8972,
+      "tok_s": 89.16,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:58.457798+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 294,
+      "ok": true,
+      "wall_s": 1.2395,
+      "eval_count": 80,
+      "eval_s": 0.9465,
+      "tok_s": 84.52,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:12:59.698047+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 295,
+      "ok": true,
+      "wall_s": 1.3087,
+      "eval_count": 80,
+      "eval_s": 1.0101,
+      "tok_s": 79.2,
+      "load_ms": 1.6,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:01.023355+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 296,
+      "ok": true,
+      "wall_s": 1.1994,
+      "eval_count": 80,
+      "eval_s": 0.9288,
+      "tok_s": 86.13,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:02.223714+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 297,
+      "ok": true,
+      "wall_s": 1.2829,
+      "eval_count": 80,
+      "eval_s": 1.0185,
+      "tok_s": 78.55,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:03.507597+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 298,
+      "ok": true,
+      "wall_s": 1.1657,
+      "eval_count": 80,
+      "eval_s": 0.8985,
+      "tok_s": 89.04,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:04.674219+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 299,
+      "ok": true,
+      "wall_s": 1.2375,
+      "eval_count": 80,
+      "eval_s": 0.9786,
+      "tok_s": 81.75,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:05.912336+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 300,
+      "ok": true,
+      "wall_s": 1.2069,
+      "eval_count": 80,
+      "eval_s": 0.9233,
+      "tok_s": 86.64,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:07.134252+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 301,
+      "ok": true,
+      "wall_s": 1.1787,
+      "eval_count": 80,
+      "eval_s": 0.9288,
+      "tok_s": 86.13,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:08.314273+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 302,
+      "ok": true,
+      "wall_s": 1.3473,
+      "eval_count": 80,
+      "eval_s": 1.0655,
+      "tok_s": 75.08,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:09.662302+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 303,
+      "ok": true,
+      "wall_s": 1.2557,
+      "eval_count": 80,
+      "eval_s": 1.0065,
+      "tok_s": 79.49,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:10.918464+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 304,
+      "ok": true,
+      "wall_s": 1.2201,
+      "eval_count": 80,
+      "eval_s": 0.942,
+      "tok_s": 84.92,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:12.139296+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 305,
+      "ok": true,
+      "wall_s": 1.312,
+      "eval_count": 80,
+      "eval_s": 1.0351,
+      "tok_s": 77.29,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:13.470417+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 306,
+      "ok": true,
+      "wall_s": 1.1838,
+      "eval_count": 80,
+      "eval_s": 0.9444,
+      "tok_s": 84.71,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:14.654851+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 307,
+      "ok": true,
+      "wall_s": 1.1367,
+      "eval_count": 80,
+      "eval_s": 0.8858,
+      "tok_s": 90.31,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:15.792476+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 308,
+      "ok": true,
+      "wall_s": 1.2345,
+      "eval_count": 80,
+      "eval_s": 0.9456,
+      "tok_s": 84.6,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:17.027651+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 309,
+      "ok": true,
+      "wall_s": 1.2516,
+      "eval_count": 80,
+      "eval_s": 0.9734,
+      "tok_s": 82.19,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:18.279759+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 310,
+      "ok": true,
+      "wall_s": 1.2672,
+      "eval_count": 80,
+      "eval_s": 0.9291,
+      "tok_s": 86.11,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:19.562387+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 311,
+      "ok": true,
+      "wall_s": 1.2104,
+      "eval_count": 80,
+      "eval_s": 0.8978,
+      "tok_s": 89.11,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:20.773505+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 312,
+      "ok": true,
+      "wall_s": 1.191,
+      "eval_count": 80,
+      "eval_s": 0.8844,
+      "tok_s": 90.45,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:21.965072+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 313,
+      "ok": true,
+      "wall_s": 1.2626,
+      "eval_count": 80,
+      "eval_s": 0.9625,
+      "tok_s": 83.12,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:23.228155+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 314,
+      "ok": true,
+      "wall_s": 1.2058,
+      "eval_count": 80,
+      "eval_s": 0.9063,
+      "tok_s": 88.27,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:24.434638+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 315,
+      "ok": true,
+      "wall_s": 1.1962,
+      "eval_count": 80,
+      "eval_s": 0.9113,
+      "tok_s": 87.79,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:25.645596+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 316,
+      "ok": true,
+      "wall_s": 1.2261,
+      "eval_count": 80,
+      "eval_s": 0.925,
+      "tok_s": 86.48,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:26.872599+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 317,
+      "ok": true,
+      "wall_s": 1.177,
+      "eval_count": 80,
+      "eval_s": 0.9027,
+      "tok_s": 88.63,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:28.050232+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 318,
+      "ok": true,
+      "wall_s": 1.1471,
+      "eval_count": 80,
+      "eval_s": 0.8926,
+      "tok_s": 89.63,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:29.198275+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 319,
+      "ok": true,
+      "wall_s": 1.1862,
+      "eval_count": 80,
+      "eval_s": 0.931,
+      "tok_s": 85.93,
+      "load_ms": 0.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:30.384979+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 320,
+      "ok": true,
+      "wall_s": 1.2663,
+      "eval_count": 80,
+      "eval_s": 0.9458,
+      "tok_s": 84.58,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:31.665887+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 321,
+      "ok": true,
+      "wall_s": 1.2245,
+      "eval_count": 80,
+      "eval_s": 0.9154,
+      "tok_s": 87.39,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:32.891008+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 322,
+      "ok": true,
+      "wall_s": 1.2561,
+      "eval_count": 80,
+      "eval_s": 0.8974,
+      "tok_s": 89.15,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:34.147814+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 323,
+      "ok": true,
+      "wall_s": 1.3333,
+      "eval_count": 80,
+      "eval_s": 1.0332,
+      "tok_s": 77.43,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:35.481680+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 324,
+      "ok": true,
+      "wall_s": 1.5249,
+      "eval_count": 80,
+      "eval_s": 1.1601,
+      "tok_s": 68.96,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:37.007257+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 325,
+      "ok": true,
+      "wall_s": 1.2149,
+      "eval_count": 80,
+      "eval_s": 0.9218,
+      "tok_s": 86.79,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:38.240189+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 326,
+      "ok": true,
+      "wall_s": 1.244,
+      "eval_count": 80,
+      "eval_s": 0.9457,
+      "tok_s": 84.59,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:39.484947+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 327,
+      "ok": true,
+      "wall_s": 1.3666,
+      "eval_count": 80,
+      "eval_s": 1.1007,
+      "tok_s": 72.68,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:40.852222+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 328,
+      "ok": true,
+      "wall_s": 1.2851,
+      "eval_count": 80,
+      "eval_s": 0.9931,
+      "tok_s": 80.55,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:42.137911+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 329,
+      "ok": true,
+      "wall_s": 1.3265,
+      "eval_count": 80,
+      "eval_s": 1.0793,
+      "tok_s": 74.12,
+      "load_ms": 1.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:43.465284+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 330,
+      "ok": true,
+      "wall_s": 1.3922,
+      "eval_count": 80,
+      "eval_s": 1.1178,
+      "tok_s": 71.57,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:44.871549+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 331,
+      "ok": true,
+      "wall_s": 1.3224,
+      "eval_count": 80,
+      "eval_s": 1.0262,
+      "tok_s": 77.96,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:46.194558+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 332,
+      "ok": true,
+      "wall_s": 1.1458,
+      "eval_count": 80,
+      "eval_s": 0.8917,
+      "tok_s": 89.72,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:47.340956+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 333,
+      "ok": true,
+      "wall_s": 1.2221,
+      "eval_count": 80,
+      "eval_s": 0.9014,
+      "tok_s": 88.75,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:48.563557+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 334,
+      "ok": true,
+      "wall_s": 1.2103,
+      "eval_count": 80,
+      "eval_s": 0.91,
+      "tok_s": 87.91,
+      "load_ms": 1.4,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:49.774545+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 335,
+      "ok": true,
+      "wall_s": 1.2638,
+      "eval_count": 80,
+      "eval_s": 0.991,
+      "tok_s": 80.73,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:51.054754+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 336,
+      "ok": true,
+      "wall_s": 1.2272,
+      "eval_count": 80,
+      "eval_s": 0.9175,
+      "tok_s": 87.2,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:52.282616+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 337,
+      "ok": true,
+      "wall_s": 1.262,
+      "eval_count": 80,
+      "eval_s": 0.9733,
+      "tok_s": 82.19,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:53.545391+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 338,
+      "ok": true,
+      "wall_s": 1.2483,
+      "eval_count": 80,
+      "eval_s": 0.9544,
+      "tok_s": 83.83,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:54.794351+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 339,
+      "ok": true,
+      "wall_s": 1.2174,
+      "eval_count": 80,
+      "eval_s": 0.9026,
+      "tok_s": 88.63,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:56.012404+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 340,
+      "ok": true,
+      "wall_s": 1.2892,
+      "eval_count": 80,
+      "eval_s": 1.0116,
+      "tok_s": 79.08,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:57.318388+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 341,
+      "ok": true,
+      "wall_s": 1.7879,
+      "eval_count": 80,
+      "eval_s": 1.3513,
+      "tok_s": 59.2,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:13:59.106985+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 342,
+      "ok": true,
+      "wall_s": 1.6829,
+      "eval_count": 80,
+      "eval_s": 1.2344,
+      "tok_s": 64.81,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:00.790712+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 343,
+      "ok": true,
+      "wall_s": 1.2934,
+      "eval_count": 80,
+      "eval_s": 0.9773,
+      "tok_s": 81.86,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:02.084937+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 344,
+      "ok": true,
+      "wall_s": 1.4745,
+      "eval_count": 80,
+      "eval_s": 1.1395,
+      "tok_s": 70.21,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:03.560082+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 345,
+      "ok": true,
+      "wall_s": 1.7307,
+      "eval_count": 80,
+      "eval_s": 1.3429,
+      "tok_s": 59.57,
+      "load_ms": 1.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:05.305826+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 346,
+      "ok": true,
+      "wall_s": 1.2202,
+      "eval_count": 80,
+      "eval_s": 0.9326,
+      "tok_s": 85.78,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:06.526670+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 347,
+      "ok": true,
+      "wall_s": 1.307,
+      "eval_count": 80,
+      "eval_s": 0.9868,
+      "tok_s": 81.07,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:07.834245+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 348,
+      "ok": true,
+      "wall_s": 1.3979,
+      "eval_count": 80,
+      "eval_s": 1.0855,
+      "tok_s": 73.7,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:09.232799+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 349,
+      "ok": true,
+      "wall_s": 1.2442,
+      "eval_count": 80,
+      "eval_s": 0.9467,
+      "tok_s": 84.51,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:10.477680+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 350,
+      "ok": true,
+      "wall_s": 1.2964,
+      "eval_count": 80,
+      "eval_s": 1.0069,
+      "tok_s": 79.45,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:11.789366+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 351,
+      "ok": true,
+      "wall_s": 1.2531,
+      "eval_count": 80,
+      "eval_s": 0.9087,
+      "tok_s": 88.04,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:13.042911+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 352,
+      "ok": true,
+      "wall_s": 1.3847,
+      "eval_count": 80,
+      "eval_s": 1.059,
+      "tok_s": 75.54,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:14.428117+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 353,
+      "ok": true,
+      "wall_s": 1.3497,
+      "eval_count": 80,
+      "eval_s": 1.0467,
+      "tok_s": 76.43,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:15.778521+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 354,
+      "ok": true,
+      "wall_s": 1.1626,
+      "eval_count": 80,
+      "eval_s": 0.9058,
+      "tok_s": 88.32,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:16.942036+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 355,
+      "ok": true,
+      "wall_s": 1.2336,
+      "eval_count": 80,
+      "eval_s": 0.9081,
+      "tok_s": 88.1,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:18.187699+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 356,
+      "ok": true,
+      "wall_s": 1.1903,
+      "eval_count": 80,
+      "eval_s": 0.9156,
+      "tok_s": 87.37,
+      "load_ms": 0.7,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:19.378508+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 357,
+      "ok": true,
+      "wall_s": 1.3393,
+      "eval_count": 80,
+      "eval_s": 1.0387,
+      "tok_s": 77.02,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:20.718371+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 358,
+      "ok": true,
+      "wall_s": 1.4686,
+      "eval_count": 80,
+      "eval_s": 1.1628,
+      "tok_s": 68.8,
+      "load_ms": 1.3,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:22.187799+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 359,
+      "ok": true,
+      "wall_s": 1.2927,
+      "eval_count": 80,
+      "eval_s": 0.9978,
+      "tok_s": 80.17,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:23.480938+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 360,
+      "ok": true,
+      "wall_s": 1.3152,
+      "eval_count": 80,
+      "eval_s": 0.9998,
+      "tok_s": 80.02,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:24.809627+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 361,
+      "ok": true,
+      "wall_s": 1.2374,
+      "eval_count": 80,
+      "eval_s": 0.8636,
+      "tok_s": 92.63,
+      "load_ms": 1.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:26.047946+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 362,
+      "ok": true,
+      "wall_s": 1.2051,
+      "eval_count": 80,
+      "eval_s": 0.9079,
+      "tok_s": 88.11,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:27.253674+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 363,
+      "ok": true,
+      "wall_s": 1.237,
+      "eval_count": 80,
+      "eval_s": 0.9009,
+      "tok_s": 88.8,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:28.491436+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 364,
+      "ok": true,
+      "wall_s": 1.2208,
+      "eval_count": 80,
+      "eval_s": 0.9206,
+      "tok_s": 86.9,
+      "load_ms": 1.1,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:29.712955+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 365,
+      "ok": true,
+      "wall_s": 1.2494,
+      "eval_count": 80,
+      "eval_s": 0.9228,
+      "tok_s": 86.69,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:30.981209+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 366,
+      "ok": true,
+      "wall_s": 1.3387,
+      "eval_count": 80,
+      "eval_s": 1.0346,
+      "tok_s": 77.32,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:32.320949+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 367,
+      "ok": true,
+      "wall_s": 1.1778,
+      "eval_count": 80,
+      "eval_s": 0.8776,
+      "tok_s": 91.16,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:33.499341+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 368,
+      "ok": true,
+      "wall_s": 1.3154,
+      "eval_count": 80,
+      "eval_s": 1.0548,
+      "tok_s": 75.85,
+      "load_ms": 1.0,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:34.815224+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 369,
+      "ok": true,
+      "wall_s": 1.1277,
+      "eval_count": 80,
+      "eval_s": 0.8906,
+      "tok_s": 89.83,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:35.943506+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 370,
+      "ok": true,
+      "wall_s": 1.138,
+      "eval_count": 80,
+      "eval_s": 0.8675,
+      "tok_s": 92.22,
+      "load_ms": 1.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:37.101187+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 371,
+      "ok": true,
+      "wall_s": 1.1489,
+      "eval_count": 80,
+      "eval_s": 0.8822,
+      "tok_s": 90.68,
+      "load_ms": 0.9,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:38.250607+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 372,
+      "ok": true,
+      "wall_s": 1.1767,
+      "eval_count": 80,
+      "eval_s": 0.9081,
+      "tok_s": 88.09,
+      "load_ms": 0.8,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:39.427779+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 373,
+      "ok": true,
+      "wall_s": 1.2792,
+      "eval_count": 80,
+      "eval_s": 0.999,
+      "tok_s": 80.08,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:40.707785+00:00"
+    },
+    {
+      "tag": "sustained",
+      "i": 374,
+      "ok": true,
+      "wall_s": 1.2817,
+      "eval_count": 80,
+      "eval_s": 0.9949,
+      "tok_s": 80.41,
+      "load_ms": 1.2,
+      "response_chars": 0,
+      "at": "2026-11-07T23:14:41.990088+00:00"
+    }
+  ],
+  "samples": [
+    {
+      "at": "2026-11-07T23:08:41.023161+00:00",
+      "elapsed_s": 0.05,
+      "tag": "pre",
+      "temp": {
+        "Tctl": 46.8,
+        "edge": 45.0
+      },
+      "gpu_busy": 6,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 48435448,
+        "SwapTotal": 32473596,
+        "SwapFree": 23997224
+      },
+      "models": []
+    },
+    {
+      "at": "2026-11-07T23:08:55.906095+00:00",
+      "elapsed_s": 14.93,
+      "tag": "warmup",
+      "temp": {
+        "Tctl": 71.2,
+        "edge": 56.0
+      },
+      "gpu_busy": 62,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 25748448,
+        "SwapTotal": 32473596,
+        "SwapFree": 23201704
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:13:55.905460989Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:08:57.994681+00:00",
+      "elapsed_s": 17.02,
+      "tag": "baseline",
+      "temp": {
+        "Tctl": 65.1,
+        "edge": 58.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 25491036,
+        "SwapTotal": 32473596,
+        "SwapFree": 23180564
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:13:57.994338478Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:01.106342+00:00",
+      "elapsed_s": 20.13,
+      "tag": "light",
+      "temp": {
+        "Tctl": 63.9,
+        "edge": 59.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 25072424,
+        "SwapTotal": 32473596,
+        "SwapFree": 23149652
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:01.105883737Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:05.615797+00:00",
+      "elapsed_s": 24.64,
+      "tag": "moderate",
+      "temp": {
+        "Tctl": 64.2,
+        "edge": 60.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 24536668,
+        "SwapTotal": 32473596,
+        "SwapFree": 23109768
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:05.615427372Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:07.859282+00:00",
+      "elapsed_s": 26.88,
+      "tag": "conc2",
+      "temp": {
+        "Tctl": 65.0,
+        "edge": 60.0
+      },
+      "gpu_busy": 79,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 24508164,
+        "SwapTotal": 32473596,
+        "SwapFree": 23109812
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:07.858411925Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:11.394886+00:00",
+      "elapsed_s": 30.42,
+      "tag": "conc3",
+      "temp": {
+        "Tctl": 66.0,
+        "edge": 62.0
+      },
+      "gpu_busy": 79,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 24135716,
+        "SwapTotal": 32473596,
+        "SwapFree": 23110204
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:11.394051531Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:16.763588+00:00",
+      "elapsed_s": 35.79,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 67.2,
+        "edge": 63.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 23677960,
+        "SwapTotal": 32473596,
+        "SwapFree": 23066944
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:16.763234002Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:22.172760+00:00",
+      "elapsed_s": 41.19,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 68.2,
+        "edge": 63.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 23077392,
+        "SwapTotal": 32473596,
+        "SwapFree": 22933732
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:22.172316159Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:28.001763+00:00",
+      "elapsed_s": 47.02,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 69.5,
+        "edge": 66.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 22201472,
+        "SwapTotal": 32473596,
+        "SwapFree": 22754372
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:28.00126329Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:33.511331+00:00",
+      "elapsed_s": 52.53,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 70.5,
+        "edge": 64.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 21475348,
+        "SwapTotal": 32473596,
+        "SwapFree": 22593404
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:33.51094548Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:39.198540+00:00",
+      "elapsed_s": 58.22,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 71.6,
+        "edge": 67.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 20833928,
+        "SwapTotal": 32473596,
+        "SwapFree": 22656480
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:39.198091409Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:44.909505+00:00",
+      "elapsed_s": 63.93,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 72.5,
+        "edge": 68.0
+      },
+      "gpu_busy": 79,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 20251780,
+        "SwapTotal": 32473596,
+        "SwapFree": 22570160
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:44.909092544Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:50.642150+00:00",
+      "elapsed_s": 69.66,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 73.6,
+        "edge": 69.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 19399948,
+        "SwapTotal": 32473596,
+        "SwapFree": 22460880
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:50.641771709Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:09:56.184905+00:00",
+      "elapsed_s": 75.21,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 74.1,
+        "edge": 69.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18850984,
+        "SwapTotal": 32473596,
+        "SwapFree": 22358208
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:14:56.184517163Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:01.906528+00:00",
+      "elapsed_s": 80.93,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.4,
+        "edge": 71.0
+      },
+      "gpu_busy": 85,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18219000,
+        "SwapTotal": 32473596,
+        "SwapFree": 22308836
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:01.906082573Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:07.681099+00:00",
+      "elapsed_s": 86.7,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.8,
+        "edge": 71.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17723580,
+        "SwapTotal": 32473596,
+        "SwapFree": 22247296
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:07.680581738Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:13.419129+00:00",
+      "elapsed_s": 92.44,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.2,
+        "edge": 71.0
+      },
+      "gpu_busy": 79,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17901804,
+        "SwapTotal": 32473596,
+        "SwapFree": 22212512
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:13.418616668Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:19.109212+00:00",
+      "elapsed_s": 98.13,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.1,
+        "edge": 71.0
+      },
+      "gpu_busy": 84,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17916572,
+        "SwapTotal": 32473596,
+        "SwapFree": 22214448
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:19.108885489Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:24.935124+00:00",
+      "elapsed_s": 103.96,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 77.1,
+        "edge": 72.0
+      },
+      "gpu_busy": 79,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17934724,
+        "SwapTotal": 32473596,
+        "SwapFree": 22193352
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:24.934618113Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:30.486820+00:00",
+      "elapsed_s": 109.51,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.5,
+        "edge": 71.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17863224,
+        "SwapTotal": 32473596,
+        "SwapFree": 22169036
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:30.486453904Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:36.276889+00:00",
+      "elapsed_s": 115.3,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.8,
+        "edge": 73.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18291052,
+        "SwapTotal": 32473596,
+        "SwapFree": 21894320
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:36.276526033Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:41.895024+00:00",
+      "elapsed_s": 120.92,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.5,
+        "edge": 74.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18275464,
+        "SwapTotal": 32473596,
+        "SwapFree": 21787636
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:41.894540027Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:47.707080+00:00",
+      "elapsed_s": 126.73,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.9,
+        "edge": 74.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18176136,
+        "SwapTotal": 32473596,
+        "SwapFree": 21767300
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:47.706708248Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:53.435324+00:00",
+      "elapsed_s": 132.46,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 79.4,
+        "edge": 75.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18243660,
+        "SwapTotal": 32473596,
+        "SwapFree": 21614356
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:53.434737079Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:10:59.185956+00:00",
+      "elapsed_s": 138.21,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 79.9,
+        "edge": 75.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18314912,
+        "SwapTotal": 32473596,
+        "SwapFree": 21366884
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:15:59.185611444Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:04.901188+00:00",
+      "elapsed_s": 143.92,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 80.4,
+        "edge": 75.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18688552,
+        "SwapTotal": 32473596,
+        "SwapFree": 21100044
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:04.900850484Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:10.590545+00:00",
+      "elapsed_s": 149.61,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 81.0,
+        "edge": 77.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18817880,
+        "SwapTotal": 32473596,
+        "SwapFree": 20611476
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:10.590168976Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:16.388319+00:00",
+      "elapsed_s": 155.41,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 80.5,
+        "edge": 75.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18683252,
+        "SwapTotal": 32473596,
+        "SwapFree": 20491504
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:16.387738618Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:22.287864+00:00",
+      "elapsed_s": 161.31,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 81.6,
+        "edge": 76.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18918252,
+        "SwapTotal": 32473596,
+        "SwapFree": 20236136
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:22.287478505Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:28.097703+00:00",
+      "elapsed_s": 167.12,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 82.1,
+        "edge": 76.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18509464,
+        "SwapTotal": 32473596,
+        "SwapFree": 20068416
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:28.097241832Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:34.289663+00:00",
+      "elapsed_s": 173.31,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 81.8,
+        "edge": 76.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18317364,
+        "SwapTotal": 32473596,
+        "SwapFree": 19960180
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:34.289164244Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:40.410286+00:00",
+      "elapsed_s": 179.43,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 79.9,
+        "edge": 76.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18321964,
+        "SwapTotal": 32473596,
+        "SwapFree": 20246684
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:40.409822389Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:46.340835+00:00",
+      "elapsed_s": 185.36,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 80.0,
+        "edge": 76.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18633036,
+        "SwapTotal": 32473596,
+        "SwapFree": 20375016
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:46.34045319Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:52.124312+00:00",
+      "elapsed_s": 191.15,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 81.2,
+        "edge": 75.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18628196,
+        "SwapTotal": 32473596,
+        "SwapFree": 20447424
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:52.123878825Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:11:58.105761+00:00",
+      "elapsed_s": 197.13,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 80.1,
+        "edge": 75.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18591616,
+        "SwapTotal": 32473596,
+        "SwapFree": 20310780
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:16:58.105371503Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:04.172309+00:00",
+      "elapsed_s": 203.19,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 79.8,
+        "edge": 73.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18626212,
+        "SwapTotal": 32473596,
+        "SwapFree": 20008732
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:04.171713062Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:10.368634+00:00",
+      "elapsed_s": 209.39,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.6,
+        "edge": 75.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18650148,
+        "SwapTotal": 32473596,
+        "SwapFree": 20030480
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:10.36816715Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:16.419952+00:00",
+      "elapsed_s": 215.44,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.0,
+        "edge": 74.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18643868,
+        "SwapTotal": 32473596,
+        "SwapFree": 20121240
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:16.419538912Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:22.342804+00:00",
+      "elapsed_s": 221.37,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 78.6,
+        "edge": 74.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18465608,
+        "SwapTotal": 32473596,
+        "SwapFree": 20311944
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:22.342333093Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:28.695963+00:00",
+      "elapsed_s": 227.72,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 77.9,
+        "edge": 73.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18682364,
+        "SwapTotal": 32473596,
+        "SwapFree": 20306888
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:28.695554022Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:35.283877+00:00",
+      "elapsed_s": 234.31,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 77.5,
+        "edge": 72.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18437444,
+        "SwapTotal": 32473596,
+        "SwapFree": 19996556
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:35.283402625Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:41.281203+00:00",
+      "elapsed_s": 240.3,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 77.4,
+        "edge": 72.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18439456,
+        "SwapTotal": 32473596,
+        "SwapFree": 19876740
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:41.280767316Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:47.517569+00:00",
+      "elapsed_s": 246.54,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.5,
+        "edge": 72.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18095944,
+        "SwapTotal": 32473596,
+        "SwapFree": 19959952
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:47.517062368Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:53.612372+00:00",
+      "elapsed_s": 252.63,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 77.1,
+        "edge": 72.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18160000,
+        "SwapTotal": 32473596,
+        "SwapFree": 19845756
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:53.61189016Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:12:59.698068+00:00",
+      "elapsed_s": 258.72,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.2,
+        "edge": 71.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18128052,
+        "SwapTotal": 32473596,
+        "SwapFree": 19688956
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:17:59.697698439Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:05.912366+00:00",
+      "elapsed_s": 264.93,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.8,
+        "edge": 71.0
+      },
+      "gpu_busy": 84,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18177448,
+        "SwapTotal": 32473596,
+        "SwapFree": 19633796
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:05.911833749Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:12.139319+00:00",
+      "elapsed_s": 271.16,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.8,
+        "edge": 71.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18271364,
+        "SwapTotal": 32473596,
+        "SwapFree": 19659088
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:12.138949536Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:18.279794+00:00",
+      "elapsed_s": 277.3,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.6,
+        "edge": 72.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 19224388,
+        "SwapTotal": 32473596,
+        "SwapFree": 19752120
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:18.279247499Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:24.434663+00:00",
+      "elapsed_s": 283.46,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.1,
+        "edge": 72.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18981360,
+        "SwapTotal": 32473596,
+        "SwapFree": 19830824
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:24.434261063Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:30.385002+00:00",
+      "elapsed_s": 289.41,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.1,
+        "edge": 71.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18736348,
+        "SwapTotal": 32473596,
+        "SwapFree": 19777744
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:30.384597298Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:37.007284+00:00",
+      "elapsed_s": 296.03,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.5,
+        "edge": 73.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18507264,
+        "SwapTotal": 32473596,
+        "SwapFree": 20220440
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:37.006801057Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:43.465310+00:00",
+      "elapsed_s": 302.49,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.0,
+        "edge": 71.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18610440,
+        "SwapTotal": 32473596,
+        "SwapFree": 20093648
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:43.46488423Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:49.774571+00:00",
+      "elapsed_s": 308.8,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.0,
+        "edge": 72.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18586876,
+        "SwapTotal": 32473596,
+        "SwapFree": 20125032
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:49.774190146Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:13:56.012435+00:00",
+      "elapsed_s": 315.03,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.9,
+        "edge": 72.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18396496,
+        "SwapTotal": 32473596,
+        "SwapFree": 20132040
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:18:56.011881255Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:03.560112+00:00",
+      "elapsed_s": 322.58,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.9,
+        "edge": 71.0
+      },
+      "gpu_busy": 84,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17961644,
+        "SwapTotal": 32473596,
+        "SwapFree": 20282164
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:03.559475235Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:10.477705+00:00",
+      "elapsed_s": 329.5,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.5,
+        "edge": 72.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17910360,
+        "SwapTotal": 32473596,
+        "SwapFree": 20064100
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:10.47730009Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:16.942061+00:00",
+      "elapsed_s": 335.96,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 75.9,
+        "edge": 71.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17963304,
+        "SwapTotal": 32473596,
+        "SwapFree": 20041000
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:16.941654917Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:23.480967+00:00",
+      "elapsed_s": 342.5,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.0,
+        "edge": 71.0
+      },
+      "gpu_busy": 81,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 17886944,
+        "SwapTotal": 32473596,
+        "SwapFree": 20049924
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:23.480529038Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:29.712985+00:00",
+      "elapsed_s": 348.74,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.6,
+        "edge": 71.0
+      },
+      "gpu_busy": 80,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18284220,
+        "SwapTotal": 32473596,
+        "SwapFree": 20152988
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:29.71249635Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:35.943533+00:00",
+      "elapsed_s": 354.97,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.9,
+        "edge": 71.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18290444,
+        "SwapTotal": 32473596,
+        "SwapFree": 19859040
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:35.943081817Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:41.990113+00:00",
+      "elapsed_s": 361.01,
+      "tag": "sustained",
+      "temp": {
+        "Tctl": 76.6,
+        "edge": 71.0
+      },
+      "gpu_busy": 83,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18406992,
+        "SwapTotal": 32473596,
+        "SwapFree": 19889844
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:41.989690104Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    },
+    {
+      "at": "2026-11-07T23:14:42.011275+00:00",
+      "elapsed_s": 361.03,
+      "tag": "final",
+      "temp": {
+        "Tctl": 76.6,
+        "edge": 71.0
+      },
+      "gpu_busy": 82,
+      "mem_kb": {
+        "MemTotal": 64947552,
+        "MemAvailable": 18390608,
+        "SwapTotal": 32473596,
+        "SwapFree": 19889852
+      },
+      "models": [
+        {
+          "name": "qwen3.6:35b-a3b",
+          "model": "qwen3.6:35b-a3b",
+          "size": 22062773042,
+          "digest": "096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "35.5B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-11-07T23:19:41.989690104Z",
+          "size_vram": 22062773042,
+          "context_length": 8192,
+          "runner": "llamacpp"
+        }
+      ]
+    }
+  ]
+}
