@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Iterable, Optional
 
 from .knowledge import Chunk, Scope
 from .knowledge_store import IntegrityError, KnowledgeStore
+from .qdrant_documents import make_point_id
 
 
 class KnowledgeDenied(RuntimeError):
@@ -41,6 +43,7 @@ class Operation(str, Enum):
     DELETE = "document.delete"
     METADATA_READ = "document.metadata.read"
     AUDIT_READ = "document.audit.read"
+    RECONCILE = "knowledge.reconcile"
 
 
 @dataclass(frozen=True)
@@ -142,7 +145,7 @@ class KnowledgeGovernance:
             return d
         bad = ""
         doc = None
-        if operation is not Operation.CREATE:
+        if operation is not Operation.CREATE and operation is not Operation.RECONCILE:
             doc = self._doc(b, document_id)
             if doc is None:
                 bad = "documento inexistente ou inacessível"
@@ -157,6 +160,8 @@ class KnowledgeGovernance:
             if operation is Operation.CREATE:
                 if not scope or scope.upper() not in b.scopes:
                     bad = "scope de criação não autorizado"
+            elif operation is Operation.RECONCILE:
+                pass
             elif operation in (Operation.READ,):
                 if state != "READY":
                     bad = f"documento não READY: {state or '?'}"
@@ -226,7 +231,8 @@ class KnowledgeGovernance:
             after_hash=str(row.get("state", "")))
         return row
 
-    def delete(self, binding, document_id: str, *, reason: str = "") -> dict:
+    def delete(self, binding, document_id: str, *, reason: str = "",
+               physical_content: bool = False) -> dict:
         """Logical deletion/tombstone with exact Qdrant cleanup.
 
         SQLite provenance and audit remain immutable evidence (retention).
@@ -255,13 +261,169 @@ class KnowledgeGovernance:
                     "schema_version": int(r["schema_version"]),
                 })
                 deleted += 1
+        content_deleted = 0
+        if physical_content:
+            if self.qdrant is None:
+                raise KnowledgeDenied("deleção física exige cliente Qdrant")
+            conn = self.store._connect()
+            try:
+                versions = [r["version_id"] for r in conn.execute(
+                    "SELECT version_id FROM document_versions"
+                    " WHERE project_id=? AND document_id=?",
+                    (binding.project_id, document_id))]
+            finally:
+                conn.close()
+            with self.store._tx() as conn:
+                for vid in versions:
+                    content_deleted += int(conn.execute(
+                        "DELETE FROM chunks WHERE project_id=? AND version_id=?",
+                        (binding.project_id, vid)).rowcount)
         row = self._revoke_state(binding, document_id, reason=reason)
         self.store.append_audit(
             self.actor, "knowledge.document.deleted", "document", document_id,
             before_hash=str(doc.get("state", "")),
-            after_hash=f"{row.get('state','')}:qdrant_runs={deleted}")
+            after_hash=f"{row.get('state','')}:qdrant_runs={deleted}:chunks={content_deleted}")
         return {"document_id": document_id, "state": row.get("state"),
-                "qdrant_runs_deleted": deleted, "retained_provenance": True}
+                "qdrant_runs_deleted": deleted, "content_chunks_deleted": content_deleted,
+                "retained_provenance": True}
+
+    def _source_state(self, binding, collection: str):
+        """Return (fingerprint, expected_ids, expected_payloads) from SQLite."""
+        b = self._binding(binding)
+        conn = self.store._connect()
+        try:
+            docs = list(conn.execute(
+                "SELECT document_id, current_version_id, state FROM documents"
+                " WHERE project_id=?", (b.project_id,)))
+        finally:
+            conn.close()
+        expected = {}
+        for d in docs:
+            if d["state"] != "READY" or not d["current_version_id"]:
+                continue
+            try:
+                run_id = self.store.latest_publication_id(b, d["document_id"])
+                run = self.store.get_publication(b, run_id)
+                if run["state"] != "VERIFIED":
+                    continue
+                chunks = self.store.chunks_for_version(b, d["current_version_id"])
+            except Exception:
+                continue
+            for ch in chunks:
+                pid = make_point_id(
+                    b.project_id, d["document_id"], d["current_version_id"],
+                    int(ch["ordinal"]), ch["text_hash"], run["model_digest"],
+                    int(run["schema_version"]))
+                expected[str(pid)] = {
+                    "document_id": d["document_id"],
+                    "version_id": d["current_version_id"],
+                    "project_id": b.project_id,
+                }
+        state_rows = [(str(d["document_id"]), str(d["current_version_id"] or ""),
+                       str(d["state"])) for d in docs]
+        canon = json.dumps({"project": b.project_id,
+                            "documents": sorted(state_rows),
+                            "expected": sorted(expected.items())},
+                           sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(canon).hexdigest(), expected
+
+    def reconciliation_plan(self, binding, qdrant, collection: str = "ai_documents",
+                            *, max_points: int = 2000,
+                            ttl: float = 900.0) -> dict:
+        """Read-only INSPECT+PLAN. No mutation and no collection creation."""
+        self.require(binding, Operation.RECONCILE)
+        b = self._binding(binding)
+        if qdrant is None:
+            raise KnowledgeDenied("reconciliação requer cliente Qdrant")
+        source_fp, expected = self._source_state(b, collection)
+        observed = qdrant.scan_bounded(collection, page_size=256,
+                                       max_points=max_points)
+        actions = []
+        seen = set()
+        for point in observed:
+            pid = str(point.get("id", ""))
+            payload = point.get("payload") or {}
+            if payload.get("project_id") != b.project_id:
+                continue  # unrelated project: do not touch
+            seen.add(pid)
+            if pid not in expected:
+                # Only an extra PENDING point with a document identity is
+                # eligible; ambiguous points are retained for manual review.
+                if payload.get("document_id") and payload.get("version_id")                         and payload.get("state") == "PENDING":
+                    actions.append({"action": "delete_point", "id": pid,
+                                    "document_id": str(payload.get("document_id")),
+                                    "version_id": str(payload.get("version_id")),
+                                    "reason": "unexpected PENDING point"})
+                else:
+                    actions.append({"action": "review_required", "id": pid,
+                                    "reason": "point without exact lifecycle identity"})
+        for pid, meta in expected.items():
+            if pid not in seen:
+                actions.append({"action": "republish_required", "id": pid,
+                                "document_id": meta["document_id"],
+                                "version_id": meta["version_id"],
+                                "reason": "SQLite READY point missing in Qdrant"})
+        actions.sort(key=lambda a: (a["action"], a["id"]))
+        now = time.time()
+        plan = {
+            "plan_id": uuid.uuid4().hex,
+            "project_id": b.project_id,
+            "binding_id": b.binding_id,
+            "binding_generation": b.generation,
+            "collection": collection,
+            "policy_version": self.policy_version,
+            "source_fingerprint": source_fp,
+            "created_at": now,
+            "expires_at": now + float(ttl),
+            "actions": actions,
+        }
+        plan["fingerprint"] = self._plan_fingerprint(plan)
+        self.store.append_audit(self.actor, "knowledge.reconcile.plan", "project",
+                                b.project_id, after_hash=plan["fingerprint"])
+        return plan
+
+    @staticmethod
+    def _plan_fingerprint(plan: dict) -> str:
+        body = {k: v for k, v in plan.items() if k != "fingerprint"}
+        return hashlib.sha256(json.dumps(body, sort_keys=True,
+                                         separators=(",", ":")).encode()).hexdigest()
+
+    def apply_reconciliation_plan(self, binding, qdrant, plan: dict) -> dict:
+        """Apply a previously generated plan; exact IDs and fresh source state."""
+        self.require(binding, Operation.RECONCILE)
+        b = self._binding(binding)
+        if qdrant is None:
+            raise KnowledgeDenied("reconciliação requer cliente Qdrant")
+        if not isinstance(plan, dict) or plan.get("fingerprint") != self._plan_fingerprint(plan):
+            raise KnowledgeDenied("fingerprint do plano inválido")
+        if plan.get("project_id") != b.project_id or plan.get("binding_id") != b.binding_id                 or int(plan.get("binding_generation", 0)) != b.generation:
+            raise KnowledgeDenied("plano ligado a outro projeto/binding")
+        if time.time() > float(plan.get("expires_at", 0)):
+            raise KnowledgeDenied("plano expirado")
+        source_fp, expected = self._source_state(b, plan.get("collection", "ai_documents"))
+        if source_fp != plan.get("source_fingerprint"):
+            raise KnowledgeDenied("estado SQLite mudou desde o plano")
+        if any(a.get("action") != "delete_point" for a in plan.get("actions", [])):
+            raise KnowledgeDenied("plano contém ações não destrutivas; requer revisão")
+        deletes = [str(a["id"]) for a in plan.get("actions", [])
+                   if a.get("action") == "delete_point"]
+        for pid in deletes:
+            if pid not in expected:
+                # Exact identity only; never delete an expected live point.
+                continue
+            raise KnowledgeDenied("plano tenta apagar ponto esperado")
+        if deletes:
+            qdrant.delete_point_ids(plan.get("collection", "ai_documents"), deletes)
+        # Verify deletion independently for the exact IDs.
+        remaining = qdrant.scan_bounded(plan.get("collection", "ai_documents"),
+                                         page_size=256, max_points=2000)
+        remaining_ids = {str(p.get("id")) for p in remaining}
+        if any(pid in remaining_ids for pid in deletes):
+            raise KnowledgeDenied("deleção de reconciliação não verificada")
+        self.store.append_audit(self.actor, "knowledge.reconcile.apply", "project",
+                                b.project_id, after_hash=plan["fingerprint"])
+        return {"plan_id": plan.get("plan_id"), "deleted_points": len(deletes),
+                "verified": True}
 
     def filter_chunks(self, binding, chunks: Iterable[Chunk], *,
                       max_results: Optional[int] = None) -> list[Chunk]:

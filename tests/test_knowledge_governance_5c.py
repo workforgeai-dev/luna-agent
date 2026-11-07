@@ -193,3 +193,71 @@ def test_search_bound_handles_historical_manifest_without_version_id(tmp_path):
         def search(self, *a, **k): return [old]
     ds.reader = Reader()
     assert [x.text for x in ds.search_bound("q", binding=b, top_k=5)] == ["historico"]
+
+
+class FakeQdrant:
+    def __init__(self, points=None):
+        self.points = list(points or [])
+        self.deleted = []
+    def scan_bounded(self, collection, *, page_size=256, max_points=2000,
+                     with_vector=False):
+        return list(self.points)
+    def delete_point_ids(self, collection, ids):
+        self.deleted.extend(ids)
+        self.points = [p for p in self.points if str(p.get("id")) not in set(ids)]
+    def delete_exact(self, collection, flt):
+        pass
+
+
+def test_reconciliation_plan_apply_is_bounded_and_fingerprinted(tmp_path):
+    from agent.knowledge_governance import KnowledgeGovernance
+    c, s, b, doc, ver = ready(tmp_path)
+    q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000001",
+                     "payload": {"project_id": b.project_id,
+                                 "document_id": doc["document_id"],
+                                 "version_id": ver["version_id"],
+                                 "state": "PENDING"}}])
+    g = KnowledgeGovernance(s, qdrant=q)
+    plan = g.reconciliation_plan(b, q, collection="temp")
+    assert plan["actions"][0]["action"] == "delete_point"
+    modified = dict(plan); modified["actions"] = []
+    with pytest.raises(KnowledgeDenied):
+        g.apply_reconciliation_plan(b, q, modified)
+    out = g.apply_reconciliation_plan(b, q, plan)
+    assert out["deleted_points"] == 1 and out["verified"]
+    assert q.deleted == ["00000000-0000-4000-8000-000000000001"]
+
+
+def test_reconciliation_plan_rejects_stale_source_and_cross_project(tmp_path):
+    from agent.knowledge_governance import KnowledgeGovernance
+    c, s, b, doc, ver = ready(tmp_path)
+    q = FakeQdrant([{"id": "00000000-0000-4000-8000-000000000002",
+                     "payload": {"project_id": b.project_id}}])
+    g = KnowledgeGovernance(s, qdrant=q)
+    plan = g.reconciliation_plan(b, q, collection="temp")
+    # Add a new document after planning; source fingerprint must change.
+    new_path = Path(b.root) / "new.md"
+    new_path.write_text("new", encoding="utf-8")
+    src = s.register_source(b, kind="FILE", canonical_uri=f"file://{new_path}",
+                            content_hash="e" * 64)
+    s.register_document(b, source_id=src["source_id"],
+                        canonical_path=str(new_path), state="CLASSIFIED")
+    with pytest.raises(KnowledgeDenied):
+        g.apply_reconciliation_plan(b, q, plan)
+    # A plan from another binding/project is rejected.
+    c2, s2, b2, d2, v2 = ready(tmp_path / "other")
+    g2 = KnowledgeGovernance(s2, qdrant=q)
+    with pytest.raises(KnowledgeDenied):
+        g2.apply_reconciliation_plan(b2, q, plan)
+
+
+def test_physical_content_deletion_is_exact_and_retains_provenance(tmp_path):
+    c, s, b, doc, ver = ready(tmp_path)
+    q = FakeQdrant()
+    g = KnowledgeGovernance(s, qdrant=q)
+    out = g.delete(b, doc["document_id"], physical_content=True)
+    assert out["content_chunks_deleted"] == 1
+    assert s.chunks_for_version(b, ver["version_id"]) == []
+    assert s.get_document(b, doc["document_id"])["state"] == "INVALIDATED"
+    # Audit/provenance still exist.
+    assert s.verify_audit_chain()["events"] > 0

@@ -25,7 +25,8 @@ from .documents import DocError, build_document_store
 from .ingestion import AdmissionError
 from .knowledge import KnowledgeUnavailable, Scope
 from .project_binding import BindingError, ProjectBinding
-from .knowledge_governance import KnowledgeDenied, KnowledgeQuotaExceeded
+from .knowledge_governance import KnowledgeDenied, KnowledgeGovernance, KnowledgeQuotaExceeded
+from .qdrant_documents import QdrantDocuments
 
 _TTY = sys.stdout.isatty()
 def _c(code, s): return f"\033[{code}m{s}\033[0m" if _TTY else s
@@ -99,6 +100,13 @@ def _dispatch(argv) -> int:
                    help="ProjectBinding JSON obrigatório com Knowledge Plane ativo")
     p = sub.add_parser("inspect"); p.add_argument("document_id")
     p = sub.add_parser("remove"); p.add_argument("document_id")
+    p = sub.add_parser("revoke"); p.add_argument("document_id"); p.add_argument("--binding", required=True)
+    p = sub.add_parser("delete"); p.add_argument("document_id"); p.add_argument("--binding", required=True)
+    p.add_argument("--physical-content", action="store_true")
+    p = sub.add_parser("deletion-status"); p.add_argument("document_id"); p.add_argument("--binding", required=True)
+    p = sub.add_parser("reconcile"); p.add_argument("mode", choices=("inspect", "plan", "apply"))
+    p.add_argument("--binding", required=True); p.add_argument("--collection", default="ai_documents")
+    p.add_argument("--plan-file", default=None)
     sub.add_parser("reindex")
     sub.add_parser("status")
     sub.add_parser("health")
@@ -180,6 +188,50 @@ def _dispatch(argv) -> int:
             print(f"  {GRN(f'{c.score:.3f}')}  {BOLD(c.content_type):8} {c.text[:80]}")
             print(DIM(f"        {c.provenance()}"))
         return 0
+    if args.cmd in ("revoke", "delete", "deletion-status", "reconcile"):
+        try:
+            raw = _read_binding_file(args.binding)
+            binding = ProjectBinding.from_dict(json.loads(raw))
+            store = st._knowledge_for(binding)
+            gov = KnowledgeGovernance(store, qdrant=QdrantDocuments(cfg.qdrant_url,
+                                                                   timeout=cfg.rag_timeout))
+            if args.cmd == "revoke":
+                row = gov.revoke(binding, args.document_id, reason="cli")
+                print(json.dumps({"document_id": args.document_id,
+                                  "state": row.get("state")}, sort_keys=True))
+                return 0
+            if args.cmd == "delete":
+                row = gov.delete(binding, args.document_id,
+                                 reason="cli", physical_content=args.physical_content)
+                print(json.dumps(row, sort_keys=True))
+                return 0
+            if args.cmd == "deletion-status":
+                row = store.get_document(binding, args.document_id)
+                print(json.dumps({"document_id": args.document_id,
+                                  "state": row.get("state"),
+                                  "retained_provenance": True}, sort_keys=True))
+                return 0
+            if args.cmd == "reconcile" and args.mode in ("inspect", "plan"):
+                plan = gov.reconciliation_plan(binding, gov.qdrant,
+                                                collection=args.collection)
+                print(json.dumps(plan, sort_keys=True, indent=2))
+                return 0
+            if args.cmd == "reconcile" and args.mode == "apply":
+                if not args.plan_file:
+                    print(RED("reconcile apply exige --plan-file"), file=sys.stderr)
+                    return 2
+                pth = Path(args.plan_file).expanduser()
+                if pth.stat().st_size > 1_000_000:
+                    raise ValueError("plano demasiado grande")
+                plan = json.loads(pth.read_text(encoding="utf-8"))
+                out = gov.apply_reconciliation_plan(binding, gov.qdrant, plan)
+                print(json.dumps(out, sort_keys=True))
+                return 0
+        except (OSError, ValueError, BindingError, DocError, KnowledgeDenied,
+                KnowledgeQuotaExceeded) as e:
+            print(RED(f"operação recusada: {e}"), file=sys.stderr)
+            return 1
+        return 2
     if args.cmd in ("inspect", "remove") and args.document_id:
         # `list` mostra só 12 caracteres do id: aceita um prefixo único
         hits = [e["document_id"] for e in st.list(pid)

@@ -1,5 +1,14 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 5C.1 — controlled operations
+
+- Branch `evolution/luna-2.0-phase5c-knowledge-governance`, base `d187ce7`.
+- `KnowledgeGovernance` ganhou revoke/delete com `physical_content`, reconciliação INSPECT/PLAN/APPLY com fingerprint de plano/fonte, IDs exatos e verificação pós-delete; `QdrantDocuments.delete_point_ids` e `scan_bounded`.
+- CLI `documents revoke/delete/deletion-status/reconcile inspect|plan|apply`, sempre com ProjectBinding.
+- Testes: governação 11; core 202; directed 312 anterior. Suite completa NOT RUN.
+- `ai_documents` persistente permanece vazia; Qdrant iniciado para testes e parado; `AI_KNOWLEDGE_PLANE` OFF; sem documentos reais.
+- Limitações: sem tabela durável de operações/crash recovery de deletion, sem APPLY para republish/missing points, sem prova count em todos os paths, CLI mutável sem E2E persistente. Evidência: `docs/architecture/LUNA-2.0-PHASE5C1-EVIDENCE.md`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 5C — governance layer
 
 - Branch `evolution/luna-2.0-phase5c-knowledge-governance`, base `d187ce7`.

@@ -343,6 +343,65 @@ class QdrantDocuments:
                 raise PaginationLimit("demasiadas páginas de scroll")
             offset = page.next_offset
 
+    def scan_bounded(self, collection: str, *, page_size: int = 256,
+                     max_points: int = 2000, with_vector: bool = False) -> list[dict]:
+        """Bounded read-only scan (no identity filter); for reconciliation.
+
+        This is not an authorization boundary. Callers must apply policy and
+        exact ownership checks before any mutation.
+        """
+        collection = _collection(collection)
+        if (not isinstance(max_points, int) or max_points < 0
+                or max_points > _MAX_POINTS or page_size < 1 or page_size > _MAX_PAGE):
+            raise PaginationLimit("limites de scan inválidos")
+        out, seen, offset, pages = [], set(), None, 0
+        while True:
+            body = {"limit": page_size, "with_payload": True,
+                    "with_vector": bool(with_vector)}
+            if offset is not None:
+                body["offset"] = offset
+            res = self._request("POST", f"/collections/{collection}/points/scroll", body)
+            result = res.get("result")
+            if not isinstance(result, dict) or not isinstance(result.get("points"), list):
+                raise ResponseInvalid("resposta de scan inválida")
+            for p in result["points"]:
+                pid = p.get("id")
+                if not isinstance(pid, (str, int)):
+                    raise ResponseInvalid("ponto sem id no scan")
+                if pid in seen:
+                    raise IncompleteScroll(f"id duplicado no scan: {pid}")
+                seen.add(pid)
+                out.append(p)
+            if len(out) > max_points:
+                raise PaginationLimit("scan excedeu max_points")
+            nxt = result.get("next_page_offset")
+            if nxt is None:
+                return out
+            if nxt == offset:
+                raise IncompleteScroll("scan sem progresso")
+            pages += 1
+            if pages > 10_000:
+                raise PaginationLimit("demasiadas páginas de scan")
+            offset = nxt
+
+    def delete_point_ids(self, collection: str, point_ids: list[str]) -> None:
+        """Delete exact validated point IDs only; never a filter/wildcard."""
+        collection = _collection(collection)
+        if not isinstance(point_ids, list) or len(point_ids) > _MAX_POINTS:
+            raise InvalidPoint("lista de IDs inválida/too large")
+        ids = []
+        for pid in point_ids:
+            try:
+                uuid.UUID(str(pid))
+            except (ValueError, TypeError, AttributeError) as e:
+                raise InvalidPoint(f"id inválido: {pid!r}") from e
+            ids.append(str(pid))
+        if not ids:
+            return
+        for i in range(0, len(ids), 64):
+            self._request("POST", f"/collections/{collection}/points/delete?wait=true",
+                          {"points": ids[i:i + 64]})
+
     def upsert_points(self, collection: str, points: list[dict], *,
                       batch_size: int = 64) -> None:
         collection = _collection(collection)
