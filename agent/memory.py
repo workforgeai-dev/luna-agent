@@ -37,6 +37,7 @@ CONFIDENCE = ("CONFIRMED", "USER_STATED", "INFERRED", "MODEL_INFERRED")
 # novo) — a RAZÃO da saída de circulação fica sempre explícita.
 ACTIVE, SUPERSEDED, INVALIDATED, EXPIRED, TOMBSTONED = (
     "ACTIVE", "SUPERSEDED", "INVALIDATED", "EXPIRED", "TOMBSTONED")
+TOMBSTONE_PENDING = "TOMBSTONE_PENDING"
 
 
 class MemoryError_(RuntimeError):
@@ -152,6 +153,7 @@ class MemoryStore:
             if looks_secret(str(t)):
                 raise SecretRejected(f"tag parece conter um segredo; recusado: {str(t)[:20]}…")
         _validate_validity(valid_from, valid_until)
+        verification = _validate_verification(verification)
         item = MemoryItem(content=content, project_id=project_id,
                           type=(type or classify_type(content)), source=source,
                           confidence=confidence, scope=scope, tags=tags or [],
@@ -195,21 +197,32 @@ class MemoryStore:
             {"key": "mem_id", "match": {"value": mem_id}},
             {"key": "project_id", "match": {"value": project_id}}]},
             limit=4, with_vector=True)
-        live = [p for p in pts if (p.get("payload") or {}).get("status") != TOMBSTONED]
-        if not live:
-            return bool(self.get_tombstone(mem_id, project_id=project_id))
+        live = [p for p in pts if (p.get("payload") or {}).get("status")
+                not in (TOMBSTONED, TOMBSTONE_PENDING)]
+        tomb_id = _uuid(project_id, f"tombstone::{mem_id}")
         now = time.time()
-        tombstones = []
+        if not live:
+            pending = self._pending_tombstone(tomb_id, project_id)
+            if pending is not None:
+                # crash depois do delete e antes de finalizar: só falta o
+                # estado final do recibo; nunca apagamos conteúdo de terceiros.
+                pending["status"] = TOMBSTONED
+                pending["updated_at"] = now
+                self.writer.upsert(self.collection, [{
+                    "id": tomb_id, "vector": [0.0] * self.writer.dim,
+                    "payload": pending}])
+                return True
+            return bool(self.get_tombstone(mem_id, project_id=project_id))
+        payloads = []
         for p in live:
             pl = dict(p.get("payload") or {})
-            tomb_id = _uuid(project_id, f"tombstone::{mem_id}")
-            tombstones.append({
+            payloads.append({
                 "id": tomb_id,
                 # vector neutro: o recibo não conserva o embedding do conteúdo
                 "vector": [0.0] * self.writer.dim,
                 "payload": {
                     "mem_id": tomb_id, "tombstone_for": mem_id,
-                    "project_id": project_id, "status": TOMBSTONED,
+                    "project_id": project_id, "status": TOMBSTONE_PENDING,
                     "tombstone": True, "content": "", "text": "",
                     "content_hash": pl.get("content_hash") or hashlib.sha256(
                         str(pl.get("content", "")).encode()).hexdigest(),
@@ -219,7 +232,7 @@ class MemoryStore:
                     "reason": str(reason)[:80], "deleted_at": now,
                     "created_at": pl.get("created_at"), "updated_at": now,
                 }})
-        self.writer.upsert(self.collection, tombstones)
+        self.writer.upsert(self.collection, payloads)
         self.writer.delete_by_filter(self.collection, {"must": [
             {"key": "mem_id", "match": {"value": mem_id}},
             {"key": "project_id", "match": {"value": project_id}}]})
@@ -228,7 +241,19 @@ class MemoryStore:
             {"key": "project_id", "match": {"value": project_id}}]})
         if remaining:
             raise MemoryError_("forget não conseguiu remover o conteúdo original")
+        final = dict(payloads[0]["payload"])
+        final["status"] = TOMBSTONED
+        final["updated_at"] = time.time()
+        self.writer.upsert(self.collection, [{
+            "id": tomb_id, "vector": [0.0] * self.writer.dim, "payload": final}])
         return True
+
+    def _pending_tombstone(self, tomb_id: str, project_id: str) -> Optional[dict]:
+        pts = self.writer.scroll(self.collection, {"must": [
+            {"key": "mem_id", "match": {"value": tomb_id}},
+            {"key": "project_id", "match": {"value": project_id}},
+            {"key": "status", "match": {"value": TOMBSTONE_PENDING}}]}, limit=1)
+        return dict(pts[0].get("payload") or {}) if pts else None
 
     def get_tombstone(self, mem_id: str, *, project_id: str) -> Optional[dict]:
         """Recibo de eliminação, sem conteúdo. None se nunca foi eliminado."""
@@ -396,10 +421,11 @@ class MemoryStore:
         # Pedir mais candidatos porque a validade explícita é aplicada também
         # em Python (o filtro Qdrant não cobre `valid_from` futuro e campos
         # antigos sem validade). Nunca devolver STALE como actual.
+        window = max(limit * 4, 20)
         chunks = self.reader.search(
             query, project_id=project_id,
             scopes=(Scope.GLOBAL, Scope.PROJECT, Scope.PRIVATE),
-            top_k=max(limit * 4, 20), extra_must=extra)
+            top_k=window, rerank_k=window, extra_must=extra)
         now = time.time()
         current = [c for c in chunks if not is_expired(
             {"expires_at": c.expires_at, "valid_until": c.valid_until,
@@ -415,6 +441,19 @@ class MemoryStore:
 
     def _proj_filter(self, project_id: str) -> dict:
         return {"must": [{"key": "project_id", "match": {"value": project_id}}]}
+
+
+def _validate_verification(verification: Optional[dict]) -> dict:
+    if verification is None:
+        return {}
+    if not isinstance(verification, dict):
+        raise MemoryError_("verification inválido")
+    if verification:
+        source = str(verification.get("source", "") or "").strip()
+        observed_at = verification.get("observed_at")
+        if not source or not isinstance(observed_at, (int, float)) or isinstance(observed_at, bool):
+            raise MemoryError_("verification exige source e observed_at")
+    return dict(verification)
 
 
 def _validate_validity(valid_from: Optional[float], valid_until: Optional[float]) -> None:

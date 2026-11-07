@@ -40,10 +40,10 @@ def _drop(name):
 def test_live_validity_revalidation_and_tombstone(tmp_path):
     coll = f"luna_5d_mem_{uuid.uuid4().hex[:8]}"
     provider = OllamaEmbeddingProvider(
-        endpoint=f"{OLLAMA}/api/embed", model="bge-m3", timeout=30)
+        endpoint=f"{OLLAMA}/api/embed", model="bge-m3", timeout=120)
     st = MemoryStore(
         qdrant_url=QDRANT, embed_endpoint=f"{OLLAMA}/api/embed",
-        embed_model="bge-m3", collection=coll, timeout=30,
+        embed_model="bge-m3", collection=coll, timeout=120,
         embedding_provider=provider)
     now = time.time()
     try:

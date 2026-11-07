@@ -26,6 +26,7 @@ class FakeWriter:
     def __init__(self):
         self.points: dict[str, dict] = {}
         self.created = []
+        self.fail_delete = False
 
     def ensure_collection(self, collection):
         self.created.append(collection)
@@ -50,6 +51,8 @@ class FakeWriter:
         return True
 
     def delete_by_filter(self, collection, flt):
+        if self.fail_delete:
+            raise RuntimeError("delete injected")
         for pid, p in list(self.points.items()):
             if self._matches(p["payload"], flt):
                 self.points.pop(pid, None)
@@ -205,6 +208,22 @@ class TestTombstone(unittest.TestCase):
 
     def test_forget_missing_returns_false(self):
         self.assertFalse(_store().forget("missing", project_id="p"))
+
+    def test_delete_failure_leaves_pending_receipt_not_completed(self):
+        st = _store()
+        item = st.add("conteúdo que falha a apagar", project_id="p")
+        st.writer.fail_delete = True
+        with self.assertRaises(RuntimeError):
+            st.forget(item.id, project_id="p")
+        self.assertIsNotNone(st.inspect(item.id, project_id="p"))
+        self.assertIsNone(st.get_tombstone(item.id, project_id="p"))
+        pending = [p for p in st.writer.points.values()
+                   if p["payload"].get("status") == "TOMBSTONE_PENDING"]
+        self.assertEqual(len(pending), 1)
+        st.writer.fail_delete = False
+        self.assertTrue(st.forget(item.id, project_id="p"))
+        self.assertIsNone(st.inspect(item.id, project_id="p"))
+        self.assertIsNotNone(st.get_tombstone(item.id, project_id="p"))
 
 
 class TestRevalidation(unittest.TestCase):

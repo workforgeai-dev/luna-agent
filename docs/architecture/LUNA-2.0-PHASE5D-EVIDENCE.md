@@ -69,9 +69,9 @@ persistência de conflitos e proibição de downgrade automático de confiança.
 
 | Comando | Resultado |
 |---|---|
-| `tests/test_phase5d_memory_obsolescence.py` + `tests/test_phase5d_memory_e2e.py` | **17 passed** |
-| memory/governance/preferences/context/executive/knowledge/5A/5B/5C | **377 passed** em 41.79 s |
-| epistemic, research, world model, outcome learning, planner, runtime robustness | **539 passed** em 4.90 s |
+| `tests/test_phase5d_memory_obsolescence.py` + `tests/test_phase5d_memory_e2e.py` | **18 passed** |
+| memory/governance/preferences/context/executive/knowledge/5A/5B/5C | **378 passed** em 60.21 s |
+| epistemic, research, world model, outcome learning, planner, runtime robustness | **539 passed** em 134.19 s |
 | publication/embedding/document 5B.5 | **95 passed** em 84.71 s |
 | governance/auth/budget/write-back | **111 passed** em 4.61 s |
 
@@ -87,12 +87,13 @@ Não é uma regressão de 5D; é poluição de ambiente de teste pré-existente.
 
 ## Limitações
 
-- **NOT VERIFIED:** SIGKILL/crash entre o upsert do tombstone e o delete do
-  original, e entre delete e verificação.
+- **NOT VERIFIED:** SIGKILL/crash entre o recibo `TOMBSTONE_PENDING`, o delete
+  do original e a finalização `TOMBSTONED` (o teste cobre falha de delete
+  recuperável e retry, não SIGKILL real).
 - **NOT VERIFIED:** concorrência multi-processo de `forget`, `revalidate` e
   `consolidate`.
 - **NOT VERIFIED:** corpus grande com mais candidatos stale do que a janela
-  `top_k*4`; a filtragem é aplicada depois do ranking Qdrant.
+  de retrieval; a filtragem é aplicada depois do ranking Qdrant.
 - **NOT VERIFIED:** suite integral e as falhas ambientais Docling legadas.
 - **NÃO IMPLEMENTADO:** eliminação física de tombstones/recibos e audit log
   central de memória; `purge` continua a remover o que existe na colecção.

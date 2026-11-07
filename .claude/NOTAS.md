@@ -5,7 +5,7 @@
 - Fase formal: `LUNA-2.0-KNOWLEDGE-PLANE.md` §9 (5D); gate G5D.
 - Branch `evolution/luna-2.0-phase5d-memory-obsolescence`, base `c812326`.
 - Validade explícita (`valid_from`/`valid_until`), `last_verified_at` só com evidência, stale/futuro excluídos do retrieval, tombstone sem conteúdo no `forget` com verificação residual, conflitos persistidos no `meta` e bloqueio de downgrade automático de confiança.
-- Testes: 17 novos (16 unit + 1 integração real Qdrant/bge-m3); grupos 377 + 539 + 95 + 111 passed. Misturar auth/budget com 5B.5 no mesmo processo herda `AI_RAG=0` (falha de isolamento de testes pré-existente); isolados passam.
+- Testes: 18 novos (17 unit + 1 integração real Qdrant/bge-m3); grupos 378 + 539 + 95 + 111 passed. Misturar auth/budget com 5B.5 no mesmo processo herda `AI_RAG=0` (falha de isolamento de testes pré-existente); isolados passam.
 - Limitações: crash/SIGKILL entre tombstone/delete, concorrência multi-processo, corpus grande e suite integral NOT VERIFIED; sem audit log central de memória.
 - Evidência: `docs/architecture/LUNA-2.0-PHASE5D-EVIDENCE.md`; `AI_KNOWLEDGE_PLANE` OFF; `ai_memory`/`ai_documents` persistentes não alteradas.
 

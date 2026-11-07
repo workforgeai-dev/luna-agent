@@ -235,8 +235,8 @@
   só com evidência, exclusão de stale/futuro na leitura, tombstone sem conteúdo
   no `forget` com verificação residual, conflitos persistidos no `meta` e
   bloqueio de downgrade automático de confiança.
-- **Testes:** 17 novos (16 unitários + 1 integração real Qdrant/bge-m3);
-  grupos memory/knowledge 377, epistemic/research 539, publication 95,
+- **Testes:** 18 novos (17 unitários + 1 integração real Qdrant/bge-m3);
+  grupos memory/knowledge 378, epistemic/research 539, publication 95,
   auth/budget 111. Detalhe e limitações em
   `docs/architecture/LUNA-2.0-PHASE5D-EVIDENCE.md`.
 - **Limitações:** crash/SIGKILL entre tombstone e delete, concorrência

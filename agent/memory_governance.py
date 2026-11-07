@@ -695,7 +695,6 @@ def consolidate(store: MemoryStore, project_id: str, *, dry_run: bool = False) -
               it.get("subject") or _normalize(it.get("content", ""))[:80])
         groups.setdefault(key, []).append(it)
 
-    _RANK = {"CONFIRMED": 0, "USER_STATED": 1, "INFERRED": 2, "MODEL_INFERRED": 3}
     for key, group in groups.items():
         if len(group) < 2:
             continue
@@ -705,7 +704,7 @@ def consolidate(store: MemoryStore, project_id: str, *, dry_run: bool = False) -
         # confiança mais forte MAS mais antiga ficava presa em
         # conflicts_unresolved para sempre). Empate de confiança desempata
         # por mais recente.
-        group.sort(key=lambda pl: (_RANK.get(pl.get("confidence", ""), 3), -(pl.get("created_at", 0) or 0)))
+        group.sort(key=lambda pl: (_CONFIDENCE_RANK.get(pl.get("confidence", ""), 3), -(pl.get("created_at", 0) or 0)))
         winner, rest = group[0], group[1:]
         for other in rest:
             if _texts_equivalent(other.get("content", ""), winner.get("content", "")):
@@ -715,8 +714,8 @@ def consolidate(store: MemoryStore, project_id: str, *, dry_run: bool = False) -
                 if not dry_run:
                     store.invalidate(other.get("mem_id", ""), project_id=project_id)
                 continue
-            r_winner = _RANK.get(winner.get("confidence", ""), 3)
-            r_other = _RANK.get(other.get("confidence", ""), 3)
+            r_winner = _CONFIDENCE_RANK.get(winner.get("confidence", ""), 3)
+            r_other = _CONFIDENCE_RANK.get(other.get("confidence", ""), 3)
             if r_winner < r_other:
                 summary["conflicts_resolved"] += 1
                 summary["details"].append({"action": "superseded_by_confidence",
