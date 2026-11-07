@@ -1,5 +1,14 @@
 # NOTAS — Luna
 
+## 2026-11-07 · LUNA 2.0 Phase 5C.2 acceptance
+
+- Decisão: `PARTIAL — ACCEPTED WITH DOCUMENTED LIMITATIONS`.
+- E2E real `republish_required` passou (1 teste, 3.28s) com Qdrant temporário e `bge-m3` real: ponto removido, plano detetado, `repair_missing`, count/IDs restaurados, replay no-op.
+- Core+governance+E2E 210 passed (115.71s); directed 312+28 subtests (43.76s); governação 18.
+- Aceites como limitações: SIGKILL completo, concorrência multi-processo/leases mortas, E2E integral CLI, count proof total, eliminação física de proveniência, suite completa.
+- `ai_documents` 0/persistente; Qdrant parado; Ollama ativo sem bge-m3; `AI_KNOWLEDGE_PLANE` OFF; sem documentos reais.
+- Evidência: `docs/architecture/LUNA-2.0-PHASE5C2-ACCEPTANCE.md`.
+
 ## 2026-11-07 · LUNA 2.0 Phase 5C.2 — durable operations
 
 - Branch `evolution/luna-2.0-phase5c2-durable-operations`, base `eb0434c`.

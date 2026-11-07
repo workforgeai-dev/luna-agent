@@ -64,3 +64,14 @@ step for every recorded publication run regardless of `physical_content`;
 only SQLite chunk deletion is gated by `physical_content`. This closes the
 HIGH finding where recovery could report `COMPLETED` while Qdrant points
 remained. A dedicated regression test was added.
+
+
+## Final acceptance (2026-11-07)
+
+- Real republish E2E: 1 passed in 3.28s against temporary Qdrant and real
+  bge-m3; missing point repaired, counts/IDs restored, replay no-op.
+- Core + governance + E2E: 210 passed in 115.71s.
+- Directed: 312 passed, 28 subtests in 43.76s.
+- Decision: PARTIAL — ACCEPTED WITH DOCUMENTED LIMITATIONS.
+- Remaining limitations: SIGKILL coverage, multi-process leases, complete CLI
+  E2E, full count proof, physical provenance deletion, full suite.
