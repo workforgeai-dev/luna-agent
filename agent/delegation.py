@@ -29,9 +29,9 @@ STATUS = ("PENDING", "RUNNING", "COMPLETED", "FAILED", "INCOMPLETE", "OUT_OF_SCO
 TERMINAL = frozenset({"COMPLETED", "FAILED", "INCOMPLETE", "OUT_OF_SCOPE", "OUT_OF_MISSION",
                       "UNKNOWN", "CANCELLED", "BLOCKED", "OBSOLETE"})
 RELATIONS = ("PARALLEL", "DEPENDENCY", "SPECIALIST")
-EVENTS = ("delegation.created", "delegation.started", "delegation.completed",
-          "delegation.failed", "delegation.cancelled", "delegation.unknown",
-          "delegation.conflict", "delegation.aggregated")
+EVENTS = ("delegation.decided", "delegation.created", "delegation.started",
+          "delegation.completed", "delegation.failed", "delegation.cancelled",
+          "delegation.unknown", "delegation.conflict", "delegation.aggregated")
 
 _REPORTED_MAX = 500
 
@@ -104,8 +104,26 @@ def ensure(task, *, decision: dict, scope_fingerprint: str = "",
     return d
 
 
+def _subtask_dep_refs(task, ref: str) -> list[str]:
+    """Expande uma dependência de SUBGOAL para as folhas TASK que a realizam.
+
+    O grafo pode declarar `subgoal A requer subgoal B`; as subtarefas são
+    apenas folhas, pelo que `sub-B` nunca existiria. O contrato persistido
+    tem de referenciar as subtarefas reais (as folhas de B), não contentores.
+    """
+    no = hier.get(task, ref)
+    if no is None:
+        return [ref]
+    if no.get("type") != "SUBGOAL":
+        return [ref]
+    ids = [ref] + hier.descendants(task, ref)
+    return [nid for nid in ids
+            if (hier.get(task, nid) or {}).get("type") == "TASK"]
+
+
 def _relation(task, no: dict, capability: str, parent_capability: str) -> str:
-    if any(dep.get("kind") == "REQUIRES_COMPLETION" for dep in no.get("depends_on") or []):
+    if any(dep.get("kind") == "REQUIRES_COMPLETION"
+           for dep in hier.effective_depends(task, no)):
         return "DEPENDENCY"
     if capability != parent_capability:
         return "SPECIALIST"
@@ -140,8 +158,14 @@ def sync(task, *, route_intent: str, route_caps: list, scope_fingerprint: str = 
             continue
         cap = leaf_capability(no["objective"], route_intent=route_intent, route_caps=route_caps)
         sid = f"sub-{no['node_id']}"
-        deps = [f"sub-{dep['ref']}" for dep in no.get("depends_on") or []
-                if dep.get("kind") == "REQUIRES_COMPLETION"]
+        deps = []
+        for dep in hier.effective_depends(task, no):
+            if dep.get("kind") != "REQUIRES_COMPLETION":
+                continue
+            for ref in _subtask_dep_refs(task, dep["ref"]):
+                sid_dep = f"sub-{ref}"
+                if sid_dep != sid and sid_dep not in deps:
+                    deps.append(sid_dep)
         sub = {"subtask_id": sid, "parent_task_id": d["parent_task_id"], "node_id": no["node_id"],
                "objective": no["objective"],
                "relation": _relation(task, no, cap, route_intent), "depends_on": deps,

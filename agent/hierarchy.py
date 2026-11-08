@@ -172,6 +172,30 @@ def get(task, node_id: str) -> Optional[dict]:
     return nodes(task).get(node_id)
 
 
+def effective_depends(task, no: dict) -> list[dict]:
+    """Dependências do nó e dos seus contentores (SUBGOAL).
+
+    Uma folha dentro de um SUBGOAL só pode correr depois de o SUBGOAL estar
+    desbloqueado. O `depends_on` do pai não era herdado por `readiness()`:
+    uma folha como `t4` (parent de um subgoal que depende de `t1..t3`) era
+    considerada READY e podia correr antes dos pré-requisitos. Devolve uma
+    lista estável, sem duplicados, e nunca entra em ciclo de parents.
+    """
+    out = [dict(d) for d in (no.get("depends_on") or [])]
+    vistos = set()
+    pai = no.get("parent", "")
+    while pai and pai not in vistos:
+        vistos.add(pai)
+        p = get(task, pai)
+        if p is None:
+            break
+        for d in p.get("depends_on") or []:
+            if d not in out:
+                out.append(dict(d))
+        pai = p.get("parent", "")
+    return out
+
+
 def children(task, node_id: str) -> list[dict]:
     st = state_if_any(task)
     return [st["nodes"][n] for n in st.get("order", []) if st["nodes"][n]["parent"] == node_id]
@@ -701,7 +725,7 @@ def readiness(task, node_id: str, *, world=None, recheck_done: bool = False) -> 
                 "reason": no["reason"] or "invalidado", "blocking": []}
 
     pior, razao, bloqueios = "READY", "", []
-    for d in no["depends_on"]:
+    for d in effective_depends(task, no):
         kind, ref = d["kind"], d["ref"]
         if kind == "REQUIRES_COMPLETION":
             r, porque = _dep_completion(task, ref)

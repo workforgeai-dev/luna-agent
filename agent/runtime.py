@@ -601,6 +601,18 @@ class AgentRuntime:
                     from . import delegation as _dlg
                     if not _dlg.active(task) and not task.steps:
                         _dec = _dlg.decide(task, config=self.config, world=self._world_model())
+                        _planning = task.context.get("planning") or {}
+                        _hstate = _hier.state_if_any(task)
+                        log.emit("delegation.decided", task_id=task.id,
+                                 delegate=bool(_dec.get("delegate")),
+                                 reason=_dec.get("reason", ""),
+                                 leaves=_dec.get("leaves", 0),
+                                 parallel=list(_dec.get("parallel") or []),
+                                 unsafe=list(_dec.get("unsafe") or []),
+                                 plan_steps=len(task.plan or []),
+                                 complexity=_planning.get("complexity", ""),
+                                 hierarchy_nodes=len(_hstate.get("nodes") or {}),
+                                 hierarchy_leaves=len(_hier.leaves(task)) if _hstate else 0)
                         if _dec["delegate"]:
                             _dlg.ensure(task, decision=_dec,
                                         scope_fingerprint=getattr(self._scope, "fingerprint", "") or "")
@@ -1355,8 +1367,14 @@ class AgentRuntime:
         # LIGHT nunca decompõe: pagar uma chamada de LLM para descobrir que
         # "lê este ficheiro" não tem subobjectivos é desperdício puro.
         if planning.get("complexity") not in ("MODERATE", "COMPLEX"):
+            log.emit("hierarchy.skipped", task_id=task.id, reason="complexity",
+                     complexity=planning.get("complexity", ""),
+                     plan_steps=len(task.plan or []))
             return
         if len(task.plan) < 3:
+            log.emit("hierarchy.skipped", task_id=task.id, reason="plan_too_short",
+                     complexity=planning.get("complexity", ""),
+                     plan_steps=len(task.plan or []))
             return
         proposta = []
         skill = (task.context.get("skill") or {}).get("recommended") \
@@ -1375,14 +1393,23 @@ class AgentRuntime:
                     self.llm, task.request, task.plan,
                     {"_task_type": _llm_task_for(self._exec_route.intent)})
             except Exception as e:  # noqa: BLE001 - decomposição é opcional
-                log.emit("hierarchy.proposal_failed", error=f"{type(e).__name__}: {e}")
+                log.emit("hierarchy.proposal_failed", task_id=task.id,
+                         stage="model", error=redact_secrets(f"{type(e).__name__}: {e}")[:300])
                 return
         if not proposta:
+            log.emit("hierarchy.proposal_empty", task_id=task.id, source=origem,
+                     complexity=planning.get("complexity", ""),
+                     plan_steps=len(task.plan or []))
             return
+        log.emit("hierarchy.proposed", task_id=task.id, source=origem,
+                 nodes=len(proposta), detail=self._proposal_observation(proposta))
         result = hier.build(task, proposta, source=origem, project_id=task.project)
-        log.emit("hierarchy.decided", installed=result["installed"], nodes=result["nodes"],
-                 source=origem, reason=result["reason"][:160],
-                 flattened=len(result.get("flattened", [])))
+        log.emit("hierarchy.decided", task_id=task.id, installed=result["installed"],
+                 nodes=result["nodes"], source=origem, reason=result["reason"][:160],
+                 proposed_nodes=len(proposta),
+                 flattened=len(result.get("flattened", [])),
+                 flattened_reasons=[redact_secrets(str(x))[:160]
+                                    for x in result.get("flattened", [])[:20]])
         if not result["installed"]:
             return
         for r in result.get("flattened", []):
@@ -1395,7 +1422,50 @@ class AgentRuntime:
         if linhas:
             task.plan = linhas
         p = hier.goal_progress(task)
-        log.emit("hierarchy.installed", nodes=p["nodes"], leaves=p["leaves"], depth=p["depth"])
+        log.emit("hierarchy.installed", task_id=task.id, nodes=p["nodes"],
+                 leaves=p["leaves"], depth=p["depth"],
+                 detail=self._hierarchy_observation(task))
+
+    def _proposal_observation(self, proposta: list) -> list[dict]:
+        """Snapshot redigido da proposta do modelo, antes da validação."""
+        out = []
+        for no in (proposta or [])[:50]:
+            if not isinstance(no, dict):
+                continue
+            out.append({
+                "node_id": str(no.get("id", ""))[:80],
+                "type": str(no.get("type", ""))[:20],
+                "parent": str(no.get("parent", ""))[:80],
+                "objective": redact_secrets(str(no.get("objective", "")))[:120],
+                "depends_on": [{"kind": str(d.get("kind", ""))[:40],
+                                "ref": str(d.get("ref", ""))[:80]}
+                               for d in (no.get("depends_on") or [])
+                               if isinstance(d, dict)],
+            })
+        return out
+
+    def _hierarchy_observation(self, task: Task) -> list[dict]:
+        """Snapshot redigido e limitado da hierarquia para auditoria.
+
+        Só estrutura (ids, tipo, parent, dependências, status) e objectivos
+        truncados/redigidos; nunca prompts, respostas, conteúdo de ficheiros
+        ou segredos. A decisão e a execução não dependem deste snapshot.
+        """
+        from . import hierarchy as hier
+        st = hier.state_if_any(task)
+        out = []
+        for nid in st.get("order", [])[:50]:
+            no = st["nodes"][nid]
+            out.append({
+                "node_id": nid,
+                "type": no.get("type", ""),
+                "parent": no.get("parent", ""),
+                "objective": redact_secrets(str(no.get("objective", "")))[:120],
+                "depends_on": [{"kind": d.get("kind", ""), "ref": d.get("ref", "")}
+                               for d in (no.get("depends_on") or [])],
+                "status": no.get("status", ""),
+            })
+        return out
 
     def _world_model(self):
         """Store do World Model (M27) para resolver `REQUIRES_STATE`. None

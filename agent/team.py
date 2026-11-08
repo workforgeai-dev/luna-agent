@@ -1505,9 +1505,11 @@ class TeamCoordinator:
                             break
                     for sub in dlg.sync(task, route_intent=route.intent, route_caps=caps,
                                         scope_fingerprint=fp):
-                        log.emit("delegation.created", subtask=sub["subtask_id"], node=sub["node_id"],
+                        log.emit("delegation.created", parent_task_id=task.id,
+                                 subtask=sub["subtask_id"], node=sub["node_id"],
                                  relation=sub["relation"], capability=sub["capability"],
-                                 depends_on=sub["depends_on"])
+                                 depends_on=sub["depends_on"], budget=sub["budget"],
+                                 scope_parent=(sub.get("scope") or {}).get("parent_fingerprint", ""))
                     prontos_ids = {r["node_id"] for r in hier.ready_set(task, world=rt._world_model())}
                     prontas, refs_usados = [], set()
                     for sid in d["order"]:
@@ -1550,8 +1552,11 @@ class TeamCoordinator:
                         hier.mark_running(task, sub["node_id"])
                         hier.state(task)["active"] = ""
                         log.emit("delegation.started", subtask=sid, node=sub["node_id"],
+                                 parent_task_id=task.id,
                                  slot=sub["slot"], model=dec["model"], concurrency=cc["limit"],
-                                 limited_by=cc["by"])
+                                 limited_by=cc["by"], budget=sub["budget"],
+                                 scope_id=(child.scope_id if child is not None else ""),
+                                 scope_fingerprint=(child.fingerprint if child is not None else ""))
                         vaga.append(sub)
                     rt.store.save(task)
                 if not vaga:
@@ -1579,8 +1584,10 @@ class TeamCoordinator:
                               "PENDING": None, "WAITING_CONFIRMATION": None}.get(st, "delegation.failed")
                         if ev:
                             log.emit(ev, subtask=sub["subtask_id"], node=sub["node_id"], status=st,
+                                     parent_task_id=task.id,
                                      verified=sub["verified"], stop=sub["stop"],
-                                     steps=len(sub["executed"]))
+                                     steps=len(sub["executed"]),
+                                     evidence=len(sub.get("evidence") or []))
                     rt.store.save(task)
                     if all(s["status"] == "PENDING" for s in vaga):
                         break         # nenhuma subtarefa avançou: parar, nunca girar em vazio
@@ -1596,8 +1603,8 @@ class TeamCoordinator:
                 log.emit("delegation.conflict", conflict_id=c["conflict_id"],
                          entity_ref=c["entity_ref"], subtasks=c["subtasks"])
             agg = dlg.aggregate(task)
-            log.emit("delegation.aggregated", counts=agg["counts"], gaps=len(agg["gaps"]),
-                     conflicts=agg["conflicts"])
+            log.emit("delegation.aggregated", task_id=task.id, counts=agg["counts"],
+                     gaps=len(agg["gaps"]), conflicts=agg["conflicts"])
             task.result = dlg.summary_text(task)
             if self._stop_signal == "cancel":
                 for sub in d["subtasks"].values():

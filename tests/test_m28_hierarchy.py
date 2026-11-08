@@ -271,6 +271,23 @@ class TestProntidao(_Base):
         self.verificar("b", "art-b")
         self.assertEqual(H.readiness(self.t, "c")["readiness"], "READY")
 
+    def test_dependencia_do_subgoal_bloqueia_folha_filha(self):
+        p = [prop("sg1", "produzir as duas fontes", type="SUBGOAL",
+                  crit=["as duas fontes existem"]),
+             prop("a", "obter a fonte primária", parent="sg1"),
+             prop("b", "obter a fonte secundária", parent="sg1"),
+             prop("sg2", "agregar as fontes", type="SUBGOAL",
+                  deps=[{"kind": "REQUIRES_COMPLETION", "ref": "a"},
+                        {"kind": "REQUIRES_COMPLETION", "ref": "b"}],
+                  crit=["as duas fontes foram agregadas"]),
+             prop("c", "escrever a agregação", parent="sg2")]
+        self.build(p)
+        self.assertEqual({r["node_id"] for r in H.ready_set(self.t)}, {"a", "b"})
+        self.assertEqual(H.readiness(self.t, "c")["readiness"], "BLOCKED")
+        self.verificar("a", "art-a")
+        self.verificar("b", "art-b")
+        self.assertEqual(H.readiness(self.t, "c")["readiness"], "READY")
+
     def test_dependencia_de_estado_desconhecido_da_unknown_nunca_ready(self):
         p = [prop("sg", "por o servico a funcionar", type="SUBGOAL", crit=["servico responde"]),
              prop("a", "preparar a configuracao", parent="sg"),

@@ -24,6 +24,10 @@ EVENTS = {
     # Fase 5: gestão de tasks + artefactos
     "task.paused", "task.pause_requested", "task.cancel_requested", "task.checkpoint",
     "task.confirmation_deferred", "task.archived", "task.needs_review",
+    # L5/M28: decisão e estrutura, incluindo recusas observáveis
+    "delegation.decided", "hierarchy.skipped", "hierarchy.proposal_empty",
+    "hierarchy.proposal_failed", "hierarchy.proposed", "hierarchy.decided",
+    "hierarchy.installed", "hierarchy.flattened",
     "artifact.created", "artifact.validated", "artifact.failed", "artifact.deleted",
 }
 

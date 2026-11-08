@@ -31,6 +31,7 @@ from agent import hierarchy as hier                              # noqa: E402
 from agent.cli import _make_confirm                              # noqa: E402
 from agent.config import AgentConfig                             # noqa: E402
 from agent.contracts import Task, TaskState                      # noqa: E402
+from agent.logging import EventLog                               # noqa: E402
 from agent.resources import ResourceState                        # noqa: E402
 from agent.runtime import AgentRuntime                           # noqa: E402
 
@@ -292,6 +293,136 @@ class Concorrencia(_L5):
 # ---------------------------------------------------------------------------
 # §15 telemetria: só delegation.*, sem prompts, respostas nem segredos
 # ---------------------------------------------------------------------------
+class Observabilidade(_L5):
+    def test_29_decisao_negativa_e_observavel_com_razao(self):
+        self.arvore = []
+        out = self._run(self._task(), _Sub({}))
+        (ev,) = self.ev(out, "delegation.decided")
+        self.assertEqual(ev["task_id"], out.id)
+        self.assertFalse(ev["delegate"])
+        self.assertEqual(ev["reason"], "no_hierarchy")
+        self.assertEqual(self.ev(out, "delegation.created"), [])
+
+    def test_29b_decisao_positiva_e_observavel_com_ramos(self):
+        self.arvore = PAR2
+        out = self._run(self._task(), _Sub({
+            "sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]}))
+        (ev,) = self.ev(out, "delegation.decided")
+        self.assertTrue(ev["delegate"])
+        self.assertEqual(ev["reason"], "independent_branches")
+        self.assertEqual(sorted(ev["parallel"]), ["t1", "t2"])
+        self.assertEqual(ev["task_id"], out.id)
+
+    def test_29c_hierarquia_light_nao_e_tentada_e_fica_observavel(self):
+        t = self._task()
+        t.project = "proj"
+        t.plan = ["a", "b", "c"]
+        t.context["planning"] = {"complexity": "LIGHT"}
+        self.rt._decompose(t, EventLog(self.cfg.logs_dir, t.id))
+        (ev,) = [e for e in self._events(t) if e["event"] == "hierarchy.skipped"]
+        self.assertEqual((ev["reason"], ev["complexity"], ev["plan_steps"]),
+                         ("complexity", "LIGHT", 3))
+        self.assertEqual(hier.state_if_any(t), {})
+
+    def test_29d_plano_curto_nao_e_decomposto_e_fica_observavel(self):
+        t = self._task()
+        t.project = "proj"
+        t.plan = ["a", "b"]
+        t.context["planning"] = {"complexity": "MODERATE"}
+        self.rt._decompose(t, EventLog(self.cfg.logs_dir, t.id))
+        (ev,) = [e for e in self._events(t) if e["event"] == "hierarchy.skipped"]
+        self.assertEqual((ev["reason"], ev["plan_steps"]), ("plan_too_short", 2))
+
+    def test_29e_proposta_vazia_fica_observavel(self):
+        t = self._task()
+        t.project = "proj"
+        t.plan = ["a", "b", "c"]
+        t.context["planning"] = {"complexity": "MODERATE"}
+        self.rt._exec_route = mock.Mock(intent="GENERAL")
+        with mock.patch("agent.planner.propose_decomposition", return_value=[]):
+            self.rt._decompose(t, EventLog(self.cfg.logs_dir, t.id))
+        (ev,) = [e for e in self._events(t) if e["event"] == "hierarchy.proposal_empty"]
+        self.assertEqual((ev["source"], ev["plan_steps"]), ("MODEL", 3))
+
+    def test_29f_hierarquia_instalada_regista_nos_relacoes_e_redige(self):
+        segredo = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        proposta = [_no("sg", "Produzir os ficheiros", tipo="SUBGOAL"),
+                    _no("t1", f"Escrever alfa.txt com token {segredo}", parent="sg"),
+                    _no("t2", "Escrever beta.txt", parent="sg")]
+        t = self._task()
+        t.project = "proj"
+        t.plan = ["a", "b", "c"]
+        t.context["planning"] = {"complexity": "MODERATE"}
+        self.rt._exec_route = mock.Mock(intent="GENERAL")
+        with mock.patch("agent.planner.propose_decomposition", return_value=proposta):
+            self.rt._decompose(t, EventLog(self.cfg.logs_dir, t.id))
+        (ev,) = [e for e in self._events(t) if e["event"] == "hierarchy.installed"]
+        self.assertEqual((ev["nodes"], ev["leaves"]), (3, 2))
+        (prop,) = [e for e in self._events(t) if e["event"] == "hierarchy.proposed"]
+        self.assertEqual(prop["nodes"], 3)
+        self.assertEqual({n["node_id"] for n in prop["detail"]}, {"sg", "t1", "t2"})
+        by_id = {n["node_id"]: n for n in ev["detail"]}
+        self.assertEqual(by_id["t1"]["parent"], "sg")
+        self.assertEqual(by_id["t1"]["type"], "TASK")
+        bruto = json.dumps(ev, ensure_ascii=False)
+        self.assertNotIn(segredo, bruto)
+
+    def test_29g_contrato_regista_scope_budget_e_evidencia(self):
+        self.arvore = PAR2
+        out = self._run(self._task(), _Sub({
+            "sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")]}))
+        created = {e["subtask"]: e for e in self.ev(out, "delegation.created")}
+        self.assertEqual(set(created), {"sub-t1", "sub-t2"})
+        for sid, ev in created.items():
+            self.assertEqual(ev["parent_task_id"], out.id)
+            self.assertEqual(ev["budget"], "SHARED")
+            self.assertIn("scope_parent", ev)
+        started = {e["subtask"]: e for e in self.ev(out, "delegation.started")}
+        self.assertIn("scope_id", started["sub-t1"])
+        self.assertIn("scope_fingerprint", started["sub-t1"])
+        completed = {e["subtask"]: e for e in self.ev(out, "delegation.completed")}
+        self.assertGreater(completed["sub-t1"]["evidence"], 0)
+        self.assertEqual(self.ev(out, "delegation.aggregated")[0]["task_id"], out.id)
+
+    def test_29h_dependencia_de_subgoal_nao_e_delegada_antes_dos_pais(self):
+        self.arvore = [
+            _no("sg1", "Produzir as duas fontes", tipo="SUBGOAL"),
+            _no("t1", "Escrever alfa.txt", parent="sg1"),
+            _no("t2", "Escrever beta.txt", parent="sg1"),
+            _no("sg2", "Agregar as fontes", tipo="SUBGOAL", deps=("t1", "t2")),
+            _no("t3", "Escrever resumo.txt", parent="sg2"),
+        ]
+        out = self._run(self._task(), _Sub({
+            "sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")],
+            "sub-t3": [W("resumo.txt")]}))
+        (dec,) = self.ev(out, "delegation.decided")
+        self.assertEqual(sorted(dec["parallel"]), ["t1", "t2"])
+        created = {e["subtask"]: e for e in self.ev(out, "delegation.created")}
+        self.assertEqual(created["sub-t3"]["relation"], "DEPENDENCY")
+        self.assertEqual(sorted(created["sub-t3"]["depends_on"]),
+                         ["sub-t1", "sub-t2"])
+        started = [e["subtask"] for e in self.ev(out, "delegation.started")]
+        self.assertGreater(started.index("sub-t3"), started.index("sub-t1"))
+        self.assertGreater(started.index("sub-t3"), started.index("sub-t2"))
+        self.assertEqual(set(started), {"sub-t1", "sub-t2", "sub-t3"})
+
+    def test_29i_dependencia_de_subgoal_mapeia_para_folhas_reais(self):
+        self.arvore = [
+            _no("s1", "Produzir as duas fontes", tipo="SUBGOAL"),
+            _no("t1", "Escrever alfa.txt", parent="s1"),
+            _no("t2", "Escrever beta.txt", parent="s1"),
+            _no("s2", "Agregar as fontes", tipo="SUBGOAL", deps=("s1",)),
+            _no("t3", "Escrever resumo.txt", parent="s2"),
+        ]
+        out = self._run(self._task(), _Sub({
+            "sub-t1": [W("alfa.txt")], "sub-t2": [W("beta.txt")],
+            "sub-t3": [W("resumo.txt")]}))
+        created = {e["subtask"]: e for e in self.ev(out, "delegation.created")}
+        self.assertEqual(sorted(created["sub-t3"]["depends_on"]),
+                         ["sub-t1", "sub-t2"])
+        self.assertNotIn("sub-s1", created["sub-t3"]["depends_on"])
+
+
 class Telemetria(_L5):
     def test_30_eventos_e_ausencia_de_conteudo(self):
         segredo = "FAKE-L5-SECRET-0000"
