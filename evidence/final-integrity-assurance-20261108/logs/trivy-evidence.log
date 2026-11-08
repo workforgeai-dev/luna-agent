@@ -1,0 +1,13 @@
+$ trivy fs --scanners secret evidence/final-integrity-assurance-20261108
+
+Report Summary
+
+┌────────┬──────┬─────────┐
+│ Target │ Type │ Secrets │
+├────────┼──────┼─────────┤
+│   -    │  -   │    -    │
+└────────┴──────┴─────────┘
+Legend:
+- '-': Not scanned
+- '0': Clean (no security findings detected)
+

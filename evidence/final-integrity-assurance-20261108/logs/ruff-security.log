@@ -1,0 +1,24 @@
+$ python3 -m ruff check --select S agent/validation.py tests/test_strict_independent_evidence.py
+S314 Using `xml` to parse untrusted data is known to be vulnerable to XML attacks; use `defusedxml` equivalents
+   --> agent/validation.py:611:20
+    |
+609 |         estilos = {}
+610 |         if "word/styles.xml" in partes:
+611 |             raiz = ET.fromstring(partes["word/styles.xml"])
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+612 |             if any(raiz.find(f".//{t}") is not None for t in _DOCX_OCULTO):
+613 |                 return "", "docx com estilo de texto oculto: não lido"
+    |
+
+S314 Using `xml` to parse untrusted data is known to be vulnerable to XML attacks; use `defusedxml` equivalents
+   --> agent/validation.py:617:17
+    |
+615 |                 n = s.find(f"{_W}name")
+616 |                 estilos[s.get(f"{_W}styleId")] = "" if n is None else n.get(f"{_W}val", "")
+617 |         corpo = ET.fromstring(partes["word/document.xml"]).find(f"{_W}body")
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+618 |     except Exception as e:  # zip/XML inválidos levantam tipos variados; fica registado
+619 |         return "", f"docx ilegível ({type(e).__name__})"
+    |
+
+Found 2 errors.
