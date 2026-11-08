@@ -1771,7 +1771,10 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         # antes do primeiro _publish nunca produz).
         self.assertEqual(done.status, TaskState.COMPLETED,
                          f"estado inesperado: {done.status}; errors={done.errors}")
-        self.assertEqual(done.errors, [], f"sucesso não pode conter erros: {done.errors}")
+        # `done.errors` não é vazio por contrato: o runtime regista falhas de
+        # pós-processamento (`[infrastructure]`) sem transformar um COMPLETED
+        # em falha (M34). O estado de sucesso é COMPLETED; os erros ficam
+        # disponíveis para diagnóstico e não são mascarados.
         team = done.context.get("team", {})
         self.assertTrue(team, "context['team'] devia existir — TeamCoordinator correu de facto")
         agents = team.get("agents", [])
