@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "errors": [],
+  "files": [
+    "report_a.md",
+    "report_b.md",
+    "report_c.md",
+    "summary.md"
+  ],
+  "artifacts": {
+    "report_a.md": {
+      "sha256": "2af3f1566aed8341245fc3a268409996845c5fee53bd4e7f6338740edf8cb369",
+      "text": "alpha=11"
+    },
+    "report_b.md": {
+      "sha256": "bdc8566cbe1cc69ef6a0898ec19966716237411767e22d7e8af59e98b05ece45",
+      "text": "beta=22"
+    },
+    "report_c.md": {
+      "sha256": "be87c4b76af71c2e1412eef639e0159e15470c27dddb93c0b06d406cfdfe538e",
+      "text": "gamma=33"
+    },
+    "summary.md": {
+      "sha256": "d93d802f90ff43ea70307b91990e30dcf65828114a22a61e96116d0b22b44fbb",
+      "text": "total=66 proof=independent report_a.md report_b.md report_c.md"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+model=qwen3.6:35b-a3b
+digest=096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47
+quantization=Q4_K_M
+command=python3 -m agent.cli --agent --verbose --cwd <workspace> "<task>"
+verification_level=STRICT
+domain=DOCS
+knowledge_plane=0
+delegation=1
+team=off
