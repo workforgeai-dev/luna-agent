@@ -6,6 +6,7 @@ no ArtifactStore; só conta quando o SHA coincide com o ref do check.
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -188,3 +189,59 @@ class TestStrictSubpasta(unittest.TestCase):
             art.to_dict = lambda: {"id": art.id, "name": art.name, "sha256": art.sha256,
                                    "size": 8, "type": "DOCUMENT"}
             self.assertEqual(len(V.artifact_content_evidence(t, _Store(art, p))), 1)
+
+
+class TestStrictTOCTOUAdversarial(unittest.TestCase):
+    def _task(self, ws):
+        p = ws / "report_a.md"
+        p.write_text("alpha=11", encoding="utf-8")
+        sha = hashlib.sha256(p.read_bytes()).hexdigest()
+        t = SimpleNamespace(
+            id="t1", request='Cria report_a.md com o texto "alpha=11".',
+            working_directory=str(ws), artifact_ids=["art-a"],
+            validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                    "ok": True, "ref": sha}]}, context={})
+        t.validation["response_ref"] = Ver.response_ref(t)
+        art = SimpleNamespace(id="art-a", name="report_a.md", sha256=sha, task_id="t1")
+        art.to_dict = lambda: {"id": art.id, "name": art.name, "sha256": art.sha256,
+                               "size": 8, "type": "DOCUMENT"}
+        return p, art
+
+    def test_eliminacao_apos_check_a(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            p, art = self._task(ws)
+            p.unlink()
+            self.assertEqual(V.artifact_content_evidence(
+                SimpleNamespace(id="t1", request='Cria report_a.md com o texto "alpha=11".',
+                                working_directory=str(ws), artifact_ids=["art-a"],
+                                validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                                        "ok": True, "ref": art.sha256}]}, context={}),
+                _Store(art, p)), [])
+
+    def test_substituicao_atomica_apos_check_a(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            p, art = self._task(ws)
+            tmp = ws / "tmp.md"
+            tmp.write_text("alpha=99", encoding="utf-8")
+            os.replace(tmp, p)
+            t = SimpleNamespace(id="t1", request='Cria report_a.md com o texto "alpha=11".',
+                                working_directory=str(ws), artifact_ids=["art-a"],
+                                validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                                        "ok": True, "ref": art.sha256}]}, context={})
+            self.assertEqual(V.artifact_content_evidence(t, _Store(art, p)), [])
+
+    def test_symlink_para_fora_do_workspace(self):
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as out:
+            ws = Path(td)
+            alvo = Path(out) / "fora.md"
+            alvo.write_text("alpha=11", encoding="utf-8")
+            p, art = self._task(ws)
+            p.unlink()
+            p.symlink_to(alvo)
+            t = SimpleNamespace(id="t1", request='Cria report_a.md com o texto "alpha=11".',
+                                working_directory=str(ws), artifact_ids=["art-a"],
+                                validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                                        "ok": True, "ref": art.sha256}]}, context={})
+            self.assertEqual(V.artifact_content_evidence(t, _Store(art, p)), [])
