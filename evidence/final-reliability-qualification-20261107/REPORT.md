@@ -139,7 +139,7 @@ usado como prova**. Qdrant foi parado no fim.
 - Branch: `evolution/luna2-final-reliability`
 - Base: `cb1c2359a8b9bb4030f92542b7328ab2c637b096`
 - HEAD de código/testes: `c15f7ccf8856b5161836a1da7a76b0a9a78cc2d2`
-- HEAD final: `467d76404f72e213544490b6bce2992c56fb5f6a`
+- HEAD final: consultar `git rev-parse HEAD` na branch (muda com commits de documentação)
 - Sem push/merge/rebase/deploy.
 
 ## 10. Limitações e próxima ação
