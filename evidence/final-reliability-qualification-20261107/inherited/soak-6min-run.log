@@ -1,0 +1,11 @@
+{
+  "duration_s": 361.04,
+  "stop_reason": null,
+  "requests": 290,
+  "ok": 290,
+  "failed": 0,
+  "tok_s_avg": 86.56,
+  "wall_avg_s": 1.256,
+  "max_temp": 82.1,
+  "max_vram_gb": 22.06
+}

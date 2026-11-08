@@ -256,6 +256,17 @@
 - **Limitações:** benchmark scripted (sem LLM real), cenário specialist sem o
   entregável `app.py`, suite integral NOT RUN.
 
+## Delegação observável e qualificação final (2026-11-07)
+
+- **Estado:** instrumentação implementada; decisão positiva/negativa e
+  hierarquia passam a deixar eventos `delegation.decided` e `hierarchy.*`.
+- **Invariante:** observabilidade não altera decisão, thresholds, autorização,
+  scope, budget ou efeitos.
+- **Evidência:** `LUNA-2.0-DELEGATION-OBSERVABILITY.md`; testes em
+  `tests/test_l5_delegation.py::Observabilidade`.
+- **Limitação:** o evento prova a decisão do runtime; a prova live end-to-end
+  depende de modelo local disponível e é registada separadamente.
+
 ## Fase 5E — Observabilidade e avaliação (2026-11-07)
 
 - **Estado:** implementada; G5E PASS no âmbito explícito (eventos, métricas,
