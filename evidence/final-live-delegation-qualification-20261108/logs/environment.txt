@@ -1,0 +1,23 @@
+$ date
+2026-11-08T17:49:01+00:00
+$ git status --short --branch
+## evolution/luna2-final-reliability
+?? evidence/final-live-delegation-qualification-20261108/
+$ git rev-parse HEAD
+3d981d126465ec384c9f6e45b21e1cf8b0cddc00
+$ ps -eo pid,etime,pcpu,args | rg aico
+ 328124    07:04:47  0.0 /home/elromeu/ai-worktrees/aico-integration-final/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D /tmp/pytest-of-elromeu/pytest-23/aico-pg0 -h  -k /tmp/pytest-of-elromeu/pytest-23/aico-pg0
+ 627108    04:40:36  0.0 /home/elromeu/ai-worktrees/aico-integration-final/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D /tmp/pytest-of-elromeu/pytest-45/aico-pg0 -h  -k /tmp/pytest-of-elromeu/pytest-45/aico-pg0
+ 835142       03:19  0.0 /usr/bin/bash -c cd /home/elromeu/ai-worktrees/aico-integration-final && .venv/bin/ruff format tests/test_functional_missions_real.py >/dev/null && AICO_E2E_MISSION_MODEL=qwen3.8:27b-opencode AICO_E2E_MISSION_EVIDENCE=/tmp/opencode/r08-missions-c2 .venv/bin/pytest -q tests/test_functional_missions_real.py -k mission_c -s 2>&1 | tail -10
+ 835180       03:19  0.5 /home/elromeu/ai-worktrees/aico-integration-final/.venv/bin/python .venv/bin/pytest -q tests/test_functional_missions_real.py -k mission_c -s
+ 835195       03:19  0.0 /home/elromeu/ai-worktrees/aico-integration-final/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D /tmp/pytest-of-elromeu/pytest-78/aico-pg0 -h  -k /tmp/pytest-of-elromeu/pytest-78/aico-pg0
+ 835908       00:00  0.0 /usr/bin/bash -c cd /home/elromeu/ai-worktrees/luna2-final-reliability && { echo '$ date'; date -Is; echo '$ git status --short --branch'; git status --short --branch; echo '$ git rev-parse HEAD'; git rev-parse HEAD; echo '$ ps -eo pid,etime,pcpu,args | rg aico'; ps -eo pid,etime,pcpu,args | rg 'aico-integration-final|AICO_E2E_MISSION' | head -8; echo '$ curl /api/tags'; curl -sS -m 3 http://127.0.0.1:11434/api/tags | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(m.get("name"), m.get("digest",""), m.get("details",{}).get("quantization_level","")) for m in d.get("models",[])]' 2>/dev/null || true; echo '$ curl /api/ps'; curl -sS -m 3 http://127.0.0.1:11434/api/ps | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(m.get("name"), m.get("digest","")) for m in d.get("models",[])]' 2>/dev/null || true; echo '$ curl qdrant'; curl -sS -m 2 -o /dev/null -w 'qdrant=%{http_code}\n' http://127.0.0.1:6333/collections || true; } > evidence/final-live-delegation-qualification-20261108/logs/environment.txt; cat evidence/final-live-delegation-qualification-20261108/logs/environment.txt | head -30; echo '--- trivy'; trivy fs --scanners secret --quiet evidence/final-live-delegation-qualification-20261108 2>&1 | tail -8; echo '--- diff check'; git diff --check; git status --short
+ 835916       00:00  0.0 rg aico-integration-final|AICO_E2E_MISSION
+$ curl /api/tags
+qwen3.8:27b-opencode 2aaaba0e05f5e691ac074c810676d5e1a1bb065a5a206dd90e0f4a2987df3dc0 Q4_K_M
+qwen3.8:27b aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813 Q4_K_M
+qwen3.6:35b-a3b 096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47 Q4_K_M
+$ curl /api/ps
+qwen3.8:27b-opencode 2aaaba0e05f5e691ac074c810676d5e1a1bb065a5a206dd90e0f4a2987df3dc0
+$ curl qdrant
+qdrant=000
