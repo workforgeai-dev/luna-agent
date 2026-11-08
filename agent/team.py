@@ -1111,10 +1111,15 @@ class TeamCoordinator:
         if not names:
             return ""
         frases = re.split(r"(?<=[.!?])\s+", request or "")
-        for frase in frases:
-            if any(n in frase for n in names):
-                return frase.strip()
-        return ""
+        escolhidas = [f.strip() for f in frases if any(n in f for n in names)]
+        if not escolhidas:
+            return ""
+        # A folha agregadora precisa das frases do summary e das referências;
+        # uma folha normal recebe só a primeira frase do seu artefacto para não
+        # ser induzida a executar trabalho dos irmãos.
+        if any(x in (objective or "").lower() for x in ("summary", "agreg", "resumo")):
+            return " ".join(escolhidas)
+        return escolhidas[0]
 
     def _run_subtask(self, task: Task, log, sub: dict, history: list[dict]) -> None:
         """Uma subtarefa: o loop de `_run_role` sobre a SUA folha. O estado
