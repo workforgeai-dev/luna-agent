@@ -1,0 +1,1725 @@
+{
+  "schema": 1,
+  "task": {
+    "request": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros.",
+    "working_directory": "/tmp/opencode/luna-proof-vqh52I/ws-1",
+    "project": "ws-1-88b2e8da",
+    "workspace_id": "ws-1-88b2e8da",
+    "title": "Cria quatro artefactos no workspace. As três primeiras são i…",
+    "mode": "agent",
+    "autonomy": "standard",
+    "id": "eff0841affc9",
+    "status": "INCOMPLETE",
+    "plan": [
+      "Escrever o conteúdo de report_a.md.",
+      "Escrever o conteúdo de report_b.md.",
+      "Escrever o conteúdo de report_c.md.",
+      "Escrever o conteúdo de summary.md. [BLOCKED]"
+    ],
+    "steps": [
+      {
+        "n": 1,
+        "description": "[sub-t1] Escrever o ficheiro report_a.md com o conteúdo 'alpha=11' conforme especificado na subtarefa sub-t1.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_a.md",
+          "content": "alpha=11"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-proof-vqh52I/ws-1/report_a.md (8 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1794129952.3256624,
+        "finished_at": 1794129952.3331099,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 8 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "2af3f1566aed8341245fc3a268409996845c5fee53bd4e7f6338740edf8cb369",
+          "intended_size": 8
+        },
+        "recovery": {},
+        "node_id": "t1"
+      },
+      {
+        "n": 2,
+        "description": "[sub-t3] O objetivo é criar o ficheiro report_c.md com o conteúdo 'gamma=33'. Vou usar a ferramenta write_file para isso.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_c.md",
+          "content": "gamma=33"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-proof-vqh52I/ws-1/report_c.md (8 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1794129954.016068,
+        "finished_at": 1794129954.020825,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 8 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "be87c4b76af71c2e1412eef639e0159e15470c27dddb93c0b06d406cfdfe538e",
+          "intended_size": 8
+        },
+        "recovery": {},
+        "node_id": "t3"
+      },
+      {
+        "n": 3,
+        "description": "[sub-t2] O objetivo é escrever o ficheiro report_b.md com o conteúdo 'beta=22'. Vou usar a ferramenta write_file para criar este ficheiro.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_b.md",
+          "content": "beta=22"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-proof-vqh52I/ws-1/report_b.md (7 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1794129955.6512325,
+        "finished_at": 1794129955.6543727,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 7 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "bdc8566cbe1cc69ef6a0898ec19966716237411767e22d7e8af59e98b05ece45",
+          "intended_size": 7
+        },
+        "recovery": {},
+        "node_id": "t2"
+      },
+      {
+        "n": 4,
+        "description": "[sub-t4] O objetivo é criar o ficheiro summary.md com o conteúdo exato especificado. Vou usar a ferramenta write_file para escrever este conteúdo.",
+        "tool": "write_file",
+        "args": {
+          "path": "summary.md",
+          "content": "total=66 proof=independent report_a.md report_b.md report_c.md"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-proof-vqh52I/ws-1/summary.md (62 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1794129964.3598182,
+        "finished_at": 1794129964.362946,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 62 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "d93d802f90ff43ea70307b91990e30dcf65828114a22a61e96116d0b22b44fbb",
+          "intended_size": 62
+        },
+        "recovery": {},
+        "node_id": "t4"
+      }
+    ],
+    "current_step": 4,
+    "agents": [
+      "DEEP:LOCAL:agents=1"
+    ],
+    "model": "qwen3.6:35b-a3b",
+    "tools": [
+      "read_file",
+      "list_dir",
+      "grep",
+      "find_files",
+      "run",
+      "write_file",
+      "delete",
+      "sql_validate",
+      "doc_read",
+      "data_query",
+      "doc_write",
+      "sheet_write"
+    ],
+    "mcp": [],
+    "context": {
+      "forced_cap": "",
+      "surface": "ai",
+      "team_mode": 0,
+      "team_force": 0,
+      "mission_bound": true,
+      "mission": null,
+      "resource_placement": {
+        "model": "qwen3.6:35b-a3b",
+        "requirement_class": "MODERATE",
+        "fits": true,
+        "hard_blocked": false,
+        "downgraded": false,
+        "reason": "qwen3.6:35b-a3b (escolha do broker) válido para GENERAL",
+        "mode": "ACTIVE",
+        "outcome": "SELECTED",
+        "capability": "GENERAL",
+        "broker_model": "qwen3.6:35b-a3b",
+        "candidates": [
+          "qwen3.6:35b-a3b",
+          "qwen3:4b",
+          "gpt-oss:20b"
+        ],
+        "rejected": [
+          {
+            "id": "qwen3:4b",
+            "reason": "pinned_by_operator"
+          },
+          {
+            "id": "gpt-oss:20b",
+            "reason": "pinned_by_operator"
+          }
+        ],
+        "signals": {
+          "memory_available_gb": 24.07,
+          "reserve_gb": 4.0,
+          "installed_known": true,
+          "resident_known": true,
+          "resident": [
+            "qwen3.6:35b-a3b"
+          ],
+          "reclaimable_gb": 20.64,
+          "required_ctx": 8192,
+          "model_explicit": true,
+          "budget": {
+            "elapsed_seconds_remaining": null,
+            "non_discriminating": []
+          }
+        },
+        "tie": {},
+        "policy_version": "L4.2-1",
+        "policy_fingerprint": "4c03c4367f146478"
+      },
+      "exec_plan": {
+        "mode": "DEEP",
+        "model": "qwen3.6:35b-a3b",
+        "placement": "LOCAL",
+        "agents": 1,
+        "capabilities": [
+          "DOCS",
+          "CODING"
+        ],
+        "reason": "intent=DOCS caps=2 surface=ai",
+        "exec_class": "INTERACTIVE"
+      },
+      "world": {
+        "tools": {
+          "read_file": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "list_dir": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "grep": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "find_files": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "run": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "write_file": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "delete": {
+            "risk": "DESTRUCTIVE",
+            "source": "local"
+          },
+          "sql_validate": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_read": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "data_query": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "sheet_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          }
+        }
+      },
+      "routed": {
+        "intent": "DOCS",
+        "capabilities": [
+          "DOCS",
+          "CODING"
+        ],
+        "matched": [
+          "summar",
+          "Python"
+        ],
+        "forced": false
+      },
+      "executive": {
+        "goal": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros.",
+        "goal_confidence": "KNOWN",
+        "success_criteria": [
+          "artefacto existe",
+          "entregável report_b.md existe",
+          "conteúdo de report_b.md satisfaz [has_text:beta_22]",
+          "entregável report_c.md existe",
+          "conteúdo de report_c.md satisfaz [has_text:gamma_33]",
+          "entregável summary.md existe"
+        ],
+        "open_questions": [],
+        "uncertainty": "KNOWN",
+        "completion_state": "PARTIAL",
+        "current_phase": "VALIDATING",
+        "next_action": "",
+        "recovery_actions": [],
+        "last_updated": 1794129965.9972687,
+        "criteria_dropped": [
+          {
+            "criterion": "conteúdo validado contra o pedido",
+            "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+          }
+        ],
+        "declared_requirements": [
+          {
+            "kind": "deliverable",
+            "target": "report_b.md",
+            "text": "report_b.md é criado",
+            "criterion": "entregável report_b.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "report_b.md",
+            "text": "com o texto \"beta=22\"",
+            "criterion": "conteúdo de report_b.md satisfaz [has_text:beta_22]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "report_c.md",
+            "text": "report_c.md é criado",
+            "criterion": "entregável report_c.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "report_c.md",
+            "text": "com o texto \"gamma=33\"",
+            "criterion": "conteúdo de report_c.md satisfaz [has_text:gamma_33]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "summary.md",
+            "text": "summary.md é criado",
+            "criterion": "entregável summary.md existe"
+          },
+          {
+            "kind": "ambiguous",
+            "target": "total=66 proof=independent report_a.md report_b.md report_c.md",
+            "text": "nome de ficheiro ambíguo no pedido: «total=66 proof=independent report_a.md report_b.md report_c.md» (não se verifica)",
+            "criterion": ""
+          }
+        ],
+        "declared_deliverables": [
+          "report_b.md",
+          "report_c.md",
+          "summary.md"
+        ],
+        "declared_criteria": [
+          "entregável report_b.md existe",
+          "conteúdo de report_b.md satisfaz [has_text:beta_22]",
+          "entregável report_c.md existe",
+          "conteúdo de report_c.md satisfaz [has_text:gamma_33]",
+          "entregável summary.md existe"
+        ],
+        "context_budget": {
+          "est_tokens": 207,
+          "budget_tokens": 3000,
+          "n_dropped": 0,
+          "dropped": []
+        },
+        "executor_knowledge": "",
+        "executor_preferences": "",
+        "verification_reason": "3/5 critérios verificados; pior estado PARTIAL: apoiado mas insuficiente para profundidade HIGH: falta caminho independente; 1 requisito(s) do pedido sem via de prova conhecida (ambiguous:total=66 proof=independent report_a.md report_b.md r"
+      },
+      "_workspace_resources": [],
+      "_named_inputs": [],
+      "_conversion_sources": {},
+      "_workspace_snapshot": {
+        "sources": {},
+        "missing": [
+          "report_a.md",
+          "report_b.md",
+          "report_c.md",
+          "summary.md",
+          "total=66 proof=independent report_a.md report_b.md report_c.md"
+        ],
+        "named": {},
+        "files": "/tmp/opencode/luna-proof-vqh52I/state-1/workspace-snapshots/eff0841affc9.json",
+        "files_sha": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "exclude": "/tmp/opencode/luna-proof-vqh52I/state-1",
+        "truncated": false
+      },
+      "_protected_files": {},
+      "_organized_sources": {},
+      "_removal_targets": [],
+      "_edit_targets": {},
+      "_behavior_targets": {},
+      "_secret_locations": [],
+      "epistemic": {
+        "claims": {
+          "cl1": {
+            "id": "cl1",
+            "subject": "MACHINE LAPTOP availability",
+            "value": "AVAILABLE",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev1"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129942.0615292,
+            "created_at": 1794129942.0615292
+          },
+          "cl2": {
+            "id": "cl2",
+            "subject": "MACHINE UM790 availability",
+            "value": "DEGRADED",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev2"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129942.0615902,
+            "created_at": 1794129942.0615902
+          },
+          "cl3": {
+            "id": "cl3",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — passos sem falha",
+            "value": "PASS",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev3"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.9301918,
+            "created_at": 1794129965.9301918
+          },
+          "cl4": {
+            "id": "cl4",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:report_b.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev4"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.930481,
+            "created_at": 1794129965.930481
+          },
+          "cl5": {
+            "id": "cl5",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:report_c.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev5"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.9307606,
+            "created_at": 1794129965.9307606
+          },
+          "cl6": {
+            "id": "cl6",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:summary.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev6"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.9310288,
+            "created_at": 1794129965.9310288
+          },
+          "cl7": {
+            "id": "cl7",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — conteudo:report_b.md#has_text:beta_22",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev7"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.9313107,
+            "created_at": 1794129965.9313107
+          },
+          "cl8": {
+            "id": "cl8",
+            "subject": "Cria quatro artefactos no workspace. As três primeiras são independentes e cada uma deve ser uma única chamada write_file, sem ler ficheiros e sem executar comandos: cria report_a.md com o texto \"alpha=11\". Cria report_b.md com o texto \"beta=22\". Cria report_c.md com o texto \"gamma=33\". Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent report_a.md report_b.md report_c.md\". Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — conteudo:report_c.md#has_text:gamma_33",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev8"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1794129965.9315927,
+            "created_at": 1794129965.9315927
+          }
+        },
+        "evidence": {
+          "ev1": {
+            "id": "ev1",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:LAPTOP",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "AVAILABLE",
+              "detail": ""
+            },
+            "observed_at": 1794129941.9362261,
+            "retrieved_at": 1794129942.061501
+          },
+          "ev2": {
+            "id": "ev2",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:UM790",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "DEGRADED",
+              "detail": ""
+            },
+            "observed_at": 1794129941.9362261,
+            "retrieved_at": 1794129942.06158
+          },
+          "ev3": {
+            "id": "ev3",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:passos sem falha",
+            "reference": "",
+            "source_quality": "RELIABLE_SECONDARY",
+            "provenance": {
+              "level": "execution",
+              "ok": true
+            },
+            "observed_at": 1794129965.9301538,
+            "retrieved_at": 1794129965.9301538
+          },
+          "ev4": {
+            "id": "ev4",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:report_b.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1794129965.9304545,
+            "retrieved_at": 1794129965.9304545
+          },
+          "ev5": {
+            "id": "ev5",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:report_c.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1794129965.9307384,
+            "retrieved_at": 1794129965.9307384
+          },
+          "ev6": {
+            "id": "ev6",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:summary.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1794129965.9310083,
+            "retrieved_at": 1794129965.9310083
+          },
+          "ev7": {
+            "id": "ev7",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:conteudo:report_b.md#has_text:beta_22",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1794129965.9312825,
+            "retrieved_at": 1794129965.9312825
+          },
+          "ev8": {
+            "id": "ev8",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:conteudo:report_c.md#has_text:gamma_33",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1794129965.931565,
+            "retrieved_at": 1794129965.931565
+          }
+        }
+      },
+      "planning": {
+        "strategy": "PLAN",
+        "planning_depth": "FULL",
+        "complexity": "COMPLEX",
+        "team_mode": false,
+        "skill_id": "",
+        "skill_action": "",
+        "evidence_requirement": "VERIFY",
+        "verification_level": "STRICT",
+        "plan_version": 1,
+        "previous_strategy": "",
+        "rationale": [
+          "AUTO team: worth_it=False benefit=1.0 cost=5.0",
+          "complexity=COMPLEX depth=FULL evidence=VERIFY"
+        ],
+        "signals": {
+          "multi_capability": true,
+          "deep_mode": true,
+          "media": false,
+          "heavy_domain": true,
+          "action_verbs_2plus": true,
+          "ambiguous_goal": false,
+          "open_questions": false,
+          "capability_gap": false,
+          "team_eval": {
+            "worth_it": false,
+            "benefit": 1.0,
+            "cost": 5.0,
+            "quality_gain": 0.5,
+            "verification_gain": 0.3,
+            "completeness_gain": 0.2,
+            "latency_penalty_s": 0.0,
+            "resource_cost": 5
+          },
+          "context_budget_dropped": false
+        },
+        "history": [],
+        "last_updated": 1794129942.06714,
+        "learning_adjustment": {},
+        "policy": {},
+        "modality": {
+          "required": [
+            "TEXT"
+          ],
+          "available": [
+            "TEXT"
+          ],
+          "blocked": [],
+          "status": "AVAILABLE",
+          "detail": {
+            "TEXT": {
+              "extraction": "AVAILABLE",
+              "missing": []
+            }
+          },
+          "reason": "",
+          "multimodal": false
+        },
+        "original_plan": [
+          "write_file(report_a.md) com o conteúdo \"alpha=11\"",
+          "write_file(report_b.md) com o conteúdo \"beta=22\"",
+          "write_file(report_c.md) com o conteúdo \"gamma=33\"",
+          "write_file(summary.md) com o conteúdo \"total=66 proof=independent report_a.md report_b.md report_c.md\""
+        ]
+      },
+      "project_tree_len": 15,
+      "context": {
+        "project_id": "ws-1-88b2e8da",
+        "memory": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "documents": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "rag": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "n_selected": 0
+      },
+      "retrieved_sources": [],
+      "hierarchy": {
+        "nodes": {
+          "g1": {
+            "node_id": "g1",
+            "type": "SUBGOAL",
+            "objective": "Criar os três relatórios independentes report_a.md, report_b.md e report_c.md com os seus conteúdos específicos.",
+            "parent": "",
+            "depends_on": [],
+            "success_criteria": [
+              "O ficheiro report_a.md existe e contém exatamente 'alpha=11'.",
+              "O ficheiro report_b.md existe e contém exatamente 'beta=22'.",
+              "O ficheiro report_c.md existe e contém exatamente 'gamma=33'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "CHILD",
+                "ref": "t1"
+              },
+              {
+                "kind": "CHILD",
+                "ref": "t2"
+              },
+              {
+                "kind": "CHILD",
+                "ref": "t3"
+              }
+            ],
+            "verified": true,
+            "steps_done": 0,
+            "result": "",
+            "reason": "filhos verificados e critério próprio satisfeito",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129962.6136982
+          },
+          "g2": {
+            "node_id": "g2",
+            "type": "SUBGOAL",
+            "objective": "Criar o ficheiro summary.md referenciando os três relatórios anteriores.",
+            "parent": "",
+            "depends_on": [
+              {
+                "kind": "REQUIRES_COMPLETION",
+                "ref": "g1",
+                "detail": ""
+              }
+            ],
+            "success_criteria": [
+              "O ficheiro summary.md existe e contém exatamente 'total=66 proof=independent report_a.md report_b.md report_c.md'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "CHILD",
+                "ref": "t4"
+              }
+            ],
+            "verified": true,
+            "steps_done": 0,
+            "result": "",
+            "reason": "filhos verificados e critério próprio satisfeito",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129965.9104102
+          },
+          "t1": {
+            "node_id": "t1",
+            "type": "TASK",
+            "objective": "Escrever o conteúdo de report_a.md.",
+            "parent": "g1",
+            "depends_on": [],
+            "success_criteria": [
+              "O ficheiro report_a.md foi criado com o texto 'alpha=11'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a1ba7a7e4decc96d"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129958.4470437,
+            "step_refs": [
+              1
+            ]
+          },
+          "t2": {
+            "node_id": "t2",
+            "type": "TASK",
+            "objective": "Escrever o conteúdo de report_b.md.",
+            "parent": "g1",
+            "depends_on": [],
+            "success_criteria": [
+              "O ficheiro report_b.md foi criado com o texto 'beta=22'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a1ba7a8b46054b11"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129962.613222,
+            "step_refs": [
+              3
+            ]
+          },
+          "t3": {
+            "node_id": "t3",
+            "type": "TASK",
+            "objective": "Escrever o conteúdo de report_c.md.",
+            "parent": "g1",
+            "depends_on": [],
+            "success_criteria": [
+              "O ficheiro report_c.md foi criado com o texto 'gamma=33'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a1ba7a84e5f975dd"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129960.9131844,
+            "step_refs": [
+              2
+            ]
+          },
+          "t4": {
+            "node_id": "t4",
+            "type": "TASK",
+            "objective": "Escrever o conteúdo de summary.md.",
+            "parent": "g2",
+            "depends_on": [
+              {
+                "kind": "REQUIRES_COMPLETION",
+                "ref": "g1",
+                "detail": ""
+              }
+            ],
+            "success_criteria": [
+              "O ficheiro summary.md foi criado com o texto 'total=66 proof=independent report_a.md report_b.md report_c.md'."
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-88b2e8da"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a1ba7aad4bd207db"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1794129950.9983969,
+            "updated_at": 1794129965.9101486,
+            "step_refs": [
+              4
+            ]
+          }
+        },
+        "order": [
+          "g1",
+          "g2",
+          "t1",
+          "t2",
+          "t3",
+          "t4"
+        ],
+        "version": 1,
+        "history": [],
+        "active": "",
+        "created_at": 1794129950.9992983,
+        "flattened": [],
+        "plan_map": {
+          "lines": [
+            "Escrever o conteúdo de report_a.md.",
+            "Escrever o conteúdo de report_b.md.",
+            "Escrever o conteúdo de report_c.md.",
+            "Escrever o conteúdo de summary.md. [BLOCKED]"
+          ],
+          "nodes": [
+            "t1",
+            "t2",
+            "t3",
+            "t4"
+          ]
+        },
+        "unattributed": []
+      },
+      "delegation": {
+        "parent_task_id": "eff0841affc9",
+        "decision": {
+          "delegate": true,
+          "reason": "independent_branches",
+          "leaves": 4,
+          "parallel": [
+            "t1",
+            "t2",
+            "t3"
+          ]
+        },
+        "scope_fingerprint": "",
+        "subtasks": {
+          "sub-t1": {
+            "subtask_id": "sub-t1",
+            "parent_task_id": "eff0841affc9",
+            "node_id": "t1",
+            "objective": "Escrever o conteúdo de report_a.md.",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen3.6:35b-a3b",
+              "reason": "qwen3.6:35b-a3b (escolha do broker) válido para GENERAL",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_a.md criado com alpha=11",
+              "sha256": "1d320323395971ffb0d8fc9855b634ebe02f956f4b5c510af8cef48e321c3bde"
+            },
+            "executed": [
+              1
+            ],
+            "evidence": [
+              "art_1a1ba7a7e4decc96d"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1794129951.0033145,
+            "updated_at": 1794129958.4472897
+          },
+          "sub-t2": {
+            "subtask_id": "sub-t2",
+            "parent_task_id": "eff0841affc9",
+            "node_id": "t2",
+            "objective": "Escrever o conteúdo de report_b.md.",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen3.6:35b-a3b",
+              "reason": "qwen3.6:35b-a3b (escolha do broker) válido para GENERAL",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_b.md foi escrito com o conteúdo 'beta=22'.",
+              "sha256": "81b71fa420a80882e02dbcefa9ac9c6992243f26fc30fc906843c48de0f2d546"
+            },
+            "executed": [
+              3
+            ],
+            "evidence": [
+              "art_1a1ba7a8b46054b11"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1794129951.0033145,
+            "updated_at": 1794129962.6137736
+          },
+          "sub-t3": {
+            "subtask_id": "sub-t3",
+            "parent_task_id": "eff0841affc9",
+            "node_id": "t3",
+            "objective": "Escrever o conteúdo de report_c.md.",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen3.6:35b-a3b",
+              "reason": "qwen3.6:35b-a3b (escolha do broker) válido para GENERAL",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_c.md criado com conteúdo 'gamma=33'.",
+              "sha256": "f01a0b4fb48dd134070ad9a02ed6cc85f5dbcbf03ec19cfcda5fb6399210283e"
+            },
+            "executed": [
+              2
+            ],
+            "evidence": [
+              "art_1a1ba7a84e5f975dd"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1794129951.0033145,
+            "updated_at": 1794129960.9133708
+          },
+          "sub-t4": {
+            "subtask_id": "sub-t4",
+            "parent_task_id": "eff0841affc9",
+            "node_id": "t4",
+            "objective": "Escrever o conteúdo de summary.md.",
+            "relation": "DEPENDENCY",
+            "depends_on": [
+              "sub-t1",
+              "sub-t2",
+              "sub-t3"
+            ],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen3.6:35b-a3b",
+              "reason": "qwen3.6:35b-a3b (escolha do broker) válido para GENERAL",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "Ficheiro summary.md criado com o conteúdo 'total=66 proof=independent report_a.md report_b.md report_c.md'.",
+              "sha256": "30c3a39cacc8f6e1e8cdb7f4aff95ea5cc440d5bc0051b0ce05fa0646ab104f2"
+            },
+            "executed": [
+              4
+            ],
+            "evidence": [
+              "art_1a1ba7aad4bd207db"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen3.6:35b-a3b",
+                "model": "qwen3.6:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1794129951.0033145,
+            "updated_at": 1794129965.9104722
+          }
+        },
+        "order": [
+          "sub-t1",
+          "sub-t2",
+          "sub-t3",
+          "sub-t4"
+        ],
+        "conflicts": [],
+        "aggregate": {
+          "parent_task_id": "eff0841affc9",
+          "counts": {
+            "COMPLETED": 4
+          },
+          "reported": {
+            "sub-t1": "1d320323395971ffb0d8fc9855b634ebe02f956f4b5c510af8cef48e321c3bde",
+            "sub-t2": "81b71fa420a80882e02dbcefa9ac9c6992243f26fc30fc906843c48de0f2d546",
+            "sub-t3": "f01a0b4fb48dd134070ad9a02ed6cc85f5dbcbf03ec19cfcda5fb6399210283e",
+            "sub-t4": "30c3a39cacc8f6e1e8cdb7f4aff95ea5cc440d5bc0051b0ce05fa0646ab104f2"
+          },
+          "executed": {
+            "sub-t1": [
+              1
+            ],
+            "sub-t2": [
+              3
+            ],
+            "sub-t3": [
+              2
+            ],
+            "sub-t4": [
+              4
+            ]
+          },
+          "evidence": {
+            "sub-t1": [
+              "art_1a1ba7a7e4decc96d"
+            ],
+            "sub-t2": [
+              "art_1a1ba7a8b46054b11"
+            ],
+            "sub-t3": [
+              "art_1a1ba7a84e5f975dd"
+            ],
+            "sub-t4": [
+              "art_1a1ba7aad4bd207db"
+            ]
+          },
+          "verification": {
+            "sub-t1": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t2": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t3": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t4": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            }
+          },
+          "gaps": [],
+          "conflicts": []
+        },
+        "created_at": 1794129951.001697
+      },
+      "failure": {
+        "diagnoses": {},
+        "repairs": [],
+        "attempts_by_cause": {},
+        "evidence_gathered": {},
+        "pending_repair_action": null,
+        "pending_repair_verify_ck": null
+      },
+      "execution": {
+        "consecutive_failures": 0,
+        "last_failure_signature": "",
+        "total_failures": 0,
+        "total_retries": 0,
+        "replans": 0,
+        "checkpoints": 4,
+        "started_at": 1794129952.3408797,
+        "last_updated": 1794129964.3653893
+      },
+      "verification": {
+        "results": {
+          "vc_7104b183002f": {
+            "criterion": "artefacto existe",
+            "status": "VERIFIED",
+            "level": "CROSS_CHECK",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a1ba7a7e4decc96d",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_a.md 8B sha=2af3f1566aed",
+                "ref": "art_1a1ba7a7e4decc96d",
+                "observed_at": 1794129965.9319773,
+                "verifier": "artifacts"
+              },
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a1ba7a84e5f975dd",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md 8B sha=be87c4b76af7",
+                "ref": "art_1a1ba7a84e5f975dd",
+                "observed_at": 1794129965.9319773,
+                "verifier": "artifacts"
+              },
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a1ba7a8b46054b11",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md 7B sha=bdc8566cbe1c",
+                "ref": "art_1a1ba7a8b46054b11",
+                "observed_at": 1794129965.9319773,
+                "verifier": "artifacts"
+              },
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a1ba7aad4bd207db",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "summary.md 62B sha=d93d802f90ff",
+                "ref": "art_1a1ba7aad4bd207db",
+                "observed_at": 1794129965.9319773,
+                "verifier": "artifacts"
+              }
+            ],
+            "independent": true,
+            "independent_paths": 4,
+            "conflicts": [],
+            "reason": "4 evidência(s), nível CROSS_CHECK (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367
+          },
+          "vc_6cf1e127a569": {
+            "criterion": "entregável report_b.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "7 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9320655,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "7 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9326038,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367,
+            "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+          },
+          "vc_9f986e80de89": {
+            "criterion": "conteúdo de report_b.md satisfaz [has_text:beta_22]",
+            "status": "PARTIAL",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:conteudo:report_b.md#has_text:beta_22",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md [has_text:beta_22]: contém «beta 22»",
+                "ref": "bdc8566cbe1cc69e",
+                "observed_at": 1794129965.932109,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:conteudo:report_b.md#has_text:beta_22",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md [has_text:beta_22]: contém «beta 22»",
+                "ref": "bdc8566cbe1cc69e",
+                "observed_at": 1794129965.9328141,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "7 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9320655,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "7 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9326038,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "apoiado mas insuficiente para profundidade HIGH: falta caminho independente",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367,
+            "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+          },
+          "vc_6e0f0d1cd8cd": {
+            "criterion": "entregável report_c.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "8 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9320772,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "8 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9326727,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367,
+            "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+          },
+          "vc_bc79e965634a": {
+            "criterion": "conteúdo de report_c.md satisfaz [has_text:gamma_33]",
+            "status": "PARTIAL",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:conteudo:report_c.md#has_text:gamma_33",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md [has_text:gamma_33]: contém «gamma 33»",
+                "ref": "be87c4b76af71c2e",
+                "observed_at": 1794129965.9321656,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:conteudo:report_c.md#has_text:gamma_33",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md [has_text:gamma_33]: contém «gamma 33»",
+                "ref": "be87c4b76af71c2e",
+                "observed_at": 1794129965.9328933,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "8 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9320772,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "8 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9326727,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "apoiado mas insuficiente para profundidade HIGH: falta caminho independente",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367,
+            "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+          },
+          "vc_7bf540f4dce4": {
+            "criterion": "entregável summary.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "62 bytes",
+                "ref": "",
+                "observed_at": 1794129965.932085,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "62 bytes",
+                "ref": "",
+                "observed_at": 1794129965.9327354,
+                "verifier": "validation",
+                "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "eff0841affc9",
+            "verified_at": 1794129965.9329367,
+            "validation_revision": "7f96e78560d691ec4293fb80d8d7aec7d7629c1a8f3298d148a2a00243b0cab0"
+          }
+        },
+        "cache": {},
+        "budget": {
+          "spent": 0,
+          "skipped": 0
+        },
+        "created_at": 1794129965.93376
+      }
+    },
+    "artifacts": [
+      "report_a.md",
+      "report_c.md",
+      "report_b.md",
+      "summary.md"
+    ],
+    "artifact_ids": [
+      "art_1a1ba7a7e4decc96d",
+      "art_1a1ba7a84e5f975dd",
+      "art_1a1ba7a8b46054b11",
+      "art_1a1ba7aad4bd207db"
+    ],
+    "events": [],
+    "result": "delegação: 4 subtarefas COMPLETED=4\n- sub-t1 [COMPLETED, verificada] Escrever o conteúdo de report_a.md. | reportado: report_a.md criado com alpha=11\n- sub-t2 [COMPLETED, verificada] Escrever o conteúdo de report_b.md. | reportado: report_b.md foi escrito com o conteúdo 'beta=22'.\n- sub-t3 [COMPLETED, verificada] Escrever o conteúdo de report_c.md. | reportado: report_c.md criado com conteúdo 'gamma=33'.\n- sub-t4 [COMPLETED, verificada] Escrever o conteúdo de summary.md. | reportado: Ficheiro summary.md criado com o conteúdo 'total=66 proof=independent report_a.md report_b.md report_c.md'.",
+    "errors": [],
+    "error_records": [],
+    "pending_confirmation": null,
+    "validation": {
+      "verdict": "PASS",
+      "checks": [
+        {
+          "check": "passos sem falha",
+          "level": "execution",
+          "ok": true,
+          "detail": "todos os passos ok"
+        },
+        {
+          "check": "entregavel:report_b.md",
+          "level": "content",
+          "ok": true,
+          "detail": "7 bytes"
+        },
+        {
+          "check": "entregavel:report_c.md",
+          "level": "content",
+          "ok": true,
+          "detail": "8 bytes"
+        },
+        {
+          "check": "entregavel:summary.md",
+          "level": "content",
+          "ok": true,
+          "detail": "62 bytes"
+        },
+        {
+          "check": "conteudo:report_b.md#has_text:beta_22",
+          "level": "content",
+          "ok": true,
+          "ref": "bdc8566cbe1cc69e",
+          "detail": "report_b.md [has_text:beta_22]: contém «beta 22»",
+          "dictated": true
+        },
+        {
+          "check": "conteudo:report_c.md#has_text:gamma_33",
+          "level": "content",
+          "ok": true,
+          "ref": "be87c4b76af71c2e",
+          "detail": "report_c.md [has_text:gamma_33]: contém «gamma 33»",
+          "dictated": true
+        }
+      ],
+      "limitations": [
+        "ficheiros alterados mas projeto não-Python: validação de testes não aplicada"
+      ],
+      "response_ref": "8be9d6e9d512c9eb5b16f8da5462cf5bf18779ebb6e271d723a0f34125a1ceef"
+    },
+    "created_at": 1794129941.8773994,
+    "started_at": 1794129942.0713341,
+    "updated_at": 1794129965.968914,
+    "finished_at": 1794129965.9689157
+  },
+  "checkpoint": {
+    "revision": 22,
+    "task_id": "eff0841affc9",
+    "digest": "853e4a30dccc517327dbefee8442c170664409729b6953e1901b324049a5be0b",
+    "mac": "d56af2a9c3d2d305ad9387aba386071af701477e6509448203f46f2d08b79047"
+  }
+}

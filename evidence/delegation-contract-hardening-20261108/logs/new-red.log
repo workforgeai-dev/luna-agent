@@ -1,0 +1,38 @@
+..FF                                                                     [100%]
+=================================== FAILURES ===================================
+_ TestFechoDeSubgoalComConteudo.test_tres_filhos_verificados_com_conteudo_correto_fecham_subgoal _
+
+self = <test_m28_hierarchy.TestFechoDeSubgoalComConteudo testMethod=test_tres_filhos_verificados_com_conteudo_correto_fecham_subgoal>
+
+    def test_tres_filhos_verificados_com_conteudo_correto_fecham_subgoal(self):
+        self._task_com_ficheiros({"a.txt": "alpha=11", "b.txt": "beta=22", "c.txt": "gamma=33"})
+        fechos = H.close_parents(self.t)
+>       self.assertTrue(any(f["node_id"] == "sg" and f["closed"] for f in fechos), fechos)
+E       AssertionError: False is not true : [{'node_id': 'sg', 'closed': False, 'reason': 'critério próprio por satisfazer: O ficheiro a.txt existe'}]
+
+tests/test_m28_hierarchy.py:970: AssertionError
+___ Observabilidade.test_29j_prompt_da_subtarefa_nao_contem_o_pedido_global ____
+
+self = <test_l5_delegation.Observabilidade testMethod=test_29j_prompt_da_subtarefa_nao_contem_o_pedido_global>
+
+    def test_29j_prompt_da_subtarefa_nao_contem_o_pedido_global(self):
+        vistos = []
+    
+        class _Registo(_Sub):
+            def __call__(self, llm, request, *args, **kwargs):
+                vistos.append(request)
+                return super().__call__(llm, request, *args, **kwargs)
+    
+        self.arvore = PAR2
+        self._run(self._task(request="PEDIDO GLOBAL NAO DEVE ENTRAR"),
+                  _Registo({"sub-t1": [W("alfa.txt")],
+                            "sub-t2": [W("beta.txt")]}))
+        self.assertTrue(vistos)
+>       self.assertTrue(all("PEDIDO GLOBAL NAO DEVE ENTRAR" not in r for r in vistos), vistos)
+E       AssertionError: False is not true : ['[SUBTAREFA sub-t2 — objectivo: Escrever beta.txt] PEDIDO GLOBAL NAO DEVE ENTRAR', '[SUBTAREFA sub-t1 — objectivo: Escrever alfa.txt] PEDIDO GLOBAL NAO DEVE ENTRAR', '[SUBTAREFA sub-t2 — objectivo: Escrever beta.txt] PEDIDO GLOBAL NAO DEVE ENTRAR', '[SUBTAREFA sub-t1 — objectivo: Escrever alfa.txt] PEDIDO GLOBAL NAO DEVE ENTRAR']
+
+tests/test_l5_delegation.py:438: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m28_hierarchy.py::TestFechoDeSubgoalComConteudo::test_tres_filhos_verificados_com_conteudo_correto_fecham_subgoal
+FAILED tests/test_l5_delegation.py::Observabilidade::test_29j_prompt_da_subtarefa_nao_contem_o_pedido_global
+2 failed, 2 passed in 0.35s

@@ -1,0 +1,971 @@
+........................................................................ [  0%]
+........................................................................ [  1%]
+..................................................................................................... [  2%]
+........................................................................ [  3%]
+................................................................. [  4%]
+.................................................. [  4%]
+............................. [  5%]
+................................................................................................................................................................................................ [  7%]
+............................................................................................................... [  8%]
+........................................................................................................................... [ 10%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+.............................................................. [ 12%]
+...................................ssssss....ssssssssssss............................ [ 13%]
+..................................................................... [ 14%]
+.................................... [ 14%]
+....................................F................................ [ 15%]
+........................................................................ [ 16%]
+........................................... [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+....................................................................................... [ 19%]
+........................................................................ [ 19%]
+.......................................... [ 20%]
+........................................................................ [ 21%]
+....................................... [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+................................................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+............................................................................................................................ [ 33%]
+........................................................................ [ 33%]
+..............................................................................ssssss............. [ 35%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+............................................................................................................................... [ 38%]
+........................................................................ [ 38%]
+..................................................................... [ 39%]
+......... [ 39%]
+..............................................ss............ [ 40%]
+........................................................................ [ 41%]
+........................F............................................... [ 42%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+.................................................... [ 44%]
+........................................... [ 44%]
+.................................................................... [ 45%]
+.......................................................... [ 46%]
+..................................................................... [ 46%]
+............................... [ 47%]
+......................... [ 47%]
+........................................................................ [ 48%]
+........................................................ [ 49%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 66%]
+.............................................................. [ 67%]
+........................................................................ [ 68%]
+..................................................................... [ 69%]
+.............................................. [ 69%]
+.......................................... [ 70%]
+................................................................. [ 70%]
+................................................ [ 71%]
+........................................ [ 71%]
+....................................................................... [ 72%]
+............................................ [ 73%]
+....................................... [ 73%]
+...................................................... [ 74%]
+....................................................sssssss............. [ 75%]
+........................................................................ [ 75%]
+..................................................................... [ 76%]
+...........................................s............................ [ 77%]
+................................................ [ 77%]
+................................................................................................................... [ 79%]
+................................................ [ 79%]
+............................................. [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+..............................FF........................................ [ 84%]
+........................................................................ [ 85%]
+...................ssss.................s............. [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................sssssssssssssssssssssssssssssssss [ 88%]
+sssssssssssssssssss................................sssss.........................FF.F.................. [ 89%]
+....................................... [ 89%]
+............................................. [ 90%]
+........................................................... [ 90%]
+................................................................................. [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+.................................................. [ 94%]
+...........F................F....................F...................................................................... [ 96%]
+........................................................................ [ 96%]
+....................................F................................ [ 97%]
+....................................................... [ 98%]
+....................................................... [ 98%]
+........................................................................ [ 99%]
+....................                                             [100%]
+=================================== FAILURES ===================================
+___________ test_real_bge_m3_metadata_identity_without_loading_model ___________
+
+    def test_real_bge_m3_metadata_identity_without_loading_model():
+        p = OllamaEmbeddingProvider(
+            endpoint=f"{OLLAMA}/api/embed", model="bge-m3", timeout=4)
+>       ident = p.identity()
+                ^^^^^^^^^^^^
+
+tests/test_embeddings_5b5_task4_live_metadata.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <agent.embeddings.OllamaEmbeddingProvider object at 0x7fedd8801b30>
+
+    def identity(self) -> EmbeddingModelIdentity:
+        tags = self.transport.get_json(f"{self.base}/api/tags", self.timeout)
+        if not isinstance(tags, dict):
+            raise EmbeddingResponseInvalid("resposta /api/tags não é objeto")
+        models = tags.get("models")
+        if not isinstance(models, list):
+            raise EmbeddingResponseInvalid("resposta /api/tags sem models")
+        found = None
+        wanted = _norm_model(self.model)
+        for m in models:
+            if not isinstance(m, dict):
+                continue
+            names = (str(m.get("name") or ""), str(m.get("model") or ""))
+            if any(_norm_model(n) == wanted for n in names if n):
+                found = m
+                break
+        if found is None:
+>           raise EmbeddingModelUnknown(f"modelo observado ausente: {self.model}")
+E           agent.embeddings.EmbeddingModelUnknown: EMBEDDING_MODEL_UNKNOWN: modelo observado ausente: bge-m3
+
+agent/embeddings.py:305: EmbeddingModelUnknown
+____________ test_legacy_ingest_verifies_real_qdrant_count_and_ids _____________
+
+self = <urllib.request.HTTPHandler object at 0x7feddcf263c0>
+http_class = <class 'http.client.HTTPConnection'>
+req = <urllib.request.Request object at 0x7fedd9157ad0>, http_conn_args = {}
+
+    def do_open(self, http_class, req, **http_conn_args):
+        """Return an HTTPResponse object for the request, using http_class.
+    
+        http_class must implement the HTTPConnection API from http.client.
+        """
+        host = req.host
+        if not host:
+            raise URLError('no host given')
+    
+        # will parse host:port
+        h = http_class(host, timeout=req.timeout, **http_conn_args)
+        h.set_debuglevel(self._debuglevel)
+    
+        headers = dict(req.unredirected_hdrs)
+        headers.update(req.headers)
+    
+        # TODO(jhylton): Should this be redesigned to handle
+        # persistent connections?
+    
+        # We want to make an HTTP/1.1 request, but the addinfourl
+        # class isn't prepared to deal with a persistent connection.
+        # It will try to read all remaining data from the socket,
+        # which will block while the server waits for the next request.
+        # So make sure the connection gets closed after the (only)
+        # request.
+        headers["Connection"] = "close"
+        headers = {name.title(): val for name, val in headers.items()}
+    
+        if req._tunnel_host:
+            tunnel_headers = {}
+            proxy_auth_hdr = "Proxy-Authorization"
+            if proxy_auth_hdr in headers:
+                tunnel_headers[proxy_auth_hdr] = headers[proxy_auth_hdr]
+                # Proxy-Authorization should not be sent to origin
+                # server.
+                del headers[proxy_auth_hdr]
+            h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
+    
+        try:
+            try:
+>               h.request(req.get_method(), req.selector, req.data, headers,
+                          encode_chunked=req.has_header('Transfer-encoding'))
+
+/usr/lib/python3.14/urllib/request.py:1333: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/http/client.py:1386: in request
+    self._send_request(method, url, body, headers, encode_chunked)
+/usr/lib/python3.14/http/client.py:1432: in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1381: in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1141: in _send_output
+    self.send(msg)
+/usr/lib/python3.14/http/client.py:1085: in send
+    self.connect()
+/usr/lib/python3.14/http/client.py:1051: in connect
+    self.sock = self._create_connection(
+/usr/lib/python3.14/socket.py:874: in create_connection
+    raise exceptions[0]
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+address = ('127.0.0.1', 6333), timeout = 8.0, source_address = None
+all_errors = False
+
+    def create_connection(address, timeout=_GLOBAL_DEFAULT_TIMEOUT,
+                          source_address=None, *, all_errors=False):
+        """Connect to *address* and return the socket object.
+    
+        Convenience function.  Connect to *address* (a 2-tuple ``(host,
+        port)``) and return the socket object.  Passing the optional
+        *timeout* parameter will set the timeout on the socket instance
+        before attempting to connect.  If no *timeout* is supplied, the
+        global default timeout setting returned by :func:`getdefaulttimeout`
+        is used.  If *source_address* is set it must be a tuple of (host, port)
+        for the socket to bind as a source address before making the connection.
+        A host of '' or port 0 tells the OS to use the default. When a connection
+        cannot be created, raises the last error if *all_errors* is False,
+        and an ExceptionGroup of all errors if *all_errors* is True.
+        """
+    
+        host, port = address
+        exceptions = []
+        for res in getaddrinfo(host, port, 0, SOCK_STREAM):
+            af, socktype, proto, canonname, sa = res
+            sock = None
+            try:
+                sock = socket(af, socktype, proto)
+                if timeout is not _GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+>               sock.connect(sa)
+E               ConnectionRefusedError: [Errno 111] Connection refused
+
+/usr/lib/python3.14/socket.py:859: ConnectionRefusedError
+
+During handling of the above exception, another exception occurred:
+
+self = <agent.qstore.QdrantWriter object at 0x7fedd91c9fd0>, method = 'PUT'
+path = '/collections/luna_5br_verify_f513a799'
+body = {'vectors': {'size': 1024, 'distance': 'Cosine'}}
+
+    def _req(self, method: str, path: str, body=None):
+        url = f"{self.qdrant_url}{path}"
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/json"}, method=method)
+        try:
+>           with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+agent/qstore.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/urllib/request.py:187: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:487: in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:504: in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+/usr/lib/python3.14/urllib/request.py:464: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1362: in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib.request.HTTPHandler object at 0x7feddcf263c0>
+http_class = <class 'http.client.HTTPConnection'>
+req = <urllib.request.Request object at 0x7fedd9157ad0>, http_conn_args = {}
+
+    def do_open(self, http_class, req, **http_conn_args):
+        """Return an HTTPResponse object for the request, using http_class.
+    
+        http_class must implement the HTTPConnection API from http.client.
+        """
+        host = req.host
+        if not host:
+            raise URLError('no host given')
+    
+        # will parse host:port
+        h = http_class(host, timeout=req.timeout, **http_conn_args)
+        h.set_debuglevel(self._debuglevel)
+    
+        headers = dict(req.unredirected_hdrs)
+        headers.update(req.headers)
+    
+        # TODO(jhylton): Should this be redesigned to handle
+        # persistent connections?
+    
+        # We want to make an HTTP/1.1 request, but the addinfourl
+        # class isn't prepared to deal with a persistent connection.
+        # It will try to read all remaining data from the socket,
+        # which will block while the server waits for the next request.
+        # So make sure the connection gets closed after the (only)
+        # request.
+        headers["Connection"] = "close"
+        headers = {name.title(): val for name, val in headers.items()}
+    
+        if req._tunnel_host:
+            tunnel_headers = {}
+            proxy_auth_hdr = "Proxy-Authorization"
+            if proxy_auth_hdr in headers:
+                tunnel_headers[proxy_auth_hdr] = headers[proxy_auth_hdr]
+                # Proxy-Authorization should not be sent to origin
+                # server.
+                del headers[proxy_auth_hdr]
+            h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
+    
+        try:
+            try:
+                h.request(req.get_method(), req.selector, req.data, headers,
+                          encode_chunked=req.has_header('Transfer-encoding'))
+            except OSError as err: # timeout error
+>               raise URLError(err)
+E               urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+/usr/lib/python3.14/urllib/request.py:1336: URLError
+
+During handling of the above exception, another exception occurred:
+
+self = <agent.documents.DocumentStore object at 0x7fedd980bf00>
+path = PosixPath('/tmp/pytest-of-elromeu/pytest-17/test_legacy_ingest_verifies_re0/workspace/verified.md')
+project_id = 'legacy-verify', scope = 'PROJECT', force = False
+
+    def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
+               force: bool = False) -> dict:
+        if not self.allow_legacy:
+            raise DocError(
+                "ingest(project_id=...) está desativado nas factories de "
+                "produção; usa ingest_bound(binding=...)")
+        if self.config is not None and getattr(
+                self.config, "knowledge_plane_enabled", False):
+            raise DocError(
+                "ingest(project_id=...) é legacy e está desativado com "
+                "AI_KNOWLEDGE_PLANE=1; usa ingest_bound(binding=...)")
+        path = path.resolve()
+        if not path.is_file():
+            raise DocError(f"não é ficheiro: {path}")
+        if path.suffix.lower() not in SUPPORTED_EXT:
+            raise DocError(f"formato não suportado: {path.suffix}")
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            raise DocError(f"documento demasiado grande ({size} bytes > {MAX_FILE_BYTES}); recusado")
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            raise DocError(f"não consegui ler {path.name}: {e}")
+        content_hash = hashlib.sha256(raw).hexdigest()
+        doc_id = stable_id("doc", project_id, str(path))
+        man = self._load_manifest(project_id)
+        prev = man["documents"].get(doc_id)
+        # dedup: salta se inalterado E já READY. `force` ignora o dedup (reindex forçado,
+        # p.ex. recuperar de perda de chunks no Qdrant sem o manifesto ter mudado).
+        if not force and prev and prev.get("hash") == content_hash and prev.get("state") == READY:
+            return {"doc_id": doc_id, "state": READY, "skipped": True, "reason": "inalterado"}
+        version = content_hash[:12]
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        base = {"document_id": doc_id, "project_id": project_id, "source_path": str(path),
+                "filename": path.name, "mime_type": mime, "hash": content_hash,
+                "version": version, "scope": scope, "modified_at": path.stat().st_mtime,
+                "created_at": (prev or {}).get("created_at", time.time())}
+        # A4: a versão activa é a que acaba de entrar. NÃO se apagam chunks
+        # antigos aqui (antes do parse): o doc_id deriva do path, não do
+        # manifesto, por isso a limpeza da versão anterior faz-se DEPOIS do
+        # upsert com sucesso, guardando só os pontos novos (`keep`). Assim a
+        # perda do manifesto — `prev` None mas chunks v1 ainda no Qdrant — não
+        # deixa ghosts: v2 entra e todos os pontos do mesmo doc_id que não
+        # sejam v2 desaparecem, com ou sem manifesto.
+        self._set_state(project_id, doc_id, **base, state=PARSING, n_chunks=0)
+        try:
+            blocks, meta = self.parser.parse(path)
+        except DocParseError as e:
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+            raise
+        # title/section vêm do CONTEÚDO do documento (docling) -> podem conter segredos
+        # e são redigidos como o texto. filename é escolha local do utilizador, mas
+        # também se redige por precaução (é campo de proveniência exibido).
+        title = redact_secrets(meta.get("title", path.stem))
+        filename = redact_secrets(path.name)
+        chunks = chunk_blocks(blocks)
+        self._set_state(project_id, doc_id, state=PARSED, title=title, n_blocks=len(blocks))
+        # INDEXING: embed + upsert. Falha -> apaga o que entrou e marca FAILED (atómico).
+        self._set_state(project_id, doc_id, state=INDEXING)
+        points = []
+        try:
+            for i, ch in enumerate(chunks):
+                text = redact_secrets(ch.text).strip()   # documentos: REDIGE segredos
+                if not text:
+                    continue
+                vec = self.writer.embed(text)
+                points.append({"id": stable_id(doc_id, version, str(i)), "vector": vec,
+                               "payload": {"text": text, "document_id": doc_id, "project_id": project_id,
+                                           "source_path": str(path), "filename": filename,
+                                           "mime_type": mime, "title": title, "page": ch.page,
+                                           "section": redact_secrets(ch.section), "chunk_id": f"{version}:{i}",
+                                           "hash": content_hash, "scope": scope, "version": version,
+                                           "content_type": ch.kind, "trust": "DOCUMENT",
+                                           "created_at": base["created_at"], "modified_at": base["modified_at"]}})
+>           self.writer.ensure_collection(self.collection)
+
+agent/documents.py:878: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+agent/qstore.py:71: in ensure_collection
+    self._req("PUT", f"/collections/{collection}",
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <agent.qstore.QdrantWriter object at 0x7fedd91c9fd0>, method = 'PUT'
+path = '/collections/luna_5br_verify_f513a799'
+body = {'vectors': {'size': 1024, 'distance': 'Cosine'}}
+
+    def _req(self, method: str, path: str, body=None):
+        url = f"{self.qdrant_url}{path}"
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode() or "{}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+>           raise KnowledgeUnavailable(f"{method} {path}: {e}")
+E           agent.knowledge.KnowledgeUnavailable: PUT /collections/luna_5br_verify_f513a799: <urlopen error [Errno 111] Connection refused>
+
+agent/qstore.py:59: KnowledgeUnavailable
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-17/test_legacy_ingest_verifies_re0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7feddc0b78c0>
+
+    def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch):
+        import urllib.request
+        import uuid
+    
+        coll = f"luna_5br_verify_{uuid.uuid4().hex[:8]}"
+        c = cfg(tmp_path, enabled=False)
+        s = DocumentStore(
+            qdrant_url="http://127.0.0.1:6333",
+            embed_endpoint="http://127.0.0.1:9/e", embed_model="bge-m3",
+            state_dir=tmp_path / "state" / "documents", collection=coll, config=c,
+            allow_legacy=True)
+        monkeypatch.setattr(s.writer, "embed", lambda text: [0.01] * 1024)
+        p = write(tmp_path, "verified.md", "conteudo verificado no qdrant")
+        try:
+>           r = s.ingest(p, project_id="legacy-verify")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_knowledge_plane_5b_reliability.py:293: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <agent.documents.DocumentStore object at 0x7fedd980bf00>
+path = PosixPath('/tmp/pytest-of-elromeu/pytest-17/test_legacy_ingest_verifies_re0/workspace/verified.md')
+project_id = 'legacy-verify', scope = 'PROJECT', force = False
+
+    def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
+               force: bool = False) -> dict:
+        if not self.allow_legacy:
+            raise DocError(
+                "ingest(project_id=...) está desativado nas factories de "
+                "produção; usa ingest_bound(binding=...)")
+        if self.config is not None and getattr(
+                self.config, "knowledge_plane_enabled", False):
+            raise DocError(
+                "ingest(project_id=...) é legacy e está desativado com "
+                "AI_KNOWLEDGE_PLANE=1; usa ingest_bound(binding=...)")
+        path = path.resolve()
+        if not path.is_file():
+            raise DocError(f"não é ficheiro: {path}")
+        if path.suffix.lower() not in SUPPORTED_EXT:
+            raise DocError(f"formato não suportado: {path.suffix}")
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            raise DocError(f"documento demasiado grande ({size} bytes > {MAX_FILE_BYTES}); recusado")
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            raise DocError(f"não consegui ler {path.name}: {e}")
+        content_hash = hashlib.sha256(raw).hexdigest()
+        doc_id = stable_id("doc", project_id, str(path))
+        man = self._load_manifest(project_id)
+        prev = man["documents"].get(doc_id)
+        # dedup: salta se inalterado E já READY. `force` ignora o dedup (reindex forçado,
+        # p.ex. recuperar de perda de chunks no Qdrant sem o manifesto ter mudado).
+        if not force and prev and prev.get("hash") == content_hash and prev.get("state") == READY:
+            return {"doc_id": doc_id, "state": READY, "skipped": True, "reason": "inalterado"}
+        version = content_hash[:12]
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        base = {"document_id": doc_id, "project_id": project_id, "source_path": str(path),
+                "filename": path.name, "mime_type": mime, "hash": content_hash,
+                "version": version, "scope": scope, "modified_at": path.stat().st_mtime,
+                "created_at": (prev or {}).get("created_at", time.time())}
+        # A4: a versão activa é a que acaba de entrar. NÃO se apagam chunks
+        # antigos aqui (antes do parse): o doc_id deriva do path, não do
+        # manifesto, por isso a limpeza da versão anterior faz-se DEPOIS do
+        # upsert com sucesso, guardando só os pontos novos (`keep`). Assim a
+        # perda do manifesto — `prev` None mas chunks v1 ainda no Qdrant — não
+        # deixa ghosts: v2 entra e todos os pontos do mesmo doc_id que não
+        # sejam v2 desaparecem, com ou sem manifesto.
+        self._set_state(project_id, doc_id, **base, state=PARSING, n_chunks=0)
+        try:
+            blocks, meta = self.parser.parse(path)
+        except DocParseError as e:
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+            raise
+        # title/section vêm do CONTEÚDO do documento (docling) -> podem conter segredos
+        # e são redigidos como o texto. filename é escolha local do utilizador, mas
+        # também se redige por precaução (é campo de proveniência exibido).
+        title = redact_secrets(meta.get("title", path.stem))
+        filename = redact_secrets(path.name)
+        chunks = chunk_blocks(blocks)
+        self._set_state(project_id, doc_id, state=PARSED, title=title, n_blocks=len(blocks))
+        # INDEXING: embed + upsert. Falha -> apaga o que entrou e marca FAILED (atómico).
+        self._set_state(project_id, doc_id, state=INDEXING)
+        points = []
+        try:
+            for i, ch in enumerate(chunks):
+                text = redact_secrets(ch.text).strip()   # documentos: REDIGE segredos
+                if not text:
+                    continue
+                vec = self.writer.embed(text)
+                points.append({"id": stable_id(doc_id, version, str(i)), "vector": vec,
+                               "payload": {"text": text, "document_id": doc_id, "project_id": project_id,
+                                           "source_path": str(path), "filename": filename,
+                                           "mime_type": mime, "title": title, "page": ch.page,
+                                           "section": redact_secrets(ch.section), "chunk_id": f"{version}:{i}",
+                                           "hash": content_hash, "scope": scope, "version": version,
+                                           "content_type": ch.kind, "trust": "DOCUMENT",
+                                           "created_at": base["created_at"], "modified_at": base["modified_at"]}})
+            self.writer.ensure_collection(self.collection)
+            self.writer.upsert(self.collection, points)
+            self._verify_legacy_published(project_id, doc_id, version,
+                                          content_hash, points)
+            # A4: limpeza da versão anterior DEPOIS do upsert, guardando os
+            # pontos novos. Faz parte do mesmo try: se falhar, a task cai no
+            # caminho de falha (apaga TUDO do doc e marca FAILED) em vez de
+            # ficar READY com v1 e v2 juntas. Sem points (documento só de texto
+            # vazio) não há o que guardar e apagam-se todos os chunks do doc.
+            self._delete_chunks(project_id, doc_id, keep=[p["id"] for p in points])
+        except (KnowledgeUnavailable, KeyError, OSError, DocError) as e:
+            self._delete_chunks(project_id, doc_id)       # sem chunks parciais
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+>           raise DocError(f"indexação falhou (estado FAILED, sem chunks parciais): {e}")
+E           agent.documents.DocError: indexação falhou (estado FAILED, sem chunks parciais): PUT /collections/luna_5br_verify_f513a799: <urlopen error [Errno 111] Connection refused>
+
+agent/documents.py:891: DocError
+________________ test_job_llm_transport_through_p1b_and_cgroup _________________
+
+    def test_job_llm_transport_through_p1b_and_cgroup():
+        _MockLLM.hits = []
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockLLM)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        td = tempfile.mkdtemp(prefix="m512-job-e2e-")
+        ws = Path(td) / "workspace"
+        ws.mkdir()
+        try:
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            cfg.rag_enabled = False
+            cfg.memory_enabled = False
+            cfg.mcp_enabled = False
+            cfg.llm_endpoint = f"http://127.0.0.1:{port}/v1/chat/completions"
+            cfg.ensure()
+            jm = JobManager(cfg)
+            cur = None
+            task = None
+            # O supervisor systemd pode sofrer uma falha transitória de arranque
+            # sob carga; repetimos o fluxo completo, nunca substituindo por mock.
+            for _ in range(3):
+                task = jm.submit("Diz apenas ok", working_directory=str(ws), surface="ai")
+                deadline = time.time() + 60
+                while time.time() < deadline:
+                    cur = jm.tm.get(task.id)
+                    if cur is not None and cur.status.terminal:
+                        break
+                    time.sleep(0.25)
+                cur = jm.tm.get(task.id)
+                if cur is not None and cur.status.value == "COMPLETED":
+                    break
+>           assert cur is not None and cur.status.terminal
+E           AssertionError: assert (Task(request='Diz apenas ok', working_directory='/tmp/m512-job-e2e-y8yppvuf/workspace', project='workspace-203c4955', ..._confirmation=None, validation=None, created_at=1794132585.2689168, started_at=None, updated_at=None, finished_at=None) is not None and False)
+E            +  where False = <TaskState.QUEUED: 'QUEUED'>.terminal
+E            +    where <TaskState.QUEUED: 'QUEUED'> = Task(request='Diz apenas ok', working_directory='/tmp/m512-job-e2e-y8yppvuf/workspace', project='workspace-203c4955', ..._confirmation=None, validation=None, created_at=1794132585.2689168, started_at=None, updated_at=None, finished_at=None).status
+
+tests/test_p1c_job_egress_e2e.py:92: AssertionError
+_________________ test_job_scope_is_cleaned_after_llm_failure __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fedd8ceb7e0>
+
+    def test_job_scope_is_cleaned_after_llm_failure(monkeypatch):
+        """Falha do LLM não pode deixar scope/worker do job activo."""
+        import subprocess
+        import pytest
+        from agent import cgroup_supervisor as cg
+        from agent.contracts import TaskState
+    
+        class _BadLLM(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+    
+            def do_POST(self):
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+    
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _BadLLM)
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        td = tempfile.mkdtemp(prefix="m512-job-fail-")
+        ws = Path(td) / "workspace"; ws.mkdir()
+        monkeypatch.setenv("AI_LLM_TIMEOUT", "2")
+        try:
+            cfg = AgentConfig(state_root=Path(td) / "state")
+            cfg.llm_endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/chat/completions"
+            cfg.llm_timeout = 2
+            cfg.rag_enabled = cfg.memory_enabled = cfg.mcp_enabled = False
+            cfg.ensure()
+            jm = JobManager(cfg)
+            task = jm.submit("falha controlada", working_directory=str(ws), surface="ai")
+            deadline = time.time() + 30
+            cur = None
+            while time.time() < deadline:
+                cur = jm.tm.get(task.id)
+                if cur is not None and cur.status.terminal:
+                    break
+                time.sleep(0.1)
+>           assert cur is not None and cur.status == TaskState.FAILED, (cur.status if cur else None, cur.errors if cur else None)
+E           AssertionError: (<TaskState.QUEUED: 'QUEUED'>, [])
+E           assert (Task(request='falha controlada', working_directory='/tmp/m512-job-fail-of49nqvu/workspace', project='workspace-5f906d5..._confirmation=None, validation=None, created_at=1794132645.5333412, started_at=None, updated_at=None, finished_at=None) is not None and <TaskState.QUEUED: 'QUEUED'> == <TaskState.FAILED: 'FAILED'>
+E             
+E             - FAILED
+E             + QUEUED)
+
+tests/test_p1c_job_egress_e2e.py:160: AssertionError
+________ TestVerificacaoDeModelo.test_ficheiro_a_mais_impede_o_arranque ________
+
+self = <test_rag_services_contract.TestVerificacaoDeModelo testMethod=test_ficheiro_a_mais_impede_o_arranque>
+
+    def test_ficheiro_a_mais_impede_o_arranque(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            falso = Path(td) / "sparse"
+>           shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+
+tests/test_rag_services_contract.py:307: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412')
+dst = PosixPath('/tmp/tmpit8onq2c/sparse'), symlinks = False, ignore = None
+copy_function = <function copy2 at 0x7fede5d1b320>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+_______ TestVerificacaoDeModelo.test_ficheiro_alterado_impede_o_arranque _______
+
+self = <test_rag_services_contract.TestVerificacaoDeModelo testMethod=test_ficheiro_alterado_impede_o_arranque>
+
+    def test_ficheiro_alterado_impede_o_arranque(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            falso = Path(td) / "sparse"
+>           shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+
+tests/test_rag_services_contract.py:295: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412')
+dst = PosixPath('/tmp/tmp3mjiztb7/sparse'), symlinks = False, ignore = None
+copy_function = <function copy2 at 0x7fede5d1b320>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+___ TestVerificacaoDeModelo.test_modelos_instalados_casam_com_as_impressoes ____
+
+self = <test_rag_services_contract.TestVerificacaoDeModelo testMethod=test_modelos_instalados_casam_com_as_impressoes>
+
+    def test_modelos_instalados_casam_com_as_impressoes(self):
+        # Não levanta: é a prova de que o que está no cache é o que foi preservado.
+>       self.mod.verifica_modelo("sparse", self.mod.SPARSE_PATH)
+
+tests/test_rag_services_contract.py:286: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+servico = 'sparse'
+raiz = PosixPath('/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412')
+
+    def verifica_modelo(servico: str, raiz: Path) -> None:
+        """Recusa arrancar com ficheiros de modelo que não sejam os preservados.
+    
+        O cache está em `drwxr-xr-x elromeu`, logo qualquer processo do utilizador
+        reescreve o `.onnx` ou o `tokenizer.json`. Trocá-los não dá erro nenhum:
+        muda os índices mmh3 do BM25 (pesquisa sparse passa a devolver zero em
+        silêncio) e muda os logits do rerank (contra os quais
+        `_MATCH_SCORE_THRESHOLD = 0.0` está calibrado). Verificar 23 ficheiros,
+        incluindo 1,1 GB de ONNX, custa 0,75 s uma vez por arranque.
+        """
+        esperado = {}
+        for linha in FINGERPRINTS.read_text().splitlines():
+            if linha.startswith("#") or not linha.strip():
+                continue
+            h, alvo = linha.split(None, 1)
+            pref, _, rel = alvo.strip().partition("/")
+            if pref == servico:
+                esperado[rel] = h
+        if not esperado:
+            sys.exit(f"{FINGERPRINTS} não tem impressões digitais para '{servico}'")
+        presentes = {p.relative_to(raiz).as_posix(): p
+                     for p in raiz.rglob("*") if p.is_file()}
+        if set(presentes) != set(esperado):
+            a_mais = sorted(set(presentes) - set(esperado))
+            a_menos = sorted(set(esperado) - set(presentes))
+>           sys.exit(f"modelo {servico} com ficheiros inesperados={a_mais} ausentes={a_menos}")
+E           SystemExit: modelo sparse com ficheiros inesperados=[] ausentes=['arabic.txt', 'config.json', 'danish.txt', 'dutch.txt', 'english.txt', 'finnish.txt', 'french.txt', 'german.txt', 'greek.txt', 'hungarian.txt', 'italian.txt', 'norwegian.txt', 'portuguese.txt', 'romanian.txt', 'russian.txt', 'spanish.txt', 'swedish.txt', 'turkish.txt']
+
+services/rag/rag_server.py:73: SystemExit
+__________________ Ronda4Revisao3.test_custo_por_profundidade __________________
+
+self = <test_sqli_qa.Ronda4Revisao3 testMethod=test_custo_por_profundidade>
+
+    def test_custo_por_profundidade(self):
+        def enche(antes, depois, peca):
+            m = (256 * 1024 - len(antes) - len(depois) - 4) // len(peca)
+            return antes + "[" + peca * m + "]\n" + depois
+        D, L = 99, 2400
+        defs = "".join(" " * i + f"def h{i}(r):\n" for i in range(D))
+        casos = [enche(defs + " " * D + "f = " + "lambda: " * L, "".join(f"h{i}(request)\n" for i in range(D)), "a+a,"),
+                 enche("f = " + "lambda: " * L, "", "a+b,"),
+                 enche("".join(" " * i + f"class E{i}Error(Exception):\n" for i in range(D)) + " " * D + "x = ",
+                       "".join(f"E{i}Error()\n" for i in range(D)), "0,")]
+        cauda = "    cur.execute(q)\n" * 199
+        k = (256 * 1024 - len(cauda) - 60) // 2
+        casos.append("def f(x):\n    q = \"SELECT " + "{}" * k + "\".format(x)\n" + cauda)
+        for src in casos:
+            self.assertLessEqual(len(src.encode()), 256 * 1024)
+            t0 = time.perf_counter()
+            analyze(src)
+>           self.assertLess(time.perf_counter() - t0, 4, src[:40])
+E           AssertionError: 4.997163170999556 not less than 4 : def h0(r):
+E            def h1(r):
+E             def h2(r):
+E              d
+
+tests/test_sqli_qa.py:1195: AssertionError
+_________ Ronda4Revisao5.test_cadeia_de_sinks_estaticos_sob_atributos __________
+
+self = <test_sqli_qa.Ronda4Revisao5 testMethod=test_cadeia_de_sinks_estaticos_sob_atributos>
+
+    def test_cadeia_de_sinks_estaticos_sob_atributos(self):
+        # `escopo_de`/`instrucao` subiam a cadeia por cada sink (já no HEAD 7a499e2: 5,4 s)
+        self.rapido("import sqlite3\nconn = sqlite3.connect('a')\nconn" + ".execute('SELECT 1')" * 190
+                    + ".a" * 60000 + "\n", 2)
+>       self.rapido("from flask import Flask\napp = Flask(__name__)\n" + "f(" * 150 + "app" + ".a" * 60000
+                    + ")" * 150 + "\n", 2)
+
+tests/test_sqli_qa.py:1725: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sqli_qa.py:1578: in rapido
+    self.assertLess(time.perf_counter() - t0, limite)
+E   AssertionError: 2.2175259229989024 not less than 2
+_____________ Ronda4Revisao6.test_chamadas_a_funcao_local_lineares _____________
+
+self = <test_sqli_qa.Ronda4Revisao6 testMethod=test_chamadas_a_funcao_local_lineares>
+
+    def test_chamadas_a_funcao_local_lineares(self):
+        sink = "\n\ndef g(conn, nome):\n    conn.execute(f\"SELECT * FROM t WHERE n = '{nome}'\")\n"
+>       self.rapido("import sqlite3\n\n\ndef f(" + ",".join(f"p{i}=0" for i in range(10000)) + "):\n    return 0\n\n\n"
+                    + "f()\n" * 22000 + sink, 2)
+
+tests/test_sqli_qa.py:1887: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sqli_qa.py:1578: in rapido
+    self.assertLess(time.perf_counter() - t0, limite)
+E   AssertionError: 2.460906745000102 not less than 2
+_ TestRealMultiAgentEndToEnd.test_real_user_task_runs_through_full_team_pipeline _
+
+self = <test_team.TestRealMultiAgentEndToEnd testMethod=test_real_user_task_runs_through_full_team_pipeline>
+
+    def test_real_user_task_runs_through_full_team_pipeline(self):
+        # A disponibilidade foi sondada no import; o endpoint pode desaparecer
+        # entre a colecção e o teste. Revalidar aqui evita um FAILED enganador
+        # por serviço ausente, sem transformar o teste num mock.
+        if not reachable(OLLAMA_TAGS):
+            self.skipTest(_OLLAMA_WHY + " (recheck no início do teste)")
+        cfg = AgentConfig(state_root=Path(self.td.name) / "state")
+        cfg.mcp_enabled = False
+        cfg.rag_enabled = False
+        cfg = cfg.ensure()
+        tm = TaskManager(cfg)
+        task = tm.create(
+            "Explica em 2 frases o que é uma SQL injection e como a mitigar.",
+            working_directory=self.ws,
+            # team_force=1: este teste exercita deliberadamente o pipeline de
+            # equipa ponta-a-ponta (missão M8) — sem isto, missão M16's
+            # adaptive planner pode decidir SINGLE em AUTO para um pedido
+            # deste tamanho/complexidade, o que é o comportamento CORRECTO
+            # da missão M16, só não o que ESTE teste quer exercitar.
+            context={"team_mode": 1, "team_force": 1, "surface": "ai"})
+        done = tm.run(task, confirm=lambda step, decision: True)
+        llm_errors = [e for e in done.errors
+                      if "LLM indisponível" in e or "LLM" in e and "timeout" in e.lower()]
+        self.assertFalse(llm_errors,
+                         "endpoint real não completou a task: " + " | ".join(llm_errors))
+    
+        # INCOMPLETE (M35, posterior a este teste) também é terminal honesto: o
+        # modelo real às vezes chama tools que não existem (web_search) e o
+        # passo falhado impede COMPLETED. O que se prova aqui é a cadeia da equipa.
+        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED, TaskState.INCOMPLETE),
+                      f"estado inesperado: {done.status}")
+        team = done.context.get("team", {})
+        self.assertTrue(team, "context['team'] devia existir — TeamCoordinator correu de facto")
+        agents = team.get("agents", [])
+        self.assertGreaterEqual(len(agents), 2, "mínimo 2 agentes para uma task real (missão M8)")
+        roles = {m["role"] for m in agents}
+        self.assertIn("PLANNER", roles)
+        self.assertIn("SYNTHESIZER", roles)
+        messages = team.get("messages", [])
+>       self.assertTrue(messages, "a equipa devia ter publicado mensagens estruturadas")
+E       AssertionError: [] is not true : a equipa devia ter publicado mensagens estruturadas
+
+tests/test_team.py:1701: AssertionError
+=============================== warnings summary ===============================
+tests/test_team.py::TestBackgroundJobIntegration::test_team_job_worker_loss_resolves_via_existing_m7_recovery
+  /home/elromeu/ai-worktrees/luna2-final-reliability/tests/test_team.py:1544: DeprecationWarning: This process (pid=229810) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_aprendizagem_nao_usa_worker_lost
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_completion_state_nao_e_failed
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_estado_publico_compativel_desfecho_desconhecido
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_passo_em_voo_fecha_unknown_nunca_not_applied
+  /home/elromeu/ai-worktrees/luna2-final-reliability/tests/test_w2_w5_audit.py:199: DeprecationWarning: This process (pid=229810) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_embeddings_5b5_task4_live_metadata.py::test_real_bge_m3_metadata_identity_without_loading_model
+FAILED tests/test_knowledge_plane_5b_reliability.py::test_legacy_ingest_verifies_real_qdrant_count_and_ids
+FAILED tests/test_p1c_job_egress_e2e.py::test_job_llm_transport_through_p1b_and_cgroup
+FAILED tests/test_p1c_job_egress_e2e.py::test_job_scope_is_cleaned_after_llm_failure
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_a_mais_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_alterado_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_modelos_instalados_casam_com_as_impressoes
+FAILED tests/test_sqli_qa.py::Ronda4Revisao3::test_custo_por_profundidade - A...
+FAILED tests/test_sqli_qa.py::Ronda4Revisao5::test_cadeia_de_sinks_estaticos_sob_atributos
+FAILED tests/test_sqli_qa.py::Ronda4Revisao6::test_chamadas_a_funcao_local_lineares
+FAILED tests/test_team.py::TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline
+11 failed, 8760 passed, 96 skipped, 5 warnings, 3473 subtests passed in 1101.18s (0:18:21)
