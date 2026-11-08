@@ -155,6 +155,8 @@ class TestStrictTOCTOURace(unittest.TestCase):
             p = ws / "report_a.md"
             p.write_text("alpha=11", encoding="utf-8")
             sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            copia = ws / "copia.md"
+            copia.write_text("alpha=11", encoding="utf-8")
             t = SimpleNamespace(
                 id="t1", request='Cria report_a.md com o texto "alpha=11".',
                 working_directory=str(ws), artifact_ids=["art-a"],
@@ -164,5 +166,25 @@ class TestStrictTOCTOURace(unittest.TestCase):
             art = SimpleNamespace(id="art-a", name="report_a.md", sha256=sha, task_id="t1")
             art.to_dict = lambda: {"id": art.id, "name": art.name, "sha256": art.sha256,
                                    "size": 8, "type": "DOCUMENT"}
-            store = _RaceStore(art, p, lambda: p.write_text("alpha=99", encoding="utf-8"))
+            store = _RaceStore(art, copia, lambda: p.write_text("alpha=99", encoding="utf-8"))
             self.assertEqual(V.artifact_content_evidence(t, store), [])
+
+
+class TestStrictSubpasta(unittest.TestCase):
+    def test_alvo_em_subpasta_produz_caminho_b(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "out").mkdir()
+            p = ws / "out" / "report_a.md"
+            p.write_text("alpha=11", encoding="utf-8")
+            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            t = SimpleNamespace(
+                id="t1", request='Cria report_a.md com o texto "alpha=11".',
+                working_directory=str(ws), artifact_ids=["art-a"],
+                validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                        "ok": True, "ref": sha}]}, context={})
+            t.validation["response_ref"] = Ver.response_ref(t)
+            art = SimpleNamespace(id="art-a", name="report_a.md", sha256=sha, task_id="t1")
+            art.to_dict = lambda: {"id": art.id, "name": art.name, "sha256": art.sha256,
+                                   "size": 8, "type": "DOCUMENT"}
+            self.assertEqual(len(V.artifact_content_evidence(t, _Store(art, p))), 1)

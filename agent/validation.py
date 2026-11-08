@@ -3107,7 +3107,10 @@ def _workspace_bytes(task, name: str):
     rel = (name or "").strip().strip("`'\"")
     if not rel or os.path.isabs(rel) or ".." in rel.split(os.sep):
         return None
-    p = os.path.realpath(os.path.join(base, rel))
+    # O caminho A resolve alvos nomeados só pela base em subpastas; o caminho B
+    # tem de ler exactamente o mesmo ficheiro, não a raiz do workspace.
+    alvo = _localizar_alvo(rel, Path(base), Path(base))
+    p = os.path.realpath(str(alvo))
     if os.path.commonpath([base, p]) != base or not os.path.isfile(p):
         return None
     try:
