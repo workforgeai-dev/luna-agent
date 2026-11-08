@@ -1702,6 +1702,20 @@ class TestPlannerFailureObservability(unittest.TestCase):
                             for e in done.errors), done.errors)
         self.assertNotEqual(done.status, TaskState.COMPLETED)
 
+    def test_worker_llm_error_is_not_swallowed_as_completed(self):
+        rt, cfg, _ = self._runtime()
+        task = self._task()
+
+        def boom(*args, **kwargs):
+            raise LLMError("worker timeout", kind="timeout")
+
+        with mock.patch.object(team_mod, "next_action", boom):
+            done = rt.run(task, surface="ai")
+        self.assertEqual(done.status, TaskState.FAILED,
+                         f"erro de modelo num worker não pode fechar COMPLETED: {done.errors}")
+        self.assertTrue(any("[model]" in e and "worker timeout" in e for e in done.errors),
+                        done.errors)
+
     def test_synthesis_error_marks_failed_and_preserves_published_messages(self):
         rt, cfg, _ = self._runtime()
         task = self._task()
@@ -1785,7 +1799,9 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         messages = team.get("messages", [])
         self.assertTrue(messages, "a equipa devia ter publicado mensagens estruturadas")
         msg_types = {m["message_type"] for m in messages}
-        self.assertTrue({"FINDING", "STATUS"} & msg_types, "faltam achados/estado publicados")
+        self.assertIn("STATUS", msg_types, "faltou o estado do planner")
+        self.assertIn("FINDING", msg_types,
+                      "faltou trabalho real de um especialista; STATUS sozinho não prova agentes")
         self.assertIn("DECISION", msg_types, "faltou a decisão final do SYNTHESIZER")
         self.assertTrue(done.result.strip(), "a síntese final devia produzir texto")
         # nenhuma mensagem publicada carrega chain-of-thought — só a estrutura permitida

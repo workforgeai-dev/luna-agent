@@ -35,6 +35,7 @@ from . import authorization, missions
 from .contracts import Decision, Step, StepStatus, Task, TaskState
 from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
+from .llm import LLMError
 from .planner import next_action, validate_action
 from .tools import ToolContext, network_para_passo, egress_para_passo
 from .validation import validate
@@ -742,6 +743,14 @@ class TeamCoordinator:
                 idx = futures[fut]
                 try:
                     results[idx] = fut.result()
+                except LLMError as e:
+                    # Uma falha do MODELO de um papel não é uma falha de
+                    # infraestrutura local: tem de chegar ao gate do runtime e
+                    # marcar a task FAILED/INCOMPLETE. Engoli-la aqui deixava a
+                    # task fechar COMPLETED sem qualquer erro [model].
+                    log.emit("team.role_failed", role=pending[idx]["role"],
+                             error=str(e), kind=getattr(e, "kind", ""))
+                    raise
                 except Exception as e:  # noqa: BLE001 - falha de infraestrutura do papel nunca finge sucesso
                     log.emit("team.role_failed", role=pending[idx]["role"], error=str(e))
                     results[idx] = ([], False, False)
@@ -845,6 +854,10 @@ class TeamCoordinator:
                 idx = futures[fut]
                 try:
                     results[idx] = fut.result()
+                except LLMError as e:
+                    log.emit("team.role_failed", role=targets[idx][0],
+                             error=str(e), kind=getattr(e, "kind", ""))
+                    raise
                 except Exception as e:  # noqa: BLE001
                     log.emit("team.role_failed", role=targets[idx][0], error=str(e))
                     results[idx] = ([], False, False)
