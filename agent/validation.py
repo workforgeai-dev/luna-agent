@@ -3094,6 +3094,12 @@ _FILE_TOKEN = re.compile(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}")
 
 def _workspace_text(task, name: str):
     """Lê um ficheiro relativo dentro do working_directory da task."""
+    raw = _workspace_bytes(task, name)
+    return None if raw is None else raw.decode("utf-8", errors="replace")
+
+
+def _workspace_bytes(task, name: str):
+    """Bytes do ficheiro relativo, confinados ao working_directory."""
     wd_raw = getattr(task, "working_directory", "") or ""
     if not wd_raw:
         return None
@@ -3105,7 +3111,7 @@ def _workspace_text(task, name: str):
     if os.path.commonpath([base, p]) != base or not os.path.isfile(p):
         return None
     try:
-        with open(p, encoding="utf-8", errors="replace") as fh:
+        with open(p, "rb") as fh:
             return fh.read()
     except OSError:
         return None
@@ -3179,11 +3185,28 @@ def artifact_content_evidence(task, artifact_store):
                 break
         if artifact is None or not artifact.sha256.startswith(ref_sha):
             continue
+        # Identidade da task: uma cópia de outra execução não serve.
+        art_task = getattr(artifact, "task_id", "")
+        if art_task and art_task != getattr(task, "id", ""):
+            continue
+        # TOCTOU: o workspace tem de continuar na mesma versão que o check A.
+        current = _workspace_bytes(task, target)
+        if current is None or not hashlib.sha256(current).hexdigest().startswith(ref_sha):
+            continue
         try:
             path = artifact_store.path_of(artifact.id)
             if path is None:
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
+            raw = path.read_bytes()
+            # A cópia selada também tem de corresponder ao SHA registado.
+            if not hashlib.sha256(raw).hexdigest().startswith(ref_sha):
+                continue
+            # Recheck depois de abrir/ler a cópia: um escritor que altere o
+            # workspace durante path_of/read não pode deixar passar o caminho B.
+            after = _workspace_bytes(task, target)
+            if after is None or not hashlib.sha256(after).hexdigest().startswith(ref_sha):
+                continue
+            text = raw.decode("utf-8", errors="replace")
             ok, detail = content_rule_result(rule, text, target)
         except (OSError, ValueError):
             continue
