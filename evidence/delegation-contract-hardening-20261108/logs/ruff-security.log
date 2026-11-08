@@ -1,0 +1,23 @@
+S314 Using `xml` to parse untrusted data is known to be vulnerable to XML attacks; use `defusedxml` equivalents
+   --> agent/validation.py:610:20
+    |
+608 |         estilos = {}
+609 |         if "word/styles.xml" in partes:
+610 |             raiz = ET.fromstring(partes["word/styles.xml"])
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+611 |             if any(raiz.find(f".//{t}") is not None for t in _DOCX_OCULTO):
+612 |                 return "", "docx com estilo de texto oculto: não lido"
+    |
+
+S314 Using `xml` to parse untrusted data is known to be vulnerable to XML attacks; use `defusedxml` equivalents
+   --> agent/validation.py:616:17
+    |
+614 |                 n = s.find(f"{_W}name")
+615 |                 estilos[s.get(f"{_W}styleId")] = "" if n is None else n.get(f"{_W}val", "")
+616 |         corpo = ET.fromstring(partes["word/document.xml"]).find(f"{_W}body")
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+617 |     except Exception as e:  # zip/XML inválidos levantam tipos variados; fica registado
+618 |         return "", f"docx ilegível ({type(e).__name__})"
+    |
+
+Found 2 errors.

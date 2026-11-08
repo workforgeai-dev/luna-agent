@@ -149,6 +149,10 @@ Não foi declarada PASS. O log completo e o SHA-256 estão na evidência.
 - `AI_KNOWLEDGE_PLANE=0`; Qdrant parado; modelos externos não interrompidos.
 - `scope_id` vazio porque não foi usado `--authorize`; não é autorização
   explícita.
+- `ruff --select S` nos ficheiros alterados: 2 avisos S314 pré-existentes em
+  `agent/validation.py` (uso de `xml.etree` para DOCX); não são do diff desta
+  missão e não foram alterados.
+- `trivy fs --scanners secret`: 0 segredos em `agent`.
 - LOW conhecidos: `args_sha`/fingerprint, `--yes` amplo e herança de
   autoridade do especialista sem allowlist adicional.
 - A revisão independente não foi executada nesta sessão; **NOT VERIFIED**.
