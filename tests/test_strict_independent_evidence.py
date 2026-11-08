@@ -232,6 +232,20 @@ class TestStrictTOCTOUAdversarial(unittest.TestCase):
                                                         "ok": True, "ref": art.sha256}]}, context={})
             self.assertEqual(V.artifact_content_evidence(t, _Store(art, p)), [])
 
+    def test_retarget_de_symlink_apos_check_a(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            p, art = self._task(ws)
+            outro = ws / "outro.md"
+            outro.write_text("alpha=99", encoding="utf-8")
+            p.unlink()
+            p.symlink_to(outro)
+            t = SimpleNamespace(id="t1", request='Cria report_a.md com o texto "alpha=11".',
+                                working_directory=str(ws), artifact_ids=["art-a"],
+                                validation={"checks": [{"check": "conteudo:report_a.md#has_text:alpha_11",
+                                                        "ok": True, "ref": art.sha256}]}, context={})
+            self.assertEqual(V.artifact_content_evidence(t, _Store(art, p)), [])
+
     def test_symlink_para_fora_do_workspace(self):
         with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as out:
             ws = Path(td)
