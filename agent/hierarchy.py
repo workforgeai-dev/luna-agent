@@ -968,18 +968,25 @@ def _own_criteria_met(task, no: dict, artifact_store=None) -> dict:
     criterios = [c for c in (no.get("success_criteria") or []) if c.strip()]
     if not criterios:
         return {"met": False, "reason": "sem critério declarado"}
-    # missão M29: esta função tinha a sua própria noção de "critério
-    # satisfeito" — qualquer verificação de conteúdo a passar satisfazia
-    # QUALQUER critério, mesmo um que nada tivesse a ver com ela. Passa a
-    # delegar no verificador, que liga cada critério à evidência que o prova.
-    # Duas lógicas de verificação em dois módulos divergiam; agora é uma.
+    # Critérios textuais simples de ficheiro/conteúdo têm prova determinística
+    # local. Só estes padrões estreitos são decididos aqui; tudo o resto
+    # continua a passar pelo verificador M29, sem interpretação inventada.
+    from . import validation as _val
     from . import verification as _v
-    # a MESMA evidência que o runtime junta: sem a store, um critério «o
-    # ficheiro X existe» ficava INSUFFICIENT («sem evidência do tipo
-    # artifact:») com o artefacto registado (opevo doc_summary, 3/6 corridas)
+    remaining = []
+    for criterion in criterios:
+        deterministic = _val.deterministic_criterion_value(
+            task, criterion, artifact_store=artifact_store)
+        if deterministic is False:
+            return {"met": False,
+                    "reason": f"conteúdo ou ficheiro não confere: {criterion[:100]}"}
+        if deterministic is None:
+            remaining.append(criterion)
+    if not remaining:
+        return {"met": True, "reason": "critérios textuais determinísticos satisfeitos"}
     evidencia = _v.gather_evidence(task, artifact_store=artifact_store)
     if evidencia:
-        r = _v.verify_goal(task, criterios, evidencia)
+        r = _v.verify_goal(task, remaining, evidencia)
         if r["status"] == "VERIFIED":
             return {"met": True, "reason": r["reason"]}
         if r["status"] in ("FAILED", "CONFLICTING"):
@@ -987,8 +994,6 @@ def _own_criteria_met(task, no: dict, artifact_store=None) -> dict:
     filhos_verificados = [f for f in children(task, no["node_id"]) if f["verified"]]
     if filhos_verificados and len(criterios) == 1 and len(filhos_verificados) == len(
             children(task, no["node_id"])):
-        # caso legítimo e estreito: o critério do pai É a conjunção dos filhos,
-        # e todos estão verificados com evidência própria
         return {"met": True, "reason": "critério coberto por filhos verificados"}
     return {"met": False, "reason": criterios[0][:80]}
 

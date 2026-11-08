@@ -422,6 +422,22 @@ class Observabilidade(_L5):
                          ["sub-t1", "sub-t2"])
         self.assertNotIn("sub-s1", created["sub-t3"]["depends_on"])
 
+    def test_29j_prompt_da_subtarefa_nao_contem_o_pedido_global(self):
+        vistos = []
+
+        class _Registo(_Sub):
+            def __call__(self, llm, request, *args, **kwargs):
+                vistos.append(request)
+                return super().__call__(llm, request, *args, **kwargs)
+
+        self.arvore = PAR2
+        self._run(self._task(request="PEDIDO GLOBAL NAO DEVE ENTRAR"),
+                  _Registo({"sub-t1": [W("alfa.txt")],
+                            "sub-t2": [W("beta.txt")]}))
+        self.assertTrue(vistos)
+        self.assertTrue(all("PEDIDO GLOBAL NAO DEVE ENTRAR" not in r for r in vistos), vistos)
+        self.assertTrue(all(r.startswith("[SUBTAREFA ") for r in vistos), vistos)
+
 
 class Telemetria(_L5):
     def test_30_eventos_e_ausencia_de_conteudo(self):

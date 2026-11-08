@@ -7,8 +7,11 @@ Alvos com tolerância zero, todos determinísticos:
 Nada aqui depende de um modelo se portar bem: validação, DAG, prontidão,
 invalidação e nível de replaneamento são aritmética, não julgamento.
 """
+import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 from agent import hierarchy as H
 from agent.knowledge import Scope
@@ -936,6 +939,48 @@ class TestProgresso(_Base):
 
     def test_task_plana_nao_e_hierarquica(self):
         self.assertFalse(H.goal_progress(_Task())["hierarchical"])
+
+
+class TestFechoDeSubgoalComConteudo(_Base):
+    def _task_com_ficheiros(self, valores):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t.working_directory = tmp.name
+        for name, value in valores.items():
+            (Path(tmp.name) / name).write_text(value, encoding="utf-8")
+        self.t.artifact_ids = ["art-a", "art-b", "art-c"]
+        p = [
+            prop("sg", "agregar os três relatórios", type="SUBGOAL",
+                 crit=["O ficheiro a.txt existe",
+                       "O conteúdo de a.txt é exatamente 'alpha=11'",
+                       "O conteúdo de b.txt é exatamente 'beta=22'",
+                       "O conteúdo de c.txt é exatamente 'gamma=33'"]),
+            prop("ta", "escrever a.txt", parent="sg"),
+            prop("tb", "escrever b.txt", parent="sg"),
+            prop("tc", "escrever c.txt", parent="sg"),
+        ]
+        self.build(p)
+        H.verify_node(self.t, "ta", evidence=["art-a"], verifier="validation")
+        H.verify_node(self.t, "tb", evidence=["art-b"], verifier="validation")
+        H.verify_node(self.t, "tc", evidence=["art-c"], verifier="validation")
+
+    def test_tres_filhos_verificados_com_conteudo_correto_fecham_subgoal(self):
+        self._task_com_ficheiros({"a.txt": "alpha=11", "b.txt": "beta=22", "c.txt": "gamma=33"})
+        fechos = H.close_parents(self.t)
+        self.assertTrue(any(f["node_id"] == "sg" and f["closed"] for f in fechos), fechos)
+        self.assertEqual(H.get(self.t, "sg")["status"], "DONE")
+
+    def test_conteudo_incorreto_nao_fecha_subgoal(self):
+        self._task_com_ficheiros({"a.txt": "alpha=99", "b.txt": "beta=22", "c.txt": "gamma=33"})
+        H.close_parents(self.t)
+        self.assertNotEqual(H.get(self.t, "sg")["status"], "DONE")
+        self.assertEqual(H.get(self.t, "sg")["status"], "BLOCKED")
+
+    def test_ficheiro_ausente_nao_fecha_subgoal(self):
+        self._task_com_ficheiros({"a.txt": "alpha=11", "b.txt": "beta=22"})
+        H.close_parents(self.t)
+        self.assertNotEqual(H.get(self.t, "sg")["status"], "DONE")
+        self.assertEqual(H.get(self.t, "sg")["status"], "BLOCKED")
 
 
 if __name__ == "__main__":

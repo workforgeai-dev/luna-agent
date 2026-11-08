@@ -3077,3 +3077,66 @@ def media_content_checks(task, working_directory: Path) -> list[dict]:
                            "level": "content", "ok": True,
                            "detail": f"referência: {ref[:60]}"})
     return checks
+
+
+# ---------------------------------------------------------------------------
+# Critérios textuais determinísticos de artefacto
+# ---------------------------------------------------------------------------
+_EXACT_CONTENT = re.compile(
+    r"conte[úu]do\s+de\s+([^\s'\"]+)\s+(?:é|e|está)\s+exatamente\s+['\"](.*?)['\"]",
+    re.I | re.S)
+_CONTENT_INCLUDES = re.compile(
+    r"conte[úu]do\s+de\s+([^\s'\"]+)\s+(?:inclui|contém|menciona)\s+(.+)", re.I | re.S)
+_FILE_EXISTS = re.compile(r"ficheiros?\s+([^\n]+?)\s+existem?\b", re.I)
+_FILE_TOKEN = re.compile(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}")
+
+
+def _workspace_text(task, name: str):
+    """Lê um ficheiro relativo dentro do working_directory da task."""
+    wd_raw = getattr(task, "working_directory", "") or ""
+    if not wd_raw:
+        return None
+    base = os.path.realpath(str(wd_raw))
+    rel = (name or "").strip().strip("`'\"")
+    if not rel or os.path.isabs(rel) or ".." in rel.split(os.sep):
+        return None
+    p = os.path.realpath(os.path.join(base, rel))
+    if os.path.commonpath([base, p]) != base or not os.path.isfile(p):
+        return None
+    try:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def deterministic_criterion_value(task, criterion: str, *, artifact_store=None):
+    """Avalia critérios textuais simples com prova mecânica inequívoca.
+
+    Devolve True/False quando consegue decidir, None quando o critério é
+    ambíguo ou não é deste tipo. Sem working_directory devolve None e deixa o
+    caminho normal de evidência decidir. A verificação de conteúdo vive aqui,
+    não em `hierarchy`/`verification`, que continuam puros.
+    """
+    if not getattr(task, "working_directory", ""):
+        return None
+    text = (criterion or "").strip()
+    m = _EXACT_CONTENT.search(text)
+    if m:
+        content = _workspace_text(task, m.group(1))
+        return content is not None and content.strip() == m.group(2).strip()
+    m = _CONTENT_INCLUDES.search(text)
+    if m:
+        content = _workspace_text(task, m.group(1))
+        if content is None:
+            return False
+        names = _FILE_TOKEN.findall(m.group(2))
+        return bool(names) and all(name in content for name in names)
+    m = _FILE_EXISTS.search(text)
+    if m:
+        names = _FILE_TOKEN.findall(m.group(1))
+        if names:
+            return all(_workspace_text(task, name) is not None for name in names)
+        name = m.group(1).strip().strip("`'\"")
+        return _workspace_text(task, name) is not None
+    return None

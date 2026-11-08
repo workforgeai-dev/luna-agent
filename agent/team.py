@@ -22,6 +22,7 @@ proveniência (nada disto é escrito em LONG_TERM memory).
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -1097,6 +1098,24 @@ class TeamCoordinator:
         from . import delegation as dlg
         dlg.set_status(sub, status, stop=stop)
 
+    @staticmethod
+    def _subtask_scope_hint(request: str, objective: str) -> str:
+        """Só as frases do pedido que nomeiam o artefacto desta folha.
+
+        O objetivo do nó pode ser genérico; o pedido original contém o valor
+        exato que o worker precisa. Passar o pedido inteiro fazia o worker
+        executar trabalho dos irmãos; passar só o objetivo removia o valor.
+        Esta seleção estreita mantém o mínimo suficiente.
+        """
+        names = re.findall(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}", objective or "")
+        if not names:
+            return ""
+        frases = re.split(r"(?<=[.!?])\s+", request or "")
+        for frase in frases:
+            if any(n in frase for n in names):
+                return frase.strip()
+        return ""
+
     def _run_subtask(self, task: Task, log, sub: dict, history: list[dict]) -> None:
         """Uma subtarefa: o loop de `_run_role` sobre a SUA folha. O estado
         final fica em `sub["status"]`; nunca COMPLETED sem a folha DONE e
@@ -1111,7 +1130,11 @@ class TeamCoordinator:
         rt = self.rt
         sid, nid, slot = sub["subtask_id"], sub["node_id"], sub["slot"]
         placed = sub["placement"].get("model", "")
-        request = f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] {task.request}"
+        hint = self._subtask_scope_hint(task.request, sub["objective"])
+        request = (f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] "
+                   + (f"Contexto específico: {hint} " if hint else "")
+                   + "Executa apenas este objetivo e termina após o teu artefacto. "
+                   "Não executes trabalho de outras subtarefas.")
         wd = Path(task.working_directory).resolve()
         tctx = ToolContext(wd, rt.config.tool_timeout, state_roots=(rt.config.state_root,), run_mark=task.id,
                            afirmacao=request_asserts(task.request),
