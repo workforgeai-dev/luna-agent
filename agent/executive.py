@@ -1667,6 +1667,30 @@ def _tabelas_em_docx(texto: str) -> tuple[dict[str, str], str]:
              for nome, reqs in achadas.items()}, "".join(resto))
 
 
+_REFERENCE_RE = re.compile(
+    r"(?P<target>[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})\s+deve\s+conter\s+"
+    r"(?:literalmente\s+)?(?:os\s+)?nomes?\s+(?P<names>[^;\n]+)", re.I)
+
+
+def reference_requirements(texto: str) -> list[dict]:
+    """Obrigações explícitas de referências num ficheiro.
+
+    Ex.: «summary.md deve conter literalmente os nomes report_a.md,
+    report_b.md e report_c.md». É uma condição sobre o conteúdo, não uma
+    lista de novos entregáveis. Só é emitida para um alvo já declarado.
+    """
+    out = []
+    for m in _REFERENCE_RE.finditer(texto or ""):
+        target = m.group("target").strip()
+        names = [x.group(1) for x in _FICHEIRO_NOMEADO.finditer(m.group("names"))]
+        names = list(dict.fromkeys(names))
+        if not names:
+            continue
+        text = "; ".join(f'com o texto "{n}"' for n in names)
+        out.append({"kind": "content", "target": target, "text": text})
+    return out
+
+
 def declared_requirements(texto: str) -> list[dict]:
     """M35.2: o que o PEDIDO exige que seja VERDADE no fim, deterministicamente.
 
@@ -1735,6 +1759,9 @@ def declared_requirements(texto: str) -> list[dict]:
         # nem a fonte a recebe, nem o alvo a recebe uma segunda vez
         if clausula and nome not in fontes_de_resumo and nome not in resumo_de:
             out.append({"kind": "content", "target": nome, "text": clausula})
+    for req in reference_requirements(texto):
+        if req["target"] in entregaveis:
+            out.append(req)
     # Fase 3: sem via de prova (UNPROVABLE): o pedido manda criar um ficheiro
     # cujo nome não se lê com segurança
     from .knowledge import redact_secrets

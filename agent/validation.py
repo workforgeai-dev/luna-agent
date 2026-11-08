@@ -30,6 +30,7 @@ import shlex
 import stat
 import sys
 import tempfile
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -3140,3 +3141,62 @@ def deterministic_criterion_value(task, criterion: str, *, artifact_store=None):
         name = m.group(1).strip().strip("`'\"")
         return _workspace_text(task, name) is not None
     return None
+
+
+def artifact_content_evidence(task, artifact_store):
+    """Segundo caminho determinístico para critérios de conteúdo.
+
+    O primeiro caminho é o check `conteudo:<target>#<rule>` produzido por
+    `content_checks`, que lê o workspace. Este caminho lê a cópia imutável
+    registada no ArtifactStore e aplica a MESMA regra com a mesma função
+    determinística. Só emite evidência quando o SHA do artefacto coincide com
+    o `ref` do check; uma versão diferente não conta como segundo caminho.
+    Devolve dicts no contrato de evidência de verification, sem importar
+    verification (evita ciclo).
+    """
+    from .executive import content_obligations, content_rule_result
+    if artifact_store is None or not hasattr(artifact_store, "path_of"):
+        return []
+    request = getattr(task, "request", "") or ""
+    checks = ((getattr(task, "validation", None) or {}).get("checks") or [])
+    out = []
+    for ob in content_obligations(request):
+        target, rule = ob["target"], ob["rule"]
+        check = next((c for c in checks
+                      if isinstance(c, dict)
+                      and c.get("check") == f"conteudo:{target}#{rule}"
+                      and c.get("ok") is True), None)
+        if check is None:
+            continue
+        ref_sha = str(check.get("ref") or "")
+        if not ref_sha:
+            continue
+        artifact = None
+        for aid in reversed(list(getattr(task, "artifact_ids", None) or [])):
+            candidate = artifact_store.get(aid) if artifact_store is not None else None
+            if candidate is not None and getattr(candidate, "name", "") == target:
+                artifact = candidate
+                break
+        if artifact is None or not artifact.sha256.startswith(ref_sha):
+            continue
+        try:
+            path = artifact_store.path_of(artifact.id)
+            if path is None:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            ok, detail = content_rule_result(rule, text, target)
+        except (OSError, ValueError):
+            continue
+        if ok is None:
+            continue
+        out.append({
+            "method": "DETERMINISTIC",
+            "origin": f"artifact-conteudo:{target}#{rule}",
+            "independence": "SEPARATE",
+            "ok": bool(ok),
+            "detail": f"artifact-store {artifact.id} sha={ref_sha[:12]} {detail}"[:300],
+            "ref": artifact.id,
+            "observed_at": time.time(),
+            "verifier": "artifact-store",
+        })
+    return out

@@ -866,7 +866,8 @@ def _classify_criterion(criterion: str) -> tuple:
     # ("pré-requisito falhado") em vez de VERIFIED por proximidade.
     m = _CONTEUDO_DECLARADO.search(criterion)
     if m:
-        return ((f"check:conteudo:{m.group(1)}#{m.group(2)}",),
+        return ((f"check:conteudo:{m.group(1)}#{m.group(2)}",
+                 f"artifact-conteudo:{m.group(1)}#{m.group(2)}"),
                 (f"check:entregavel:{m.group(1)}",))
     # B3: a existência de um recurso externo é provada SÓ pelo probe do sistema
     # daquele nome. Sem pré-requisito: um pacote não depende de um ficheiro do
@@ -935,6 +936,7 @@ def expected_evidence(criterion: str) -> list[str]:
 # ficheiro prova existência (STRUCTURAL) e nunca correcção semântica; correr
 # um verificador prova o conteúdo; observar o mundo prova estado real.
 _PREFIX_CEILING = {"artifact:": "STRUCTURAL", "check:": "DETERMINISTIC",
+                   "artifact-conteudo:": "DETERMINISTIC",
                    "claim:": "DETERMINISTIC", "cross:": "CROSS_CHECK",
                    "world:": "WORLD",
                    # M35: A EXISTÊNCIA DE UM FICHEIRO É STRUCTURAL, NÃO
@@ -3113,4 +3115,10 @@ def gather_evidence(task, *, world=None, artifact_store=None,
             out.append(ev)
     if world is not None:
         out.extend(gather_world_evidence(task, world=world, now=agora))
+    if artifact_store is not None:
+        # Segundo caminho do STRICT: a cópia registada no ArtifactStore, lida
+        # e verificada por validation, com origem própria. Só é acrescentada
+        # quando o SHA da cópia coincide com o ref do check de workspace.
+        from .validation import artifact_content_evidence
+        out.extend(artifact_content_evidence(task, artifact_store))
     return out

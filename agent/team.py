@@ -1134,7 +1134,8 @@ class TeamCoordinator:
         request = (f"[SUBTAREFA {sid} — objectivo: {sub['objective']}] "
                    + (f"Contexto específico: {hint} " if hint else "")
                    + "Executa apenas este objetivo e termina após o teu artefacto. "
-                   "Não executes trabalho de outras subtarefas.")
+                   "Não executes trabalho de outras subtarefas e não escrevas "
+                   "ficheiros mencionados no contexto que não sejam o teu artefacto.")
         wd = Path(task.working_directory).resolve()
         tctx = ToolContext(wd, rt.config.tool_timeout, state_roots=(rt.config.state_root,), run_mark=task.id,
                            afirmacao=request_asserts(task.request),
