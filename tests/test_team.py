@@ -35,6 +35,7 @@ from agent.broker import Plan
 from agent.config import AgentConfig
 from agent.contracts import Autonomy, Step, StepStatus, Task, TaskState
 from agent.jobs import JobManager, _proc_start_identity
+from agent.llm import LLMError
 from agent.logging import EventLog
 from agent.routing import Route
 from agent.runtime import AgentRuntime, ConfirmationDeferred
@@ -1644,14 +1645,93 @@ class TestCliTeamModeFlags(unittest.TestCase):
         self.assertEqual(captured.get("team_force"), 0)
 
 
+class TestPlannerFailureObservability(unittest.TestCase):
+    """Falhas internas determinísticas: o estado tem de ser explícito.
+
+    Estes testes não substituem o E2E real; isolam o caminho que o E2E
+    histórico expôs (planner antes do primeiro _publish) e verificam que a
+    exceção não é convertida em sucesso nem em mensagens vazias silenciosas.
+    """
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+
+    def _task(self):
+        task = make_task(self.td.name, request="faz uma análise", team_mode=1)
+        task.context["team_force"] = 1
+        return task
+
+    def _runtime(self):
+        return make_team_runtime(self.td.name, plan=("passo",))
+
+    def test_planner_llm_error_marks_failed_and_preserves_error(self):
+        rt, cfg, _ = self._runtime()
+        task = self._task()
+        def boom(llm, request, context):
+            raise LLMError("planner timeout", kind="timeout")
+        with mock.patch.object(rt_mod, "make_plan", boom):
+            done = rt.run(task, surface="ai")
+        self.assertEqual(done.status, TaskState.FAILED)
+        self.assertTrue(any("[model]" in e and "planner timeout" in e for e in done.errors),
+                        done.errors)
+        team = done.context.get("team") or {}
+        self.assertTrue(team.get("agents"))
+        self.assertEqual(team.get("messages"), [])
+
+    def test_planner_truncation_is_incomplete_not_success(self):
+        rt, cfg, _ = self._runtime()
+        task = self._task()
+        def boom(llm, request, context):
+            raise LLMError("planner truncado", kind="truncated")
+        with mock.patch.object(rt_mod, "make_plan", boom):
+            done = rt.run(task, surface="ai")
+        self.assertEqual(done.status, TaskState.INCOMPLETE)
+        self.assertTrue(any("[model]" in e and "planner truncado" in e for e in done.errors),
+                        done.errors)
+        self.assertFalse(done.result.strip())
+
+    def test_publication_failure_is_infrastructure_error_not_success(self):
+        rt, cfg, _ = self._runtime()
+        task = self._task()
+        with mock.patch.object(TeamCoordinator, "_publish",
+                               side_effect=RuntimeError("publish failed")):
+            done = rt.run(task, surface="ai")
+        self.assertEqual(done.status, TaskState.FAILED)
+        self.assertTrue(any("[infrastructure]" in e and "publish failed" in e
+                            for e in done.errors), done.errors)
+        self.assertNotEqual(done.status, TaskState.COMPLETED)
+
+    def test_synthesis_error_marks_failed_and_preserves_published_messages(self):
+        rt, cfg, _ = self._runtime()
+        task = self._task()
+        original = rt.llm.complete_resilient
+
+        def fail_synthesis(messages, **kw):
+            if messages and messages[0].get("content") == team_mod._SYNTH_SYSTEM:
+                raise LLMError("synthesis timeout", kind="timeout")
+            return original(messages, **kw)
+
+        rt.llm.complete_resilient = fail_synthesis
+        done = rt.run(task, surface="ai")
+        self.assertEqual(done.status, TaskState.FAILED)
+        self.assertTrue(any("[model]" in e and "synthesis timeout" in e
+                            for e in done.errors), done.errors)
+        messages = (done.context.get("team") or {}).get("messages") or []
+        self.assertTrue(messages, "a falha de síntese não pode apagar mensagens já publicadas")
+
+
 @unittest.skipUnless(_OLLAMA_UP, _OLLAMA_WHY)
 class TestRealMultiAgentEndToEnd(unittest.TestCase):
-    """Requisito explícito da missão M8: USER TASK -> COORDINATOR -> 2+ AGENTES
-    LOCAIS REAIS -> achados partilhados -> crítica/verificação -> sintetizador
-    -> resultado final. SEM mocks a validar a cadeia toda: LLM real (Ollama
-    local), TaskManager real, TeamCoordinator real. Só a confirmação é
-    auto-aprovada (sem TTY em execução automatizada) — a policy real continua
-    a decidir o que precisaria de confirmar."""
+    """Prova de SUCESSO E2E: USER TASK -> COORDINATOR -> 2+ AGENTES REAIS ->
+    mensagens publicadas -> crítica/verificação -> sintetizador -> resultado.
+
+    SEM mocks na execução real: LLM real (Ollama local), TaskManager real,
+    TeamCoordinator real. Só a confirmação é auto-aprovada (sem TTY), mas a
+    policy real continua a decidir o que exigiria confirmação.
+
+    Os caminhos FAILED/INCOMPLETE pertencem aos testes determinísticos de
+    falha; não são aceites como sucesso neste oráculo."""
 
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
@@ -1685,11 +1765,13 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         self.assertFalse(llm_errors,
                          "endpoint real não completou a task: " + " | ".join(llm_errors))
 
-        # INCOMPLETE (M35, posterior a este teste) também é terminal honesto: o
-        # modelo real às vezes chama tools que não existem (web_search) e o
-        # passo falhado impede COMPLETED. O que se prova aqui é a cadeia da equipa.
-        self.assertIn(done.status, (TaskState.COMPLETED, TaskState.FAILED, TaskState.INCOMPLETE),
-                      f"estado inesperado: {done.status}")
+        # Este teste prova o caminho de SUCESSO. FAILED/INCOMPLETE têm testes
+        # determinísticos próprios e não podem passar aqui: aceitá-los tornava
+        # o oráculo contraditório (exigia mensagens que uma falha do planner
+        # antes do primeiro _publish nunca produz).
+        self.assertEqual(done.status, TaskState.COMPLETED,
+                         f"estado inesperado: {done.status}; errors={done.errors}")
+        self.assertEqual(done.errors, [], f"sucesso não pode conter erros: {done.errors}")
         team = done.context.get("team", {})
         self.assertTrue(team, "context['team'] devia existir — TeamCoordinator correu de facto")
         agents = team.get("agents", [])
