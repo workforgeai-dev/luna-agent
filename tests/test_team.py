@@ -1716,6 +1716,47 @@ class TestPlannerFailureObservability(unittest.TestCase):
         self.assertTrue(any("[model]" in e and "worker timeout" in e for e in done.errors),
                         done.errors)
 
+    def test_worker_infrastructure_error_is_not_swallowed_as_completed(self):
+        # Uma exceção não-LLM dentro de um papel era trocada por um resultado
+        # vazio: sem FINDING, sem erro, e a task fechava COMPLETED.
+        for target, name in ((team_mod, "next_action"), (TeamCoordinator, "_run_role")):
+            with self.subTest(patched=name):
+                rt, cfg, _ = self._runtime()
+                task = self._task()
+
+                def boom(*args, **kwargs):
+                    raise RuntimeError("role infra boom")
+
+                with mock.patch.object(target, name, boom):
+                    done = rt.run(task, surface="ai")
+                self.assertEqual(done.status, TaskState.FAILED,
+                                 f"falha de um worker não pode fechar COMPLETED: {done.errors}")
+                self.assertTrue(any("[infrastructure]" in e and "role infra boom" in e
+                                    for e in done.errors), done.errors)
+                messages = (done.context.get("team") or {}).get("messages") or []
+                self.assertNotIn("DECISION", {m["message_type"] for m in messages},
+                                 "não pode haver síntese final depois de um worker falhar")
+
+    def test_deliberation_role_errors_propagate(self):
+        critic_json = ('[{"message_type":"QUESTION","content":"confirma com outra fonte",'
+                       '"target_role":"SPECIALIST","confidence":0.5}]')
+        team = [{"role": "PLANNER", "capability": "CODING"},
+                {"role": "SPECIALIST", "capability": "CODING"},
+                {"role": "CRITIC", "capability": "CODING"}]
+        for exc in (RuntimeError("deliberation infra boom"),
+                    LLMError("deliberation timeout", kind="timeout")):
+            with self.subTest(exc=type(exc).__name__):
+                rt, cfg, _ = make_team_runtime(self.td.name, critic_json=critic_json)
+                task = make_task(self.td.name)
+                log = EventLog(cfg.logs_dir, task.id)
+                coord = TeamCoordinator(rt, log)
+                coord._round_planner(task, log, team)
+                coord._round_workers(task, log, team)
+                coord._round_critic(task)
+                with mock.patch.object(TeamCoordinator, "_run_role", side_effect=exc):
+                    with self.assertRaises(type(exc)):
+                        coord._round_deliberation(task, log, team)
+
     def test_synthesis_error_marks_failed_and_preserves_published_messages(self):
         rt, cfg, _ = self._runtime()
         task = self._task()

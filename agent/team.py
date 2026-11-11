@@ -752,8 +752,12 @@ class TeamCoordinator:
                              error=str(e), kind=getattr(e, "kind", ""))
                     raise
                 except Exception as e:  # noqa: BLE001 - falha de infraestrutura do papel nunca finge sucesso
+                    # Substituir por um resultado vazio fazia o papel passar por
+                    # "à espera de confirmação" e a task fechava COMPLETED sem
+                    # FINDING nem erro. Propaga: o runtime marca FAILED com
+                    # [infrastructure].
                     log.emit("team.role_failed", role=pending[idx]["role"], error=str(e))
-                    results[idx] = ([], False, False)
+                    raise
         if any(cancelled for _, cancelled, _ in results.values()):
             return True
         # publica o achado de TODOS os papéis que terminaram, mesmo que outro
@@ -860,7 +864,7 @@ class TeamCoordinator:
                     raise
                 except Exception as e:  # noqa: BLE001
                     log.emit("team.role_failed", role=targets[idx][0], error=str(e))
-                    results[idx] = ([], False, False)
+                    raise
         if any(cancelled for _, cancelled, _ in results):
             return True
         # publica a EVIDENCE de todos os alvos que terminaram, mesmo que outro
