@@ -1,0 +1,4 @@
+.................................................................... [ 39%]
+........................................................................................................                                      [100%]
+172 passed, 7 subtests passed in 249.58s (0:04:09)
+cmd: AI_KNOWLEDGE_PLANE=0 python -m pytest -q tests/test_l5_delegation.py tests/test_artifacts.py tests/test_m35_artifact_evidence.py tests/test_run_sandbox.py tests/test_scope_key_hardening.py tests/test_completion_single_authority.py tests/test_ce5_team_verification_event.py | exit=0 duration=250s head=b04f7e6+dirty

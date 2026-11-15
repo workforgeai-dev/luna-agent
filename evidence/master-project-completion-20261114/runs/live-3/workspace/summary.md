@@ -1,0 +1,1 @@
+total=66 proof=independent nonce=1eb0ce80

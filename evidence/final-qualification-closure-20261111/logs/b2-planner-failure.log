@@ -1,0 +1,3 @@
+.....                                                                    [100%]
+5 passed in 20.62s
+cmd: python -m pytest -q tests/test_team.py::TestPlannerFailureObservability | exit=0 duration=21s

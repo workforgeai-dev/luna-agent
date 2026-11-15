@@ -1,0 +1,4 @@
+REFUSE: 9 processo(s) AICO ativos
+REFUSE: RAM disponível 15G < 30G
+preflight rc=6 model=qwen3.6:35b-a3b digest=096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47 loaded= avail=15G aico=9
+exit=6

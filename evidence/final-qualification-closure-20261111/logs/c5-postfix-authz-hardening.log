@@ -1,0 +1,4 @@
+.............................................................. [ 53%]
+......................................................             [100%]
+116 passed, 16 subtests passed in 105.50s (0:01:45)
+cmd: AI_KNOWLEDGE_PLANE=0 python -m pytest -q tests/test_l3_authorization.py tests/test_yes_human_only.py tests/test_l6_hardening.py tests/test_m37_2_inflight_concurrency.py tests/test_m37_3_confirm_lock.py tests/test_extended_qualification_regressions.py | exit=0 duration=106s head=b04f7e6+dirty

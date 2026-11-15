@@ -1,0 +1,34 @@
+F..FF..                                                                  [100%]
+=================================== FAILURES ===================================
+____ Contexto.test_agregadora_com_ficheiros_dos_irmaos_primeiro_no_objetivo ____
+self = <test_l5_write_ownership.Contexto testMethod=test_agregadora_com_ficheiros_dos_irmaos_primeiro_no_objetivo>
+    def test_agregadora_com_ficheiros_dos_irmaos_primeiro_no_objetivo(self):
+        """names[0] não é o artefacto próprio: o alvo é 'summary.md' (após 'em')."""
+        obj = "Agregar report_a.md, report_b.md e report_c.md em summary.md."
+        h = self.hint(PEDIDO_LIVE, obj)
+        for nome in SIBLING:
+>           self.assertNotIn(f"Cria {nome}", h)
+E           AssertionError: 'Cria report_a.md' unexpectedly found in 'Cria report_a.md com o texto "alpha=11 nonce=b4844a3c". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e 
+tests/test_l5_write_ownership.py:72: AssertionError
+___ Contexto.test_agregadora_sem_palavra_chave_nao_recebe_ordens_dos_irmaos ____
+self = <test_l5_write_ownership.Contexto testMethod=test_agregadora_sem_palavra_chave_nao_recebe_ordens_dos_irmaos>
+    def test_agregadora_sem_palavra_chave_nao_recebe_ordens_dos_irmaos(self):
+        pedido = (f'Cria report_a.md com o texto "{A}". Cria report_b.md com o texto "{B}". '
+                  f'Depois cria final.md com o texto "ok", contendo report_a.md e report_b.md.')
+        h = self.hint(pedido, "Juntar report_a.md e report_b.md em final.md.")
+>       self.assertNotIn("Cria report_a.md", h)
+E       AssertionError: 'Cria report_a.md' unexpectedly found in 'Cria report_a.md com o texto "alpha=11 nonce=b4844a3c".'
+tests/test_l5_write_ownership.py:80: AssertionError
+_________________ Contexto.test_artefacto_proprio_depois_de_em _________________
+self = <test_l5_write_ownership.Contexto testMethod=test_artefacto_proprio_depois_de_em>
+    def test_artefacto_proprio_depois_de_em(self):
+>       self.assertEqual(TeamCoordinator._own_artifact(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "Juntar a.md e b.md em final.md.", ["a.md", "b.md", "final.md"]), "final.md")
+E       AttributeError: type object 'TeamCoordinator' has no attribute '_own_artifact'
+tests/test_l5_write_ownership.py:85: AttributeError
+=========================== short test summary info ============================
+FAILED tests/test_l5_write_ownership.py::Contexto::test_agregadora_com_ficheiros_dos_irmaos_primeiro_no_objetivo
+FAILED tests/test_l5_write_ownership.py::Contexto::test_agregadora_sem_palavra_chave_nao_recebe_ordens_dos_irmaos
+FAILED tests/test_l5_write_ownership.py::Contexto::test_artefacto_proprio_depois_de_em
+3 failed, 4 passed, 5 deselected in 0.14s

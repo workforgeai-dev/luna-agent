@@ -1,0 +1,32 @@
+2026-11-11T07:37:31+00:00
+## ollama /api/ps
+{"models":[]}
+## ollama /api/tags (name digest)
+qwen3.8:27b-opencode 2aaaba0e05f5e691ac074c810676d5e1a1bb065a5a206dd90e0f4a2987df3dc0
+qwen3.8:27b aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813
+qwen3.6:35b-a3b 096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47
+## AICO processes (pid etimes pcpu pmem args)
+  38878     949 16.8  0.2 /home/elromeu/ai-worktrees/aico-mission-22/.venv/bin/python -m pytest -q -p no:cacheprovider
+  61281     687 16.7  0.2 /home/elromeu/ai-worktrees/aico-integration-final/.venv/bin/python /home/elromeu/ai-worktrees/aico-integration-final/.venv/bin/pytest -q
+ 109606      73  1.4  0.0 /usr/bin/python3 /home/elromeu/ai-worktrees/aico-mission-23/tests/c06_life_browser.py
+  39035     943  0.0  0.0 /home/elromeu/ai-worktrees/aico-mission-22/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D /tmp/pytest-of-elromeu/pytest-5/aico-pg0 
+  61322     686  0.0  0.0 /home/elromeu/ai-worktrees/aico-integration-final/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D /tmp/pytest-of-elromeu/pytest-7/ai
+  38877     949  0.0  0.0 /usr/bin/bash -c cd /home/elromeu/ai-worktrees/aico-mission-23 && PYTHONPATH=/home/elromeu/ai-worktrees/aico-mission-23/src /home/elromeu/ai-worktrees/aic
+  61279     687  0.0  0.0 /usr/bin/bash -c cd /home/elromeu/ai-worktrees/aico-mission-23 && PYTHONPATH=/home/elromeu/ai-worktrees/aico-mission-23/src timeout 1800 /home/elromeu/ai-
+  61280     687  0.0  0.0 timeout 1800 /home/elromeu/ai-worktrees/aico-integration-final/.venv/bin/pytest -q
+## pgrep -f aico-integration-final (harness guard)
+5
+## mem
+               total        used        free      shared  buff/cache   available
+Mem:            61Gi        46Gi       4,1Gi       508Mi        12Gi        15Gi
+Swap:           30Gi       812Ki        30Gi
+NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
+/dev/zram0 zstd           31G 792K  168K  1,4M         [SWAP]
+ 07:37:32 up 27 min,  1 user,  load average: 15,72, 13,75, 9,38
+## qdrant 6333
+http_code=000
+## versions
+Python 3.14.9
+pytest 9.2.0
+ollama version is 0.40.15
+AI_KNOWLEDGE_PLANE=unset

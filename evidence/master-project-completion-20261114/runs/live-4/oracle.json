@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "errors": [],
+  "nonce": "ed4f9fd8",
+  "artifacts": {
+    "report_a.md": {
+      "sha256": "f40a7c6943b48b116f8a62164e5b5bc2f5b4ec3a5c94e57e8f9a63c406233cb2",
+      "bytes": 23
+    },
+    "report_b.md": {
+      "sha256": "860aa3c63f4fcee89c5190a43d8f92202cffc4beca4e3942824174025202cd68",
+      "bytes": 22
+    },
+    "report_c.md": {
+      "sha256": "ba38eab7e9a84f12df254d91e6db0ccd03cf20f5df235f62f5c3bd240e7bbc2e",
+      "bytes": 23
+    },
+    "summary.md": {
+      "sha256": "caba928d1e4046389fb891d7a0b474c70bdec8230499484960b597a561e0f884",
+      "bytes": 105
+    }
+  },
+  "task_id": "4eb2493274b2",
+  "status": "COMPLETED",
+  "errors_recorded": [
+    "[infrastructure] desfecho de skill falhou: KnowledgeUnavailable: PUT /collections/ai_skills: <urlopen error [Errno 111] Connection refused>"
+  ],
+  "writes": {
+    "report_a.md": [
+      "t1"
+    ],
+    "report_b.md": [
+      "t2"
+    ],
+    "report_c.md": [
+      "t3"
+    ],
+    "summary.md": [
+      "t4"
+    ]
+  },
+  "subtasks": {
+    "sub-t1": "COMPLETED",
+    "sub-t2": "COMPLETED",
+    "sub-t3": "COMPLETED",
+    "sub-t4": "COMPLETED"
+  },
+  "by_model": {
+    "qwen3.6:35b-a3b": 10
+  }
+}

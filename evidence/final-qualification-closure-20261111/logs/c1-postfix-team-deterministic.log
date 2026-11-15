@@ -1,0 +1,4 @@
+........................................................................ [ 71%]
+.............................                                        [100%]
+101 passed, 1 deselected, 4 subtests passed in 27.56s
+cmd: AI_KNOWLEDGE_PLANE=0 python -m pytest -q tests/test_team.py -k not RealMultiAgent | exit=0 duration=28s head=b04f7e6+dirty

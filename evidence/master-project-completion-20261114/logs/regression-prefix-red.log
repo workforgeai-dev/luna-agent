@@ -1,0 +1,38 @@
+.F..F..                                                                  [100%]
+=================================== FAILURES ===================================
+________ Contexto.test_agregadora_nao_recebe_instrucoes_de_criar_irmaos ________
+self = <test_l5_write_ownership.Contexto testMethod=test_agregadora_nao_recebe_instrucoes_de_criar_irmaos>
+    def test_agregadora_nao_recebe_instrucoes_de_criar_irmaos(self):
+        h = self.hint(PEDIDO_LIVE, OBJ_SUMMARY)
+        self.assertIn("summary.md", h)
+        for nome in SIBLING:                       # nomes literais podem aparecer...
+>           self.assertNotIn(f"Cria {nome}", h)    # ...mas não a ordem de os criar
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: 'Cria report_a.md' unexpectedly found in 'Cria report_a.md com o texto "alpha=11 nonce=b4844a3c". Cria report_b.md com o texto "beta=22 nonce=b4844a3c". Cria report_c.md com o texto "gamma=33 nonce=b4844a3c". Dep
+tests/test_l5_write_ownership.py:51: AssertionError
+________ Propriedade.test_agregadora_nao_reescreve_ficheiros_dos_irmaos ________
+self = <test_l5_write_ownership.Propriedade testMethod=test_agregadora_nao_reescreve_ficheiros_dos_irmaos>
+    def test_agregadora_nao_reescreve_ficheiros_dos_irmaos(self):
+        """Padrão da live-1: sub-t4 tenta reescrever os 3 relatórios + summary."""
+        script = _Sub({"sub-t1": [W("report_a.md", A)], "sub-t2": [W("report_b.md", B)],
+                       "sub-t3": [W("report_c.md", C)],
+                       "sub-t4": [W("report_a.md", "REESCRITO"), W("report_b.md", "REESCRITO"),
+                                  W("report_c.md", "REESCRITO"),
+                                  W("summary.md", SUM)]})
+        out = self._run(self._task(PEDIDO_LIVE), script)
+        for n, dono in (("report_a.md", "t1"), ("report_b.md", "t2"), ("report_c.md", "t3")):
+            efetivas = [x for x in self._escritas(out, n) if x[1] == StepStatus.DONE]
+>           self.assertEqual([x[0] for x in efetivas], [dono], n)
+E           AssertionError: Lists differ: ['t1', 't4'] != ['t1']
+E           
+E           First list contains 1 additional elements.
+E           First extra element 1:
+E           't4'
+E           
+E           - ['t1', 't4']
+E           + ['t1'] : report_a.md
+tests/test_l5_write_ownership.py:100: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_l5_write_ownership.py::Contexto::test_agregadora_nao_recebe_instrucoes_de_criar_irmaos
+FAILED tests/test_l5_write_ownership.py::Propriedade::test_agregadora_nao_reescreve_ficheiros_dos_irmaos
+2 failed, 5 passed in 12.70s

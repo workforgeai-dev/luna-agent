@@ -1,0 +1,39 @@
+diff --git a/agent/verification.py b/agent/verification.py
+index 20dea0f..fc821e7 100644
+--- a/agent/verification.py
++++ b/agent/verification.py
+@@ -1545,8 +1545,9 @@ def is_stale(result: dict, *, task=None, now: Optional[float] = None) -> tuple[b
+     agora = _now(now)
+     if task is not None:
+         evidence = result.get("evidence", [])
+-        if result.get("task_id") and result["task_id"] != getattr(task, "id", ""):
+-            return True, "verificação de outra task"
++        # fail-closed: resultado sem task_id (legado ou forjado) não se aproveita
++        if result.get("task_id", "") != getattr(task, "id", ""):
++            return True, "verificação de outra task ou sem task_id"
+         if result.get("plan_version", 1) != _plan_version(task):
+             return True, "versão de plano diferente"
+         validation_result = any("validation_revision" in e or
+diff --git a/tests/test_m29_verification.py b/tests/test_m29_verification.py
+index c17ab6b..cf7d5df 100644
+--- a/tests/test_m29_verification.py
++++ b/tests/test_m29_verification.py
+@@ -328,6 +328,18 @@ class TestObsolescenciaECache(unittest.TestCase):
+         self.assertTrue(obsoleto)
+         self.assertIn("outra task", porque)
+ 
++    def test_verificacao_sem_task_id_e_obsoleta_fail_closed(self):
++        t = nova()
++        r = verify_current(t, "os testes automatizados passam",
++                           [V.evidence_from_check(check("pytest"))])
++        self.assertEqual("VERIFIED", r["status"])
++        self.assertFalse(V.is_stale(r, task=t)[0])
++        for forjado in ({k: v for k, v in r.items() if k != "task_id"},
++                        {**r, "task_id": ""}):
++            obsoleto, porque = V.is_stale(forjado, task=t)
++            self.assertTrue(obsoleto)
++            self.assertIn("task", porque)
++
+     def test_mudanca_de_plano_invalida_a_verificacao(self):
+         t = nova()
+         t.context["planning"] = {"plan_version": 1}

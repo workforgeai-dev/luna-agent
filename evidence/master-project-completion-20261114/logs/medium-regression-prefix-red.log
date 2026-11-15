@@ -1,0 +1,54 @@
+......F...FF...                                                          [100%]
+=================================== FAILURES ===================================
+_____________ Contexto.test_hint_nao_confunde_nomes_por_substring ______________
+self = <test_l5_write_ownership.Contexto testMethod=test_hint_nao_confunde_nomes_por_substring>
+    def test_hint_nao_confunde_nomes_por_substring(self):
+        """'a.md' não pode apanhar a frase de 'data.md' (match por nome inteiro)."""
+        pedido = 'Cria data.md com o texto "x". Cria a.md com o texto "y".'
+        h = self.hint(pedido, "Escrever o ficheiro a.md.")
+>       self.assertIn("Cria a.md", h)
+E       AssertionError: 'Cria a.md' not found in 'Cria data.md com o texto "x".'
+tests/test_l5_write_ownership.py:96: AssertionError
+___ Propriedade.test_dono_e_o_artefacto_declarado_nao_o_primeiro_a_escrever ____
+self = <test_l5_write_ownership.Propriedade testMethod=test_dono_e_o_artefacto_declarado_nao_o_primeiro_a_escrever>
+    def test_dono_e_o_artefacto_declarado_nao_o_primeiro_a_escrever(self):
+        """Pedido com 2 ordens na mesma frase: ambas as folhas veem a frase toda.
+        t1 tenta escrever o ficheiro de t2 PRIMEIRO; o portão tem de o recusar
+        porque é o artefacto declarado de t2, não por ordem de chegada."""
+        import time
+        self.arvore = [_no("g", "Produzir os relatórios", tipo="SUBGOAL"),
+                       _no("t1", "Escrever o ficheiro report_a.md.", parent="g"),
+                       _no("t2", "Escrever o ficheiro report_b.md.", parent="g")]
+        pedido = f'Cria report_a.md com o texto "{A}" e report_b.md com o texto "{B}".'
+        script = _Sub({"sub-t1": [W("report_b.md", "DE-T1"), W("report_a.md", A)],
+                       "sub-t2": [W("report_b.md", B)]},
+                      before={"sub-t2": lambda k: time.sleep(1.5) if k == 1 else None})
+        out = self._run(self._task(pedido), script)
+>       self.assertEqual((self.ws / "report_b.md").read_text(), B)
+E       AssertionError: 'DE-T1' != 'beta=22 nonce=b4844a3c'
+E       - DE-T1
+E       + beta=22 nonce=b4844a3c
+tests/test_l5_write_ownership.py:219: AssertionError
+_______ Propriedade.test_escrita_tentada_que_falhou_continua_a_ter_dono ________
+self = <test_l5_write_ownership.Propriedade testMethod=test_escrita_tentada_que_falhou_continua_a_ter_dono>
+    def test_escrita_tentada_que_falhou_continua_a_ter_dono(self):
+        from types import SimpleNamespace
+        from agent.contracts import Step
+        from agent.tools import ToolContext
+        out = self._run(self._task(PEDIDO_LIVE), _Sub({}))
+        spec = SimpleNamespace(read_only=False)
+        coord = TeamCoordinator.__new__(TeamCoordinator)
+        coord.rt = SimpleNamespace(registry=type("R", (), {"get": lambda _s, n: spec})())
+        tctx = ToolContext(self.ws, 5)
+        dono = Step(n=1, description="d", tool="write_file", args={"path": "x.md"})
+        dono.node_id, dono.status, dono.attempted = "t1", StepStatus.FAILED, True
+        out.steps = [dono]
+>       self.assertEqual(coord._foreign_writer(out, "t4", spec, {"path": "x.md"}, tctx)[0], "t1")
+E       AssertionError: '' != 't1'
+E       + t1
+tests/test_l5_write_ownership.py:237: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_l5_write_ownership.py::Contexto::test_hint_nao_confunde_nomes_por_substring
+FAILED tests/test_l5_write_ownership.py::Propriedade::test_dono_e_o_artefacto_declarado_nao_o_primeiro_a_escrever
+FAILED tests/test_l5_write_ownership.py::Propriedade::test_escrita_tentada_que_falhou_continua_a_ter_dono
+3 failed, 12 passed in 30.66s

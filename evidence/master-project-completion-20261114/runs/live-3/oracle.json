@@ -1,0 +1,58 @@
+{
+  "ok": false,
+  "errors": [
+    "summary.md: falta 'report_a.md'",
+    "summary.md: falta 'report_b.md'",
+    "summary.md: falta 'report_c.md'",
+    "parent status=FAILED",
+    "event log contém task.failed/task.incomplete"
+  ],
+  "nonce": "1eb0ce80",
+  "artifacts": {
+    "report_a.md": {
+      "sha256": "1a329853427ee7808cba163e9da84f18b0452e7550eb9530a8380bc4dbe65cdb",
+      "bytes": 23
+    },
+    "report_b.md": {
+      "sha256": "72c1f15135c022db1a5590cdab551d6c809af525d24313bc96f747c5ea205bdf",
+      "bytes": 22
+    },
+    "report_c.md": {
+      "sha256": "63bd67547edffdb536bab62b239800f6f12fcc03c4da7a274bacae0832719243",
+      "bytes": 23
+    },
+    "summary.md": {
+      "sha256": "8398a0e990960e959578917c154a11280911d8659a5548c4836719cdc34946f8",
+      "bytes": 41
+    }
+  },
+  "task_id": "ef70d1ab5890",
+  "status": "FAILED",
+  "errors_recorded": [
+    "[validation] verificação FAILED: 9/10 critérios verificados",
+    "[validation] entregável quebrado: validação FAIL após execução e self-review"
+  ],
+  "writes": {
+    "report_a.md": [
+      "t1"
+    ],
+    "report_b.md": [
+      "t2"
+    ],
+    "report_c.md": [
+      "t3"
+    ],
+    "summary.md": [
+      "t4"
+    ]
+  },
+  "subtasks": {
+    "sub-t1": "COMPLETED",
+    "sub-t2": "COMPLETED",
+    "sub-t3": "COMPLETED",
+    "sub-t4": "COMPLETED"
+  },
+  "by_model": {
+    "qwen3.6:35b-a3b": 10
+  }
+}
