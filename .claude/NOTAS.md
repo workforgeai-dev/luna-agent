@@ -6094,3 +6094,10 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 - Flag `AI_KNOWLEDGE_PLANE` default OFF; zero integração com retrieval/runtime;
   5B–5E não implementadas.
 - Testes 5A 42 + grupo 149 = 191 passed/25 skipped. Suite: 8556 passed/12 failed/73 skipped/3473 subtests, EXIT 1 (12 ambientais). Revisão/auditoria pendentes.
+
+## 2026-11-15 · live-1 falhou: causa e correção (branch evolution/luna2-master-completion-20261114, não commitado)
+
+- Causa: `_subtask_scope_hint` dava à folha agregadora as ordens dos irmãos; nada impunha propriedade de escrita. Planner correto (3 folhas + summary).
+- Correção em `agent/team.py`: hint próprio da agregadora + `_foreign_writer` (primeiro escritor é dono; check antes da policy e sob lock de registo). Limitações em LUNA-2.0-FINAL-RELIABILITY-QUALIFICATION.md §11 (shell `run` não coberto; edit/delete também bloqueados).
+- Invariante: o hook de fecho corre pytest em `~/ai` (HEAD 96adc57), não na LUNA; timeouts dele não são evidência. `test_team.py::TestRealMultiAgentEndToEnd::test_real_user_task_runs_through_full_team_pipeline` usa Ollama real e falha também na base (pré-existente): usar `--deselect`.
+- Evidência: evidence/master-project-completion-20261114/ (runs/live-1 falhada preservada, logs/regression-prefix-red.log, logs/delegation-suites-postfix.log).

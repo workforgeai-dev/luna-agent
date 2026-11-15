@@ -37,7 +37,7 @@ from .effect_lock import effect_lock, lock_dir as effect_lock_dir
 from .knowledge import redact_secrets
 from .llm import LLMError
 from .planner import next_action, validate_action
-from .tools import ToolContext, network_para_passo, egress_para_passo
+from .tools import ToolContext, ToolError, network_para_passo, egress_para_passo
 from .validation import validate
 from .verification import request_asserts
 
@@ -1128,15 +1128,92 @@ class TeamCoordinator:
         if not names:
             return ""
         frases = re.split(r"(?<=[.!?])\s+", request or "")
-        escolhidas = [f.strip() for f in frases if any(n in f for n in names)]
-        if not escolhidas:
+        proprio = TeamCoordinator._own_artifact(objective, names)
+        inteiro = re.compile(r"(?<![\w.-])" + re.escape(proprio) + r"(?![\w-])")
+        proprias = [f.strip() for f in frases if inteiro.search(f)]
+        if not proprias:
+            proprias = [f.strip() for f in frases if any(n in f for n in names)]
+        if not proprias:
             return ""
-        # A folha agregadora precisa das frases do summary e das referências;
-        # uma folha normal recebe só a primeira frase do seu artefacto para não
-        # ser induzida a executar trabalho dos irmãos.
-        if any(x in (objective or "").lower() for x in ("summary", "agreg", "resumo")):
-            return " ".join(escolhidas)
-        return escolhidas[0]
+        # Só as frases do SEU artefacto: as ordens de criar os ficheiros dos
+        # irmãos ficam de fora (live-1, sub-t4). A folha agregadora (palavra-chave
+        # ou vários ficheiros no objetivo) recebe todas as frases do seu artefacto,
+        # que já citam os nomes a referir; uma folha normal só a primeira.
+        agrega = (any(x in (objective or "").lower() for x in ("summary", "agreg", "resumo"))
+                  or len(set(names)) > 1)
+        return " ".join(proprias) if agrega else proprias[0]
+
+    @staticmethod
+    def _own_artifact(objective: str, names: list[str]) -> str:
+        """O ficheiro que esta folha produz, entre os que o objetivo nomeia:
+        1.º o nome de agregação (summary/resumo/agreg), 2.º o alvo de
+        "em/para/into <ficheiro>", 3.º o primeiro nome. Heurística; a
+        propriedade de escrita é imposta por `_foreign_writer`, não por esta."""
+        for n in names:
+            if any(k in n.lower() for k in ("summary", "resumo", "agreg")):
+                return n
+        alvos = re.findall(r"\b(?:em|para|into)\s+([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})",
+                           objective or "")
+        return alvos[-1] if alvos else names[0]
+
+    @staticmethod
+    def _declared_owner(task: Task, nid: str, alvo) -> str:
+        """Nó cujo artefacto declarado (`_own_artifact` do objetivo) é `alvo`,
+        quando não é o desta folha. O dono é o declarado no plano, não o
+        primeiro a chegar: um pedido com várias ordens na mesma frase mostra
+        todas as ordens a todas as folhas."""
+        from . import hierarchy as hier
+        nos = (hier.state_if_any(task) or {}).get("nodes", {})
+
+        def artefacto(no: dict) -> str:
+            nomes = re.findall(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}", no.get("objective", ""))
+            return Path(TeamCoordinator._own_artifact(no.get("objective", ""), nomes)).name if nomes else ""
+        meu = artefacto(nos.get(nid) or {})
+        for oid, no in nos.items():
+            if oid == nid or no.get("type") != "TASK":
+                continue
+            a = artefacto(no)
+            if a and a == Path(alvo).name and a != meu:
+                return oid
+        return ""
+
+    def _foreign_writer(self, task: Task, nid: str, spec, args: dict, tctx) -> tuple[str, str]:
+        """(nó, caminho) se `args` escreve um ficheiro já escrito (ou a ser
+        escrito) por OUTRA folha desta task; ("", "") caso contrário.
+
+        Em delegação cada ficheiro tem um único escritor: o primeiro. Imposto
+        pelo coordenador, não pelo texto do prompt. Chamado duas vezes, ambas
+        sob `self._lock`: antes da policy (recusa barata) e imediatamente antes
+        de registar o passo como RUNNING (atómico com o registo, fecha a corrida
+        entre folhas paralelas). Só cobre tools com argumento `path`; escritas
+        feitas por shell (`run`) não são analisáveis e ficam fora (limitação
+        documentada em LUNA-2.0-FINAL-RELIABILITY-QUALIFICATION.md)."""
+        if spec is None or spec.read_only or not isinstance(args.get("path"), str):
+            return "", ""
+        try:
+            alvo = tctx.resolve(args["path"])
+        except (ToolError, ValueError, OSError):
+            return "", ""            # fora do sandbox/inválido: policy e tool recusam-no
+        declarado = self._declared_owner(task, nid, alvo)
+        if declarado:
+            return declarado, str(alvo)
+        for st in task.steps:
+            # RUNNING/DONE, ou FAILED depois de ter corrido (pode ter deixado o ficheiro)
+            ocupa = (st.status in (StepStatus.RUNNING, StepStatus.DONE)
+                     or (st.status == StepStatus.FAILED and getattr(st, "attempted", False)))
+            if st.node_id in ("", nid) or not ocupa:
+                continue
+            outro = self.rt.registry.get(st.tool)
+            # args CRUS (os persistidos têm segredos redigidos e mudariam o caminho)
+            p = (getattr(st, "_raw_args", None) or st.args or {}).get("path")
+            if outro is None or outro.read_only or not isinstance(p, str):
+                continue
+            try:
+                if tctx.resolve(p) == alvo:
+                    return st.node_id, str(alvo)
+            except (ToolError, ValueError, OSError):
+                continue
+        return "", ""
 
     def _run_subtask(self, task: Task, log, sub: dict, history: list[dict]) -> None:
         """Uma subtarefa: o loop de `_run_role` sobre a SUA folha. O estado
@@ -1275,6 +1352,16 @@ class TeamCoordinator:
                         history.append(rt._hist(step))
                         rt.store.save(task)
                         continue
+                    dono, alvo = self._foreign_writer(task, nid, spec, args, tctx)
+                    if dono:
+                        step.status, step.ok = StepStatus.BLOCKED, False
+                        step.attempted = False
+                        step.error = (f"propriedade de escrita: {Path(alvo).name} pertence à folha "
+                                      f"{dono}; esta folha ({nid}) não o pode reescrever")
+                        log.emit("delegation.write_ownership_refused", n=n, tool=tool_name,
+                                 subtask=sid, node=nid, owner=dono, path=Path(alvo).name)
+                        task.steps.append(step); history.append(rt._hist(step)); rt.store.save(task)
+                        continue
                     decision = rt.policy.decide(spec, args, task.autonomy, wd, task=task)
                     # scope-filho: derivado do pai, nunca mais largo (L3 monotónico)
                     sg = authorization.scope_gate(self._child_scopes.get(sid) or rt._scope,
@@ -1367,6 +1454,17 @@ class TeamCoordinator:
                             rt.store.save(task)
                             self._sub_stop(sub, "INCOMPLETE", "budget_exhausted")
                             return
+                        dono, alvo = self._foreign_writer(task, nid, spec, args, tctx)
+                        if dono:
+                            step.n = len(task.steps) + 1   # o n do 1.º lock pode estar obsoleto
+                            step.status, step.ok = StepStatus.BLOCKED, False
+                            step.attempted = False
+                            step.error = (f"propriedade de escrita: {Path(alvo).name} pertence à folha "
+                                          f"{dono}; esta folha ({nid}) não o pode reescrever")
+                            log.emit("delegation.write_ownership_refused", n=step.n, tool=tool_name,
+                                     subtask=sid, node=nid, owner=dono, path=Path(alvo).name)
+                            task.steps.append(step); history.append(rt._hist(step)); rt.store.save(task)
+                            continue
                         n = step.n = len(task.steps) + 1
                         txn_cls = sim.classify_transaction(spec, args, tctx)
                         if txn_cls in (sim.TransactionClass.REVERSIBLE, sim.TransactionClass.COMPENSATABLE):

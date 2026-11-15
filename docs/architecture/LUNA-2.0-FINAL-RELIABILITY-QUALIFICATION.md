@@ -157,3 +157,54 @@ Próxima ação prioritária: capturar uma execução live em que o planner prod
 três folhas de uma acção e conclua as três antes do orçamento de 6 acções;
 só depois repetir 3 vezes e aumentar o soak. Não elevar thresholds nem
 converter testes externos em sucesso artificial.
+
+## 11. Propriedade de escrita em delegação (2026-11-15, live-1)
+
+**Defeito (live-1, run `b4844a3c…`):** `TeamCoordinator._subtask_scope_hint`
+entregava à folha agregadora (`sub-t4`, summary.md) todas as frases do pedido
+que nomeavam qualquer ficheiro do seu objetivo, incluindo "Cria report_a/b/c.md"
+dos irmãos. O worker reescreveu os três relatórios (8 ações, 2 escritas por
+relatório; oráculo estrito rejeitou). A única barreira era uma frase no prompt.
+O planner estava correto: 3 folhas de relatório + 1 de resumo (as 4 folhas
+pertencem ao pedido do harness); a premissa "quarta folha indevida" era imprecisa.
+
+**Contrato imposto pelo coordenador (`agent/team.py`):**
+- A folha agregadora só recebe as frases do seu próprio artefacto.
+- `_foreign_writer`: em delegação cada ficheiro tem um único escritor (o
+  primeiro). Verificado antes da policy e de novo, sob `self._lock`, imediatamente
+  antes de registar o passo como RUNNING (fecha a corrida entre folhas
+  paralelas). Tentativa recusada = step BLOCKED + evento
+  `delegation.write_ownership_refused`; conta para o limite de ações da folha.
+- Não toca em thresholds, budgets, oráculo nem autorização central.
+
+**Limitações conhecidas (NOT VERIFIED / fora de cobertura):**
+- Só tools com argumento `path`. Escritas por shell (`run`: `cat >`, `sed -i`,
+  `mv`, `ln`) não são analisáveis e não são cobertas pelo portão.
+- A regra aplica-se também a `edit_file`/`delete`: dentro de uma delegação, uma
+  folha não edita ficheiro criado por outra (cadeias "A escreve, B edita" ficam
+  bloqueadas e devem correr em single-agent).
+- Steps sem `node_id` (não delegados) não reservam ficheiros.
+- Após recarga do estado, `_raw_args` não existe: caminhos com forma de segredo
+  redigido podem não coincidir.
+- O hint escolhe o artefacto próprio com `_own_artifact` (1.º nome de agregação
+  summary/resumo/agreg; 2.º alvo de "em/para/into"; 3.º primeiro nome). É
+  heurística: um objetivo sem nenhum destes sinais cai no primeiro nome; a
+  garantia é o `_foreign_writer`, não o hint.
+- Dono = artefacto declarado no plano (`_declared_owner`, via `_own_artifact` do
+  objetivo de cada folha TASK), não o primeiro a escrever: um pedido com várias
+  ordens na mesma frase mostra todas a todas as folhas. Um passo FAILED mas
+  tentado (`attempted`) continua a reservar o ficheiro. O hint casa nomes
+  inteiros (não substring).
+- Não coberto (BAIXO, aceite): `delete` de um diretório que contém o ficheiro de
+  outra folha (a policy trata `delete` como DESTRUCTIVE e exige confirmação).
+- Limites BAIXOS aceites (sec-review, todos fail-closed, sem bypass):
+  `_declared_owner` compara por basename (dois diretórios com o mesmo nome de
+  ficheiro podem bloquear-se); uma folha com vários ficheiros no objetivo só
+  declara o de `_own_artifact`; não filtra nós TASK terminados/de delegações
+  anteriores; aliases (symlink) não são resolvidos no ramo declarado.
+- Código final sem prova live própria: as runs 2, 4 e 5 correram com a versão
+  anterior a `_own_artifact`/`_declared_owner`.
+- Suite canónica (isolada da rede, worktree correto): 19 falhas, as mesmas do
+  HEAD limpo (sandbox/rede, Qdrant, modelos); NÃO verde, G5 não cumprido.
+- Testes: `tests/test_l5_write_ownership.py` (15). Teste de mutação: sem o re-check
+  sob lock, `test_recheck_sob_lock...` falha.
