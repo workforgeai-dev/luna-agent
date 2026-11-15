@@ -1,0 +1,10 @@
+head=97d30335905ed998078d85af2faf6ec4d0ff554a
+start=2026-11-15T17:41:06Z
+image=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b sha256:0699e7733a6fa7fa7f6b95dcbed84ebb04584110da525cdfdef9f305c4f57738
+colecoes_antes={"result":{"collections":[]},"status":"ok","time":5.741e-6}
+.                                                                        [100%]
+1 passed in 0.83s
+pytest_exit=0
+colecoes_depois={"result":{"collections":[]},"status":"ok","time":5.44e-6}
+container_removido=0
+end=2026-11-15T17:41:09Z

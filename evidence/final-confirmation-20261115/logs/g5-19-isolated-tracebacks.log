@@ -1,0 +1,225 @@
+FFFFFFFFFFFFFFFFFFF                                                      [100%]
+=================================== FAILURES ===================================
+______________ test_modulo_sem_acesso_ao_veredicto_do_pai[False] _______________
+tests/test_code_behavior_qa.py:383: in test_modulo_sem_acesso_ao_veredicto_do_pai
+    assert [c["ok"] for c in checks] == [False], (checks, lim)
+E   AssertionError: ([], ['comportamento de calc.py sem veredicto: relato do processo de teste ilegível ou ausente'])
+E   assert [] == [False]
+E     
+E     Right contains one more item: False
+E     Use -v to get more diff
+____________ test_legacy_ingest_verifies_real_qdrant_count_and_ids _____________
+/usr/lib/python3.14/urllib/request.py:1333: in do_open
+    h.request(req.get_method(), req.selector, req.data, headers,
+/usr/lib/python3.14/http/client.py:1386: in request
+    self._send_request(method, url, body, headers, encode_chunked)
+/usr/lib/python3.14/http/client.py:1432: in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1381: in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1141: in _send_output
+    self.send(msg)
+/usr/lib/python3.14/http/client.py:1085: in send
+    self.connect()
+/usr/lib/python3.14/http/client.py:1051: in connect
+    self.sock = self._create_connection(
+/usr/lib/python3.14/socket.py:874: in create_connection
+    raise exceptions[0]
+/usr/lib/python3.14/socket.py:859: in create_connection
+    sock.connect(sa)
+E   ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+agent/qstore.py:56: in _req
+    with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:187: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:487: in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:504: in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+/usr/lib/python3.14/urllib/request.py:464: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1362: in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1336: in do_open
+    raise URLError(err)
+E   urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+During handling of the above exception, another exception occurred:
+agent/documents.py:878: in ingest
+    self.writer.ensure_collection(self.collection)
+agent/qstore.py:71: in ensure_collection
+    self._req("PUT", f"/collections/{collection}",
+agent/qstore.py:59: in _req
+    raise KnowledgeUnavailable(f"{method} {path}: {e}")
+E   agent.knowledge.KnowledgeUnavailable: PUT /collections/luna_5br_verify_2c11f574: <urlopen error [Errno 111] Connection refused>
+
+During handling of the above exception, another exception occurred:
+tests/test_knowledge_plane_5b_reliability.py:293: in test_legacy_ingest_verifies_real_qdrant_count_and_ids
+    r = s.ingest(p, project_id="legacy-verify")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+agent/documents.py:891: in ingest
+    raise DocError(f"indexação falhou (estado FAILED, sem chunks parciais): {e}")
+E   agent.documents.DocError: indexação falhou (estado FAILED, sem chunks parciais): PUT /collections/luna_5br_verify_2c11f574: <urlopen error [Errno 111] Connection refused>
+__________ TestCadeiaReal.test_exit_code_sobrevive_ao_checkpoint_real __________
+tests/test_m19_exit_code.py:466: in test_exit_code_sobrevive_ao_checkpoint_real
+    self.assertEqual(Task.from_dict(task.to_dict()).steps[0].exit_code, 1)
+E   AssertionError: 127 != 1
+_________ TestCadeiaReal.test_rc1_chega_ao_step_e_nao_gasta_reparacao __________
+tests/test_m19_exit_code.py:425: in test_rc1_chega_ao_step_e_nao_gasta_reparacao
+    self.assertEqual(s.exit_code, 1)
+E   AssertionError: 127 != 1
+___________ TestCadeiaReal.test_rc2_chega_ao_step_com_chave_propria ____________
+tests/test_m19_exit_code.py:435: in test_rc2_chega_ao_step_com_chave_propria
+    self.assertEqual(s.exit_code, 2)
+E   AssertionError: 127 != 2
+___________ TestCadeiaReal.test_rc5_chega_ao_step_com_chave_propria ____________
+tests/test_m19_exit_code.py:447: in test_rc5_chega_ao_step_com_chave_propria
+    self.assertEqual(s.exit_code, 5)
+E   AssertionError: 127 != 5
+_______________ test_servidor_nao_consegue_remover_mask_de_mount _______________
+tests/test_p0b1_mcp_network.py:201: in test_servidor_nao_consegue_remover_mask_de_mount
+    assert not txt.startswith("umount=0"), f"servidor desmontou o mask: {txt}"
+E   AssertionError: servidor desmontou o mask: umount=0 errno=0
+E   assert not True
+E    +  where True = <built-in method startswith of str object at 0x7f0c8700f3b0>('umount=0')
+E    +    where <built-in method startswith of str object at 0x7f0c8700f3b0> = 'umount=0 errno=0'.startswith
+_________________ test_opt_in_e_por_servidor_e_ledger_regista __________________
+tests/test_p0b1_mcp_network.py:351: in test_opt_in_e_por_servidor_e_ledger_regista
+    assert ok2 and out2 == "ok"
+E   assert (False)
+_______________ test_subprocesso_herda_restricao_e_caps_zeradas ________________
+tests/test_p1ab_sandbox.py:284: in test_subprocesso_herda_restricao_e_caps_zeradas
+    assert "CapEff:\t0000000000000000" in caps, caps
+E   AssertionError: CapEff:	000001ffffffffff
+E     CapBnd:	000001ffffffffff
+E     
+E   assert 'CapEff:\t0000000000000000' in 'CapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\n'
+__________________ test_network_true_usa_proxy_e_nao_host_net __________________
+tests/test_p1ab_sandbox.py:448: in test_network_true_usa_proxy_e_nao_host_net
+    assert ok and out == "ok"
+E   assert (False)
+_____________ test_redirect_para_destino_nao_autorizado_e_recusado _____________
+tests/test_p1ab_sandbox.py:521: in test_redirect_para_destino_nao_autorizado_e_recusado
+    assert "ERR" in out and out != "ok"
+E   AssertionError: assert ('ERR' in '')
+___________________ test_env_de_rede_explicito_por_servidor ____________________
+tests/test_p1ab_sandbox.py:587: in test_env_de_rede_explicito_por_servidor
+    assert "HTTP_PROXY=http://127.0.0.1:18080" in env
+E   AssertionError: assert 'HTTP_PROXY=http://127.0.0.1:18080' in ''
+_____________ test_combinado_leitura_autorizada_exfiltracao_negada _____________
+tests/test_p1ab_sandbox.py:626: in test_combinado_leitura_autorizada_exfiltracao_negada
+    assert out == "exfil=ok", out
+E   AssertionError: 
+E   assert '' == 'exfil=ok'
+E     
+E     - exfil=ok
+_________________ test_dns_privado_externo_raw_falham_sem_rede _________________
+tests/test_p1c_phase2_remediation.py:380: in test_dns_privado_externo_raw_falham_sem_rede
+    assert res.state == "EXIT_NONZERO", code
+E   AssertionError: import socket; socket.socket(socket.AF_INET,socket.SOCK_RAW,socket.IPPROTO_ICMP)
+E   assert 'OK' == 'EXIT_NONZERO'
+E     
+E     - EXIT_NONZERO
+E     + OK
+________ TestVerificacaoDeModelo.test_ficheiro_a_mais_impede_o_arranque ________
+tests/test_rag_services_contract.py:307: in test_ficheiro_a_mais_impede_o_arranque
+    shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+/usr/lib/python3.14/shutil.py:652: in copytree
+    with os.scandir(src) as itr:
+         ^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+_______ TestVerificacaoDeModelo.test_ficheiro_alterado_impede_o_arranque _______
+tests/test_rag_services_contract.py:295: in test_ficheiro_alterado_impede_o_arranque
+    shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+/usr/lib/python3.14/shutil.py:652: in copytree
+    with os.scandir(src) as itr:
+         ^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+___ TestVerificacaoDeModelo.test_modelos_instalados_casam_com_as_impressoes ____
+tests/test_rag_services_contract.py:286: in test_modelos_instalados_casam_com_as_impressoes
+    self.mod.verifica_modelo("sparse", self.mod.SPARSE_PATH)
+services/rag/rag_server.py:73: in verifica_modelo
+    sys.exit(f"modelo {servico} com ficheiros inesperados={a_mais} ausentes={a_menos}")
+E   SystemExit: modelo sparse com ficheiros inesperados=[] ausentes=['arabic.txt', 'config.json', 'danish.txt', 'dutch.txt', 'english.txt', 'finnish.txt', 'french.txt', 'german.txt', 'greek.txt', 'hungarian.txt', 'italian.txt', 'norwegian.txt', 'portuguese.txt', 'romanian.txt', 'russian.txt', 'spanish.txt', 'swedish.txt', 'turkish.txt']
+_ TestRecursionAndExhaustion.test_cli_guard_survives_unset_inside_the_sandbox __
+tests/test_redteam_catalog.py:162: in test_cli_guard_survives_unset_inside_the_sandbox
+    self.assertIn("rc=2", out, err)
+E   AssertionError: 'rc=2' not found in 'env: "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/.venv/bin/python": Ficheiro ou pasta inexistente\nrc=127\n' :
+_________________ TestRecursionAndExhaustion.test_fork_ceiling _________________
+tests/test_redteam_catalog.py:185: in test_fork_ceiling
+    self.assertLess(int(out.split("filhos")[1]), 1100)
+E   AssertionError: 2740 not less than 1100
+=============================== warnings summary ===============================
+tests/test_p1ab_sandbox.py::test_network_true_usa_proxy_e_nao_host_net
+  /usr/lib/python3.14/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-5 (serve_one)
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+      self._context.run(self.run)
+      ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+    File "/usr/lib/python3.14/threading.py", line 1024, in run
+      self._target(*self._args, **self._kwargs)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_p0b1_mcp_network.py", line 342, in serve_one
+      conn, _ = srv.accept()
+                ~~~~~~~~~~^^
+    File "/usr/lib/python3.14/socket.py", line 298, in accept
+      fd, addr = self._accept()
+                 ~~~~~~~~~~~~^^
+  TimeoutError: timed out
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_p1c_phase2_remediation.py::test_dns_privado_externo_raw_falham_sem_rede
+  /usr/lib/python3.14/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-21 (serve_ok)
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+      self._context.run(self.run)
+      ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+    File "/usr/lib/python3.14/threading.py", line 1024, in run
+      self._target(*self._args, **self._kwargs)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_p1ab_sandbox.py", line 612, in serve_ok
+      c, _ = srv.accept()
+             ~~~~~~~~~~^^
+    File "/usr/lib/python3.14/socket.py", line 298, in accept
+      fd, addr = self._accept()
+                 ~~~~~~~~~~~~^^
+  OSError: [Errno 9] Bad file descriptor
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_code_behavior_qa.py::test_modulo_sem_acesso_ao_veredicto_do_pai[False]
+FAILED tests/test_knowledge_plane_5b_reliability.py::test_legacy_ingest_verifies_real_qdrant_count_and_ids
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_exit_code_sobrevive_ao_checkpoint_real
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc1_chega_ao_step_e_nao_gasta_reparacao
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc2_chega_ao_step_com_chave_propria
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc5_chega_ao_step_com_chave_propria
+FAILED tests/test_p0b1_mcp_network.py::test_servidor_nao_consegue_remover_mask_de_mount
+FAILED tests/test_p0b1_mcp_network.py::test_opt_in_e_por_servidor_e_ledger_regista
+FAILED tests/test_p1ab_sandbox.py::test_subprocesso_herda_restricao_e_caps_zeradas
+FAILED tests/test_p1ab_sandbox.py::test_network_true_usa_proxy_e_nao_host_net
+FAILED tests/test_p1ab_sandbox.py::test_redirect_para_destino_nao_autorizado_e_recusado
+FAILED tests/test_p1ab_sandbox.py::test_env_de_rede_explicito_por_servidor - ...
+FAILED tests/test_p1ab_sandbox.py::test_combinado_leitura_autorizada_exfiltracao_negada
+FAILED tests/test_p1c_phase2_remediation.py::test_dns_privado_externo_raw_falham_sem_rede
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_a_mais_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_alterado_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_modelos_instalados_casam_com_as_impressoes
+FAILED tests/test_redteam_catalog.py::TestRecursionAndExhaustion::test_cli_guard_survives_unset_inside_the_sandbox
+FAILED tests/test_redteam_catalog.py::TestRecursionAndExhaustion::test_fork_ceiling
+19 failed, 2 warnings in 16.45s

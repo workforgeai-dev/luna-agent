@@ -1,0 +1,18 @@
+# capturado 2026-11-15T17:33:23Z
+## processos reaper SteamLaunch
+/home/elromeu/.local/share/Steam/steamrt64/reaper SteamLaunch AppId=2749950 -- /home/elromeu/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point --verb=waitforexitandrun -- /home/e
+
+## journal ollama
+nov 15 16:41:51 cachyoselr systemd[1]: Stopping Ollama Service...
+nov 15 16:41:51 cachyoselr systemd[1]: ollama.service: Deactivated successfully.
+nov 15 16:41:51 cachyoselr systemd[1]: Stopped Ollama Service.
+nov 15 16:41:51 cachyoselr systemd[1]: ollama.service: Consumed 14min 2.297s CPU time over 10h 7min 59.526s wall clock time, 22.6G memory peak.
+## ollama.service: inactive
+## listeners 11434/6333
+nenhum listener
+## RAM/GTT/temperatura
+Mem:           63424       22328        3414        3376       41765       41096
+5650632704
+66505547776
+Tctl:         +59.5°C  
+edge:         +51.0°C  

@@ -1,0 +1,100 @@
+cwd=/tmp/luna-base
+fatal: é repositório git nenhum (ou em nenhum parente até ao ponto de montagem /)
+Parando na fronteira do sistema de ficheiros (GIT_DISCOVERY_ACROSS_FILESYSTEM indefinido).
+branch=
+fatal: é repositório git nenhum (ou em nenhum parente até ao ponto de montagem /)
+Parando na fronteira do sistema de ficheiros (GIT_DISCOVERY_ACROSS_FILESYSTEM indefinido).
+head=
+python=Python 3.14.9
+pytest=pytest 9.2.0
+uid=1000 mode=plain (sem unshare)
+start=2026-11-15T16:48:14Z
+.F............FFF..                                                      [100%]
+=================================== FAILURES ===================================
+____________ test_legacy_ingest_verifies_real_qdrant_count_and_ids _____________
+/usr/lib/python3.14/urllib/request.py:1333: in do_open
+    h.request(req.get_method(), req.selector, req.data, headers,
+/usr/lib/python3.14/http/client.py:1386: in request
+    self._send_request(method, url, body, headers, encode_chunked)
+/usr/lib/python3.14/http/client.py:1432: in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1381: in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1141: in _send_output
+    self.send(msg)
+/usr/lib/python3.14/http/client.py:1085: in send
+    self.connect()
+/usr/lib/python3.14/http/client.py:1051: in connect
+    self.sock = self._create_connection(
+/usr/lib/python3.14/socket.py:874: in create_connection
+    raise exceptions[0]
+/usr/lib/python3.14/socket.py:859: in create_connection
+    sock.connect(sa)
+E   ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+agent/qstore.py:56: in _req
+    with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:187: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:487: in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:504: in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+/usr/lib/python3.14/urllib/request.py:464: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1362: in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1336: in do_open
+    raise URLError(err)
+E   urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+During handling of the above exception, another exception occurred:
+agent/documents.py:878: in ingest
+    self.writer.ensure_collection(self.collection)
+agent/qstore.py:71: in ensure_collection
+    self._req("PUT", f"/collections/{collection}",
+agent/qstore.py:59: in _req
+    raise KnowledgeUnavailable(f"{method} {path}: {e}")
+E   agent.knowledge.KnowledgeUnavailable: PUT /collections/luna_5br_verify_cc0e194b: <urlopen error [Errno 111] Connection refused>
+
+During handling of the above exception, another exception occurred:
+tests/test_knowledge_plane_5b_reliability.py:293: in test_legacy_ingest_verifies_real_qdrant_count_and_ids
+    r = s.ingest(p, project_id="legacy-verify")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+agent/documents.py:891: in ingest
+    raise DocError(f"indexação falhou (estado FAILED, sem chunks parciais): {e}")
+E   agent.documents.DocError: indexação falhou (estado FAILED, sem chunks parciais): PUT /collections/luna_5br_verify_cc0e194b: <urlopen error [Errno 111] Connection refused>
+________ TestVerificacaoDeModelo.test_ficheiro_a_mais_impede_o_arranque ________
+tests/test_rag_services_contract.py:307: in test_ficheiro_a_mais_impede_o_arranque
+    shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+/usr/lib/python3.14/shutil.py:652: in copytree
+    with os.scandir(src) as itr:
+         ^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+_______ TestVerificacaoDeModelo.test_ficheiro_alterado_impede_o_arranque _______
+tests/test_rag_services_contract.py:295: in test_ficheiro_alterado_impede_o_arranque
+    shutil.copytree(self.mod.SPARSE_PATH, falso, symlinks=False)
+/usr/lib/python3.14/shutil.py:652: in copytree
+    with os.scandir(src) as itr:
+         ^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/elromeu/.cache/fastembed/models--Qdrant--bm25/snapshots/22b8d2af71a76161e18dd432d2cee0eefa66e412'
+___ TestVerificacaoDeModelo.test_modelos_instalados_casam_com_as_impressoes ____
+tests/test_rag_services_contract.py:286: in test_modelos_instalados_casam_com_as_impressoes
+    self.mod.verifica_modelo("sparse", self.mod.SPARSE_PATH)
+services/rag/rag_server.py:73: in verifica_modelo
+    sys.exit(f"modelo {servico} com ficheiros inesperados={a_mais} ausentes={a_menos}")
+E   SystemExit: modelo sparse com ficheiros inesperados=[] ausentes=['arabic.txt', 'config.json', 'danish.txt', 'dutch.txt', 'english.txt', 'finnish.txt', 'french.txt', 'german.txt', 'greek.txt', 'hungarian.txt', 'italian.txt', 'norwegian.txt', 'portuguese.txt', 'romanian.txt', 'russian.txt', 'spanish.txt', 'swedish.txt', 'turkish.txt']
+=========================== short test summary info ============================
+FAILED tests/test_knowledge_plane_5b_reliability.py::test_legacy_ingest_verifies_real_qdrant_count_and_ids
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_a_mais_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_ficheiro_alterado_impede_o_arranque
+FAILED tests/test_rag_services_contract.py::TestVerificacaoDeModelo::test_modelos_instalados_casam_com_as_impressoes
+4 failed, 15 passed in 36.56s
+exit=1
+end=2026-11-15T16:48:51Z

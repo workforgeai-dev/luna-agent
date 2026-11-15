@@ -1,0 +1,9 @@
+flags: --unshare-user --unshare-pid --unshare-ipc --unshare-uts --hostname luna-sandbox --unshare-net --new-session --die-with-parent --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run --dir /home --dir /etc --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /sbin /sbin --ro-bind /usr/local /usr/local --ro-bind /etc/ssl /etc/ssl --ro-bind /etc/ca-certificates /etc/ca-certificates --ro-bind /etc/hosts /etc/hosts --ro-bind /etc/nsswitch.conf /etc/nsswitch.conf --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/localtime /etc/localtime
+## home visivel
+   exit=0 stdout='rc=0' stderr=''
+## venv python executavel (como o teste m19/redteam o invoca)
+   exit=0 stdout='rc=127' stderr='env: "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/.venv/bin/python": Ficheiro ou pasta inexistente'
+## python do sistema
+   exit=0 stdout='2\nrc=0' stderr=''
+## sys.executable do pytest atual
+   exit=0 stdout='/usr/bin/python3' stderr=''

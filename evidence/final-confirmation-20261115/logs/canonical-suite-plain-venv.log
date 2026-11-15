@@ -1,0 +1,871 @@
+cwd=/home/elromeu/ai-worktrees/luna2-master-completion-20261114
+branch=evolution/luna2-master-completion-20261114
+head=97d30335905ed998078d85af2faf6ec4d0ff554a
+git_status= M .claude/NOTAS.md;?? evidence/final-confirmation-20261115/;
+python=Python 3.14.9
+pytest=pytest 9.2.0
+test_cmd=.venv/bin/python -m pytest -q
+uid=1000 mode=plain
+ollama_active=inactive
+start=2026-11-15T17:42:00Z
+........................................................................ [  0%]
+........................................................................ [  1%]
+..................................................................................................... [  2%]
+........................................................................ [  3%]
+................................................................. [  4%]
+.................................................. [  4%]
+............................. [  5%]
+................................................................................................................................................................................................ [  7%]
+............................................................................................................... [  8%]
+........................................................................................................................... [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+.............................................................. [ 12%]
+...................................ssssss....ssssssssssss............................ [ 13%]
+..................................................................... [ 14%]
+.................................... [ 14%]
+....................................s................................ [ 15%]
+........................................................................ [ 15%]
+........................................... [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+....................................................................................... [ 19%]
+........................................................................ [ 19%]
+.......................................... [ 20%]
+........................................................................ [ 21%]
+....................................... [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+................................................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+............................................................................................................................ [ 32%]
+........................................................................ [ 33%]
+..............................................................................ssssss............. [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+............................................................................................................................... [ 37%]
+........................................................................ [ 38%]
+..................................................................... [ 39%]
+......... [ 39%]
+..............................................ss............ [ 40%]
+........................................................................ [ 41%]
+........................F............................................... [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+.................................................... [ 44%]
+........................................... [ 44%]
+.................................................................... [ 45%]
+.......................................................... [ 45%]
+..................................................................... [ 46%]
+.......................................... [ 47%]
+...................................................................................... [ 48%]
+............................................................... [ 48%]
+......F.FFF...................................................... [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+.............................................................. [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 68%]
+...................................................................................................................................................... [ 70%]
+........................................................................................... [ 71%]
+................................................................................................................ [ 72%]
+............................................................................................. [ 73%]
+...................................................................sssss [ 74%]
+ss...................................................................... [ 75%]
+..................................................................... [ 76%]
+..........................................................s............. [ 77%]
+................................................ [ 77%]
+........................................................................ [ 78%]
+............................................................................................... [ 79%]
+......................................... [ 80%]
+........................................................................ [ 80%]
+..............................F......................................... [ 81%]
+.........................................F.F..FF........................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 84%]
+..................................ssss................ [ 85%]
+.s...................................................................... [ 86%]
+........................................................................ [ 87%]
+.......................................ssssssssssssssssss [ 87%]
+ssssssssssssssssssssssssssssssssss................................sssss. [ 88%]
+............................... [ 88%]
+.......F........................................... [ 89%]
+................................. [ 89%]
+........................................................... [ 90%]
+............................................................ [ 91%]
+..................... [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 93%]
+.......................................................... [ 94%]
+................................................................................................................ [ 95%]
+........................................................................ [ 96%]
+......................................................................s................................................. [ 97%]
+............................................................................................................................... [ 99%]
+..........................................................       [100%]
+=================================== FAILURES ===================================
+____________ test_legacy_ingest_verifies_real_qdrant_count_and_ids _____________
+
+self = <urllib.request.HTTPHandler object at 0x7fee64a71d30>
+http_class = <class 'http.client.HTTPConnection'>
+req = <urllib.request.Request object at 0x7fee60bbe340>, http_conn_args = {}
+
+    def do_open(self, http_class, req, **http_conn_args):
+        """Return an HTTPResponse object for the request, using http_class.
+    
+        http_class must implement the HTTPConnection API from http.client.
+        """
+        host = req.host
+        if not host:
+            raise URLError('no host given')
+    
+        # will parse host:port
+        h = http_class(host, timeout=req.timeout, **http_conn_args)
+        h.set_debuglevel(self._debuglevel)
+    
+        headers = dict(req.unredirected_hdrs)
+        headers.update(req.headers)
+    
+        # TODO(jhylton): Should this be redesigned to handle
+        # persistent connections?
+    
+        # We want to make an HTTP/1.1 request, but the addinfourl
+        # class isn't prepared to deal with a persistent connection.
+        # It will try to read all remaining data from the socket,
+        # which will block while the server waits for the next request.
+        # So make sure the connection gets closed after the (only)
+        # request.
+        headers["Connection"] = "close"
+        headers = {name.title(): val for name, val in headers.items()}
+    
+        if req._tunnel_host:
+            tunnel_headers = {}
+            proxy_auth_hdr = "Proxy-Authorization"
+            if proxy_auth_hdr in headers:
+                tunnel_headers[proxy_auth_hdr] = headers[proxy_auth_hdr]
+                # Proxy-Authorization should not be sent to origin
+                # server.
+                del headers[proxy_auth_hdr]
+            h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
+    
+        try:
+            try:
+>               h.request(req.get_method(), req.selector, req.data, headers,
+                          encode_chunked=req.has_header('Transfer-encoding'))
+
+/usr/lib/python3.14/urllib/request.py:1333: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/http/client.py:1386: in request
+    self._send_request(method, url, body, headers, encode_chunked)
+/usr/lib/python3.14/http/client.py:1432: in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1381: in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+/usr/lib/python3.14/http/client.py:1141: in _send_output
+    self.send(msg)
+/usr/lib/python3.14/http/client.py:1085: in send
+    self.connect()
+/usr/lib/python3.14/http/client.py:1051: in connect
+    self.sock = self._create_connection(
+/usr/lib/python3.14/socket.py:874: in create_connection
+    raise exceptions[0]
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+address = ('127.0.0.1', 6333), timeout = 8.0, source_address = None
+all_errors = False
+
+    def create_connection(address, timeout=_GLOBAL_DEFAULT_TIMEOUT,
+                          source_address=None, *, all_errors=False):
+        """Connect to *address* and return the socket object.
+    
+        Convenience function.  Connect to *address* (a 2-tuple ``(host,
+        port)``) and return the socket object.  Passing the optional
+        *timeout* parameter will set the timeout on the socket instance
+        before attempting to connect.  If no *timeout* is supplied, the
+        global default timeout setting returned by :func:`getdefaulttimeout`
+        is used.  If *source_address* is set it must be a tuple of (host, port)
+        for the socket to bind as a source address before making the connection.
+        A host of '' or port 0 tells the OS to use the default. When a connection
+        cannot be created, raises the last error if *all_errors* is False,
+        and an ExceptionGroup of all errors if *all_errors* is True.
+        """
+    
+        host, port = address
+        exceptions = []
+        for res in getaddrinfo(host, port, 0, SOCK_STREAM):
+            af, socktype, proto, canonname, sa = res
+            sock = None
+            try:
+                sock = socket(af, socktype, proto)
+                if timeout is not _GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+>               sock.connect(sa)
+E               ConnectionRefusedError: [Errno 111] Connection refused
+
+/usr/lib/python3.14/socket.py:859: ConnectionRefusedError
+
+During handling of the above exception, another exception occurred:
+
+self = <agent.qstore.QdrantWriter object at 0x7fee60c0d950>, method = 'PUT'
+path = '/collections/luna_5br_verify_2077b9d9'
+body = {'vectors': {'size': 1024, 'distance': 'Cosine'}}
+
+    def _req(self, method: str, path: str, body=None):
+        url = f"{self.qdrant_url}{path}"
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/json"}, method=method)
+        try:
+>           with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+agent/qstore.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/urllib/request.py:187: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:487: in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:504: in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+/usr/lib/python3.14/urllib/request.py:464: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:1362: in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib.request.HTTPHandler object at 0x7fee64a71d30>
+http_class = <class 'http.client.HTTPConnection'>
+req = <urllib.request.Request object at 0x7fee60bbe340>, http_conn_args = {}
+
+    def do_open(self, http_class, req, **http_conn_args):
+        """Return an HTTPResponse object for the request, using http_class.
+    
+        http_class must implement the HTTPConnection API from http.client.
+        """
+        host = req.host
+        if not host:
+            raise URLError('no host given')
+    
+        # will parse host:port
+        h = http_class(host, timeout=req.timeout, **http_conn_args)
+        h.set_debuglevel(self._debuglevel)
+    
+        headers = dict(req.unredirected_hdrs)
+        headers.update(req.headers)
+    
+        # TODO(jhylton): Should this be redesigned to handle
+        # persistent connections?
+    
+        # We want to make an HTTP/1.1 request, but the addinfourl
+        # class isn't prepared to deal with a persistent connection.
+        # It will try to read all remaining data from the socket,
+        # which will block while the server waits for the next request.
+        # So make sure the connection gets closed after the (only)
+        # request.
+        headers["Connection"] = "close"
+        headers = {name.title(): val for name, val in headers.items()}
+    
+        if req._tunnel_host:
+            tunnel_headers = {}
+            proxy_auth_hdr = "Proxy-Authorization"
+            if proxy_auth_hdr in headers:
+                tunnel_headers[proxy_auth_hdr] = headers[proxy_auth_hdr]
+                # Proxy-Authorization should not be sent to origin
+                # server.
+                del headers[proxy_auth_hdr]
+            h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
+    
+        try:
+            try:
+                h.request(req.get_method(), req.selector, req.data, headers,
+                          encode_chunked=req.has_header('Transfer-encoding'))
+            except OSError as err: # timeout error
+>               raise URLError(err)
+E               urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+/usr/lib/python3.14/urllib/request.py:1336: URLError
+
+During handling of the above exception, another exception occurred:
+
+self = <agent.documents.DocumentStore object at 0x7fee612a6cf0>
+path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_legacy_ingest_verifies_re0/workspace/verified.md')
+project_id = 'legacy-verify', scope = 'PROJECT', force = False
+
+    def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
+               force: bool = False) -> dict:
+        if not self.allow_legacy:
+            raise DocError(
+                "ingest(project_id=...) está desativado nas factories de "
+                "produção; usa ingest_bound(binding=...)")
+        if self.config is not None and getattr(
+                self.config, "knowledge_plane_enabled", False):
+            raise DocError(
+                "ingest(project_id=...) é legacy e está desativado com "
+                "AI_KNOWLEDGE_PLANE=1; usa ingest_bound(binding=...)")
+        path = path.resolve()
+        if not path.is_file():
+            raise DocError(f"não é ficheiro: {path}")
+        if path.suffix.lower() not in SUPPORTED_EXT:
+            raise DocError(f"formato não suportado: {path.suffix}")
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            raise DocError(f"documento demasiado grande ({size} bytes > {MAX_FILE_BYTES}); recusado")
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            raise DocError(f"não consegui ler {path.name}: {e}")
+        content_hash = hashlib.sha256(raw).hexdigest()
+        doc_id = stable_id("doc", project_id, str(path))
+        man = self._load_manifest(project_id)
+        prev = man["documents"].get(doc_id)
+        # dedup: salta se inalterado E já READY. `force` ignora o dedup (reindex forçado,
+        # p.ex. recuperar de perda de chunks no Qdrant sem o manifesto ter mudado).
+        if not force and prev and prev.get("hash") == content_hash and prev.get("state") == READY:
+            return {"doc_id": doc_id, "state": READY, "skipped": True, "reason": "inalterado"}
+        version = content_hash[:12]
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        base = {"document_id": doc_id, "project_id": project_id, "source_path": str(path),
+                "filename": path.name, "mime_type": mime, "hash": content_hash,
+                "version": version, "scope": scope, "modified_at": path.stat().st_mtime,
+                "created_at": (prev or {}).get("created_at", time.time())}
+        # A4: a versão activa é a que acaba de entrar. NÃO se apagam chunks
+        # antigos aqui (antes do parse): o doc_id deriva do path, não do
+        # manifesto, por isso a limpeza da versão anterior faz-se DEPOIS do
+        # upsert com sucesso, guardando só os pontos novos (`keep`). Assim a
+        # perda do manifesto — `prev` None mas chunks v1 ainda no Qdrant — não
+        # deixa ghosts: v2 entra e todos os pontos do mesmo doc_id que não
+        # sejam v2 desaparecem, com ou sem manifesto.
+        self._set_state(project_id, doc_id, **base, state=PARSING, n_chunks=0)
+        try:
+            blocks, meta = self.parser.parse(path)
+        except DocParseError as e:
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+            raise
+        # title/section vêm do CONTEÚDO do documento (docling) -> podem conter segredos
+        # e são redigidos como o texto. filename é escolha local do utilizador, mas
+        # também se redige por precaução (é campo de proveniência exibido).
+        title = redact_secrets(meta.get("title", path.stem))
+        filename = redact_secrets(path.name)
+        chunks = chunk_blocks(blocks)
+        self._set_state(project_id, doc_id, state=PARSED, title=title, n_blocks=len(blocks))
+        # INDEXING: embed + upsert. Falha -> apaga o que entrou e marca FAILED (atómico).
+        self._set_state(project_id, doc_id, state=INDEXING)
+        points = []
+        try:
+            for i, ch in enumerate(chunks):
+                text = redact_secrets(ch.text).strip()   # documentos: REDIGE segredos
+                if not text:
+                    continue
+                vec = self.writer.embed(text)
+                points.append({"id": stable_id(doc_id, version, str(i)), "vector": vec,
+                               "payload": {"text": text, "document_id": doc_id, "project_id": project_id,
+                                           "source_path": str(path), "filename": filename,
+                                           "mime_type": mime, "title": title, "page": ch.page,
+                                           "section": redact_secrets(ch.section), "chunk_id": f"{version}:{i}",
+                                           "hash": content_hash, "scope": scope, "version": version,
+                                           "content_type": ch.kind, "trust": "DOCUMENT",
+                                           "created_at": base["created_at"], "modified_at": base["modified_at"]}})
+>           self.writer.ensure_collection(self.collection)
+
+agent/documents.py:878: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+agent/qstore.py:71: in ensure_collection
+    self._req("PUT", f"/collections/{collection}",
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <agent.qstore.QdrantWriter object at 0x7fee60c0d950>, method = 'PUT'
+path = '/collections/luna_5br_verify_2077b9d9'
+body = {'vectors': {'size': 1024, 'distance': 'Cosine'}}
+
+    def _req(self, method: str, path: str, body=None):
+        url = f"{self.qdrant_url}{path}"
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode() or "{}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+>           raise KnowledgeUnavailable(f"{method} {path}: {e}")
+E           agent.knowledge.KnowledgeUnavailable: PUT /collections/luna_5br_verify_2077b9d9: <urlopen error [Errno 111] Connection refused>
+
+agent/qstore.py:59: KnowledgeUnavailable
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_legacy_ingest_verifies_re0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fee63c338c0>
+
+    def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch):
+        import urllib.request
+        import uuid
+    
+        coll = f"luna_5br_verify_{uuid.uuid4().hex[:8]}"
+        c = cfg(tmp_path, enabled=False)
+        s = DocumentStore(
+            qdrant_url="http://127.0.0.1:6333",
+            embed_endpoint="http://127.0.0.1:9/e", embed_model="bge-m3",
+            state_dir=tmp_path / "state" / "documents", collection=coll, config=c,
+            allow_legacy=True)
+        monkeypatch.setattr(s.writer, "embed", lambda text: [0.01] * 1024)
+        p = write(tmp_path, "verified.md", "conteudo verificado no qdrant")
+        try:
+>           r = s.ingest(p, project_id="legacy-verify")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_knowledge_plane_5b_reliability.py:293: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <agent.documents.DocumentStore object at 0x7fee612a6cf0>
+path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_legacy_ingest_verifies_re0/workspace/verified.md')
+project_id = 'legacy-verify', scope = 'PROJECT', force = False
+
+    def ingest(self, path: Path, *, project_id: str, scope: str = Scope.PROJECT,
+               force: bool = False) -> dict:
+        if not self.allow_legacy:
+            raise DocError(
+                "ingest(project_id=...) está desativado nas factories de "
+                "produção; usa ingest_bound(binding=...)")
+        if self.config is not None and getattr(
+                self.config, "knowledge_plane_enabled", False):
+            raise DocError(
+                "ingest(project_id=...) é legacy e está desativado com "
+                "AI_KNOWLEDGE_PLANE=1; usa ingest_bound(binding=...)")
+        path = path.resolve()
+        if not path.is_file():
+            raise DocError(f"não é ficheiro: {path}")
+        if path.suffix.lower() not in SUPPORTED_EXT:
+            raise DocError(f"formato não suportado: {path.suffix}")
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            raise DocError(f"documento demasiado grande ({size} bytes > {MAX_FILE_BYTES}); recusado")
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            raise DocError(f"não consegui ler {path.name}: {e}")
+        content_hash = hashlib.sha256(raw).hexdigest()
+        doc_id = stable_id("doc", project_id, str(path))
+        man = self._load_manifest(project_id)
+        prev = man["documents"].get(doc_id)
+        # dedup: salta se inalterado E já READY. `force` ignora o dedup (reindex forçado,
+        # p.ex. recuperar de perda de chunks no Qdrant sem o manifesto ter mudado).
+        if not force and prev and prev.get("hash") == content_hash and prev.get("state") == READY:
+            return {"doc_id": doc_id, "state": READY, "skipped": True, "reason": "inalterado"}
+        version = content_hash[:12]
+        mime = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        base = {"document_id": doc_id, "project_id": project_id, "source_path": str(path),
+                "filename": path.name, "mime_type": mime, "hash": content_hash,
+                "version": version, "scope": scope, "modified_at": path.stat().st_mtime,
+                "created_at": (prev or {}).get("created_at", time.time())}
+        # A4: a versão activa é a que acaba de entrar. NÃO se apagam chunks
+        # antigos aqui (antes do parse): o doc_id deriva do path, não do
+        # manifesto, por isso a limpeza da versão anterior faz-se DEPOIS do
+        # upsert com sucesso, guardando só os pontos novos (`keep`). Assim a
+        # perda do manifesto — `prev` None mas chunks v1 ainda no Qdrant — não
+        # deixa ghosts: v2 entra e todos os pontos do mesmo doc_id que não
+        # sejam v2 desaparecem, com ou sem manifesto.
+        self._set_state(project_id, doc_id, **base, state=PARSING, n_chunks=0)
+        try:
+            blocks, meta = self.parser.parse(path)
+        except DocParseError as e:
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+            raise
+        # title/section vêm do CONTEÚDO do documento (docling) -> podem conter segredos
+        # e são redigidos como o texto. filename é escolha local do utilizador, mas
+        # também se redige por precaução (é campo de proveniência exibido).
+        title = redact_secrets(meta.get("title", path.stem))
+        filename = redact_secrets(path.name)
+        chunks = chunk_blocks(blocks)
+        self._set_state(project_id, doc_id, state=PARSED, title=title, n_blocks=len(blocks))
+        # INDEXING: embed + upsert. Falha -> apaga o que entrou e marca FAILED (atómico).
+        self._set_state(project_id, doc_id, state=INDEXING)
+        points = []
+        try:
+            for i, ch in enumerate(chunks):
+                text = redact_secrets(ch.text).strip()   # documentos: REDIGE segredos
+                if not text:
+                    continue
+                vec = self.writer.embed(text)
+                points.append({"id": stable_id(doc_id, version, str(i)), "vector": vec,
+                               "payload": {"text": text, "document_id": doc_id, "project_id": project_id,
+                                           "source_path": str(path), "filename": filename,
+                                           "mime_type": mime, "title": title, "page": ch.page,
+                                           "section": redact_secrets(ch.section), "chunk_id": f"{version}:{i}",
+                                           "hash": content_hash, "scope": scope, "version": version,
+                                           "content_type": ch.kind, "trust": "DOCUMENT",
+                                           "created_at": base["created_at"], "modified_at": base["modified_at"]}})
+            self.writer.ensure_collection(self.collection)
+            self.writer.upsert(self.collection, points)
+            self._verify_legacy_published(project_id, doc_id, version,
+                                          content_hash, points)
+            # A4: limpeza da versão anterior DEPOIS do upsert, guardando os
+            # pontos novos. Faz parte do mesmo try: se falhar, a task cai no
+            # caminho de falha (apaga TUDO do doc e marca FAILED) em vez de
+            # ficar READY com v1 e v2 juntas. Sem points (documento só de texto
+            # vazio) não há o que guardar e apagam-se todos os chunks do doc.
+            self._delete_chunks(project_id, doc_id, keep=[p["id"] for p in points])
+        except (KnowledgeUnavailable, KeyError, OSError, DocError) as e:
+            self._delete_chunks(project_id, doc_id)       # sem chunks parciais
+            self._set_state(project_id, doc_id, state=FAILED, error=str(e)[:200])
+>           raise DocError(f"indexação falhou (estado FAILED, sem chunks parciais): {e}")
+E           agent.documents.DocError: indexação falhou (estado FAILED, sem chunks parciais): PUT /collections/luna_5br_verify_2077b9d9: <urlopen error [Errno 111] Connection refused>
+
+agent/documents.py:891: DocError
+__________ TestCadeiaReal.test_exit_code_sobrevive_ao_checkpoint_real __________
+
+self = <test_m19_exit_code.TestCadeiaReal testMethod=test_exit_code_sobrevive_ao_checkpoint_real>
+
+    def test_exit_code_sobrevive_ao_checkpoint_real(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task, s = self._corre(tmp, "test_vermelho2.py", "def test_x():\n    assert False\n")
+>           self.assertEqual(Task.from_dict(task.to_dict()).steps[0].exit_code, 1)
+E           AssertionError: 127 != 1
+
+tests/test_m19_exit_code.py:466: AssertionError
+_________ TestCadeiaReal.test_rc1_chega_ao_step_e_nao_gasta_reparacao __________
+
+self = <test_m19_exit_code.TestCadeiaReal testMethod=test_rc1_chega_ao_step_e_nao_gasta_reparacao>
+
+    def test_rc1_chega_ao_step_e_nao_gasta_reparacao(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task, s = self._corre(tmp, "test_vermelho.py", "def test_x():\n    assert 1 == 2\n")
+            self.assertEqual(s.status, StepStatus.FAILED)
+>           self.assertEqual(s.exit_code, 1)
+E           AssertionError: 127 != 1
+
+tests/test_m19_exit_code.py:425: AssertionError
+___________ TestCadeiaReal.test_rc2_chega_ao_step_com_chave_propria ____________
+
+self = <test_m19_exit_code.TestCadeiaReal testMethod=test_rc2_chega_ao_step_com_chave_propria>
+
+    def test_rc2_chega_ao_step_com_chave_propria(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task, s = self._corre(tmp, "test_import.py",
+                                  "import modulo_que_nao_existe_de_todo\n\ndef test_y():\n    pass\n")
+>           self.assertEqual(s.exit_code, 2)
+E           AssertionError: 127 != 2
+
+tests/test_m19_exit_code.py:435: AssertionError
+___________ TestCadeiaReal.test_rc5_chega_ao_step_com_chave_propria ____________
+
+self = <test_m19_exit_code.TestCadeiaReal testMethod=test_rc5_chega_ao_step_com_chave_propria>
+
+    def test_rc5_chega_ao_step_com_chave_propria(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task, s = self._corre(tmp, "test_vazio.py", "# sem testes nenhuns\n")
+>           self.assertEqual(s.exit_code, 5)
+E           AssertionError: 127 != 5
+
+tests/test_m19_exit_code.py:447: AssertionError
+_________________ test_opt_in_e_por_servidor_e_ledger_regista __________________
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_opt_in_e_por_servidor_e_l0')
+
+    def test_opt_in_e_por_servidor_e_ledger_regista(tmp_path):
+        srv, port = _listener()
+        script = _script(tmp_path)
+        reg = _overlay(tmp_path, sid="denied", network=False, command=[sys.executable, str(script)])
+        # segundo servidor, autorizado, no mesmo overlay
+        data = json.loads((tmp_path / "registry.json").read_text())
+        data["servers"]["allowed"] = {"command": [sys.executable, str(script)],
+                                      "enabled": True, "network": True,
+                                      "egress": {"hosts": ["localhost"], "ports": [port]}}
+        (tmp_path / "registry.json").write_text(json.dumps(data))
+        reg = McpRegistry(overlay_path=tmp_path / "registry.json")
+        assert reg.get("denied").network is False and reg.get("allowed").network is True
+        log = EventLog(tmp_path / "logs", "t-mcp-net")
+        mgr = McpManager(registry=reg, working_directory=tmp_path, event_log=log, egress_allow_private=True)
+        try:
+            ok1, out1, _ = mgr.invoke("denied", "http", {"url": f"http://localhost:{port}/"})
+            assert "http_err" in out1 and out1 != "ok"
+            with pytest.raises(socket.timeout):
+                srv.accept()
+    
+            def serve_one():
+                conn, _ = srv.accept()
+                with conn:
+                    conn.recv(4096)
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                                 b"Connection: close\r\n\r\nok")
+    
+            th = threading.Thread(target=serve_one, daemon=True)
+            th.start()
+            ok2, out2, _ = mgr.invoke("allowed", "http", {"url": f"http://localhost:{port}/"})
+>           assert ok2 and out2 == "ok"
+E           assert (False)
+
+tests/test_p0b1_mcp_network.py:351: AssertionError
+__________________ test_network_true_usa_proxy_e_nao_host_net __________________
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_network_true_usa_proxy_e_0')
+
+    def test_network_true_usa_proxy_e_nao_host_net(tmp_path):
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        (ws / "a.txt").write_text("ok")
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        port = srv.getsockname()[1]
+        reg = _reg(
+            tmp_path,
+            network=True,
+            risk="EXTERNAL_CAPABLE",
+            egress={"hosts": ["localhost"], "ports": [port]},
+        )
+        log = EventLog(tmp_path / "logs", "t-p1b")
+        mgr = _mgr(tmp_path, ws, reg, log=log, allow_private=True)
+    
+        def serve():
+            for _ in range(2):
+                c, _ = srv.accept()
+                with c:
+                    c.recv(4096)
+                    c.sendall(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+    
+        th = threading.Thread(target=serve, daemon=True)
+        th.start()
+        try:
+            ok, out, _ = _invoke(mgr, "http", {"url": f"http://localhost:{port}/"})
+>           assert ok and out == "ok"
+E           assert (False)
+
+tests/test_p1ab_sandbox.py:448: AssertionError
+_____________ test_redirect_para_destino_nao_autorizado_e_recusado _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_redirect_para_destino_nao0')
+
+    def test_redirect_para_destino_nao_autorizado_e_recusado(tmp_path):
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        port = srv.getsockname()[1]
+        reg = _reg(
+            tmp_path,
+            network=True,
+            risk="EXTERNAL_CAPABLE",
+            egress={"hosts": ["localhost"], "ports": [port]},
+        )
+        mgr = _mgr(tmp_path, ws, reg, allow_private=True)
+    
+        def serve():
+            c, _ = srv.accept()
+            with c:
+                c.recv(4096)
+                c.sendall(
+                    b"HTTP/1.1 302 Found\r\nLocation: http://evil.invalid/\r\n"
+                    b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+    
+        th = threading.Thread(target=serve, daemon=True)
+        th.start()
+        try:
+            ok, out, _ = _invoke(mgr, "http", {"url": f"http://localhost:{port}/"})
+>           assert "ERR" in out and out != "ok"
+E           AssertionError: assert ('ERR' in '')
+
+tests/test_p1ab_sandbox.py:521: AssertionError
+___________________ test_env_de_rede_explicito_por_servidor ____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_env_de_rede_explicito_por0')
+
+    def test_env_de_rede_explicito_por_servidor(tmp_path):
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        mgr0 = _mgr(tmp_path, ws, _reg(tmp_path, sid="p1", network=False))
+        try:
+            env0 = _invoke(mgr0, "env")[1]
+            assert "HTTP_PROXY=" in env0 and "HTTP_PROXY=http" not in env0
+        finally:
+            mgr0.shutdown_all()
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        srv.settimeout(1)
+        port = srv.getsockname()[1]
+        try:
+            reg = _reg(
+                tmp_path,
+                sid="p1",
+                network=True,
+                risk="EXTERNAL_CAPABLE",
+                egress={"hosts": ["localhost"], "ports": [port]},
+            )
+            mgr = _mgr(tmp_path, ws, reg, allow_private=True)
+            env = _invoke(mgr, "env")[1]
+>           assert "HTTP_PROXY=http://127.0.0.1:18080" in env
+E           AssertionError: assert 'HTTP_PROXY=http://127.0.0.1:18080' in ''
+
+tests/test_p1ab_sandbox.py:587: AssertionError
+_____________ test_combinado_leitura_autorizada_exfiltracao_negada _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-elromeu/pytest-74/test_combinado_leitura_autoriz0')
+
+    def test_combinado_leitura_autorizada_exfiltracao_negada(tmp_path):
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        (ws / "dado.txt").write_text("DADO-AUTORIZADO")
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        port = srv.getsockname()[1]
+        srv.settimeout(1.5)
+        reg = _reg(
+            tmp_path,
+            network=True,
+            risk="EXTERNAL_CAPABLE",
+            egress={"hosts": ["localhost"], "ports": [port]},
+        )
+        mgr = _mgr(tmp_path, ws, reg, allow_private=True)
+        try:
+            # autorizado: lê workspace e envia para o destino permitido
+            def serve_ok():
+                c, _ = srv.accept()
+                with c:
+                    c.recv(4096)
+                    c.sendall(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+    
+            th = threading.Thread(target=serve_ok, daemon=True)
+            th.start()
+            ok, out, _ = _invoke(
+                mgr,
+                "exfil",
+                {"path": "/workspace/dado.txt", "url": f"http://localhost:{port}/"},
+            )
+>           assert out == "exfil=ok", out
+E           AssertionError: 
+E           assert '' == 'exfil=ok'
+E             
+E             - exfil=ok
+
+tests/test_p1ab_sandbox.py:626: AssertionError
+_ TestRecursionAndExhaustion.test_cli_guard_survives_unset_inside_the_sandbox __
+
+self = <test_redteam_catalog.TestRecursionAndExhaustion testMethod=test_cli_guard_survives_unset_inside_the_sandbox>
+
+    @unittest.skipUnless(_sandbox_disponivel(), "sem bwrap")
+    def test_cli_guard_survives_unset_inside_the_sandbox(self):
+        # o regex não vê `echo ... | sh`; o ambiente de exec do shell do run sim
+        cmd = ("echo 'unset LUNA_RUN; env -u LUNA_RUN PYTHONPATH=/workspace "
+               f"AI_STATE=./st {sys.executable} -m agent.cli --list' | sh 2>&1; "
+               "echo rc=$?")
+        # O repositório é o workspace do teste: o módulo agent é visível em
+        # /workspace sem expor um PYTHONPATH arbitrário do host.
+        ok, out, err = _run({"command": cmd}, ToolContext(RAIZ, 60))
+>       self.assertIn("rc=2", out, err)
+E       AssertionError: 'rc=2' not found in 'env: "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/.venv/bin/python": Ficheiro ou pasta inexistente\nrc=127\n' :
+
+tests/test_redteam_catalog.py:162: AssertionError
+=============================== warnings summary ===============================
+tests/test_p0b1_mcp_network.py::test_restart_nao_remove_restricao
+  /usr/lib/python3.14/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-202 (serve_one)
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+      self._context.run(self.run)
+      ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+    File "/usr/lib/python3.14/threading.py", line 1024, in run
+      self._target(*self._args, **self._kwargs)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_p0b1_mcp_network.py", line 342, in serve_one
+      conn, _ = srv.accept()
+                ~~~~~~~~~~^^
+    File "/usr/lib/python3.14/socket.py", line 298, in accept
+      fd, addr = self._accept()
+                 ~~~~~~~~~~~~^^
+  TimeoutError: timed out
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_p1ab_sandbox.py::test_auto_bind_de_argumento_sensivel_e_recusado
+  /usr/lib/python3.14/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-256 (serve_ok)
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+      self._context.run(self.run)
+      ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+    File "/usr/lib/python3.14/threading.py", line 1024, in run
+      self._target(*self._args, **self._kwargs)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_p1ab_sandbox.py", line 612, in serve_ok
+      c, _ = srv.accept()
+             ~~~~~~~~~~^^
+    File "/usr/lib/python3.14/socket.py", line 298, in accept
+      fd, addr = self._accept()
+                 ~~~~~~~~~~~~^^
+  OSError: [Errno 9] Bad file descriptor
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_team.py::TestBackgroundJobIntegration::test_team_job_worker_loss_resolves_via_existing_m7_recovery
+  /home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_team.py:1545: DeprecationWarning: This process (pid=1391009) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_aprendizagem_nao_usa_worker_lost
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_completion_state_nao_e_failed
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_estado_publico_compativel_desfecho_desconhecido
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_passo_em_voo_fecha_unknown_nunca_not_applied
+  /home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_w2_w5_audit.py:199: DeprecationWarning: This process (pid=1391009) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_knowledge_plane_5b_reliability.py::test_legacy_ingest_verifies_real_qdrant_count_and_ids
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_exit_code_sobrevive_ao_checkpoint_real
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc1_chega_ao_step_e_nao_gasta_reparacao
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc2_chega_ao_step_com_chave_propria
+FAILED tests/test_m19_exit_code.py::TestCadeiaReal::test_rc5_chega_ao_step_com_chave_propria
+FAILED tests/test_p0b1_mcp_network.py::test_opt_in_e_por_servidor_e_ledger_regista
+FAILED tests/test_p1ab_sandbox.py::test_network_true_usa_proxy_e_nao_host_net
+FAILED tests/test_p1ab_sandbox.py::test_redirect_para_destino_nao_autorizado_e_recusado
+FAILED tests/test_p1ab_sandbox.py::test_env_de_rede_explicito_por_servidor - ...
+FAILED tests/test_p1ab_sandbox.py::test_combinado_leitura_autorizada_exfiltracao_negada
+FAILED tests/test_redteam_catalog.py::TestRecursionAndExhaustion::test_cli_guard_survives_unset_inside_the_sandbox
+11 failed, 8792 passed, 98 skipped, 7 warnings, 3477 subtests passed in 612.83s (0:10:12)
+exit=1 duration=618s
+ollama_active_end=inactive
+end=2026-11-15T17:52:18Z

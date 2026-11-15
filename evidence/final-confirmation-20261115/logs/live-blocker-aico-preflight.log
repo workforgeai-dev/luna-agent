@@ -1,0 +1,13 @@
+ts=2026-11-15T20:10:48Z
+ollama_active=active
+listen_11434=1
+REFUSE: 1 processo(s) AICO ativos
+preflight rc=3 model=qwen3.6:35b-a3b digest=096fdbd02fe620fc10cbeb6537e080f8041aece851e5d696aed024d4f70f2e47 loaded= avail=43G aico=1
+preflight_rc=3
+--- processos postgres (AICO, fora do ambito, nao tocados)
+1381275 /home/elromeu/ai-worktrees/aico-mission-36/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres -D
+1381276 postgres: checkpointer 
+1381277 postgres: background writer 
+1381279 postgres: walwriter 
+1381280 postgres: autovacuum launcher 
+1381281 postgres: logical replication launcher 
