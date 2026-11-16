@@ -1,0 +1,6 @@
+2026-11-16T14:13:51+00:00
+HEAD: 744ddc9a381a194dafd31ea4cf44d43d134d6451
+Python 3.14.10
+cmd: .venv/bin/python -m pytest -q -rs -p no:cacheprovider
+env: AI_QDRANT_URL e LUNA_REQUIRE_SERVICES nao definidos; sem outros pytest/agentes ativos (confirmado antes do arranque; o Stop hook so dispara no fim do turno, que fica aberto durante a corrida)
+git status:  M .claude/NOTAS.md ?? evidence/fix-sandbox-qdrant-artifact-20261116/logs/canonical-clean.header ?? evidence/fix-sandbox-qdrant-artifact-20261116/logs/qdrant-gate-final.log ?? evidence/fix-sandbox-qdrant-artifact-20261116/tools/ 

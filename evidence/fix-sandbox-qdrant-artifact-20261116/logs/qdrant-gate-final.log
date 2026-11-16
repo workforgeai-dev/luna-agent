@@ -1,0 +1,8 @@
+inicio: 2026-11-16T14:12:02+00:00  HEAD: 744ddc9a381a194dafd31ea4cf44d43d134d6451  contentor: luna-qdrant-gate-446055  porto: 26333
+colecoes antes: {"result":{"collections":[]},"status":"ok","time":2.224e-6}
+........................................................................ [ 92%]
+......                                                                   [100%]
+78 passed in 100.64s (0:01:40)
+colecoes depois: {"result":{"collections":[]},"status":"ok","time":6.773e-6}
+exit=0
+contentor removido: luna-qdrant-gate-446055
