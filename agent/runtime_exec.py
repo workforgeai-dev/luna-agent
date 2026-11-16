@@ -573,6 +573,33 @@ def _validate(req: ExecutionRequest) -> str:
     return ""
 
 
+def _runtime_venv_mounts(req: ExecutionRequest) -> tuple:
+    """Mount read-only do venv do próprio LUNA, só para o `run`.
+
+    O `run` executa texto de shell que pode citar `sys.executable` (um path do
+    host sob o venv do repositório), invisível na root mínima: rc=127 e nenhum
+    guard exercitado. Monta-se APENAS a raiz do venv em execução (nunca o
+    repositório nem a HOME), em ro e no mesmo path (pyvenv.cfg e site-packages
+    mantêm a semântica de venv). Fail-closed: fora do venv, fora da allowlist
+    interna (venv do repo ou ~/.venv, ~/ai/.venv), sob estado protegido, sob um
+    `state` ou sob credenciais, não monta nada e o comando continua a falhar."""
+    import sys
+    from .mcp.sandbox import Mount
+    if req.purpose != "run" or sys.prefix == sys.base_prefix:
+        return ()
+    venv = Path(sys.prefix).resolve()
+    home = Path.home().resolve()
+    internos = (Path(__file__).resolve().parents[1], home / ".venv", home / "ai" / ".venv")
+    if not venv.is_dir() or not any(_is_under_path(venv, r) for r in internos):
+        return ()
+    if any(part.lower() == "state" for part in venv.parts) or _under(venv, _FORBIDDEN_READ_ROOTS):
+        return ()
+    if any(_is_under_path(venv, Path(p).resolve()) or _is_under_path(Path(p).resolve(), venv)
+           for p in req.protected):
+        return ()
+    return (Mount(venv, str(venv), "ro"),)
+
+
 def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] = None) -> tuple[Optional[list[str]], str]:
     """Constrói o argv do bwrap. Nunca devolve um argv sem isolamento."""
     from . import tools
@@ -604,7 +631,7 @@ def _sandbox(req: ExecutionRequest, cmd: str, workspace_source: Optional[Path] =
     from .mcp.sandbox import Mount, build_argv
     try:
         mounts = tuple(Mount(p, str(p), "ro") for p in readonly) + tuple(
-            Mount(p, str(p), "rw") for p in writable)
+            Mount(p, str(p), "rw") for p in writable) + _runtime_venv_mounts(req)
         argv = (["/bin/bash", "-c", cmd] if req.command
                 else _map_workspace_args(list(req.argv), cwd, req.writable_roots))
         sbox = build_argv(
@@ -704,7 +731,7 @@ def _run_proxy(req: ExecutionRequest, started: float,
         mounts = tuple(Mount(Path(r).resolve(), str(Path(r).resolve()), "ro")
                        for r in req.readonly_roots) + tuple(
             Mount(Path(r).resolve(), str(Path(r).resolve()), "rw")
-            for r in req.writable_roots)
+            for r in req.writable_roots) + _runtime_venv_mounts(req)
         try:
             sbox = build_argv(
                 _map_workspace_args(list(req.argv), Path(req.cwd).resolve(),
