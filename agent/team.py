@@ -1130,7 +1130,7 @@ class TeamCoordinator:
         frases = re.split(r"(?<=[.!?])\s+", request or "")
         proprio = TeamCoordinator._own_artifact(objective, names)
         inteiro = re.compile(r"(?<![\w.-])" + re.escape(proprio) + r"(?![\w-])")
-        proprias = [f.strip() for f in frases if inteiro.search(f)]
+        proprias = [f.strip() for f in frases if proprio and inteiro.search(f)]
         if not proprias:
             proprias = [f.strip() for f in frases if any(n in f for n in names)]
         if not proprias:
@@ -1144,36 +1144,74 @@ class TeamCoordinator:
         return " ".join(proprias) if agrega else proprias[0]
 
     @staticmethod
+    def _input_names(objective: str) -> set:
+        """Nomes que o objetivo marca como INPUT ("com base em", "a partir de",
+        "lê", "usando", ... e a lista que os continua)."""
+        nome = r"([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})"
+        artigo = r"(?:(?:o|a|os|as|the)\s+)?(?:ficheiros?\s+|file\s+)?"
+        caminho = r"(?:[A-Za-z0-9_.-]+/)*"
+        return {n for m in re.finditer(
+            r"\b(?:com\s+base\s+(?:em|no|na|nos|nas)|basead[oa]s?\s+(?:em|no|na)"
+            r"|a\s+partir\s+(?:de|do|da|dos|das)|partindo\s+de|tendo\s+em\s+conta"
+            r"|consult(?:a|ar|ando)|analis(?:a|ar|ando)|abr(?:e|ir|indo)|rev(?:ê|er|endo)"
+            r"|us(?:a|ar|ando)|using(?:\s+the\s+data\s+in)?|the\s+data\s+in|from|based\s+on"
+            r"|com\s+o\s+(?:texto|conte[uú]do)\s+de|(?:fonte|input|inputs|origem|source)\s*:"
+            r"|l[eê]r?|lendo|reading|read)\s+"
+            + artigo + caminho + nome
+            + r"(?:\s*(?:,|e|and)\s+(?:em\s+|de\s+)?" + artigo + caminho + nome + r")*",
+            objective or "", re.IGNORECASE) for n in re.findall(nome, m.group(0))}
+
+    @staticmethod
     def _own_artifact(objective: str, names: list[str]) -> str:
         """O ficheiro que esta folha produz, entre os que o objetivo nomeia:
-        1.º o nome de agregação (summary/resumo/agreg), 2.º o alvo de
-        "em/para/into <ficheiro>", 3.º o primeiro nome. Heurística; a
-        propriedade de escrita é imposta por `_foreign_writer`, não por esta."""
+        1.º o nome de agregação (summary/resumo/agreg); 2.º o único nome que
+        não é marcado como INPUT; 3.º o único alvo de "em/para/into <ficheiro>"
+        que não é input; senão "" (ambíguo). Nunca escolhe um nome só por ser o
+        último. Heurística determinística; a propriedade de escrita é imposta
+        por `_foreign_writer`, não por esta."""
+        objective = objective or ""
+        inputs = TeamCoordinator._input_names(objective)
         for n in names:
-            if any(k in n.lower() for k in ("summary", "resumo", "agreg")):
+            if n not in inputs and any(k in n.lower() for k in ("summary", "resumo", "agreg")):
                 return n
-        alvos = re.findall(r"\b(?:em|para|into)\s+([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})",
-                           objective or "")
-        return alvos[-1] if alvos else names[0]
+        saidas = list(dict.fromkeys(n for n in names if n not in inputs))
+        if len(saidas) == 1:
+            return saidas[0]
+        alvos = list(dict.fromkeys(
+            a for a in re.findall(r"\b(?:em|para|into)\s+([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})",
+                                  objective) if a not in inputs))
+        return alvos[0] if len(alvos) == 1 else ""
+
+    @staticmethod
+    def _own_artifacts(objective: str) -> set:
+        """Basenames que esta folha reivindica. O artefacto inequívoco, ou, se
+        o objetivo é ambíguo, TODOS os seus outputs (fail-closed: ambiguidade
+        nunca deixa um output sem dono declarado)."""
+        objective = (objective or "")[:4096]        # limita o custo dos regex
+        names = re.findall(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}", objective)
+        unico = TeamCoordinator._own_artifact(objective, names)
+        if unico:
+            return {Path(unico).name}
+        inputs = TeamCoordinator._input_names(objective)
+        saidas = {Path(n).name for n in names if n not in inputs}
+        # Se tudo foi lido como input ("Usa out.txt como saída", "Revê README.md"),
+        # o marcador não prova que o ficheiro não é output: reivindica-os todos.
+        return saidas or {Path(n).name for n in names}
 
     @staticmethod
     def _declared_owner(task: Task, nid: str, alvo) -> str:
-        """Nó cujo artefacto declarado (`_own_artifact` do objetivo) é `alvo`,
-        quando não é o desta folha. O dono é o declarado no plano, não o
+        """Nó cujo artefacto declarado (`_own_artifacts` do objetivo) inclui
+        `alvo`, quando não é desta folha. O dono é o declarado no plano, não o
         primeiro a chegar: um pedido com várias ordens na mesma frase mostra
         todas as ordens a todas as folhas."""
         from . import hierarchy as hier
         nos = (hier.state_if_any(task) or {}).get("nodes", {})
-
-        def artefacto(no: dict) -> str:
-            nomes = re.findall(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}", no.get("objective", ""))
-            return Path(TeamCoordinator._own_artifact(no.get("objective", ""), nomes)).name if nomes else ""
-        meu = artefacto(nos.get(nid) or {})
+        meus = TeamCoordinator._own_artifacts((nos.get(nid) or {}).get("objective", ""))
+        base = Path(alvo).name
         for oid, no in nos.items():
             if oid == nid or no.get("type") != "TASK":
                 continue
-            a = artefacto(no)
-            if a and a == Path(alvo).name and a != meu:
+            if base in TeamCoordinator._own_artifacts(no.get("objective", "")) and base not in meus:
                 return oid
         return ""
 
