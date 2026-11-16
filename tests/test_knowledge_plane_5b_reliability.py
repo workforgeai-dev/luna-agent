@@ -280,10 +280,16 @@ def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch)
     import urllib.request
     import uuid
 
+    import _env
+
+    # Integração real (sem mocks do Qdrant): honra AI_QDRANT_URL. Sem serviço,
+    # SKIP explícito localmente e FAIL na qualificação (LUNA_REQUIRE_SERVICES=1).
+    _env.service_gate(_env.reachable(f"{_env.QDRANT}/collections"),
+                      _env.missing(f"Qdrant ({_env.QDRANT})"))
     coll = f"luna_5br_verify_{uuid.uuid4().hex[:8]}"
     c = cfg(tmp_path, enabled=False)
     s = DocumentStore(
-        qdrant_url="http://127.0.0.1:6333",
+        qdrant_url=_env.QDRANT,
         embed_endpoint="http://127.0.0.1:9/e", embed_model="bge-m3",
         state_dir=tmp_path / "state" / "documents", collection=coll, config=c,
         allow_legacy=True)
@@ -297,7 +303,7 @@ def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch)
     finally:
         try:
             urllib.request.urlopen(urllib.request.Request(
-                f"http://127.0.0.1:6333/collections/{coll}", method="DELETE"),
+                f"{_env.QDRANT}/collections/{coll}", method="DELETE"),
                 timeout=5).read()
         except Exception:
             pass

@@ -67,3 +67,19 @@ def rag_state() -> tuple[bool, str]:
 
 
 RAG_UP, RAG_WHY = rag_state()
+
+
+# Qualificação obrigatória: com LUNA_REQUIRE_SERVICES=1 a ausência de um serviço
+# real é FALHA (nunca SKIP); sem isso é SKIP com a razão explícita. Um SKIP local
+# não demonstra a capacidade.
+REQUIRE_SERVICES = os.environ.get("LUNA_REQUIRE_SERVICES", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def service_gate(available: bool, reason: str, strict: bool | None = None) -> None:
+    """No-op se o serviço está disponível; senão FAIL (estrito) ou SKIP."""
+    import pytest
+    if available:
+        return
+    if REQUIRE_SERVICES if strict is None else strict:
+        pytest.fail(f"qualificação obrigatória sem serviço real: {reason}", pytrace=False)
+    pytest.skip(reason)
