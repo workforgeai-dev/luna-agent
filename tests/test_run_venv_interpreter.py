@@ -6,6 +6,7 @@ resto do repositório/HOME continua invisível.
 Antes: a root mínima não tinha o venv; `{sys.executable} -m pytest` dava rc=127
 dentro do sandbox, e os guards/exit codes testados nunca eram exercitados.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -68,10 +69,13 @@ def test_so_o_venv_e_exposto_nao_o_repositorio_nem_a_home(tmp_path):
 
 @precisa_venv
 def test_continua_sem_rede_e_sem_credenciais(tmp_path):
+    """O interpretador corre (marcador afirmativo) e o connect() falha: sem rede."""
     _ok, out, _err = _sh(tmp_path, f'{sys.executable} -c "import socket; '
                                   f's=socket.socket(); s.settimeout(1); '
-                                  f'print(s.connect_ex((\'1.1.1.1\',53)))"')
-    assert out.strip() not in ("0", "")
+                                  f'print(\'REDE=\' + str(s.connect_ex((\'1.1.1.1\',53))))"')
+    m = re.search(r"REDE=(-?\d+)", out)
+    assert m, f"o interpretador não correu dentro do sandbox: {out!r}"
+    assert m.group(1) != "0"
 
 
 # -- unidade: a política de montagem ----------------------------------------

@@ -34,7 +34,9 @@ from agent.qdrant_documents import (
     identity_filter,
     validate_vector,
 )
-QDRANT = "http://127.0.0.1:6333"
+import _env  # noqa: E402
+
+QDRANT = _env.QDRANT
 
 
 def q_ok():
@@ -45,7 +47,10 @@ def q_ok():
         return False
 
 
-pytestmark = pytest.mark.skipif(not q_ok(), reason="Qdrant indisponível")
+@pytest.fixture(autouse=True)
+def _qdrant_gate():
+    """Integração com Qdrant real: SKIP local com razão; FAIL com LUNA_REQUIRE_SERVICES."""
+    _env.service_gate(q_ok(), _env.missing(f"Qdrant ({QDRANT})"))
 
 
 def req(method, path, body=None):

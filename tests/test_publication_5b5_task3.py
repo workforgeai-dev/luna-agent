@@ -39,7 +39,9 @@ from agent.qdrant_documents import (
     make_point_id,
 )
 
-QDRANT = "http://127.0.0.1:6333"
+import _env  # noqa: E402
+
+QDRANT = _env.QDRANT
 MODEL_DIGEST = "d" * 64
 
 
@@ -51,7 +53,10 @@ def q_ok():
         return False
 
 
-pytestmark = pytest.mark.skipif(not q_ok(), reason="Qdrant indisponível")
+@pytest.fixture(autouse=True)
+def _qdrant_gate():
+    """Integração com Qdrant real: SKIP local com razão; FAIL com LUNA_REQUIRE_SERVICES."""
+    _env.service_gate(q_ok(), _env.missing(f"Qdrant ({QDRANT})"))
 
 
 def req(method, path, body=None):
@@ -636,7 +641,7 @@ def test_sigkill_after_upsert_recovers_and_never_false_ready(data, tmp_path):
         doc_id, ver_id = sys.argv[5], sys.argv[6]
         chunks = json.loads(sys.argv[7])
         s = KnowledgeStore(cfg, [root], task_id="t3")
-        o = PublicationOrchestrator(s, QdrantDocuments("http://127.0.0.1:6333", timeout=5),
+        o = PublicationOrchestrator(s, QdrantDocuments(__import__("os").environ["AI_QDRANT_URL"], timeout=5),
             embedding_provider=P(), collection=coll)
         doc = s.get_document(b, doc_id); ver = s.get_version(b, ver_id)
         rows = o._validate_chunks(b, doc, ver, chunks)
@@ -662,6 +667,7 @@ def test_sigkill_after_upsert_recovers_and_never_false_ready(data, tmp_path):
     """), encoding="utf-8")
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path.cwd())
+    env["AI_QDRANT_URL"] = QDRANT       # o filho usa o mesmo Qdrant do teste
     proc = subprocess.Popen(
         [sys.executable, str(script), str(data["store"].config.state_root),
          str(data["root"]), data["coll"], json.dumps(data["binding"].to_dict()),
