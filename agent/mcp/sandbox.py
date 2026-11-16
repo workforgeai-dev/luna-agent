@@ -132,6 +132,26 @@ def _auto_file_mounts(command: list[str], args: list[str], created: set[str],
         _mount_file(args, p, created)
 
 
+def effective_command(command: list[str], mounts: tuple[Mount, ...] = ()) -> list[str]:
+    """O comando que o sandbox executa de facto (cópia; não altera `command`).
+
+    bwrap execvp não segue o symlink /usr/bin/python3 neste root mínimo;
+    resolve-se o executável real (ex.: python3.14) antes de o entregar.
+    Um executável dentro de um mount explícito (ex.: venv/bin/python) tem de
+    conservar o path: resolver o symlink para /usr/bin perdia o pyvenv.cfg
+    e, com ele, o site-packages do venv. Usado tanto por `build_argv` como
+    pelo wrapper de rede (`LUNA_MCP_ARGV`), para os dois caminhos coincidirem."""
+    argv0 = command[0]
+    resolved = shutil.which(argv0) or argv0
+    explicit_bin = any(
+        str(Path(argv0).absolute()) == str(Path(m.source).resolve())
+        or str(Path(argv0).absolute()).startswith(str(Path(m.source).resolve()) + "/")
+        for m in mounts)
+    if not explicit_bin and os.path.isabs(resolved) and Path(resolved).is_file():
+        return [str(Path(resolved).resolve()), *command[1:]]
+    return list(command)
+
+
 def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
                mounts: tuple[Mount, ...] = (), egress_socket: Optional[Path] = None,
                network: bool = False,
@@ -166,19 +186,7 @@ def build_argv(command: list[str], *, cwd: Path, workspace_mode: str = "rw",
         raise SandboxError(f"fronteira de state root: {e}") from e
     if rcwd == Path("/") or rcwd == home or rcwd in home.parents:
         raise SandboxError("workspace não pode ser /, HOME ou seu ascendente")
-    # bwrap execvp não segue o symlink /usr/bin/python3 neste root mínimo;
-    # resolve-se o executável real (ex.: python3.14) antes de o entregar.
-    argv0 = command[0]
-    resolved = shutil.which(argv0) or argv0
-    # Um executável dentro de um mount explícito (ex.: venv/bin/python) tem de
-    # conservar o path: resolver o symlink para /usr/bin perdia o pyvenv.cfg
-    # e, com ele, o site-packages do venv.
-    explicit_bin = any(
-        str(Path(argv0).absolute()) == str(Path(m.source).resolve())
-        or str(Path(argv0).absolute()).startswith(str(Path(m.source).resolve()) + "/")
-        for m in mounts)
-    if not explicit_bin and os.path.isabs(resolved) and Path(resolved).is_file():
-        command = [str(Path(resolved).resolve()), *command[1:]]
+    command = effective_command(command, mounts)
     if workspace_mode not in ("ro", "rw"):
         raise SandboxError(f"workspace_mode inválido: {workspace_mode}")
     args: list[str] = [exe, "--unshare-user", "--unshare-pid", "--unshare-ipc",

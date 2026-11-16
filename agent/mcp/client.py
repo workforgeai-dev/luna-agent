@@ -26,7 +26,7 @@ from typing import Callable, Optional
 
 PROTOCOL_VERSION = "2024-11-05"
 
-from .sandbox import (SandboxError, build_argv, env_for_sandbox, parse_mounts,
+from .sandbox import (SandboxError, build_argv, effective_command, env_for_sandbox, parse_mounts,
                      probe as _probe_sandbox)
 
 
@@ -145,7 +145,8 @@ class StdioClient:
             env = env_for_sandbox(self.network, bool(self.egress_socket))
             env = {**self.env, **env}
             if self.network:
-                env["LUNA_MCP_ARGV"] = json.dumps(self.argv)
+                env["LUNA_MCP_ARGV"] = json.dumps(
+                    effective_command(self.argv, self.mounts))
             self._spawn_env = env
         else:
             argv = self.argv
