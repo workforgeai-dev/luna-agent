@@ -1,0 +1,234 @@
+........................................................................ [  0%]
+........................................................................ [  1%]
+..................................................................................................... [  2%]
+........................................................................ [  3%]
+................................................................. [  4%]
+.................................................. [  4%]
+............................. [  5%]
+................................................................................................................................................................................................ [  7%]
+............................................................................................................... [  8%]
+........................................................................................................................... [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+.............................................................. [ 12%]
+...................................ssssss....ssssssssssss............................ [ 13%]
+..................................................................... [ 13%]
+.................................... [ 14%]
+....................................s................................ [ 15%]
+........................................................................ [ 15%]
+........................................... [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 17%]
+....................................................................................... [ 18%]
+........................................................................ [ 19%]
+.......................................... [ 20%]
+........................................................................ [ 21%]
+....................................... [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+................................................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+............................................................................................................................ [ 32%]
+........................................................................ [ 33%]
+..............................................................................ssssss............. [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+............................................................................................................................... [ 37%]
+........................................................................ [ 38%]
+..................................................................... [ 39%]
+......... [ 39%]
+..............................................ss............ [ 40%]
+........................................................................ [ 40%]
+........................s............................................... [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+.................................................... [ 43%]
+........................................... [ 44%]
+.................................................................... [ 45%]
+.......................................................... [ 45%]
+..................................................................... [ 46%]
+.......................................... [ 46%]
+...................................................................................... [ 47%]
+............................................................... [ 48%]
+................................................................. [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+.............................................................. [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+...................................................................................................................................................... [ 70%]
+........................................................................................... [ 71%]
+................................................................................................................ [ 72%]
+............................................................................................. [ 73%]
+........................................................................ [ 74%]
+..sssssss............................................................... [ 75%]
+..................................................................... [ 75%]
+.................................................................s...... [ 76%]
+........................................................................................................................ [ 78%]
+.................................................................................................. [ 79%]
+...................................... [ 79%]
+............................................................................................................................... [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+.......ssss.................s......................... [ 85%]
+........................................................................ [ 86%]
+............................................................... [ 87%]
+.....................sssssssssssssssssssssssssssssssssssssssssssss [ 87%]
+sssssss................................sssss........................................................... [ 89%]
+.............................. [ 89%]
+................................................................................................................. [ 90%]
+................................................................................. [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 93%]
+............................................................................................................................... [ 95%]
+........................................... [ 95%]
+........................................................................ [ 96%]
+...................................................................s [ 97%]
+.................................................... [ 97%]
+............................................................................................................................... [ 99%]
+.......................................................          [100%]
+=============================== warnings summary ===============================
+tests/test_team.py::TestBackgroundJobIntegration::test_team_job_worker_loss_resolves_via_existing_m7_recovery
+  /home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_team.py:1545: DeprecationWarning: This process (pid=335266) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_aprendizagem_nao_usa_worker_lost
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_completion_state_nao_e_failed
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_estado_publico_compativel_desfecho_desconhecido
+tests/test_w2_w5_audit.py::TestW5WorkerLostNaoEEvidenciaNegativa::test_passo_em_voo_fecha_unknown_nunca_not_applied
+  /home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests/test_w2_w5_audit.py:199: DeprecationWarning: This process (pid=335266) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_document_publication_5b5.py:105: Qdrant indisponível
+SKIPPED [1] tests/test_document_publication_5b5.py:112: Qdrant indisponível
+SKIPPED [1] tests/test_document_publication_5b5.py:132: Qdrant indisponível
+SKIPPED [1] tests/test_document_publication_5b5.py:145: Qdrant indisponível
+SKIPPED [1] tests/test_document_publication_5b5.py:151: Qdrant indisponível
+SKIPPED [1] tests/test_document_publication_5b5.py:163: Qdrant indisponível
+SKIPPED [1] tests/test_documents.py:122: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:132: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:112: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:171: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:139: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:150: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:163: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:158: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:233: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:220: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:212: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_documents.py:226: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_embeddings_5b5_task4_live_metadata.py:29: Ollama metadata endpoint indisponível
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:113: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:144: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:133: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:153: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:99: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:171: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_knowledge.py:275: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_knowledge.py:278: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/_env.py:85: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333)
+SKIPPED [1] tests/test_memory.py:113: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:140: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:128: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:154: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:133: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:150: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_memory.py:118: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_model_gateway_live.py:23: AI_GATEWAY_LIVE=1 não definido
+SKIPPED [1] tests/test_phase5b5_live_e2e.py:49: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5b6_persistent_e2e.py:50: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5c2_republish_e2e.py:45: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5d_memory_e2e.py:40: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5e_eval_live.py:23: live Qdrant/Ollama indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:151: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:161: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:170: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:214: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:223: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:233: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:245: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:252: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:276: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:302: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:314: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:324: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:331: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:346: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:357: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:370: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:161: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:172: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:179: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:190: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:213: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:229: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:238: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:248: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:256: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:265: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:293: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:306: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:329: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:389: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:402: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:419: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:456: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:480: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:494: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:505: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:527: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:559: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:583: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:595: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:610: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:694: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:716: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:728: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:748: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:763: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:782: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:799: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:831: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:857: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:878: Qdrant indisponível
+SKIPPED [1] tests/test_publication_5b5_task3.py:895: Qdrant indisponível
+SKIPPED [1] tests/test_rag_e2e_degradation.py:93: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_rag_e2e_degradation.py:84: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_rag_e2e_degradation.py:117: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_rag_e2e_degradation.py:133: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_rag_e2e_degradation.py:123: NOT AVAILABLE: Qdrant (http://127.0.0.1:6333) — abrir túnel: um790 tunnel, Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+SKIPPED [1] tests/test_team.py:1797: NOT AVAILABLE: Ollama (http://127.0.0.1:11434/api/tags) — systemctl start ollama
+8854 passed, 99 skipped, 5 warnings, 3494 subtests passed in 639.79s (0:10:39)
