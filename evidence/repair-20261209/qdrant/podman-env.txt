@@ -1,0 +1,13 @@
+podman_version=6.2.1
+podman_version_source=podman --version dentro de unshare -Urnm com /run tmpfs; o sandbox nao tem /run
+crun_version=1.31
+fuse_overlayfs=ausente
+home_filesystem=btrfs
+storage_conf=ausente (~/.config/containers/storage.conf)
+rootless_store=/home/elromeu/.local/share/containers/storage
+image_name=docker.io/qdrant/qdrant:latest
+image_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b
+image_digest=sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10
+image_config=amd64/linux, criada 2026-09-03, Cmd ./entrypoint.sh, 14 layers (image-config.json)
+storage_driver_default=overlay (rootless; sem storage.conf)
+blocker=overlay sobre Btrfs; cgroup v2 do host nao acessivel no sandbox

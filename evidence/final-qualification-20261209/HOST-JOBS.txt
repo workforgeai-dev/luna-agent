@@ -1,0 +1,24 @@
+# Evidência host dos Jobs — fornecida nesta missão (não reproduzida nesta sessão)
+
+Diretório host: `/tmp/luna-jobs-diag-1796822984/`
+
+Resultado reportado:
+- 2 testes aprovados (`tests/test_p1c_job_egress_e2e.py`)
+- duração 3,30 s
+- `pytest_rc=0`
+- `collector_rc=0`
+- 4 artefactos recolhidos
+- 9 732 bytes
+
+Percurso positivo:
+`job.worker_launching → job.worker_started → job.worker_finished(COMPLETED)
+→ job.supervisor_finished(OK, exit_code=0)`
+
+Percurso negativo:
+`job.worker_launching → job.worker_started → job.worker_finished(FAILED)
+→ job.supervisor_failed(EXIT_NONZERO, exit_code=1)`
+
+Nota: o diretório host não é visível dentro do sandbox do harness (o `/tmp` é
+privado). A evidência é aceite como válida por vir do host; não foi
+reproduzida aqui. O diagnóstico anterior com diretório reutilizado não produziu
+`collect.log`; a execução com diretório novo resolveu a ambiguidade.

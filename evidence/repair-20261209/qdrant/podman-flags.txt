@@ -1,0 +1,19 @@
+      --root string                 Path to the graph root directory where images, containers, etc. are stored
+      --runroot string              Path to the 'run directory' where all state information is stored
+      --storage-driver string       Select which storage driver is used to manage storage of images and containers
+=== load ===
+Load image(s) from a tar archive
+
+Description:
+  Loads an image from a locally stored archive (tar file) into container storage.
+
+Usage:
+  podman load [options]
+
+=== import ===
+Import a tarball to create a filesystem image
+
+Description:
+  Create a container image from the contents of the specified tarball (.tar, .tar.gz, .tgz, .bzip, .tar.xz, .txz, .tar.zst).
+
+  Note remote tar balls can be specified, via web address.

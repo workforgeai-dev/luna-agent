@@ -1,0 +1,18 @@
+# Ambiente de qualificação (2026-12-09)
+
+- Host: ASUS TUF Gaming A14 FA401EA, CachyOS, kernel 7.3.7-2-cachyos.
+- CPU: AMD Ryzen AI MAX+ 392 (Radeon 8060S), 24 threads.
+- RAM: 61,9 GiB.
+- Python: 3.14.10 (`.venv/bin/python`), pytest 9.2.0.
+- bwrap: 0.13.1.
+- systemd: presente no host (user manager); ausente no sandbox do harness.
+- Ollama: 0.40.21 em `http://127.0.0.1:11434`.
+  - `qwen4:35b-a3b` (56,4B, Q4_K_M, 36,98 GB) — usado no live.
+  - `ornith-1.5:35b` (35,5B) — não avaliado live.
+  - `qwen4-heretic:smx4_l` (55,5B) — não avaliado live.
+- Podman: 6.2.1 rootless; crun 1.31; `fuse-overlayfs` ausente.
+- Filesystem `/home`: Btrfs.
+- Qdrant: imagem local `docker.io/qdrant/qdrant:latest`, id
+  `dd57172b0bbe…`, digest `sha256:12364fe8…`; não executada.
+- Git: branch `evolution/luna2-master-completion-20261114`, HEAD de código
+  `524db9c`, HEAD de evidência `6e178d2` (antes dos commits desta fase).

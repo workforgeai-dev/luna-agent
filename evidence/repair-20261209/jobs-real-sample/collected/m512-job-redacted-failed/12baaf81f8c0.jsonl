@@ -1,0 +1,3 @@
+{"ts": 1789729801.995, "event": "job.submitted", "job_id": "12baaf81f8c0", "surface": "ai"}
+{"ts": 1789729802.072, "event": "job.worker_started"}
+{"ts": 1789729803.015, "event": "job.worker_finished", "status": "FAILED"}

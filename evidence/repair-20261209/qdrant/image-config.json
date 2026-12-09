@@ -1,0 +1,12 @@
+{
+  "kind": "sha256:dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b",
+  "architecture": "amd64",
+  "os": "linux",
+  "created": "2026-09-03T13:10:26.921375183Z",
+  "config_cmd": [
+    "./entrypoint.sh"
+  ],
+  "config_entrypoint": null,
+  "config_env_count": 4,
+  "rootfs_layers": 14
+}

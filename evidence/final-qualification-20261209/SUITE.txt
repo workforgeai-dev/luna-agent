@@ -1,0 +1,37 @@
+# Suite canónica — estado
+
+## Não executada no host nesta sessão
+
+O shell desta sessão é o sandbox bwrap do harness: sem `/run`, sem
+`/sys/fs/cgroup`, `/tmp` privado e HOME com cache parcial. A suite completa no
+host não pode ser executada aqui; foram executados apenas os testes focados
+(documentados em `logs/`).
+
+Comando oficial para o host (ver `qualification/README.md`):
+
+```bash
+cd /home/elromeu/ai-worktrees/luna2-master-completion-20261114
+.venv/bin/python -m pytest -q -rs -p no:cacheprovider
+```
+
+## Última execução completa conhecida (sandbox, 2026-12-09)
+
+`evidence/final-completion-20261209/logs/canonical-final.log`:
+11 failed, 8945 passed, 98 skipped, 3494 subtests, 566,92 s, exit 1.
+
+As 11 falhas são ambientais/dependências: cgroup v2 (3), disco `/` tmpfs (1),
+`bge-m3` ausente (1), cache Docling invisível (2), systemd/jobs (2), `/run`
+ausente (1), `cy4k` ausente (1). Nenhuma no código alterado.
+
+## Testes focados desta fase
+
+- `tests/test_diagnose_jobs_collect.py`: 9 passed.
+- gate Qdrant/serviço/protecção: 111 passed.
+- segurança: 170 passed, 81 subtests.
+- hierarquia/delegação/budget: 230 passed.
+- foco serviços/Docling/Jobs: 128 passed, 6 skipped.
+
+## Conclusão
+
+Software: coberto por testes focados. Qualificação funcional global no host:
+**BLOCKED** até execução da suite oficial no host.

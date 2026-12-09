@@ -41,3 +41,17 @@ persistente (6333/6334); usa um contentor efémero em 26333 com `--rm`,
 - Suite canónica e gate Qdrant não observados com exit 0 neste ambiente.
 - Modelos `ornith-1.5:35b` e `qwen4-heretic:smx4_l` não avaliados live.
 - Benchmarks/experiments fora do pytest não estão cobertos pelo guard de Qdrant.
+
+## Atualização 2026-12-09 (fase final)
+
+- **Jobs**: host com 2 passed, 4 artefactos e `collector_rc=0`; collector
+  corrigido para `$TMPDIR/m512-job-*/state/logs` (snapshot, symlinks, limites,
+  exit do pytest preservado). Ver `evidence/repair-20261209/`.
+- **Qdrant**: continua **BLOCKED — ENVIRONMENTAL**. Imagem local presente
+  (id/digest registados); Podman rootless overlay/Btrfs sem `fuse-overlayfs`;
+  tentativa VFS parou antes do storage no sandbox (`Error determining cgroups
+  mode`). Ver `evidence/final-qualification-20261209/QDRANT.txt`.
+- **Suite completa**: não executada no host nesta fase; testes focados e
+  segurança verdes. Ver `evidence/final-qualification-20261209/SUITE.txt`.
+- **Segurança**: 170 testes + 81 subtests, Semgrep 0 findings, sem alterações
+  globais. Veredicto global: **PARTIALLY VERIFIED**.

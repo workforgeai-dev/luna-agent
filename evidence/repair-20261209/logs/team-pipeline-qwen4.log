@@ -1,0 +1,48 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ TestRealMultiAgentEndToEnd.test_real_user_task_runs_through_full_team_pipeline _
+
+self = <test_team.TestRealMultiAgentEndToEnd testMethod=test_real_user_task_runs_through_full_team_pipeline>
+
+    def test_real_user_task_runs_through_full_team_pipeline(self):
+        # A disponibilidade foi sondada no import; o endpoint pode desaparecer
+        # entre a colecção e o teste. Revalidar aqui evita um FAILED enganador
+        # por serviço ausente, sem transformar o teste num mock.
+        if not reachable(OLLAMA_TAGS):
+            self.skipTest(_OLLAMA_WHY + " (recheck no início do teste)")
+        cfg = AgentConfig(state_root=Path(self.td.name) / "state")
+        cfg.mcp_enabled = False
+        cfg.rag_enabled = False
+        cfg = cfg.ensure()
+        # O slot SECURITY é uma dependência própria: o endpoint Ollama pode
+        # responder sem o modelo instalado. Não se substitui por um modelo
+        # geral em silêncio (seria reduzir o requisito de segurança); local
+        # salta com razão, qualificação estrita falha.
+        presente, why = ollama_model(cfg.model_security)
+        service_gate(presente, why)
+        tm = TaskManager(cfg)
+        task = tm.create(
+            "Explica em 2 frases o que é uma SQL injection e como a mitigar.",
+            working_directory=self.ws,
+            # team_force=1: este teste exercita deliberadamente o pipeline de
+            # equipa ponta-a-ponta (missão M8) — sem isto, missão M16's
+            # adaptive planner pode decidir SINGLE em AUTO para um pedido
+            # deste tamanho/complexidade, o que é o comportamento CORRECTO
+            # da missão M16, só não o que ESTE teste quer exercitar.
+            context={"team_mode": 1, "team_force": 1, "surface": "ai"})
+        done = tm.run(task, confirm=lambda step, decision: True)
+        llm_errors = [e for e in done.errors
+                      if "LLM indisponível" in e or "LLM" in e and "timeout" in e.lower()]
+        self.assertFalse(llm_errors,
+                         "endpoint real não completou a task: " + " | ".join(llm_errors))
+    
+        # Este teste prova o caminho de SUCESSO. FAILED/INCOMPLETE têm testes
+        # determinísticos próprios e não podem passar aqui: aceitá-los tornava
+        # o oráculo contraditório (exigia mensagens que uma falha do planner
+        # antes do primeiro _publish nunca produz).
+>       self.assertEqual(done.status, TaskState.COMPLETED,
+                         f"estado inesperado: {done.status}; errors={done.errors}")
+E       AssertionError: <TaskState.INCOMPLETE: 'INCOMPLETE'> != <TaskState.COMPLETED: 'COMPLETED'> : estado inesperado: TaskState.INCOMPLETE; errors=[]
+
+tests/test_team.py:1833: AssertionError
+1 failed in 42.82s

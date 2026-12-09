@@ -1,0 +1,36 @@
+{
+  "m512-job-host-completed": {
+    "source": "/home/elromeu/ai/state/logs/374f83a11dc9.jsonl",
+    "events": [
+      {
+        "event": "job.submitted",
+        "status": null
+      },
+      {
+        "event": "job.worker_started",
+        "status": null
+      },
+      {
+        "event": "job.worker_finished",
+        "status": "COMPLETED"
+      }
+    ]
+  },
+  "m512-job-host-failed": {
+    "source": "/home/elromeu/ai/state/logs/12baaf81f8c0.jsonl",
+    "events": [
+      {
+        "event": "job.submitted",
+        "status": null
+      },
+      {
+        "event": "job.worker_started",
+        "status": null
+      },
+      {
+        "event": "job.worker_finished",
+        "status": "FAILED"
+      }
+    ]
+  }
+}

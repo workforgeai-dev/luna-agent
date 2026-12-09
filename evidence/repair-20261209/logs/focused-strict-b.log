@@ -1,0 +1,7 @@
+F....F.                                                                  [100%]
+=================================== FAILURES ===================================
+___________ test_real_docling_formats_through_secure_ingestion[pdf] ____________
+qualificação obrigatória sem serviço real: NOT AVAILABLE: modelos Docling em cache HuggingFace (HF_HUB_OFFLINE=1)
+_______________ test_secure_docling_rejects_injection_and_secret _______________
+qualificação obrigatória sem serviço real: NOT AVAILABLE: modelos Docling em cache HuggingFace (HF_HUB_OFFLINE=1)
+2 failed, 5 passed, 13 deselected in 30.22s

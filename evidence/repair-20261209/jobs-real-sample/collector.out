@@ -1,0 +1,4 @@
+job_dir=m512-job-redacted-completed files=1
+job_dir=m512-job-redacted-failed files=1
+artefactos=2
+artefactos_bytes=449

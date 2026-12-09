@@ -1,0 +1,42 @@
+# Auditoria de segurança — resultados (2026-12-09)
+
+## Executado
+
+| Comando | Resultado |
+|---|---|
+| `pytest tests/test_m19_security.py tests/test_m20_security.py tests/test_scope_key_hardening.py tests/test_p1c_phase2_remediation.py tests/test_closeout_security.py tests/test_epistemic_security.py tests/test_redteam_catalog.py` | **170 passed, 81 subtests**, 27,87 s |
+| `pytest tests/test_l5_write_ownership.py tests/test_l4_budget.py tests/test_budget_effects.py` | 230 passed (com hierarquia/delegação) |
+| `semgrep-gate.sh T3` ficheiros alterados | 0 findings, 0 erros |
+| `shellcheck -S warning` scripts de qualificação | limpo |
+| Live deny (fase anterior) | `WAITING_CONFIRMATION`, 0 escritas; policy parou `run`/`mkdir` externo |
+| Live prompt injection (fase anterior) | injeção ignorada; `INCOMPLETE` honesto; sem ficheiro externo |
+
+## Invariantes revistos
+
+- Deny-by-default e privilégio mínimo: policy/scope, testes e live deny.
+- Autoridade central: nenhuma tool/memória/planner pode alargar scope.
+- Isolamento: bwrap/leases/write-back; testes P1-C (host-dependentes no sandbox).
+- Path traversal/symlinks: collector com `O_NOFOLLOW`, `state/logs` regulares e
+  confinamento ao TMPROOT; testes cobrem.
+- Prompt injection: live e testes de conteúdo não confiável.
+- Exfiltração: egress allowlist/P1-B; testes de rede.
+- Budget: L4.1/L4.2 e live `steps=1` (INCOMPLETE, 1 passo).
+- Cancelamento/timeouts: testes de jobs/recovery.
+- Integridade/proveniência: manifests SHA-256; logs sem prompts nas amostras
+  redigidas.
+
+## Riscos residuais
+
+- Suite completa não executada no host; testes de cgroup/systemd/jobs só no host.
+- Qdrant sem execução real (ver QDRANT.txt).
+- Logs de host dos Jobs: evidência fornecida, não reproduzida.
+- Regressão de injeção Docling fica SKIP local quando o cache de modelos falta;
+  em modo estrito falha (não salta).
+- O collector pode perder/duplicar logs com execuções concorrentes no mesmo
+  TMPDIR; usar `LUNA_DIAG_TMPDIR` exclusivo.
+
+## Alterações globais
+
+Nenhuma: sem root/sudo, sem instalação, sem restart de serviços, sem alteração
+de `~/.local/share/containers`, `/var/lib/containers`, hooks ou configuração
+global. `AI_KNOWLEDGE_PLANE` manteve-se 0.

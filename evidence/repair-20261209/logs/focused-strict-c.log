@@ -1,0 +1,5 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ TestRealMultiAgentEndToEnd.test_real_user_task_runs_through_full_team_pipeline _
+qualificação obrigatória sem serviço real: NOT AVAILABLE: modelo cy4k:latest no Ollama (http://127.0.0.1:11434/api/tags)
+1 failed in 0.24s

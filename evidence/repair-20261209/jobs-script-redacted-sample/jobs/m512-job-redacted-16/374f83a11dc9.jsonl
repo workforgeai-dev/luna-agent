@@ -1,0 +1,3 @@
+{"ts": 1789742488.005, "event": "job.submitted", "job_id": "374f83a11dc9", "surface": "content"}
+{"ts": 1789742488.091, "event": "job.worker_started"}
+{"ts": 1789742504.61, "event": "job.worker_finished", "status": "COMPLETED"}

@@ -18,6 +18,59 @@ O gate precisa de `podman` funcional, `/run/user/<uid>` e cgroup v2 do host. Nã
 corre dentro do sandbox bwrap do OpenCode (não tem `/run` nem `/sys/fs/cgroup`):
 nesse caso sai com exit 3 `BLOQUEADO` e não qualifica. Correr num terminal do host.
 
+### Storage do Podman (Btrfs)
+
+Em CachyOS com `/home` em Btrfs, o driver `overlay` do Podman não abre o store
+(`'overlay' is not supported over btrfs`). A imagem
+`docker.io/qdrant/qdrant:latest` **existe** no store rootless local (não é
+preciso descarregar), mas fica inacessível enquanto o store não abrir. O gate
+distingue agora "storage indisponível" de "imagem ausente" e mostra o erro real.
+
+Sem alterar a configuração global, o gate aceita um store isolado já preparado:
+
+```bash
+# uma vez, num store próprio (exige a imagem carregada nesse store)
+export LUNA_QDRANT_GATE_STORAGE_DRIVER=vfs
+export LUNA_QDRANT_GATE_PODMAN_ROOT="$HOME/.local/share/luna-podman-vfs"
+bash qualification/run_qdrant_gate.sh "$PWD" /tmp/qdrant-gate.log
+```
+
+`LUNA_QDRANT_GATE_PODMAN_ROOT` acrescenta `--root/--runroot` e
+`LUNA_QDRANT_GATE_STORAGE_DRIVER` acrescenta `--storage-driver` a todas as
+chamadas `podman`; o driver **exige** um root isolado (recusa-se a aplicar-se ao
+store global). Sem estas variáveis nada muda. Alternativa de sistema:
+instalar `fuse-overlayfs` (não instalado) e usá-lo como `overlay.mount_program`.
+Nenhuma das duas altera o store global nem descarrega imagens.
+
+### Dependências live (etapa 1)
+
+A suite canónica não exige serviços, mas os testes que precisam de um modelo ou
+de modelos de parser já não assumem que o endpoint os tem:
+
+- `bge-m3` ausente no Ollama: SKIP local com razão; FAIL com
+  `LUNA_REQUIRE_SERVICES=1`.
+- Modelos PDF do Docling ausentes do cache HuggingFace (o parser corre com
+  `HF_HUB_OFFLINE=1`): SKIP local com razão; FAIL no estrito. Um erro real de
+  parsing continua FAILED e nunca é classificado como dependência.
+- Modelo do slot `SECURITY` (`cy4k:latest` por omissão) ausente: SKIP local;
+  FAIL no estrito. Não se substitui por um modelo geral em silêncio.
+
+### Jobs P1-C
+
+Os testes de jobs exigem o user manager systemd, cgroup v2 e bwrap funcionais.
+Para diagnosticar num host onde ficam `QUEUED`:
+
+```bash
+bash qualification/diagnose_jobs.sh "$PWD" /tmp/luna-jobs-diag
+```
+
+Recolhe `systemctl --user is-system-running`, `cgroup.controllers`, versão do
+bwrap, um scope transiente descartável e os logs reais
+`$TMPDIR/m512-job-*/state/logs/*` (o `--basetemp` do pytest não os contém).
+Copia-os para `OUT/jobs/<dir>/`, regista `pytest_rc`, `collector_rc` e
+`artefactos=N`, e devolve sempre o exit do pytest. Só recolhe directórios
+criados nesta execução (snapshot antes/depois) e não segue symlinks.
+
 ## Proteção do Qdrant persistente
 Sem `AI_QDRANT_URL` (ou vazio) o `tests/conftest.py` define um descarte (`http://127.0.0.1:9`): nenhum teste herda 127.0.0.1:6333.
 Os testes que escrevem em Qdrant (`tests/_env.py: qdrant_gate`, `rag_state`, `qdrant_unsafe_reason`) só aceitam um alvo:

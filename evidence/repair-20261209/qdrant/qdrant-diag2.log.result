@@ -1,0 +1,12 @@
+status=BLOQUEADO
+exit=3
+head=6e178d25b20eb2aaed1a27ed41373c19045a2edb
+script_sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344
+collected=?
+passed=?
+container=luna-qdrant-gate-6-1796818377
+image_id=?
+port=26333
+storage_driver=default
+podman_root=default
+duration_s=0

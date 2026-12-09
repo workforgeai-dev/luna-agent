@@ -1,0 +1,8 @@
+........................................................................ [ 53%]
+..................................................s.s....s.sss           [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/_env.py:230: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [2] tests/_env.py:230: NOT AVAILABLE: modelos Docling em cache HuggingFace (HF_HUB_OFFLINE=1)
+SKIPPED [1] tests/_env.py:230: NOT AVAILABLE: modelo bge-m3 no Ollama (http://127.0.0.1:11434/api/tags)
+SKIPPED [2] tests/_env.py:230: NOT AVAILABLE: jobs P1-C: cgroup v2 indisponível
+128 passed, 6 skipped in 44.95s

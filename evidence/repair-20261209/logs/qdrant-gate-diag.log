@@ -1,0 +1,30 @@
+gate_qdrant inicio=2026-12-09T12:12:57+00:00 run=luna-qdrant-gate-6-1796818377
+HEAD=6e178d25b20eb2aaed1a27ed41373c19045a2edb branch=evolution/luna2-master-completion-20261114
+script=/home/elromeu/ai-worktrees/luna2-master-completion-20261114/qualification/run_qdrant_gate.sh sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344
+sha256 tests/_env.py=3ff841d9ec7deedb1e3e464f7246558a92d85f29408cf2169a7aa442680a79d9
+sha256 tests/conftest.py=854b62c60486f06d8f23112acb10b2547915ab855eb285670a64367fe3b6e4cc
+sha256 tests/test_document_publication_5b5.py=bb64e8a18cf4dd7aac05fdf0a3e00c81d1d96735e8cca1a8c51007214039c3d8
+sha256 tests/test_publication_5b5_task2_qdrant.py=b49a9c46b48d77a21e7bb2e3cf952fb8e91546cc2a65e515e8b79f357d47bb9b
+sha256 tests/test_publication_5b5_task3.py=43d0c11b0043a1da1827bc6b42b328f02821f9f11d8ed4f7ce031031fd518fbf
+sha256 tests/test_knowledge_plane_5b_reliability.py=e8e647cf78afacc584a9f3c15e6d92c9eed947909598830d39589e34a3d844bb
+python=Python 3.14.10 pytest=pytest 9.2.0
+podman=podman version 6.2.1 imagem=docker.io/qdrant/qdrant:latest storage_driver=default root=default
+wt=/home/elromeu/ai-worktrees/luna2-master-completion-20261114 porto=26333 AI_QDRANT_URL=http://127.0.0.1:26333 LUNA_REQUIRE_SERVICES=1
+ARVORE SUJA (alem de .claude/NOTAS.md): proveniencia nao demonstravel
+ M agent/job_supervisor.py
+ M qualification/README.md
+ M qualification/run_qdrant_gate.sh
+ M qualification/run_qualification.sh
+ M tests/_env.py
+ M tests/test_embeddings_5b5_task4_live_metadata.py
+ M tests/test_knowledge_plane_5b_reliability.py
+ M tests/test_p1c_job_egress_e2e.py
+ M tests/test_qdrant_gate_script.py
+ M tests/test_service_gate.py
+ M tests/test_team.py
+?? qualification/diagnose_jobs.sh
+QDRANT_GATE_ALLOW_DIRTY=1: resultado NAO QUALIFICANTE
+podman image inspect: time="2026-12-09T12:12:57Z" level=fatal msg="Error determining cgroups mode"
+storage do podman indisponivel ou imagem docker.io/qdrant/qdrant:latest ausente (--pull=never): gate BLOQUEADO
+duracao_s=0
+exit=3
