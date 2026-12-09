@@ -12,6 +12,8 @@ import pytest
 
 from agent.embeddings import CONTRACT_VERSION, OllamaEmbeddingProvider
 
+from _env import REQUIRE_SERVICES, ollama_model, service_gate
+
 OLLAMA = "http://127.0.0.1:11434"
 
 
@@ -23,10 +25,16 @@ def up() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not up(), reason="Ollama metadata endpoint indisponível")
+pytestmark = pytest.mark.skipif(
+    not up() and not REQUIRE_SERVICES,
+    reason="Ollama metadata endpoint indisponível (modo estrito falha, não salta)")
 
 
 def test_real_bge_m3_metadata_identity_without_loading_model():
+    # O endpoint pode responder sem o bge-m3 instalado: sonda-se o modelo, não
+    # só o serviço. Local salta com razão; qualificação estrita falha.
+    presente, why = ollama_model("bge-m3")
+    service_gate(presente, why)
     p = OllamaEmbeddingProvider(
         endpoint=f"{OLLAMA}/api/embed", model="bge-m3", timeout=4)
     ident = p.identity()

@@ -58,6 +58,67 @@ def missing(*partes: str) -> str:
     return "NOT AVAILABLE: " + ", ".join(faltam)
 
 
+def model_in_tags(tags: dict, name: str) -> dict | None:
+    """Entrada de `/api/tags` para `name` (nome ou modelo, sem caixa e sem
+    `:latest`), ou None. O Ollama acrescenta `:latest` a nomes sem tag."""
+    if not isinstance(tags, dict):
+        return None
+
+    def _norm(n: str) -> str:
+        n = str(n or "").strip().lower()
+        return n[:-len(":latest")] if n.endswith(":latest") else n
+
+    wanted = _norm(name)
+    if not wanted:
+        return None
+    for m in tags.get("models") or []:
+        if not isinstance(m, dict):
+            continue
+        if wanted in (_norm(m.get("name")), _norm(m.get("model"))):
+            return m
+    return None
+
+
+def ollama_model(name: str, timeout: float = 3.0) -> tuple[bool, str]:
+    """(presente, razão). Sonda /api/tags; nunca assume que o modelo existe só
+    porque o endpoint responde."""
+    import json
+    try:
+        with urllib.request.urlopen(OLLAMA_TAGS, timeout=timeout) as r:
+            tags = json.loads(r.read())
+    except Exception as e:  # noqa: BLE001 - qualquer falha é "indisponível"
+        return False, missing(f"Ollama ({OLLAMA_TAGS}) inacessível: {type(e).__name__}")
+    if model_in_tags(tags, name) is not None:
+        return True, ""
+    return False, missing(f"modelo {name} no Ollama ({OLLAMA_TAGS})")
+
+
+# Docling corre com HF_HUB_OFFLINE=1 e só usa o cache local. Quando o cache não
+# tem os modelos de layout/tabela, o parser devolve FAILED com um erro de
+# download desativado. É dependência externa, não defeito de parsing: distingue-se
+# do erro de um PDF corrompido para não transformar falha de parser em segurança.
+DOCLING_MODEL_ERRORS = (
+    "LocalEntryNotFoundError",
+    "Cannot find an appropriate cached snapshot",
+    "outgoing traffic has been disabled",
+    "HF_HUB_OFFLINE",
+)
+
+
+def docling_model_unavailable(result: dict | None) -> str:
+    """Razão NOT AVAILABLE se o resultado do ingest FALHOU por falta dos modelos
+    Docling em cache; "" se não for esse o caso (falha real mantém-se). Exige
+    `state == "FAILED"`: um REJECTED/CLASSIFIED nunca é reclassificado."""
+    data = result or {}
+    if str(data.get("state") or "") != "FAILED":
+        return ""
+    texto = " ".join(str(data.get(k) or "") for k in ("error", "detail", "reason"))
+    baixo = texto.lower()
+    if any(marker.lower() in baixo for marker in DOCLING_MODEL_ERRORS):
+        return missing("modelos Docling em cache HuggingFace (HF_HUB_OFFLINE=1)")
+    return ""
+
+
 def rag_state() -> tuple[bool, str]:
     """(disponível, razão). Distingue Qdrant de Ollama: dizer 'Qdrant/Ollama em
     baixo' quando só falta um deles esconde qual é o problema."""

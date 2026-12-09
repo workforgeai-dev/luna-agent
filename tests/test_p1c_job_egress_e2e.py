@@ -15,6 +15,18 @@ from pathlib import Path
 from agent.config import AgentConfig
 from agent.jobs import JobManager
 
+import _env
+
+
+def _require_job_runtime():
+    """Pré-requisitos reais do Job: cgroup/systemd user e bwrap verificado.
+    Local salta com razão; qualificação estrita falha."""
+    from agent import cgroup_supervisor as cg
+    from agent import tools
+    ok, why = cg.available()
+    _env.service_gate(ok, _env.missing(f"jobs P1-C: {why}"))
+    _env.service_gate(tools._sandbox_disponivel(), _env.missing("bwrap com isolamento verificado"))
+
 
 class _MockLLM(BaseHTTPRequestHandler):
     hits: list[str] = []
@@ -59,6 +71,7 @@ class _MockLLM(BaseHTTPRequestHandler):
 
 
 def test_job_llm_transport_through_p1b_and_cgroup():
+    _require_job_runtime()
     _MockLLM.hits = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockLLM)
     port = srv.server_address[1]
@@ -122,6 +135,7 @@ def test_job_llm_transport_through_p1b_and_cgroup():
 
 def test_job_scope_is_cleaned_after_llm_failure(monkeypatch):
     """Falha do LLM não pode deixar scope/worker do job activo."""
+    _require_job_runtime()
     import subprocess
     import pytest
     from agent import cgroup_supervisor as cg

@@ -42,7 +42,8 @@ from agent.runtime import AgentRuntime, ConfirmationDeferred
 from agent.taskmanager import TaskManager
 from agent.team import ROLES, AgentMessage, TeamCoordinator, decide_team
 
-from _env import OLLAMA_TAGS, reachable  # noqa: E402
+from _env import (OLLAMA_TAGS, REQUIRE_SERVICES, ollama_model, reachable,  # noqa: E402
+                  service_gate)
 
 _OLLAMA_UP = reachable(OLLAMA_TAGS)
 _OLLAMA_WHY = f"NOT AVAILABLE: Ollama ({OLLAMA_TAGS}) — systemctl start ollama"
@@ -1776,7 +1777,7 @@ class TestPlannerFailureObservability(unittest.TestCase):
         self.assertTrue(messages, "a falha de síntese não pode apagar mensagens já publicadas")
 
 
-@unittest.skipUnless(_OLLAMA_UP, _OLLAMA_WHY)
+@unittest.skipUnless(_OLLAMA_UP or REQUIRE_SERVICES, _OLLAMA_WHY)
 class TestRealMultiAgentEndToEnd(unittest.TestCase):
     """Prova de SUCESSO E2E: USER TASK -> COORDINATOR -> 2+ AGENTES REAIS ->
     mensagens publicadas -> crítica/verificação -> sintetizador -> resultado.
@@ -1798,12 +1799,18 @@ class TestRealMultiAgentEndToEnd(unittest.TestCase):
         # A disponibilidade foi sondada no import; o endpoint pode desaparecer
         # entre a colecção e o teste. Revalidar aqui evita um FAILED enganador
         # por serviço ausente, sem transformar o teste num mock.
-        if not reachable(OLLAMA_TAGS):
+        if not reachable(OLLAMA_TAGS) and not REQUIRE_SERVICES:
             self.skipTest(_OLLAMA_WHY + " (recheck no início do teste)")
         cfg = AgentConfig(state_root=Path(self.td.name) / "state")
         cfg.mcp_enabled = False
         cfg.rag_enabled = False
         cfg = cfg.ensure()
+        # O slot SECURITY é uma dependência própria: o endpoint Ollama pode
+        # responder sem o modelo instalado. Não se substitui por um modelo
+        # geral em silêncio (seria reduzir o requisito de segurança); local
+        # salta com razão, qualificação estrita falha.
+        presente, why = ollama_model(cfg.model_security)
+        service_gate(presente, why)
         tm = TaskManager(cfg)
         task = tm.create(
             "Explica em 2 frases o que é uma SQL injection e como a mitigar.",

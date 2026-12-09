@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+import _env
 from agent.config import AgentConfig
 from agent.documents import DocError, DoclingParser, DocumentStore
 from agent.ingestion import (
@@ -359,6 +360,8 @@ def test_real_docling_formats_through_secure_ingestion(tmp_path, monkeypatch, fm
         task_id="t1", tool="docling", network="none", ttl=120, max_uses=1,
         workspace=str(tmp_path / "ingest-workspaces"))
     r = s.ingest_bound(target, binding=b, lease_id=lease)
+    why = _env.docling_model_unavailable(r)
+    _env.service_gate(not why, why)
     assert r["state"] == "CLASSIFIED", (fmt, r)
     assert r["chunks"] >= 1
     k = KnowledgeStore(c, [corpus], task_id="t1")
@@ -385,6 +388,8 @@ def test_secure_docling_rejects_injection_and_secret(tmp_path, monkeypatch):
         task_id="t1", tool="docling", network="none", ttl=120, max_uses=1,
         workspace=str(tmp_path / "ingest-workspaces"))
     r = s.ingest_bound(corpus / "hostile.pdf", binding=b, lease_id=lease)
+    why = _env.docling_model_unavailable(r)
+    _env.service_gate(not why, why)
     assert r["state"] == "REJECTED"
     assert "sk-CANARY5BR1234567890" not in json.dumps(r)
     k = KnowledgeStore(c, [corpus], task_id="t1")

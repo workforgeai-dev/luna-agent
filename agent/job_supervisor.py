@@ -145,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         egress_hosts=egress_hosts, egress_ports=egress_ports,
         allow_loopback=allow_loopback)
     try:
+        _log(config, task_id, "job.worker_launching", network=network,
+             cwd=str(cwd), unit=unit)
         res = runtime_exec.execute(runtime_exec.ExecutionRequest(
             argv=(sys.executable, "-m", "agent.cli", "job", "_run", task_id),
             cwd=cwd, env=env, env_is_complete=True,

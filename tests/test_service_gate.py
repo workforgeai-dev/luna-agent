@@ -161,3 +161,44 @@ def test_instancia_vazia_e_descartavel_e_o_resultado_fica_em_cache(monkeypatch):
     assert _env.qdrant_production_reason() == ""
     monkeypatch.setattr(_env.urllib.request, "urlopen", lambda *a, **k: 1 / 0)   # não volta a sondar
     assert _env.qdrant_production_reason() == ""
+
+
+def test_model_in_tags_casa_nome_e_modelo_sem_caixa():
+    tags = {"models": [{"name": "BGE-M3:latest", "model": "bge-m3:latest"},
+                       {"name": "qwen4:35b-a3b", "model": "qwen4:35b-a3b"},
+                       {"name": "cy4k:latest", "model": "cy4k:latest"}]}
+    assert _env.model_in_tags(tags, "bge-m3:latest")["name"] == "BGE-M3:latest"
+    assert _env.model_in_tags(tags, "bge-m3")["name"] == "BGE-M3:latest"      # :latest implícito
+    assert _env.model_in_tags(tags, "QWEN4:35B-A3B")["name"] == "qwen4:35b-a3b"
+    assert _env.model_in_tags(tags, "cy4k")["name"] == "cy4k:latest"
+    assert _env.model_in_tags(tags, "nao-existe") is None
+    assert _env.model_in_tags(tags, "") is None
+    assert _env.model_in_tags(None, "x") is None
+
+
+def test_ollama_model_sonda_o_modelo_nao_so_o_endpoint(monkeypatch):
+    import io, json
+    resp = json.dumps({"models": [{"name": "qwen4:35b-a3b", "model": "qwen4:35b-a3b"}]}).encode()
+    monkeypatch.setattr(_env.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(resp))
+    assert _env.ollama_model("qwen4:35b-a3b")[0] is True
+    ok, why = _env.ollama_model("bge-m3")
+    assert ok is False and "bge-m3" in why
+    monkeypatch.setattr(_env.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    ok, why = _env.ollama_model("bge-m3")
+    assert ok is False and "inacessível" in why
+
+
+def test_docling_model_unavailable_so_reconhece_falha_com_falta_de_cache():
+    assert "Docling" in _env.docling_model_unavailable(
+        {"state": "FAILED",
+         "error": "docling rc=1: huggingface_hub.errors.LocalEntryNotFoundError: ..."})
+    assert "Docling" in _env.docling_model_unavailable(
+        {"state": "FAILED", "detail": "Cannot find an appropriate cached snapshot folder"})
+    # falha real de parsing não pode ser mascarada como dependência
+    assert _env.docling_model_unavailable(
+        {"state": "FAILED", "error": "docling rc=1: json inválido"}) == ""
+    # só FAILED conta: REJECTED/CLASSIFIED nunca são reclassificados
+    assert _env.docling_model_unavailable(
+        {"state": "REJECTED", "error": "LocalEntryNotFoundError"}) == ""
+    assert _env.docling_model_unavailable({"state": "FAILED"}) == ""
+    assert _env.docling_model_unavailable(None) == ""
