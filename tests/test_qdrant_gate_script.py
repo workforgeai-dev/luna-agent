@@ -22,10 +22,17 @@ TESTS = ("tests/_env.py tests/test_document_publication_5b5.py "
 
 FAKE_PODMAN = r"""#!/usr/bin/env bash
 S="$FAKE_STATE"; echo "podman $*" >> "$S/calls"
+# flags globais opcionais antes do subcomando (storage isolado do gate)
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root|--runroot|--storage-driver) shift 2;;
+    *) break;;
+  esac
+done
 case "$1" in
   --version) echo "podman version fake";;
   image)
-    [ "${FAKE_IMAGE:-1}" = 1 ] || exit 1
+    if [ "${FAKE_IMAGE:-1}" != 1 ]; then echo "${FAKE_IMAGE_ERR:-imagem ausente}" >&2; exit 1; fi
     [ "$2" = inspect ] && echo "sha256:fakeimage"; exit 0;;
   run) [ -z "${FAKE_RUN_FAIL:-}" ] || exit 125
        echo "$*" > "$S/run.args"; touch "$S/running" "$S/started"; echo fakeid;;
@@ -420,3 +427,54 @@ def test_diretorio_de_evidencia_nao_vazio_e_recusado(env):
     (env.tmp / "ev" / "x").write_text("x")
     rc, _ = run_qual(env)
     assert rc == 2
+
+
+def test_storage_isolado_opcional_passa_flags_ao_podman(env):
+    """Root/runroot/driver proprios para um store vfs, sem tocar na configuracao
+    global do Podman. As flags tem de ir em TODAS as chamadas."""
+    root = env.tmp / "podman-vfs"
+    rc, log, res = run_gate(env, extra={
+        "LUNA_QDRANT_GATE_PODMAN_ROOT": str(root),
+        "LUNA_QDRANT_GATE_STORAGE_DRIVER": "vfs"})
+    assert rc == 0, log
+    assert res["storage_driver"] == "vfs" and res["podman_root"] == str(root)
+    text = calls(env)
+    assert f"podman --storage-driver vfs --root {root} --runroot {root}-run --version" in text
+    assert f"--storage-driver vfs --root {root} --runroot {root}-run run" in text
+    assert f"--storage-driver vfs --root {root} --runroot {root}-run image inspect" in text
+    assert f"--storage-driver vfs --root {root} --runroot {root}-run rm" in text
+
+
+def test_storage_driver_sem_root_e_recusado(env):
+    """Sem root isolado o driver seria aplicado ao store GLOBAL do Podman."""
+    rc, _log, _ = run_gate(env, extra={"LUNA_QDRANT_GATE_STORAGE_DRIVER": "vfs"})
+    assert rc == 2
+
+
+def test_storage_driver_invalido_e_recusado(env):
+    rc, _log, _ = run_gate(env, extra={
+        "LUNA_QDRANT_GATE_STORAGE_DRIVER": "vfs; id",
+        "LUNA_QDRANT_GATE_PODMAN_ROOT": str(env.tmp / "r")})
+    assert rc == 2
+
+
+def test_falha_do_storage_nao_e_reportada_como_imagem_ausente(env):
+    rc, log, res = run_gate(env, extra={
+        "FAKE_IMAGE": "0",
+        "FAKE_IMAGE_ERR": "Error: 'overlay' is not supported over btrfs"})
+    assert rc == 3
+    assert "storage do podman indisponivel ou imagem" in log
+    assert "'overlay' is not supported over btrfs" in log
+    assert res["status"] == "BLOQUEADO"
+
+
+def test_qualificacao_verifica_residuos_no_mesmo_store_isolado(env):
+    """A verificação `podman ps -a` tem de usar o root/driver do gate; no store
+    global não veria contentores do store isolado."""
+    root = env.tmp / "podman-vfs"
+    rc, txt = run_qual(env, extra={
+        "LUNA_QDRANT_GATE_PODMAN_ROOT": str(root),
+        "LUNA_QDRANT_GATE_STORAGE_DRIVER": "vfs"})
+    assert rc == 0, txt
+    assert f"--storage-driver vfs --root {root} --runroot {root}-run ps -a" in calls(env)
+    assert "podman_storage=vfs" in txt

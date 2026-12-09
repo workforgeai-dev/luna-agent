@@ -18,6 +18,22 @@ OUT="$(realpath -m "${2:?diretorio de evidencia}")"
 [ -x "$WT/.venv/bin/python" ] || { echo "sem $WT/.venv/bin/python" >&2; exit 2; }
 [[ "${QDRANT_GATE_PORT:-26333}" =~ ^[0-9]+$ ]] && QDRANT_GATE_PORT=$((10#${QDRANT_GATE_PORT:-26333}))
 [ -f "$GATE" ] || { echo "gate Qdrant em falta: $GATE" >&2; exit 2; }
+# O podman de verificação de resíduos tem de usar o MESMO store do gate; sem
+# root isolado um --storage-driver tocaria no store global (recusado).
+STORAGE_DRIVER="${LUNA_QDRANT_GATE_STORAGE_DRIVER:-}"
+PODMAN_ROOT="${LUNA_QDRANT_GATE_PODMAN_ROOT:-}"
+PODMAN=(podman)
+if [ -n "$STORAGE_DRIVER" ] && [ -z "$PODMAN_ROOT" ]; then
+  echo "storage driver exige LUNA_QDRANT_GATE_PODMAN_ROOT" >&2; exit 2
+fi
+if [ -n "$STORAGE_DRIVER" ]; then
+  [[ "$STORAGE_DRIVER" =~ ^[a-z0-9-]+$ ]] || { echo "storage driver invalido" >&2; exit 2; }
+  PODMAN+=(--storage-driver "$STORAGE_DRIVER")
+fi
+if [ -n "$PODMAN_ROOT" ]; then
+  PODMAN_ROOT="$(realpath -m "$PODMAN_ROOT")"
+  PODMAN+=(--root "$PODMAN_ROOT" --runroot "${PODMAN_ROOT}-run")
+fi
 if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then echo "evidencia ja existe e nao esta vazia: $OUT" >&2; exit 2; fi
 mkdir -p "$OUT/provenance" || exit 2
 SUM="$OUT/QUALIFICATION.txt"
@@ -29,6 +45,7 @@ DIRTY="$(git -C "$WT" status --porcelain --untracked-files=normal -- . ':!.claud
 NONQ=0
 say "qualificacao inicio=$(date -Iseconds) HEAD=$HEAD branch=$(git -C "$WT" branch --show-current)"
 say "wt=$WT evidencia=$OUT"
+say "podman_storage=${STORAGE_DRIVER:-default} root=${PODMAN_ROOT:-default}"
 say "python=$("$WT/.venv/bin/python" -V 2>&1) pytest=$("$WT/.venv/bin/python" -m pytest --version 2>&1 | head -1)"
 if [ -n "$DIRTY" ]; then
   say "ARVORE SUJA: $DIRTY"
@@ -68,7 +85,7 @@ GSHA="$(sha256sum "$GATE" | cut -d' ' -f1)"
 [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD" ] || { say "FALHA: HEAD mudou durante a corrida"; POST=1; }
 D2="$(git -C "$WT" status --porcelain --untracked-files=normal -- . ':!.claude/NOTAS.md' ':!evidence' || true)"
 [ "$D2" = "$DIRTY" ] || { say "FALHA: ficheiros rastreados mudaram durante a corrida: $D2"; POST=1; }
-LEFT="$(podman ps -a --format '{{.Names}}' 2>/dev/null | grep '^luna-qdrant-gate-' || true)"
+LEFT="$("${PODMAN[@]}" ps -a --format '{{.Names}}' 2>/dev/null | grep '^luna-qdrant-gate-' || true)"
 [ -z "$LEFT" ] || { say "FALHA: contentores residuais: $LEFT"; POST=1; }
 PORTF="$(ss -H -ltn "sport = :${QDRANT_GATE_PORT:-26333}" 2>&1)" || { say "FALHA: nao foi possivel sondar o porto"; POST=1; }
 [ -z "$PORTF" ] || { say "FALHA: porto ${QDRANT_GATE_PORT:-26333} ainda ocupado"; POST=1; }

@@ -18,6 +18,25 @@ PORT="${QDRANT_GATE_PORT:-26333}"
 [[ "$PORT" =~ ^[0-9]+$ ]] && PORT=$((10#$PORT))
 IMAGE="${QDRANT_GATE_IMAGE:-docker.io/qdrant/qdrant:latest}"
 NAME="luna-qdrant-gate-$$-$(date +%s)"
+# Storage isolado (opcional): usa um store proprio (ex.: vfs) sem tocar na
+# configuracao global do Podman. Sem estas variaveis o comportamento e o de antes.
+STORAGE_DRIVER="${LUNA_QDRANT_GATE_STORAGE_DRIVER:-}"
+PODMAN_ROOT="${LUNA_QDRANT_GATE_PODMAN_ROOT:-}"
+PODMAN_CFG=()
+if [ -n "$STORAGE_DRIVER" ] && [ -z "$PODMAN_ROOT" ]; then
+  echo "storage driver exige LUNA_QDRANT_GATE_PODMAN_ROOT (nao alterar o store global)" >&2
+  exit 2
+fi
+if [ -n "$STORAGE_DRIVER" ]; then
+  [[ "$STORAGE_DRIVER" =~ ^[a-z0-9-]+$ ]] \
+    || { echo "storage driver invalido: $STORAGE_DRIVER" >&2; exit 2; }
+  PODMAN_CFG+=(--storage-driver "$STORAGE_DRIVER")
+fi
+if [ -n "$PODMAN_ROOT" ]; then
+  PODMAN_ROOT="$(realpath -m "$PODMAN_ROOT")"
+  PODMAN_CFG+=(--root "$PODMAN_ROOT" --runroot "${PODMAN_ROOT}-run")
+fi
+PODMAN=(podman "${PODMAN_CFG[@]}")
 # Âmbito: só os testes que exigem Qdrant real (o resto do ficheiro 5b corre na suite canónica).
 TESTS=(tests/test_document_publication_5b5.py tests/test_publication_5b5_task2_qdrant.py
        tests/test_publication_5b5_task3.py
@@ -32,16 +51,16 @@ port_busy() {   # 0 ocupado, 1 livre, 2 erro a sondar
   local out; out="$(ss -H -ltn "sport = :${PORT}" 2>&1)" || return 2
   [ -n "$out" ]
 }
-alive() { [ "$(podman inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]; }
+alive() { [ "$("${PODMAN[@]}" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]; }
 
 cleanup() {     # idempotente; CLEAN_FAIL=1 se o contentor ou o porto não ficaram libertados
   [ "$STARTED" = 1 ] || return 0
   local rc
-  podman rm -f "$NAME" >/dev/null 2>&1
+  "${PODMAN[@]}" rm -f "$NAME" >/dev/null 2>&1
   for _ in $(seq 1 20); do
-    podman container exists "$NAME" 2>/dev/null; rc=$?
+    "${PODMAN[@]}" container exists "$NAME" 2>/dev/null; rc=$?
     [ "$rc" = 1 ] && break
-    sleep 0.5; podman rm -f "$NAME" >/dev/null 2>&1
+    sleep 0.5; "${PODMAN[@]}" rm -f "$NAME" >/dev/null 2>&1
   done
   [ "${rc:-0}" = 1 ] || { CLEAN_FAIL=1; return 1; }
   for _ in $(seq 1 20); do port_busy; rc=$?; [ "$rc" = 1 ] && break; sleep 0.5; done
@@ -65,6 +84,7 @@ on_exit() {
   say "exit=$rc"
   { echo "status=$STATUS"; echo "exit=$rc"; echo "head=${HEAD:-?}"; echo "script_sha256=${SCRIPT_SHA:-?}"
     echo "collected=$COLLECTED"; echo "passed=$PASSED"; echo "container=$NAME"; echo "image_id=${IMGID:-?}"; echo "port=$PORT"
+    echo "storage_driver=${STORAGE_DRIVER:-default}"; echo "podman_root=${PODMAN_ROOT:-default}"
     echo "duration_s=$SECONDS"; } > "${LOG}.result" 2>/dev/null
   [ -n "$PYOUT" ] && rm -f "$PYOUT"
   exit "$rc"
@@ -97,7 +117,7 @@ DIRTY="$(git -C "$WT" status --porcelain --untracked-files=normal -- . ':!.claud
   echo "script=$SELF sha256=$SCRIPT_SHA"
   for f in tests/_env.py tests/conftest.py "${TESTS[@]%%::*}"; do echo "sha256 $f=$(sha256sum "$WT/$f" | cut -d' ' -f1)"; done
   echo "python=$("$WT/.venv/bin/python" -V 2>&1) pytest=$("$WT/.venv/bin/python" -m pytest --version 2>&1 | head -1)"
-  echo "podman=$(podman --version 2>&1) imagem=$IMAGE"
+  echo "podman=$("${PODMAN[@]}" --version 2>&1) imagem=$IMAGE storage_driver=${STORAGE_DRIVER:-default} root=${PODMAN_ROOT:-default}"
   echo "wt=$WT porto=$PORT AI_QDRANT_URL=http://127.0.0.1:${PORT} LUNA_REQUIRE_SERVICES=1"
 } >> "$LOG"
 if [ -n "$DIRTY" ]; then
@@ -111,15 +131,21 @@ port_busy; case $? in
   0) block 3 "porto ${PORT} ocupado: gate BLOQUEADO" ;;
   2) block 3 "nao foi possivel sondar o porto ${PORT}: gate BLOQUEADO" ;;
 esac
-IMGID="$(podman image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null)" \
-  || block 3 "imagem $IMAGE ausente (--pull=never): gate BLOQUEADO"
+if IMGID="$("${PODMAN[@]}" image inspect --format '{{.Id}}' "$IMAGE" 2>&1)"; then
+  IMGID="$(printf '%s\n' "$IMGID" | tail -1)"
+else
+  say "podman image inspect: $IMGID"
+  IMGID="?"
+  block 3 "storage do podman indisponivel ou imagem $IMAGE ausente (--pull=never): gate BLOQUEADO"
+fi
+[ -n "$IMGID" ] || block 3 "podman image inspect nao devolveu id (--pull=never): gate BLOQUEADO"
 say "imagem_id=$IMGID"
 STARTED=1; STARTED_ONCE=1
-podman run -d --rm --pull=never --name "$NAME" -p "127.0.0.1:${PORT}:6333" \
+"${PODMAN[@]}" run -d --rm --pull=never --name "$NAME" -p "127.0.0.1:${PORT}:6333" \
   --cap-drop=ALL --security-opt no-new-privileges --memory=2g --pids-limit=512 --tmpfs /qdrant/storage \
   -e QDRANT__TELEMETRY_DISABLED=true "$IMGID" >/dev/null 2>>"$LOG" \
   || block 3 "podman run falhou: gate BLOQUEADO"
-[ "$(podman port "$NAME" 6333/tcp 2>/dev/null)" = "127.0.0.1:${PORT}" ] \
+[ "$("${PODMAN[@]}" port "$NAME" 6333/tcp 2>/dev/null)" = "127.0.0.1:${PORT}" ] \
   || block 3 "porto publicado nao e 127.0.0.1:${PORT}: gate BLOQUEADO"
 URL="http://127.0.0.1:${PORT}"
 READY=0
