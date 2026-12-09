@@ -1,0 +1,2033 @@
+{
+  "schema": 1,
+  "task": {
+    "request": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros.",
+    "working_directory": "/tmp/opencode/luna-live-20261209/base-live1/ws-1",
+    "project": "ws-1-f09970ef",
+    "workspace_id": "ws-1-f09970ef",
+    "title": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria…",
+    "mode": "agent",
+    "autonomy": "standard",
+    "id": "5bac89a18a90",
+    "status": "FAILED",
+    "plan": [
+      "report_a.md foi criado com o texto \"alpha=11 nonce=68529894\".",
+      "report_b.md foi criado com o texto \"beta=22 nonce=68529894\".",
+      "report_c.md foi criado com o texto \"gamma=33 nonce=68529894\".",
+      "summary.md foi criado com o texto \"total=66 proof=independent nonce=68529894\" e contém os nomes literais report_a.md, report_b.md e report_c.md. [BLOCKED]"
+    ],
+    "steps": [
+      {
+        "n": 1,
+        "description": "[sub-t3] Preciso de criar o ficheiro report_c.md com o texto especificado.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_c.md",
+          "content": "gamma=33 nonce=68529894"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-live-20261209/base-live1/ws-1/report_c.md (23 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1796813950.4867225,
+        "finished_at": 1796813950.5046937,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 23 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "448fd89b3dab6729d5d68c0b44b0e5597fff9cd72b3edab031cb756786b2e27f",
+          "intended_size": 23
+        },
+        "recovery": {},
+        "node_id": "t3"
+      },
+      {
+        "n": 2,
+        "description": "[sub-t2] Preciso de criar o ficheiro report_b.md com o texto especificado.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_b.md",
+          "content": "beta=22 nonce=68529894"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-live-20261209/base-live1/ws-1/report_b.md (22 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1796813952.331192,
+        "finished_at": 1796813952.3376873,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 22 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "b10ea0ecd8458fe82c544260354bfdadc726c97e9eaa75a7655b1ce92a772a19",
+          "intended_size": 22
+        },
+        "recovery": {},
+        "node_id": "t2"
+      },
+      {
+        "n": 3,
+        "description": "[sub-t1] Preciso de criar report_a.md com o texto especificado.",
+        "tool": "write_file",
+        "args": {
+          "path": "report_a.md",
+          "content": "alpha=11 nonce=68529894"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-live-20261209/base-live1/ws-1/report_a.md (23 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1796813954.1604013,
+        "finished_at": 1796813954.1668942,
+        "simulation": {},
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 23 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "cae7a2e43c591b077c5ef7eb8609d10a2cbb5795a734f965702e362c3f1aaadf",
+          "intended_size": 23
+        },
+        "recovery": {},
+        "node_id": "t1"
+      }
+    ],
+    "current_step": 3,
+    "agents": [
+      "DEEP:LOCAL:agents=1"
+    ],
+    "model": "qwen4:35b-a3b",
+    "tools": [
+      "read_file",
+      "list_dir",
+      "grep",
+      "find_files",
+      "run",
+      "write_file",
+      "delete",
+      "sql_validate",
+      "doc_read",
+      "data_query",
+      "doc_write",
+      "sheet_write"
+    ],
+    "mcp": [],
+    "context": {
+      "forced_cap": "",
+      "surface": "ai",
+      "team_mode": 0,
+      "team_force": 0,
+      "mission_bound": true,
+      "mission": null,
+      "resource_placement": {
+        "model": "qwen4:35b-a3b",
+        "requirement_class": "MODERATE",
+        "fits": null,
+        "hard_blocked": false,
+        "downgraded": false,
+        "reason": "modelo do broker fora do catálogo: atributos desconhecidos, UNKNOWN, decisão original mantida",
+        "mode": "ACTIVE",
+        "outcome": "SELECTED",
+        "capability": "GENERAL",
+        "broker_model": "qwen4:35b-a3b",
+        "candidates": [
+          "qwen4:35b-a3b"
+        ],
+        "rejected": [],
+        "signals": {
+          "memory_available_gb": 40.77,
+          "reserve_gb": 4.0,
+          "installed_known": true,
+          "resident_known": true,
+          "resident": [],
+          "reclaimable_gb": 0.0,
+          "required_ctx": 8192,
+          "model_explicit": true,
+          "budget": {
+            "elapsed_seconds_remaining": null,
+            "non_discriminating": []
+          }
+        },
+        "tie": {},
+        "policy_version": "L4.2-1",
+        "policy_fingerprint": "cb05f8a5cac5d789"
+      },
+      "exec_plan": {
+        "mode": "DEEP",
+        "model": "qwen4:35b-a3b",
+        "placement": "LOCAL",
+        "agents": 1,
+        "capabilities": [
+          "DOCS",
+          "CODING"
+        ],
+        "reason": "intent=DOCS caps=2 surface=ai",
+        "exec_class": "INTERACTIVE"
+      },
+      "world": {
+        "tools": {
+          "read_file": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "list_dir": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "grep": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "find_files": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "run": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "write_file": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "delete": {
+            "risk": "DESTRUCTIVE",
+            "source": "local"
+          },
+          "sql_validate": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_read": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "data_query": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "sheet_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          }
+        }
+      },
+      "routed": {
+        "intent": "DOCS",
+        "capabilities": [
+          "DOCS",
+          "CODING"
+        ],
+        "matched": [
+          "summar",
+          "Python"
+        ],
+        "forced": false
+      },
+      "executive": {
+        "goal": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros.",
+        "goal_confidence": "KNOWN",
+        "success_criteria": [
+          "artefacto existe",
+          "entregável report_a.md existe",
+          "conteúdo de report_a.md satisfaz [has_text:alpha_11_nonce_68529894]",
+          "entregável report_b.md existe",
+          "conteúdo de report_b.md satisfaz [has_text:beta_22_nonce_68529894]",
+          "entregável report_c.md existe",
+          "conteúdo de report_c.md satisfaz [has_text:gamma_33_nonce_68529894]",
+          "entregável summary.md existe",
+          "conteúdo de summary.md satisfaz [has_text:total_66_proof_independent_nonce_68529894]",
+          "conteúdo de summary.md satisfaz [has_text:report_a_md+has_text:report_b_md+has_text:report_c_md]"
+        ],
+        "open_questions": [],
+        "uncertainty": "UNCERTAIN",
+        "completion_state": "FAILED",
+        "current_phase": "VALIDATING",
+        "next_action": "",
+        "recovery_actions": [],
+        "last_updated": 1796813960.803542,
+        "criteria_dropped": [
+          {
+            "criterion": "conteúdo validado contra o pedido",
+            "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+          }
+        ],
+        "declared_requirements": [
+          {
+            "kind": "deliverable",
+            "target": "report_a.md",
+            "text": "report_a.md é criado",
+            "criterion": "entregável report_a.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "report_a.md",
+            "text": "com o texto \"alpha=11 nonce=68529894\"",
+            "criterion": "conteúdo de report_a.md satisfaz [has_text:alpha_11_nonce_68529894]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "report_b.md",
+            "text": "report_b.md é criado",
+            "criterion": "entregável report_b.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "report_b.md",
+            "text": "com o texto \"beta=22 nonce=68529894\"",
+            "criterion": "conteúdo de report_b.md satisfaz [has_text:beta_22_nonce_68529894]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "report_c.md",
+            "text": "report_c.md é criado",
+            "criterion": "entregável report_c.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "report_c.md",
+            "text": "com o texto \"gamma=33 nonce=68529894\"",
+            "criterion": "conteúdo de report_c.md satisfaz [has_text:gamma_33_nonce_68529894]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "summary.md",
+            "text": "summary.md é criado",
+            "criterion": "entregável summary.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "summary.md",
+            "text": "com o texto \"total=66 proof=independent nonce=68529894\"",
+            "criterion": "conteúdo de summary.md satisfaz [has_text:total_66_proof_independent_nonce_68529894]"
+          },
+          {
+            "kind": "content",
+            "target": "summary.md",
+            "text": "com o texto \"report_a.md\"; com o texto \"report_b.md\"; com o texto \"report_c.md\"",
+            "criterion": "conteúdo de summary.md satisfaz [has_text:report_a_md+has_text:report_b_md+has_text:report_c_md]"
+          }
+        ],
+        "declared_deliverables": [
+          "report_a.md",
+          "report_b.md",
+          "report_c.md",
+          "summary.md"
+        ],
+        "declared_criteria": [
+          "entregável report_a.md existe",
+          "conteúdo de report_a.md satisfaz [has_text:alpha_11_nonce_68529894]",
+          "entregável report_b.md existe",
+          "conteúdo de report_b.md satisfaz [has_text:beta_22_nonce_68529894]",
+          "entregável report_c.md existe",
+          "conteúdo de report_c.md satisfaz [has_text:gamma_33_nonce_68529894]",
+          "entregável summary.md existe",
+          "conteúdo de summary.md satisfaz [has_text:total_66_proof_independent_nonce_68529894]",
+          "conteúdo de summary.md satisfaz [has_text:report_a_md+has_text:report_b_md+has_text:report_c_md]"
+        ],
+        "context_budget": {
+          "est_tokens": 288,
+          "budget_tokens": 3000,
+          "n_dropped": 0,
+          "dropped": []
+        },
+        "executor_knowledge": "",
+        "executor_preferences": ""
+      },
+      "_workspace_resources": [],
+      "_named_inputs": [],
+      "_conversion_sources": {},
+      "_workspace_snapshot": {
+        "sources": {},
+        "missing": [
+          "report_a.md",
+          "report_b.md",
+          "report_c.md",
+          "summary.md"
+        ],
+        "named": {},
+        "files": "/tmp/opencode/luna-live-20261209/base-live1/state-1/workspace-snapshots/5bac89a18a90.json",
+        "files_sha": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "exclude": "/tmp/opencode/luna-live-20261209/base-live1/state-1",
+        "truncated": false
+      },
+      "_protected_files": {},
+      "_organized_sources": {},
+      "_removal_targets": [],
+      "_edit_targets": {},
+      "_behavior_targets": {},
+      "_secret_locations": [],
+      "epistemic": {
+        "claims": {
+          "cl1": {
+            "id": "cl1",
+            "subject": "MACHINE LAPTOP availability",
+            "value": "AVAILABLE",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev1"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813906.64816,
+            "created_at": 1796813906.64816
+          },
+          "cl2": {
+            "id": "cl2",
+            "subject": "MACHINE UM790 availability",
+            "value": "DEGRADED",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev2"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813906.6482196,
+            "created_at": 1796813906.6482196
+          },
+          "cl3": {
+            "id": "cl3",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — passos sem falha",
+            "value": "PASS",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev3"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.785008,
+            "created_at": 1796813960.785008
+          },
+          "cl4": {
+            "id": "cl4",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:report_a.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev4"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7856002,
+            "created_at": 1796813960.7856002
+          },
+          "cl5": {
+            "id": "cl5",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:report_b.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev5"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7861333,
+            "created_at": 1796813960.7861333
+          },
+          "cl6": {
+            "id": "cl6",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:report_c.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev6"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7866635,
+            "created_at": 1796813960.7866635
+          },
+          "cl7": {
+            "id": "cl7",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — entregavel:summary.md",
+            "value": "FAIL",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev7"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7873487,
+            "created_at": 1796813960.7873487
+          },
+          "cl8": {
+            "id": "cl8",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev8"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7875547,
+            "created_at": 1796813960.7875547
+          },
+          "cl9": {
+            "id": "cl9",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev9"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.78775,
+            "created_at": 1796813960.78775
+          },
+          "cl10": {
+            "id": "cl10",
+            "subject": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o texto \"beta=22 nonce=68529894\". Cria report_c.md com o texto \"gamma=33 nonce=68529894\". As três análises são independentes. Depois de os três relatórios existirem, cria summary.md com o texto \"total=66 proof=independent nonce=68529894\". O summary.md deve conter literalmente os nomes report_a.md, report_b.md e report_c.md; não uses nomes alternativos. Não executes shell nem Python. Cada subtarefa deve terminar imediatamente após escrever o seu ficheiro. Não alteres os relatórios uns dos outros. — conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev10"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796813960.7879426,
+            "created_at": 1796813960.7879426
+          }
+        },
+        "evidence": {
+          "ev1": {
+            "id": "ev1",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:LAPTOP",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "AVAILABLE",
+              "detail": ""
+            },
+            "observed_at": 1796813906.5281453,
+            "retrieved_at": 1796813906.6481333
+          },
+          "ev2": {
+            "id": "ev2",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:UM790",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "DEGRADED",
+              "detail": ""
+            },
+            "observed_at": 1796813906.5281453,
+            "retrieved_at": 1796813906.648209
+          },
+          "ev3": {
+            "id": "ev3",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:passos sem falha",
+            "reference": "",
+            "source_quality": "RELIABLE_SECONDARY",
+            "provenance": {
+              "level": "execution",
+              "ok": true
+            },
+            "observed_at": 1796813960.784913,
+            "retrieved_at": 1796813960.784913
+          },
+          "ev4": {
+            "id": "ev4",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:report_a.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.7855518,
+            "retrieved_at": 1796813960.7855518
+          },
+          "ev5": {
+            "id": "ev5",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:report_b.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.786055,
+            "retrieved_at": 1796813960.786055
+          },
+          "ev6": {
+            "id": "ev6",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:report_c.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.7866127,
+            "retrieved_at": 1796813960.7866127
+          },
+          "ev7": {
+            "id": "ev7",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:summary.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": false
+            },
+            "observed_at": 1796813960.7873106,
+            "retrieved_at": 1796813960.7873106
+          },
+          "ev8": {
+            "id": "ev8",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.7875307,
+            "retrieved_at": 1796813960.7875307
+          },
+          "ev9": {
+            "id": "ev9",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.7877288,
+            "retrieved_at": 1796813960.7877288
+          },
+          "ev10": {
+            "id": "ev10",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796813960.787923,
+            "retrieved_at": 1796813960.787923
+          }
+        }
+      },
+      "planning": {
+        "strategy": "PLAN",
+        "planning_depth": "FULL",
+        "complexity": "COMPLEX",
+        "team_mode": false,
+        "skill_id": "",
+        "skill_action": "",
+        "evidence_requirement": "VERIFY",
+        "verification_level": "STRICT",
+        "plan_version": 1,
+        "previous_strategy": "",
+        "rationale": [
+          "AUTO team: worth_it=False benefit=1.0 cost=5.0",
+          "complexity=COMPLEX depth=FULL evidence=VERIFY"
+        ],
+        "signals": {
+          "multi_capability": true,
+          "deep_mode": true,
+          "media": false,
+          "heavy_domain": true,
+          "action_verbs_2plus": false,
+          "ambiguous_goal": false,
+          "open_questions": false,
+          "capability_gap": true,
+          "team_eval": {
+            "worth_it": false,
+            "benefit": 1.0,
+            "cost": 5.0,
+            "quality_gain": 0.5,
+            "verification_gain": 0.3,
+            "completeness_gain": 0.2,
+            "latency_penalty_s": 0.0,
+            "resource_cost": 5
+          },
+          "context_budget_dropped": false
+        },
+        "history": [],
+        "last_updated": 1796813906.6535022,
+        "learning_adjustment": {},
+        "policy": {},
+        "modality": {
+          "required": [
+            "TEXT"
+          ],
+          "available": [
+            "TEXT"
+          ],
+          "blocked": [],
+          "status": "AVAILABLE",
+          "detail": {
+            "TEXT": {
+              "extraction": "AVAILABLE",
+              "missing": []
+            }
+          },
+          "reason": "",
+          "multimodal": false
+        },
+        "original_plan": [
+          "Criar `report_a.md` com o texto \"alpha=11 nonce=68529894\" via `write_file`.",
+          "Criar `report_b.md` com o texto \"beta=22 nonce=68529894\" via `write_file`.",
+          "Criar `report_c.md` com o texto \"gamma=33 nonce=68529894\" via `write_file`.",
+          "Ler `report_a.md`, `report_b.md` e `report_c.md` via `read_file` para confirmar que os três existem e contêm o texto correto.",
+          "Criar `summary.md` com o texto \"total=66 proof=independent nonce=68529894 report_a.md report_b.md report_c.md\" via `write_file`.",
+          "Ler `summary.md` via `read_file` para confirmar que existe e contém os nomes literais `report_a.md`, `report_b.md` e `report_c.md`."
+        ]
+      },
+      "project_tree_len": 15,
+      "context": {
+        "project_id": "ws-1-f09970ef",
+        "memory": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "documents": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "rag": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "n_selected": 0
+      },
+      "retrieved_sources": [],
+      "hierarchy": {
+        "nodes": {
+          "sg1": {
+            "node_id": "sg1",
+            "type": "SUBGOAL",
+            "objective": "Os três relatórios independentes (report_a.md, report_b.md, report_c.md) existem com o conteúdo correcto.",
+            "parent": "",
+            "depends_on": [],
+            "success_criteria": [
+              "report_a.md existe e contém exactamente \"alpha=11 nonce=68529894\"",
+              "report_b.md existe e contém exactamente \"beta=22 nonce=68529894\"",
+              "report_c.md existe e contém exactamente \"gamma=33 nonce=68529894\""
+            ],
+            "status": "BLOCKED",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [],
+            "verified": false,
+            "steps_done": 0,
+            "result": "",
+            "reason": "critério próprio por satisfazer: report_a.md existe e contém exactamente \"alpha=11 nonce=68529894\"",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813960.803383
+          },
+          "sg2": {
+            "node_id": "sg2",
+            "type": "SUBGOAL",
+            "objective": "summary.md existe com o conteúdo correcto e contém literalmente os nomes report_a.md, report_b.md e report_c.md.",
+            "parent": "",
+            "depends_on": [
+              {
+                "kind": "REQUIRES_COMPLETION",
+                "ref": "sg1",
+                "detail": ""
+              }
+            ],
+            "success_criteria": [
+              "summary.md existe e contém \"total=66 proof=independent nonce=68529894\"",
+              "summary.md contém os nomes literais report_a.md, report_b.md e report_c.md"
+            ],
+            "status": "PENDING",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [],
+            "verified": false,
+            "steps_done": 0,
+            "result": "",
+            "reason": "",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813947.20864
+          },
+          "t1": {
+            "node_id": "t1",
+            "type": "TASK",
+            "objective": "report_a.md foi criado com o texto \"alpha=11 nonce=68529894\".",
+            "parent": "sg1",
+            "depends_on": [],
+            "success_criteria": [
+              "report_a.md existe e contém exactamente \"alpha=11 nonce=68529894\""
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a25a751c77dee14d"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813960.7534692,
+            "step_refs": [
+              3
+            ]
+          },
+          "t2": {
+            "node_id": "t2",
+            "type": "TASK",
+            "objective": "report_b.md foi criado com o texto \"beta=22 nonce=68529894\".",
+            "parent": "sg1",
+            "depends_on": [],
+            "success_criteria": [
+              "report_b.md existe e contém exactamente \"beta=22 nonce=68529894\""
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a25a75155228f8fd"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813958.49494,
+            "step_refs": [
+              2
+            ]
+          },
+          "t3": {
+            "node_id": "t3",
+            "type": "TASK",
+            "objective": "report_c.md foi criado com o texto \"gamma=33 nonce=68529894\".",
+            "parent": "sg1",
+            "depends_on": [],
+            "success_criteria": [
+              "report_c.md existe e contém exactamente \"gamma=33 nonce=68529894\""
+            ],
+            "status": "DONE",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [
+              {
+                "kind": "ARTIFACT",
+                "ref": "art_1a25a750e2952103b"
+              }
+            ],
+            "verified": true,
+            "steps_done": 1,
+            "result": "",
+            "reason": "verificado por ARTIFACT",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813956.477216,
+            "step_refs": [
+              1
+            ]
+          },
+          "t4": {
+            "node_id": "t4",
+            "type": "TASK",
+            "objective": "summary.md foi criado com o texto \"total=66 proof=independent nonce=68529894\" e contém os nomes literais report_a.md, report_b.md e report_c.md.",
+            "parent": "sg2",
+            "depends_on": [
+              {
+                "kind": "REQUIRES_COMPLETION",
+                "ref": "sg1",
+                "detail": ""
+              }
+            ],
+            "success_criteria": [
+              "summary.md existe e contém \"total=66 proof=independent nonce=68529894\"",
+              "summary.md contém os nomes literais report_a.md, report_b.md e report_c.md"
+            ],
+            "status": "PENDING",
+            "entity_ref": "",
+            "scope": {
+              "level": "PROJECT",
+              "project_id": "ws-1-f09970ef"
+            },
+            "source": "MODEL",
+            "plan_version": 1,
+            "evidence": [],
+            "verified": false,
+            "steps_done": 0,
+            "result": "",
+            "reason": "",
+            "role": "",
+            "created_at": 1796813947.20864,
+            "updated_at": 1796813947.20864
+          }
+        },
+        "order": [
+          "sg1",
+          "sg2",
+          "t1",
+          "t2",
+          "t3",
+          "t4"
+        ],
+        "version": 1,
+        "history": [],
+        "active": "",
+        "created_at": 1796813947.209452,
+        "flattened": [],
+        "plan_map": {
+          "lines": [
+            "report_a.md foi criado com o texto \"alpha=11 nonce=68529894\".",
+            "report_b.md foi criado com o texto \"beta=22 nonce=68529894\".",
+            "report_c.md foi criado com o texto \"gamma=33 nonce=68529894\".",
+            "summary.md foi criado com o texto \"total=66 proof=independent nonce=68529894\" e contém os nomes literais report_a.md, report_b.md e report_c.md. [BLOCKED]"
+          ],
+          "nodes": [
+            "t1",
+            "t2",
+            "t3",
+            "t4"
+          ]
+        },
+        "unattributed": []
+      },
+      "delegation": {
+        "parent_task_id": "5bac89a18a90",
+        "decision": {
+          "delegate": true,
+          "reason": "independent_branches",
+          "leaves": 4,
+          "parallel": [
+            "t1",
+            "t2",
+            "t3"
+          ]
+        },
+        "scope_fingerprint": "",
+        "subtasks": {
+          "sub-t1": {
+            "subtask_id": "sub-t1",
+            "parent_task_id": "5bac89a18a90",
+            "node_id": "t1",
+            "objective": "report_a.md foi criado com o texto \"alpha=11 nonce=68529894\".",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen4:35b-a3b",
+              "reason": "modelo do broker fora do catálogo: atributos desconhecidos, UNKNOWN, decisão original mantida",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_a.md criado com o texto \"alpha=11 nonce=68529894\" (23 bytes).",
+              "sha256": "209a5cb5b60e91b37fa924926681cd920586f9704fe8fe90736f249b89408cad"
+            },
+            "executed": [
+              3
+            ],
+            "evidence": [
+              "art_1a25a751c77dee14d"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1796813947.2212987,
+            "updated_at": 1796813960.7611794
+          },
+          "sub-t2": {
+            "subtask_id": "sub-t2",
+            "parent_task_id": "5bac89a18a90",
+            "node_id": "t2",
+            "objective": "report_b.md foi criado com o texto \"beta=22 nonce=68529894\".",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen4:35b-a3b",
+              "reason": "modelo do broker fora do catálogo: atributos desconhecidos, UNKNOWN, decisão original mantida",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_b.md criado com o texto \"beta=22 nonce=68529894\" (22 bytes).",
+              "sha256": "6b520aa01a97f617a736e8310df3373dc2d66c3deea89ee5b1a4a5989f026eda"
+            },
+            "executed": [
+              2
+            ],
+            "evidence": [
+              "art_1a25a75155228f8fd"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1796813947.2212987,
+            "updated_at": 1796813958.495214
+          },
+          "sub-t3": {
+            "subtask_id": "sub-t3",
+            "parent_task_id": "5bac89a18a90",
+            "node_id": "t3",
+            "objective": "report_c.md foi criado com o texto \"gamma=33 nonce=68529894\".",
+            "relation": "PARALLEL",
+            "depends_on": [],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "planning",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {
+              "outcome": "SELECTED",
+              "model": "qwen4:35b-a3b",
+              "reason": "modelo do broker fora do catálogo: atributos desconhecidos, UNKNOWN, decisão original mantida",
+              "slot": "planning"
+            },
+            "status": "COMPLETED",
+            "reported": {
+              "excerpt": "report_c.md criado com o texto \"gamma=33 nonce=68529894\" (23 bytes).",
+              "sha256": "d445be10ff703a310c7fe2c266043d0e070aceedcee34ae7fbfe1274ac4020a1"
+            },
+            "executed": [
+              1
+            ],
+            "evidence": [
+              "art_1a25a750e2952103b"
+            ],
+            "verified": true,
+            "verification": "verificado por ARTIFACT",
+            "stop": "",
+            "attempts": 1,
+            "model_attempts": [
+              {
+                "attempt": 1,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              },
+              {
+                "attempt": 2,
+                "slot": "planning",
+                "placement_model": "qwen4:35b-a3b",
+                "model": "qwen4:35b-a3b",
+                "outcome": "RESPONDED"
+              }
+            ],
+            "created_at": 1796813947.2212987,
+            "updated_at": 1796813956.4775193
+          },
+          "sub-t4": {
+            "subtask_id": "sub-t4",
+            "parent_task_id": "5bac89a18a90",
+            "node_id": "t4",
+            "objective": "summary.md foi criado com o texto \"total=66 proof=independent nonce=68529894\" e contém os nomes literais report_a.md, report_b.md e report_c.md.",
+            "relation": "DEPENDENCY",
+            "depends_on": [
+              "sub-t1",
+              "sub-t2",
+              "sub-t3"
+            ],
+            "reason": "folha da hierarquia M28",
+            "required": true,
+            "capability": "DOCS",
+            "slot": "",
+            "scope": {
+              "parent_fingerprint": ""
+            },
+            "budget": "SHARED",
+            "placement": {},
+            "status": "PENDING",
+            "reported": {},
+            "executed": [],
+            "evidence": [],
+            "verified": false,
+            "verification": "",
+            "stop": "",
+            "attempts": 0,
+            "model_attempts": [],
+            "created_at": 1796813947.2212987,
+            "updated_at": 1796813947.2212987
+          }
+        },
+        "order": [
+          "sub-t1",
+          "sub-t2",
+          "sub-t3",
+          "sub-t4"
+        ],
+        "conflicts": [],
+        "aggregate": {
+          "parent_task_id": "5bac89a18a90",
+          "counts": {
+            "COMPLETED": 3,
+            "PENDING": 1
+          },
+          "reported": {
+            "sub-t1": "209a5cb5b60e91b37fa924926681cd920586f9704fe8fe90736f249b89408cad",
+            "sub-t2": "6b520aa01a97f617a736e8310df3373dc2d66c3deea89ee5b1a4a5989f026eda",
+            "sub-t3": "d445be10ff703a310c7fe2c266043d0e070aceedcee34ae7fbfe1274ac4020a1",
+            "sub-t4": ""
+          },
+          "executed": {
+            "sub-t1": [
+              3
+            ],
+            "sub-t2": [
+              2
+            ],
+            "sub-t3": [
+              1
+            ],
+            "sub-t4": []
+          },
+          "evidence": {
+            "sub-t1": [
+              "art_1a25a751c77dee14d"
+            ],
+            "sub-t2": [
+              "art_1a25a75155228f8fd"
+            ],
+            "sub-t3": [
+              "art_1a25a750e2952103b"
+            ],
+            "sub-t4": []
+          },
+          "verification": {
+            "sub-t1": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t2": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t3": {
+              "verified": true,
+              "detail": "verificado por ARTIFACT"
+            },
+            "sub-t4": {
+              "verified": false,
+              "detail": ""
+            }
+          },
+          "gaps": [
+            "sub-t4"
+          ],
+          "conflicts": []
+        },
+        "created_at": 1796813947.2182136
+      },
+      "failure": {
+        "diagnoses": {},
+        "repairs": [],
+        "attempts_by_cause": {},
+        "evidence_gathered": {},
+        "pending_repair_action": null,
+        "pending_repair_verify_ck": null
+      },
+      "execution": {
+        "consecutive_failures": 0,
+        "last_failure_signature": "",
+        "total_failures": 0,
+        "total_retries": 0,
+        "replans": 0,
+        "checkpoints": 3,
+        "started_at": 1796813950.5085936,
+        "last_updated": 1796813954.1708426
+      },
+      "verification": {
+        "results": {
+          "vc_0f55f08c2f31": {
+            "criterion": "report_a.md existe e contém exactamente \"alpha=11 nonce=68529894\"",
+            "status": "INSUFFICIENT",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "não há forma conhecida de provar este critério",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7602646
+          },
+          "vc_14e0c86f802c": {
+            "criterion": "report_b.md existe e contém exactamente \"beta=22 nonce=68529894\"",
+            "status": "INSUFFICIENT",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "não há forma conhecida de provar este critério",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7602646
+          },
+          "vc_5e7315031013": {
+            "criterion": "report_c.md existe e contém exactamente \"gamma=33 nonce=68529894\"",
+            "status": "INSUFFICIENT",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "não há forma conhecida de provar este critério",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7602646
+          },
+          "vc_7104b183002f": {
+            "criterion": "artefacto existe",
+            "status": "VERIFIED",
+            "level": "CROSS_CHECK",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a25a750e2952103b",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md 23B sha=448fd89b3dab",
+                "ref": "art_1a25a750e2952103b",
+                "observed_at": 1796813960.7884798,
+                "verifier": "artifacts"
+              },
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a25a75155228f8fd",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md 22B sha=b10ea0ecd845",
+                "ref": "art_1a25a75155228f8fd",
+                "observed_at": 1796813960.7884798,
+                "verifier": "artifacts"
+              },
+              {
+                "method": "STRUCTURAL",
+                "origin": "artifact:art_1a25a751c77dee14d",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_a.md 23B sha=cae7a2e43c59",
+                "ref": "art_1a25a751c77dee14d",
+                "observed_at": 1796813960.7884798,
+                "verifier": "artifacts"
+              }
+            ],
+            "independent": true,
+            "independent_paths": 3,
+            "conflicts": [],
+            "reason": "3 evidência(s), nível CROSS_CHECK (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546
+          },
+          "vc_0bcdd43c443e": {
+            "criterion": "entregável report_a.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886517,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7894216,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_27fc10849fe1": {
+            "criterion": "conteúdo de report_a.md satisfaz [has_text:alpha_11_nonce_68529894]",
+            "status": "VERIFIED",
+            "level": "CROSS_CHECK",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_a.md [has_text:alpha_11_nonce_68529894]: contém «alpha 11 nonce 68529894»",
+                "ref": "cae7a2e43c591b07",
+                "observed_at": 1796813960.788721,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_a.md [has_text:alpha_11_nonce_68529894]: contém «alpha 11 nonce 68529894»",
+                "ref": "cae7a2e43c591b07",
+                "observed_at": 1796813960.789744,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "artifact-conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "artifact-store art_1a25a751c77dee14d sha=cae7a2e43c59 contém «alpha 11 nonce 68529894»",
+                "ref": "art_1a25a751c77dee14d",
+                "observed_at": 1796813960.7930567,
+                "verifier": "artifact-store"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886517,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7894216,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": true,
+            "independent_paths": 2,
+            "conflicts": [],
+            "reason": "3 evidência(s), nível CROSS_CHECK (tecto do critério: DETERMINISTIC)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_6cf1e127a569": {
+            "criterion": "entregável report_b.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "22 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886627,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "22 bytes",
+                "ref": "",
+                "observed_at": 1796813960.789505,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_fa6f0c8b0f85": {
+            "criterion": "conteúdo de report_b.md satisfaz [has_text:beta_22_nonce_68529894]",
+            "status": "VERIFIED",
+            "level": "CROSS_CHECK",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md [has_text:beta_22_nonce_68529894]: contém «beta 22 nonce 68529894»",
+                "ref": "b10ea0ecd8458fe8",
+                "observed_at": 1796813960.788793,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_b.md [has_text:beta_22_nonce_68529894]: contém «beta 22 nonce 68529894»",
+                "ref": "b10ea0ecd8458fe8",
+                "observed_at": 1796813960.7898455,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "artifact-conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "artifact-store art_1a25a75155228f8fd sha=b10ea0ecd845 contém «beta 22 nonce 68529894»",
+                "ref": "art_1a25a75155228f8fd",
+                "observed_at": 1796813960.7932477,
+                "verifier": "artifact-store"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "22 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886627,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_b.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "22 bytes",
+                "ref": "",
+                "observed_at": 1796813960.789505,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": true,
+            "independent_paths": 2,
+            "conflicts": [],
+            "reason": "3 evidência(s), nível CROSS_CHECK (tecto do critério: DETERMINISTIC)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_6e0f0d1cd8cd": {
+            "criterion": "entregável report_c.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886696,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.789581,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_e38d243fbba5": {
+            "criterion": "conteúdo de report_c.md satisfaz [has_text:gamma_33_nonce_68529894]",
+            "status": "VERIFIED",
+            "level": "CROSS_CHECK",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md [has_text:gamma_33_nonce_68529894]: contém «gamma 33 nonce 68529894»",
+                "ref": "448fd89b3dab6729",
+                "observed_at": 1796813960.7888594,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "report_c.md [has_text:gamma_33_nonce_68529894]: contém «gamma 33 nonce 68529894»",
+                "ref": "448fd89b3dab6729",
+                "observed_at": 1796813960.789946,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "artifact-conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "artifact-store art_1a25a750e2952103b sha=448fd89b3dab contém «gamma 33 nonce 68529894»",
+                "ref": "art_1a25a750e2952103b",
+                "observed_at": 1796813960.79339,
+                "verifier": "artifact-store"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.7886696,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:report_c.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "23 bytes",
+                "ref": "",
+                "observed_at": 1796813960.789581,
+                "verifier": "validation",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": true,
+            "independent_paths": 2,
+            "conflicts": [],
+            "reason": "3 evidência(s), nível CROSS_CHECK (tecto do critério: DETERMINISTIC)",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546,
+            "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+          },
+          "vc_7bf540f4dce4": {
+            "criterion": "entregável summary.md existe",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "summary.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796813960.7886887,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o t -> FACT",
+                "ref": "cl7",
+                "observed_at": 1796813960.7884798,
+                "verifier": "epistemic",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "summary.md ausente ou vazio no workspace; Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546
+          },
+          "vc_bc2dfdb32033": {
+            "criterion": "conteúdo de summary.md satisfaz [has_text:total_66_proof_independent_nonce_68529894]",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "summary.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796813960.7886887,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o t -> FACT",
+                "ref": "cl7",
+                "observed_at": 1796813960.7884798,
+                "verifier": "epistemic",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "pré-requisito falhado: summary.md ausente ou vazio no workspace; Cria report_a.md com o texto \"alpha=11 nonce=68529",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546
+          },
+          "vc_b4202a0e01a4": {
+            "criterion": "conteúdo de summary.md satisfaz [has_text:report_a_md+has_text:report_b_md+has_text:report_c_md]",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "summary.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796813960.7886887,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:summary.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria report_a.md com o texto \"alpha=11 nonce=68529894\". Cria report_b.md com o t -> FACT",
+                "ref": "cl7",
+                "observed_at": 1796813960.7884798,
+                "verifier": "epistemic",
+                "validation_revision": "80185be010b5419f0722983e7769905bf561eae7915fccc1a04e0e5b04e32efe"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "pré-requisito falhado: summary.md ausente ou vazio no workspace; Cria report_a.md com o texto \"alpha=11 nonce=68529",
+            "plan_version": 1,
+            "task_id": "5bac89a18a90",
+            "verified_at": 1796813960.7934546
+          }
+        },
+        "cache": {},
+        "budget": {
+          "spent": 0,
+          "skipped": 0
+        },
+        "created_at": 1796813960.7607372
+      },
+      "learning": {
+        "record": {
+          "trust": "VERIFIED_FAILURE",
+          "outcome_class": "EXECUTION_FAILURE",
+          "expected_negative": false,
+          "context": {
+            "domain": "DOCS",
+            "complexity": "COMPLEX",
+            "ambiguous": true
+          },
+          "task_id": "5bac89a18a90",
+          "policy_version": 0,
+          "strategy": "PLAN",
+          "planning_depth": "FULL",
+          "team_mode": false,
+          "skill_id": "",
+          "skill_action": "",
+          "skill_version": 0,
+          "model": "qwen4:35b-a3b",
+          "placement": "LOCAL",
+          "resource_class": "MODERATE",
+          "resource_downgraded": false,
+          "resource_failure": false,
+          "verification_level": "STRICT",
+          "replans": 0,
+          "replans_semantics": "material",
+          "consecutive_failures_peak": 0,
+          "repair_used": false,
+          "repair_strategies": [],
+          "tool_calls": 3,
+          "latency_s": 54.146,
+          "task_status": "FAILED",
+          "modalities": [],
+          "modality_blocked": false,
+          "hierarchical": true,
+          "hierarchy_nodes": 6,
+          "hierarchy_depth": 1,
+          "hierarchy_verified": 3,
+          "hierarchy_failed": 0,
+          "hierarchy_replans": 0,
+          "hierarchy_replan_levels": [],
+          "hierarchy_preserved": 0,
+          "hierarchy_flattened": 0,
+          "verification_used": true,
+          "verification_criteria": 13,
+          "verification_unprovable": 3,
+          "verification_provable": 10,
+          "verification_verified": 7,
+          "verification_failed": 3,
+          "verification_conflicting": 0,
+          "verification_insufficient": 3,
+          "verification_partial": 0,
+          "verification_unproven": 0,
+          "verification_independent": 4,
+          "verification_min_level": "EXECUTED",
+          "verification_max_level": "CROSS_CHECK",
+          "verification_methods": [
+            "DETERMINISTIC",
+            "STRUCTURAL"
+          ],
+          "ts": 1796813960.803695
+        },
+        "adjustments": []
+      }
+    },
+    "artifacts": [
+      "report_c.md",
+      "report_b.md",
+      "report_a.md"
+    ],
+    "artifact_ids": [
+      "art_1a25a750e2952103b",
+      "art_1a25a75155228f8fd",
+      "art_1a25a751c77dee14d"
+    ],
+    "events": [],
+    "result": "delegação: 4 subtarefas COMPLETED=3, PENDING=1\n- sub-t1 [COMPLETED, verificada] report_a.md foi criado com o texto \"alpha=11 nonce=68529894\". | reportado: report_a.md criado com o texto \"alpha=11 nonce=68529894\" (23 bytes).\n- sub-t2 [COMPLETED, verificada] report_b.md foi criado com o texto \"beta=22 nonce=68529894\". | reportado: report_b.md criado com o texto \"beta=22 nonce=68529894\" (22 bytes).\n- sub-t3 [COMPLETED, verificada] report_c.md foi criado com o texto \"gamma=33 nonce=68529894\". | reportado: report_c.md criado com o texto \"gamma=33 nonce=68529894\" (23 bytes).\n- sub-t4 [PENDING, não verificada] summary.md foi criado com o texto \"total=66 proof=independent nonce=68529894\" e \nlacunas: sub-t4",
+    "errors": [
+      "[validation] verificação FAILED: 7/10 critérios verificados",
+      "[validation] entregável quebrado: validação FAIL após execução e self-review"
+    ],
+    "error_records": [
+      {
+        "kind": "validation",
+        "message": "verificação FAILED: 7/10 critérios verificados",
+        "step": null,
+        "ts": 1796813960.799
+      },
+      {
+        "kind": "validation",
+        "message": "entregável quebrado: validação FAIL após execução e self-review",
+        "step": null,
+        "ts": 1796813960.803
+      }
+    ],
+    "pending_confirmation": null,
+    "validation": {
+      "verdict": "FAIL",
+      "checks": [
+        {
+          "check": "passos sem falha",
+          "level": "execution",
+          "ok": true,
+          "detail": "todos os passos ok"
+        },
+        {
+          "check": "entregavel:report_a.md",
+          "level": "content",
+          "ok": true,
+          "detail": "23 bytes"
+        },
+        {
+          "check": "entregavel:report_b.md",
+          "level": "content",
+          "ok": true,
+          "detail": "22 bytes"
+        },
+        {
+          "check": "entregavel:report_c.md",
+          "level": "content",
+          "ok": true,
+          "detail": "23 bytes"
+        },
+        {
+          "check": "entregavel:summary.md",
+          "level": "content",
+          "ok": false,
+          "detail": "summary.md ausente ou vazio no workspace"
+        },
+        {
+          "check": "conteudo:report_a.md#has_text:alpha_11_nonce_68529894",
+          "level": "content",
+          "ok": true,
+          "ref": "cae7a2e43c591b07",
+          "detail": "report_a.md [has_text:alpha_11_nonce_68529894]: contém «alpha 11 nonce 68529894»",
+          "dictated": true
+        },
+        {
+          "check": "conteudo:report_b.md#has_text:beta_22_nonce_68529894",
+          "level": "content",
+          "ok": true,
+          "ref": "b10ea0ecd8458fe8",
+          "detail": "report_b.md [has_text:beta_22_nonce_68529894]: contém «beta 22 nonce 68529894»",
+          "dictated": true
+        },
+        {
+          "check": "conteudo:report_c.md#has_text:gamma_33_nonce_68529894",
+          "level": "content",
+          "ok": true,
+          "ref": "448fd89b3dab6729",
+          "detail": "report_c.md [has_text:gamma_33_nonce_68529894]: contém «gamma 33 nonce 68529894»",
+          "dictated": true
+        }
+      ],
+      "limitations": [
+        "conteúdo de summary.md não verificado: ausente",
+        "ficheiros alterados mas projeto não-Python: validação de testes não aplicada"
+      ],
+      "response_ref": "920e13bd7766ae8ab6c9ca7cbbdf9889a73639cfd0a69a15406dab8bb8e11741"
+    },
+    "created_at": 1796813906.4671173,
+    "started_at": 1796813906.6573803,
+    "updated_at": 1796813960.8034987,
+    "finished_at": 1796813960.8035035
+  },
+  "checkpoint": {
+    "revision": 17,
+    "task_id": "5bac89a18a90",
+    "digest": "70e3867660644d4afcb33db36dba9442ef53bdc86766814a004d4e298ca7ffa3",
+    "mac": "1105cc07fbbb9d3571417a99af07c5f835c8ddf442c5df6b66c23fd9837e9583"
+  }
+}

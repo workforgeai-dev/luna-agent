@@ -1,0 +1,1 @@
+case=budget head=81a8e1c5b3888887127e415bc232de7271e8d75f model=qwen4:35b-a3b cli_exit=1 oracle_exit=0 duration=6s

@@ -12,6 +12,12 @@ Depois confirma proveniência (HEAD, sha256 do script e dos testes, índice git 
 **Só o exit 0 qualifica** (o `QUALIFICATION.txt` faz parte do manifest e é escrito antes da verificação). Exit: 0 pass, 1 suite, 2 config,
 3 bloqueado, 4 gate Qdrant, 5 resíduo/deriva, 6 manifest/cleanup, 7 não qualificante (`QDRANT_GATE_ALLOW_DIRTY=1`).
 
+## Requisito de ambiente
+
+O gate precisa de `podman` funcional, `/run/user/<uid>` e cgroup v2 do host. Não
+corre dentro do sandbox bwrap do OpenCode (não tem `/run` nem `/sys/fs/cgroup`):
+nesse caso sai com exit 3 `BLOQUEADO` e não qualifica. Correr num terminal do host.
+
 ## Proteção do Qdrant persistente
 Sem `AI_QDRANT_URL` (ou vazio) o `tests/conftest.py` define um descarte (`http://127.0.0.1:9`): nenhum teste herda 127.0.0.1:6333.
 Os testes que escrevem em Qdrant (`tests/_env.py: qdrant_gate`, `rag_state`, `qdrant_unsafe_reason`) só aceitam um alvo:

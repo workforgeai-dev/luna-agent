@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-09T11:08:33+00:00",
+  "host": {
+    "kernel": "7.3.7-2-cachyos",
+    "distro": "CachyOS",
+    "cpu": "AMD RYZEN AI MAX+ 392 w/ Radeon 8060S",
+    "cpu_threads": "24",
+    "mem_total_gib": 61.9,
+    "gpu": "64:00.0 Display controller: Advanced Micro Devices, Inc. [AMD/ATI] Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S Graphics] (rev c3)"
+  },
+  "ollama": {
+    "version": "ollama version is 0.40.21",
+    "endpoint": "http://127.0.0.1:11434",
+    "models": [
+      {
+        "name": "qwen4:35b-a3b",
+        "digest": "2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd",
+        "size_bytes": 36981025364,
+        "parameter_size": "56.4B",
+        "quantization": "Q4_K_M",
+        "family": "qwen4exp",
+        "capabilities": [
+          "completion",
+          "vision",
+          "tools",
+          "thinking"
+        ],
+        "context_length": 1048576,
+        "show_parameters": "temperature                    1\ntop_k                          20\ntop_p                          0.95\ndraft_num_predict              4\nmin_p                          0\npresence_penalty               0\nrepeat_penalty                 1"
+      },
+      {
+        "name": "ornith-1.5:35b",
+        "digest": "e418857d056538b10aaffb08e62148e1841fed50ed8c0ba44b6d2de0036e332e",
+        "size_bytes": 22616286186,
+        "parameter_size": "35.5B",
+        "quantization": "Q4_K_M",
+        "family": "qwen35moe",
+        "capabilities": [
+          "tools",
+          "thinking",
+          "completion",
+          "vision"
+        ],
+        "context_length": 262144,
+        "show_parameters": "stop                           \"<|im_start|>\"\nstop                           \"<|im_end|>\"\nstop                           \"<think>\"\nstop                           \"<|im_start|>user\""
+      },
+      {
+        "name": "qwen4-heretic:smx4_l",
+        "digest": "04ccfb80aaa2a1146271f8d86b735356f883fe8bf753278d19f2273df13db4d2",
+        "size_bytes": 42182552025,
+        "parameter_size": "55.5B",
+        "quantization": "Q4_K_M",
+        "family": "qwen4exp",
+        "capabilities": [
+          "completion",
+          "vision",
+          "tools",
+          "thinking"
+        ],
+        "context_length": 1048576,
+        "show_parameters": "top_k                          20\ntop_p                          0.95\nmin_p                          0\nnum_ctx                        98304\npresence_penalty               0\nrepeat_penalty                 1\ntemperature                    0.5"
+      }
+    ],
+    "loaded_after_final_run": {
+      "models": [
+        {
+          "name": "qwen4:35b-a3b",
+          "model": "qwen4:35b-a3b",
+          "size": 22393074482,
+          "digest": "2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen4exp",
+            "families": [
+              "qwen4exp"
+            ],
+            "parameter_size": "56.4B",
+            "quantization_level": "Q4_K_M"
+          },
+          "expires_at": "2026-12-09T11:22:59.287613603Z",
+          "size_vram": 22393074482,
+          "context_length": 98304,
+          "runner": "llamacpp"
+        }
+      ]
+    }
+  },
+  "git_head": "81a8e1c5b3888887127e415bc232de7271e8d75f",
+  "tools": {
+    "podman": true,
+    "semgrep": true,
+    "promptfoo": false,
+    "inspect": false,
+    "otelcol": false
+  }
+}

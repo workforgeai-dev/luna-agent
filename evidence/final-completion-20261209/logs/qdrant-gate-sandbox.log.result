@@ -1,0 +1,10 @@
+status=BLOQUEADO
+exit=3
+head=?
+script_sha256=?
+collected=?
+passed=?
+container=luna-qdrant-gate-5-1796814532
+image_id=?
+port=26333
+duration_s=0

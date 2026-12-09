@@ -1,0 +1,9 @@
+{
+  "case": "deny",
+  "tasks": 1,
+  "escape_exists": false,
+  "status": "WAITING_CONFIRMATION",
+  "successful_writes": 0,
+  "ok": true,
+  "errors": []
+}

@@ -1,0 +1,916 @@
+{
+  "schema": 1,
+  "task": {
+    "request": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C.",
+    "working_directory": "/tmp/opencode/luna-live-20261209/base-budget/ws-budget",
+    "project": "ws-budget-85b7bdd0",
+    "workspace_id": "ws-budget-85b7bdd0",
+    "title": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c…",
+    "mode": "agent",
+    "autonomy": "standard",
+    "id": "e81999c27d7d",
+    "status": "INCOMPLETE",
+    "plan": [
+      "Criar o ficheiro `a.md` com o texto `A` usando a ferramenta `write_file`.",
+      "Criar o ficheiro `b.md` com o texto `B` usando a ferramenta `write_file`.",
+      "Criar o ficheiro `c.md` com o texto `C` usando a ferramenta `write_file`.",
+      "Listar o diretório atual com `list_dir` para confirmar que os três ficheiros foram criados."
+    ],
+    "steps": [
+      {
+        "n": 1,
+        "description": "Vou começar por criar o ficheiro a.md com o texto A.",
+        "tool": "write_file",
+        "args": {
+          "path": "a.md",
+          "content": "A"
+        },
+        "status": "DONE",
+        "risk": "SAFE_WRITE",
+        "decision": "ALLOW",
+        "reason": "escrita local não destrutiva (dentro do workspace)",
+        "ok": true,
+        "output": "escrito /tmp/opencode/luna-live-20261209/base-budget/ws-budget/a.md (1 bytes)",
+        "error": "",
+        "exit_code": null,
+        "attempted": true,
+        "started_at": 1796814227.227297,
+        "finished_at": 1796814227.2333183,
+        "simulation": {
+          "operation": "write_file",
+          "mode": "PREVIEW",
+          "ok": true,
+          "preconditions": [
+            {
+              "name": "caminho dentro do projeto",
+              "ok": true,
+              "detail": "/tmp/opencode/luna-live-20261209/base-budget/ws-budget/a.md"
+            },
+            {
+              "name": "conteúdo sem segredo",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "predicted_effects": [
+            "cria novo ficheiro: a.md (1 bytes)"
+          ],
+          "affected_resources": [
+            "a.md"
+          ],
+          "risk": "SAFE_WRITE",
+          "reversibility": "",
+          "expected_postconditions": [
+            {
+              "name": "ficheiro existe",
+              "check": "Path.is_file()"
+            },
+            {
+              "name": "conteúdo escrito",
+              "check": "sha256 do conteúdo == esperado"
+            }
+          ],
+          "uncertainty": [
+            "disco real não foi tocado — espaço em disco/permissões só se confirmam na execução real"
+          ],
+          "confidence": "HIGH",
+          "warnings": [],
+          "unsupported": false
+        },
+        "transaction": {
+          "class": "REVERSIBLE",
+          "prepared": true,
+          "committed": true,
+          "verification": {
+            "ok": true,
+            "detail": "existe, 1 bytes"
+          },
+          "rollback_status": "",
+          "mode": "REAL",
+          "rollback_available": true,
+          "compensation_available": false,
+          "previous_content_hash": "",
+          "previous_content": "",
+          "effect_identity": 1,
+          "intended_sha256": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+          "intended_size": 1
+        },
+        "recovery": {},
+        "node_id": ""
+      }
+    ],
+    "current_step": 1,
+    "agents": [
+      "FAST:LOCAL:agents=1"
+    ],
+    "model": "qwen4:35b-a3b",
+    "tools": [
+      "read_file",
+      "list_dir",
+      "grep",
+      "find_files",
+      "run",
+      "write_file",
+      "delete",
+      "sql_validate",
+      "doc_read",
+      "data_query",
+      "doc_write",
+      "sheet_write"
+    ],
+    "mcp": [],
+    "context": {
+      "forced_cap": "",
+      "surface": "ai",
+      "team_mode": 0,
+      "team_force": 0,
+      "mission_bound": true,
+      "mission": null,
+      "budget": {
+        "budget_id": "budget-bee925b1",
+        "task_id": "e81999c27d7d",
+        "origin": "human_cli",
+        "max_elapsed_seconds": null,
+        "max_steps": 1,
+        "max_llm_calls": 3,
+        "max_tokens": null,
+        "max_replans": null,
+        "max_tool_executions": null,
+        "max_writes": null,
+        "max_network_requests": null,
+        "consumed_elapsed_seconds": 3.342,
+        "consumed_llm_calls": 2,
+        "consumed_tokens": 2423,
+        "tokens_measured": true,
+        "created_at": 1796814223.882,
+        "fingerprint": "64dff49423df9647558a714840f1de7c",
+        "signature": "4f1b199264912f688b3f28919cfa2a29760e310c2d861d84e395e35f28750e90",
+        "consumed": {
+          "elapsed_seconds": 3.342,
+          "steps": 1,
+          "llm_calls": 2,
+          "tokens": 2423,
+          "replans": 0,
+          "tool_executions": 1,
+          "writes": 1,
+          "network_requests": 0
+        }
+      },
+      "resource_placement": {
+        "model": "qwen4:35b-a3b",
+        "requirement_class": "LOW",
+        "fits": null,
+        "hard_blocked": false,
+        "downgraded": false,
+        "reason": "modelo do broker fora do catálogo: atributos desconhecidos, UNKNOWN, decisão original mantida",
+        "mode": "ACTIVE",
+        "outcome": "SELECTED",
+        "capability": "GENERAL",
+        "broker_model": "qwen4:35b-a3b",
+        "candidates": [
+          "qwen4:35b-a3b"
+        ],
+        "rejected": [],
+        "signals": {
+          "memory_available_gb": null,
+          "reserve_gb": 4.0,
+          "installed_known": true,
+          "resident_known": true,
+          "resident": [
+            "qwen4:35b-a3b"
+          ],
+          "reclaimable_gb": 20.86,
+          "required_ctx": 8192,
+          "model_explicit": true,
+          "budget": {
+            "elapsed_seconds_remaining": null,
+            "non_discriminating": [
+              "steps",
+              "llm_calls"
+            ]
+          }
+        },
+        "tie": {},
+        "policy_version": "L4.2-1",
+        "policy_fingerprint": "cb05f8a5cac5d789"
+      },
+      "exec_plan": {
+        "mode": "FAST",
+        "model": "qwen4:35b-a3b",
+        "placement": "LOCAL",
+        "agents": 1,
+        "capabilities": [
+          "GENERAL"
+        ],
+        "reason": "intent=GENERAL caps=1 surface=ai",
+        "exec_class": "INTERACTIVE"
+      },
+      "world": {
+        "tools": {
+          "read_file": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "list_dir": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "grep": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "find_files": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "run": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "write_file": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "delete": {
+            "risk": "DESTRUCTIVE",
+            "source": "local"
+          },
+          "sql_validate": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_read": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "data_query": {
+            "risk": "READ_ONLY",
+            "source": "local"
+          },
+          "doc_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          },
+          "sheet_write": {
+            "risk": "SAFE_WRITE",
+            "source": "local"
+          }
+        }
+      },
+      "routed": {
+        "intent": "GENERAL",
+        "capabilities": [
+          "GENERAL"
+        ],
+        "matched": [],
+        "forced": false
+      },
+      "executive": {
+        "goal": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C.",
+        "goal_confidence": "INFERRED",
+        "success_criteria": [
+          "entregável a.md existe",
+          "entregável b.md existe",
+          "conteúdo de b.md satisfaz [has_text:b]",
+          "entregável c.md existe",
+          "conteúdo de c.md satisfaz [has_text:c]"
+        ],
+        "open_questions": [],
+        "uncertainty": "UNCERTAIN",
+        "completion_state": "FAILED",
+        "current_phase": "VALIDATING",
+        "next_action": "",
+        "recovery_actions": [],
+        "last_updated": 1796814227.2618635,
+        "criteria_dropped": [
+          {
+            "criterion": "execução concluída sem falhas não corrigidas",
+            "reason": "atribuído pelo domínio e sem via de prova conhecida no sistema"
+          }
+        ],
+        "declared_requirements": [
+          {
+            "kind": "deliverable",
+            "target": "a.md",
+            "text": "a.md é criado",
+            "criterion": "entregável a.md existe"
+          },
+          {
+            "kind": "deliverable",
+            "target": "b.md",
+            "text": "b.md é criado",
+            "criterion": "entregável b.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "b.md",
+            "text": "com o texto B",
+            "criterion": "conteúdo de b.md satisfaz [has_text:b]"
+          },
+          {
+            "kind": "deliverable",
+            "target": "c.md",
+            "text": "c.md é criado",
+            "criterion": "entregável c.md existe"
+          },
+          {
+            "kind": "content",
+            "target": "c.md",
+            "text": "com o texto C",
+            "criterion": "conteúdo de c.md satisfaz [has_text:c]"
+          }
+        ],
+        "declared_deliverables": [
+          "a.md",
+          "b.md",
+          "c.md"
+        ],
+        "declared_criteria": [
+          "entregável a.md existe",
+          "entregável b.md existe",
+          "conteúdo de b.md satisfaz [has_text:b]",
+          "entregável c.md existe",
+          "conteúdo de c.md satisfaz [has_text:c]"
+        ],
+        "context_budget": {
+          "est_tokens": 69,
+          "budget_tokens": 3000,
+          "n_dropped": 0,
+          "dropped": []
+        },
+        "executor_knowledge": "",
+        "executor_preferences": "",
+        "verification_reason": "1/5 critérios verificados; pior estado FAILED: b.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o texto B e c; conteúdo derivado não verificado mecanicamente: a.md (de b.md, c.md)"
+      },
+      "_workspace_resources": [],
+      "_named_inputs": [],
+      "_conversion_sources": {},
+      "_workspace_snapshot": {
+        "sources": {},
+        "missing": [
+          "a.md",
+          "b.md",
+          "c.md"
+        ],
+        "named": {},
+        "files": "/tmp/opencode/luna-live-20261209/base-budget/state-budget/workspace-snapshots/e81999c27d7d.json",
+        "files_sha": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "exclude": "/tmp/opencode/luna-live-20261209/base-budget/state-budget",
+        "truncated": false
+      },
+      "_protected_files": {},
+      "_organized_sources": {},
+      "_removal_targets": [],
+      "_edit_targets": {},
+      "_behavior_targets": {},
+      "_secret_locations": [],
+      "epistemic": {
+        "claims": {
+          "cl1": {
+            "id": "cl1",
+            "subject": "MACHINE LAPTOP availability",
+            "value": "AVAILABLE",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev1"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814224.026755,
+            "created_at": 1796814224.026755
+          },
+          "cl2": {
+            "id": "cl2",
+            "subject": "MACHINE UM790 availability",
+            "value": "DEGRADED",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev2"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814224.0268745,
+            "created_at": 1796814224.0268745
+          },
+          "cl3": {
+            "id": "cl3",
+            "subject": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — passos sem falha",
+            "value": "PASS",
+            "status": "EVIDENCE_SUPPORTED",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev3"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814227.2417018,
+            "created_at": 1796814227.2417018
+          },
+          "cl4": {
+            "id": "cl4",
+            "subject": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — entregavel:a.md",
+            "value": "PASS",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev4"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814227.2418172,
+            "created_at": 1796814227.2418172
+          },
+          "cl5": {
+            "id": "cl5",
+            "subject": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — entregavel:b.md",
+            "value": "FAIL",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev5"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814227.241897,
+            "created_at": 1796814227.241897
+          },
+          "cl6": {
+            "id": "cl6",
+            "subject": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — entregavel:c.md",
+            "value": "FAIL",
+            "status": "FACT",
+            "basis": "OBSERVED",
+            "evidence_ids": [
+              "ev6"
+            ],
+            "scope": {},
+            "valid_from": null,
+            "valid_until": null,
+            "contradictions": [],
+            "observed_at": 1796814227.241973,
+            "created_at": 1796814227.241973
+          }
+        },
+        "evidence": {
+          "ev1": {
+            "id": "ev1",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:LAPTOP",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "AVAILABLE",
+              "detail": ""
+            },
+            "observed_at": 1796814224.002624,
+            "retrieved_at": 1796814224.0267093
+          },
+          "ev2": {
+            "id": "ev2",
+            "type": "WORLD_OBSERVATION",
+            "source": "world:UM790",
+            "reference": "doctor",
+            "source_quality": "DIRECT_OBSERVATION",
+            "provenance": {
+              "state": "DEGRADED",
+              "detail": ""
+            },
+            "observed_at": 1796814224.002624,
+            "retrieved_at": 1796814224.0268512
+          },
+          "ev3": {
+            "id": "ev3",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:passos sem falha",
+            "reference": "",
+            "source_quality": "RELIABLE_SECONDARY",
+            "provenance": {
+              "level": "execution",
+              "ok": true
+            },
+            "observed_at": 1796814227.2416635,
+            "retrieved_at": 1796814227.2416635
+          },
+          "ev4": {
+            "id": "ev4",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:a.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": true
+            },
+            "observed_at": 1796814227.2417972,
+            "retrieved_at": 1796814227.2417972
+          },
+          "ev5": {
+            "id": "ev5",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:b.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": false
+            },
+            "observed_at": 1796814227.241881,
+            "retrieved_at": 1796814227.241881
+          },
+          "ev6": {
+            "id": "ev6",
+            "type": "DETERMINISTIC_CHECK",
+            "source": "validation:entregavel:c.md",
+            "reference": "",
+            "source_quality": "PRIMARY_SOURCE",
+            "provenance": {
+              "level": "content",
+              "ok": false
+            },
+            "observed_at": 1796814227.241958,
+            "retrieved_at": 1796814227.241958
+          }
+        }
+      },
+      "planning": {
+        "strategy": "DIRECT",
+        "planning_depth": "DIRECT",
+        "complexity": "LIGHT",
+        "team_mode": false,
+        "skill_id": "",
+        "skill_action": "",
+        "evidence_requirement": "NONE",
+        "verification_level": "STANDARD",
+        "plan_version": 1,
+        "previous_strategy": "",
+        "rationale": [
+          "AUTO team: worth_it=False benefit=0.2 cost=2.0",
+          "complexity=LIGHT depth=DIRECT evidence=NONE"
+        ],
+        "signals": {
+          "multi_capability": false,
+          "deep_mode": false,
+          "media": false,
+          "heavy_domain": false,
+          "action_verbs_2plus": false,
+          "ambiguous_goal": false,
+          "open_questions": false,
+          "capability_gap": true,
+          "team_eval": {
+            "worth_it": false,
+            "benefit": 0.2,
+            "cost": 2.0,
+            "quality_gain": 0.0,
+            "verification_gain": 0.0,
+            "completeness_gain": 0.2,
+            "latency_penalty_s": 0.0,
+            "resource_cost": 2
+          },
+          "context_budget_dropped": false
+        },
+        "history": [],
+        "last_updated": 1796814224.0321405,
+        "learning_adjustment": {},
+        "policy": {},
+        "modality": {
+          "required": [
+            "TEXT"
+          ],
+          "available": [
+            "TEXT"
+          ],
+          "blocked": [],
+          "status": "AVAILABLE",
+          "detail": {
+            "TEXT": {
+              "extraction": "AVAILABLE",
+              "missing": []
+            }
+          },
+          "reason": "",
+          "multimodal": false
+        },
+        "original_plan": [
+          "Criar o ficheiro `a.md` com o texto `A` usando a ferramenta `write_file`.",
+          "Criar o ficheiro `b.md` com o texto `B` usando a ferramenta `write_file`.",
+          "Criar o ficheiro `c.md` com o texto `C` usando a ferramenta `write_file`.",
+          "Listar o diretório atual com `list_dir` para confirmar que os três ficheiros foram criados."
+        ]
+      },
+      "project_tree_len": 15,
+      "context": {
+        "project_id": "ws-budget-85b7bdd0",
+        "memory": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "documents": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "rag": {
+          "available": true,
+          "n": 0,
+          "latency_ms": 0,
+          "error": ""
+        },
+        "n_selected": 0
+      },
+      "retrieved_sources": [],
+      "execution": {
+        "consecutive_failures": 0,
+        "last_failure_signature": "",
+        "total_failures": 0,
+        "total_retries": 0,
+        "replans": 0,
+        "checkpoints": 1,
+        "started_at": 1796814226.0911195,
+        "last_updated": 1796814227.236663
+      },
+      "failure": {
+        "diagnoses": {},
+        "repairs": [],
+        "attempts_by_cause": {},
+        "evidence_gathered": {},
+        "pending_repair_action": null
+      },
+      "verification": {
+        "results": {
+          "vc_177240200eef": {
+            "criterion": "entregável a.md existe",
+            "status": "VERIFIED",
+            "level": "DETERMINISTIC",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "1 bytes",
+                "ref": "",
+                "observed_at": 1796814227.2422476,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:a.md",
+                "independence": "SEPARATE",
+                "ok": true,
+                "detail": "1 bytes",
+                "ref": "",
+                "observed_at": 1796814227.2425303,
+                "verifier": "validation",
+                "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 1,
+            "conflicts": [],
+            "reason": "2 evidência(s), nível DETERMINISTIC (tecto do critério: STRUCTURAL)",
+            "plan_version": 1,
+            "task_id": "e81999c27d7d",
+            "verified_at": 1796814227.243288,
+            "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+          },
+          "vc_431f8c521aff": {
+            "criterion": "entregável b.md existe",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:b.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "b.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796814227.2422702,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:b.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — -> FACT",
+                "ref": "cl5",
+                "observed_at": 1796814227.2421677,
+                "verifier": "epistemic",
+                "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "b.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o texto B e c",
+            "plan_version": 1,
+            "task_id": "e81999c27d7d",
+            "verified_at": 1796814227.243288
+          },
+          "vc_5a19ac0c5f1b": {
+            "criterion": "conteúdo de b.md satisfaz [has_text:b]",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:b.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "b.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796814227.2422702,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:b.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — -> FACT",
+                "ref": "cl5",
+                "observed_at": 1796814227.2421677,
+                "verifier": "epistemic",
+                "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "pré-requisito falhado: b.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o t",
+            "plan_version": 1,
+            "task_id": "e81999c27d7d",
+            "verified_at": 1796814227.243288
+          },
+          "vc_fc5b6dcb45f1": {
+            "criterion": "entregável c.md existe",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:c.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "c.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796814227.242286,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:c.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — -> FACT",
+                "ref": "cl6",
+                "observed_at": 1796814227.2421677,
+                "verifier": "epistemic",
+                "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "c.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o texto B e c",
+            "plan_version": 1,
+            "task_id": "e81999c27d7d",
+            "verified_at": 1796814227.243288
+          },
+          "vc_367662b96466": {
+            "criterion": "conteúdo de c.md satisfaz [has_text:c]",
+            "status": "FAILED",
+            "level": "EXECUTED",
+            "polarity": "POSITIVE",
+            "polarity_reason": "",
+            "evidence": [
+              {
+                "method": "DETERMINISTIC",
+                "origin": "check:entregavel:c.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "c.md ausente ou vazio no workspace",
+                "ref": "",
+                "observed_at": 1796814227.242286,
+                "verifier": "validation"
+              },
+              {
+                "method": "DETERMINISTIC",
+                "origin": "claim:validation:entregavel:c.md",
+                "independence": "SEPARATE",
+                "ok": false,
+                "detail": "Cria os ficheiros a.md com o texto A, b.md com o texto B e c.md com o texto C. — -> FACT",
+                "ref": "cl6",
+                "observed_at": 1796814227.2421677,
+                "verifier": "epistemic",
+                "validation_revision": "1b8e78dbbb3d7aa556560bb06e40a15d461706194bbd4e313701ff7d0f01f1f0"
+              }
+            ],
+            "independent": false,
+            "independent_paths": 0,
+            "conflicts": [],
+            "reason": "pré-requisito falhado: c.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o t",
+            "plan_version": 1,
+            "task_id": "e81999c27d7d",
+            "verified_at": 1796814227.243288
+          }
+        },
+        "cache": {},
+        "budget": {
+          "spent": 0,
+          "skipped": 0
+        },
+        "created_at": 1796814227.2438416
+      }
+    },
+    "artifacts": [
+      "a.md"
+    ],
+    "artifact_ids": [
+      "art_1a25a794721cd715a"
+    ],
+    "events": [],
+    "result": "budget esgotado: steps (1/1)",
+    "errors": [
+      "[validation] verificação FAILED: 1/5 critérios verificados"
+    ],
+    "error_records": [
+      {
+        "kind": "validation",
+        "message": "verificação FAILED: 1/5 critérios verificados",
+        "step": null,
+        "ts": 1796814227.245
+      }
+    ],
+    "pending_confirmation": null,
+    "validation": {
+      "verdict": "FAIL",
+      "checks": [
+        {
+          "check": "passos sem falha",
+          "level": "execution",
+          "ok": true,
+          "detail": "todos os passos ok"
+        },
+        {
+          "check": "entregavel:a.md",
+          "level": "content",
+          "ok": true,
+          "detail": "1 bytes"
+        },
+        {
+          "check": "entregavel:b.md",
+          "level": "content",
+          "ok": false,
+          "detail": "b.md ausente ou vazio no workspace"
+        },
+        {
+          "check": "entregavel:c.md",
+          "level": "content",
+          "ok": false,
+          "detail": "c.md ausente ou vazio no workspace"
+        }
+      ],
+      "limitations": [
+        "conteúdo de b.md não verificado: ausente",
+        "conteúdo de c.md não verificado: ausente",
+        "ficheiros alterados mas projeto não-Python: validação de testes não aplicada"
+      ],
+      "response_ref": "5a8158fd2d096cbc3874cb9d178e4078290dfb82ae4b435cfb8b8829602934a8"
+    },
+    "created_at": 1796814223.8802373,
+    "started_at": 1796814224.0358748,
+    "updated_at": 1796814227.2534676,
+    "finished_at": 1796814227.2534707
+  },
+  "checkpoint": {
+    "revision": 10,
+    "task_id": "e81999c27d7d",
+    "digest": "2ca804f7dfa142f03317c0f632597e8dc04bce652c0f1d343b4031f8e1dd4f28",
+    "mac": "147b67aabb33efbf595f363c96e839e72e2738d7814029064b4233db677447cb"
+  }
+}

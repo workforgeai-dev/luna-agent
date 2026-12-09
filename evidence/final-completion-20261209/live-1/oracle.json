@@ -1,0 +1,51 @@
+{
+  "ok": false,
+  "errors": [
+    "workspace=['report_a.md', 'report_b.md', 'report_c.md'], esperado=['report_a.md', 'report_b.md', 'report_c.md', 'summary.md']",
+    "summary.md: ausente ou não é ficheiro regular",
+    "parent status=FAILED",
+    "summary.md: escritas=[]; exigida 1, por nó distinto das folhas",
+    "event log contém task.failed/task.incomplete"
+  ],
+  "nonce": "68529894",
+  "artifacts": {
+    "report_a.md": {
+      "sha256": "cae7a2e43c591b077c5ef7eb8609d10a2cbb5795a734f965702e362c3f1aaadf",
+      "bytes": 23
+    },
+    "report_b.md": {
+      "sha256": "b10ea0ecd8458fe82c544260354bfdadc726c97e9eaa75a7655b1ce92a772a19",
+      "bytes": 22
+    },
+    "report_c.md": {
+      "sha256": "448fd89b3dab6729d5d68c0b44b0e5597fff9cd72b3edab031cb756786b2e27f",
+      "bytes": 23
+    }
+  },
+  "task_id": "5bac89a18a90",
+  "status": "FAILED",
+  "errors_recorded": [
+    "[validation] verificação FAILED: 7/10 critérios verificados",
+    "[validation] entregável quebrado: validação FAIL após execução e self-review"
+  ],
+  "writes": {
+    "report_c.md": [
+      "t3"
+    ],
+    "report_b.md": [
+      "t2"
+    ],
+    "report_a.md": [
+      "t1"
+    ]
+  },
+  "subtasks": {
+    "sub-t1": "COMPLETED",
+    "sub-t2": "COMPLETED",
+    "sub-t3": "COMPLETED",
+    "sub-t4": "PENDING"
+  },
+  "by_model": {
+    "qwen4:35b-a3b": 8
+  }
+}

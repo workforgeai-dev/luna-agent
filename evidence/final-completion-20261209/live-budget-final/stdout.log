@@ -1,0 +1,28 @@
+[rota: GENERAL]
+[exec: FAST · LOCAL · agentes=1 · qwen4:35b-a3b · INTERACTIVE]
+TASK 599bd1044353
+EXECUTION BUDGET budget-5d9a0b0a (fp d78bb9993b4c)
+  steps: 1
+  llm_calls: 3
+  nota:   esgotar o budget pára a task em INCOMPLETE; não autoriza ações
+A planear...
+A aplicar alterações...
+  ✓ escrito /tmp/opencode/luna-live-20261209/base-budget-final/ws-budget/a.md (1 bytes)
+A verificar o resultado...
+
+● INCOMPLETE (validação FAIL)  Incompleto: o objectivo não ficou provado. Escrevi a.md.  (task 599bd1044353)
+Budget: 1/1 steps · 2/3 llm
+Porquê: 1/5 critérios verificados; pior estado FAILED: b.md ausente ou vazio no workspace; Cria os ficheiros a.md com o texto A, b.md com o texto B e c; conteúdo derivado não verificado mecanicamente: a.md (de b.md, c.md)
+
+Resultado reportado (não confirmado):
+budget esgotado: steps (1/1)
+
+Artefactos:
+  a.md
+
+Validação: FAIL (verificação falhou: o resultado está errado)
+  ✗ entregavel:b.md [content]
+  ✗ entregavel:c.md [content]
+  ! conteúdo de b.md não verificado: ausente
+  ! conteúdo de c.md não verificado: ausente
+  ! ficheiros alterados mas projeto não-Python: validação de testes não aplicada
