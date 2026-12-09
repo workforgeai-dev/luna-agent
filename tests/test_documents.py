@@ -21,7 +21,7 @@ from agent.documents import (Block, DocError, DoclingParser, DocumentStore,  # n
                              chunk_blocks)
 from agent.knowledge import Scope  # noqa: E402
 
-QDRANT = os.environ.get("AI_QDRANT_URL", "http://127.0.0.1:6333")
+from _env import QDRANT  # noqa: E402  (mesma proteção do Qdrant persistente)
 EMBED = os.environ.get("AI_EMBED_ENDPOINT", "http://127.0.0.1:11434/api/embed")
 
 

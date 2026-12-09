@@ -5,6 +5,8 @@ import urllib.request
 
 import pytest
 
+import _env
+
 
 def _up(url):
     try:
@@ -15,14 +17,14 @@ def _up(url):
 
 
 pytestmark = pytest.mark.skipif(
-    not (_up("http://127.0.0.1:6333/collections")
+    not ((not _env.qdrant_unsafe_reason() and _up(f"{_env.QDRANT}/collections"))
          and _up("http://127.0.0.1:11434/api/tags")),
     reason="live Qdrant/Ollama indisponível")
 
 
 def test_live_campaign_small_has_zero_temporal_or_cross_project_leaks():
     from agent.knowledge_eval import run_live_campaign
-    out = run_live_campaign(sizes=(12,), k=5)
+    out = run_live_campaign(qdrant_url=_env.QDRANT, sizes=(12,), k=5)
     assert out["status"] == "OK", out
     assert out["empty_collection_ok"] is True
     m = out["results"][0]["metrics"]

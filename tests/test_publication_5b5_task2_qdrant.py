@@ -50,7 +50,7 @@ def q_ok():
 @pytest.fixture(autouse=True)
 def _qdrant_gate():
     """Integração com Qdrant real: SKIP local com razão; FAIL com LUNA_REQUIRE_SERVICES."""
-    _env.service_gate(q_ok(), _env.missing(f"Qdrant ({QDRANT})"))
+    _env.qdrant_gate()
 
 
 def req(method, path, body=None):

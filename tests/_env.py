@@ -25,6 +25,13 @@ OLLAMA_TAGS = EMBED.replace("/api/embed", "/api/tags")
 VENV_PY = os.environ.get("AI_VENV_PY", os.path.expanduser("~/ai/.venv/bin/python"))
 
 
+# Qualificação obrigatória: com LUNA_REQUIRE_SERVICES a ausência de um serviço
+# real é FALHA (nunca SKIP); sem isso é SKIP com a razão explícita. Um SKIP local
+# não demonstra a capacidade. Fail-closed: só "", 0, false, no, off desligam; um
+# valor desconhecido (typo) liga o modo estrito em vez de o ignorar em silêncio.
+REQUIRE_SERVICES = os.environ.get("LUNA_REQUIRE_SERVICES", "").strip().lower() not in ("", "0", "false", "no", "off")
+
+
 def reachable(url: str, timeout: float = 3.0) -> bool:
     try:
         urllib.request.urlopen(url, timeout=timeout).read()
@@ -54,7 +61,12 @@ def missing(*partes: str) -> str:
 def rag_state() -> tuple[bool, str]:
     """(disponível, razão). Distingue Qdrant de Ollama: dizer 'Qdrant/Ollama em
     baixo' quando só falta um deles esconde qual é o problema."""
+    unsafe = qdrant_unsafe_reason()
+    if unsafe:
+        return False, missing(unsafe)
     q = reachable(f"{QDRANT}/collections")
+    if q and qdrant_production_reason():
+        return False, missing(qdrant_production_reason())
     o = reachable(OLLAMA_TAGS)
     if q and o:
         return True, ""
@@ -66,20 +78,92 @@ def rag_state() -> tuple[bool, str]:
     return False, missing(*faltam)
 
 
+# Proteção do Qdrant persistente: os testes de integração criam e apagam coleções.
+# Só correm contra um endpoint EXPLÍCITO (AI_QDRANT_URL), em loopback e fora das
+# portas do Qdrant persistente do LUNA (6333/6334). Sem override: a escolha é
+# provisionar uma instância efémera noutro porto (ver o gate de qualificação).
+PERSISTENT_QDRANT_PORTS = (6333, 6334)
+# O conftest define este valor (porto 9, descarte) quando AI_QDRANT_URL falta, para que
+# nem os testes que constroem AgentConfig() sem passar por aqui caiam no 6333 por omissão.
+UNPROVISIONED = "http://127.0.0.1:9"
+_TRUTHY = ("1", "true", "yes", "on")
+
+
+def qdrant_unsafe_reason(url: str | None = None, explicit: str | None = None) -> str:
+    """"" se `url` é um alvo aceitável para testes destrutivos; senão a razão."""
+    from urllib.parse import urlsplit
+    explicit = os.environ.get("AI_QDRANT_URL", "").strip() if explicit is None else explicit
+    url = QDRANT if url is None else url
+    if explicit == UNPROVISIONED and os.environ.get("LUNA_QDRANT_REJECTED_URL"):
+        return (f"AI_QDRANT_URL={os.environ['LUNA_QDRANT_REJECTED_URL']} recusado pelo conftest "
+                "(porto persistente 6333/6334, fora do loopback por IP literal ou não declarado efémero)")
+    if not explicit or explicit == UNPROVISIONED:
+        return ("AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão "
+                "(127.0.0.1:6333 é o persistente); provisione um efémero noutro porto")
+    try:
+        u = urlsplit(url)
+        host, port = u.hostname, u.port
+    except ValueError:
+        return f"AI_QDRANT_URL inválido: {url!r}"
+    if u.scheme != "http" or port is None:
+        return f"AI_QDRANT_URL tem de ser http://<loopback>:<porto>: {url!r}"
+    if host not in ("127.0.0.1", "::1"):
+        return f"AI_QDRANT_URL fora do loopback por IP literal ({host}): recusado"
+    if port in PERSISTENT_QDRANT_PORTS:
+        return f"AI_QDRANT_URL aponta ao porto {port} do Qdrant persistente: recusado"
+    # Lista branca: um porto alto qualquer pode ser um túnel para o Qdrant de outra máquina.
+    # Só se aceita uma instância declarada efémera (gate de qualificação ou
+    # LUNA_QDRANT_EPHEMERAL=1). É guarda contra acidentes, não contra quem forja variáveis.
+    gate = os.environ.get("LUNA_QDRANT_GATE_CONTAINER", "").strip()
+    if REQUIRE_SERVICES:
+        if not gate or os.environ.get("LUNA_QDRANT_GATE_URL", "").strip() != url:
+            return ("qualificação estrita só corre contra o Qdrant efémero do gate "
+                    "(LUNA_QDRANT_GATE_CONTAINER/LUNA_QDRANT_GATE_URL ausentes ou diferentes de AI_QDRANT_URL)")
+    elif not gate and os.environ.get("LUNA_QDRANT_EPHEMERAL", "").strip().lower() not in _TRUTHY:
+        return ("AI_QDRANT_URL não está declarado efémero: defina LUNA_QDRANT_EPHEMERAL=1 só para "
+                "uma instância descartável criada para os testes (nunca um túnel ou serviço persistente)")
+    return ""
+
+
+PRODUCTION_COLLECTIONS = ("ai_documents", "ai_memory", "kb_hybrid")
+_prod_checked: list = []
+
+
+def qdrant_production_reason() -> str:
+    """Rede de segurança do modo EPHEMERAL (declaração forjável): uma instância que, na PRIMEIRA
+    sondagem da sessão, já tem coleções de produção não é descartável. Cacheado: testes 5b6/5d
+    criam ai_documents/ai_memory depois, em instâncias que arrancaram vazias."""
+    if not _prod_checked:
+        import json
+        try:
+            with urllib.request.urlopen(f"{QDRANT}/collections", timeout=3) as r:
+                nomes = [c.get("name") for c in json.loads(r.read())["result"]["collections"]]
+        except Exception:
+            return ""          # inacessível: tratado pela sondagem de disponibilidade
+        _prod_checked.append(sorted(n for n in nomes if n in PRODUCTION_COLLECTIONS))
+    return (f"o Qdrant em {QDRANT} já tem coleções de produção {_prod_checked[0]}: não é descartável"
+            if _prod_checked[0] else "")
+
+
+def qdrant_gate() -> None:
+    """Porta única dos testes que escrevem em Qdrant real: alvo seguro + serviço
+    acessível. Estrito (LUNA_REQUIRE_SERVICES): FAIL; local: SKIP com razão."""
+    unsafe = qdrant_unsafe_reason()
+    service_gate(not unsafe, unsafe)
+    service_gate(reachable(f"{QDRANT}/collections"), missing(f"Qdrant ({QDRANT})"))
+    prod = qdrant_production_reason()
+    service_gate(not prod, prod)
+
+
 RAG_UP, RAG_WHY = rag_state()
 
 
-# Qualificação obrigatória: com LUNA_REQUIRE_SERVICES=1 a ausência de um serviço
-# real é FALHA (nunca SKIP); sem isso é SKIP com a razão explícita. Um SKIP local
-# não demonstra a capacidade.
-REQUIRE_SERVICES = os.environ.get("LUNA_REQUIRE_SERVICES", "").strip().lower() in ("1", "true", "yes", "on")
-
-
 def service_gate(available: bool, reason: str, strict: bool | None = None) -> None:
-    """No-op se o serviço está disponível; senão FAIL (estrito) ou SKIP."""
+    """No-op se o serviço está disponível; senão FAIL (estrito) ou SKIP.
+    `strict=True` só pode endurecer: `strict=False` não anula LUNA_REQUIRE_SERVICES."""
     import pytest
     if available:
         return
-    if REQUIRE_SERVICES if strict is None else strict:
+    if REQUIRE_SERVICES or strict:
         pytest.fail(f"qualificação obrigatória sem serviço real: {reason}", pytrace=False)
     pytest.skip(reason)

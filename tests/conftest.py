@@ -10,6 +10,26 @@ from unittest import mock
 
 import pytest
 
+# Qdrant persistente (127.0.0.1:6333): sem AI_QDRANT_URL explícito, nenhum teste pode cair
+# no default do AgentConfig. O porto 9 é um descarte (ver tests/_env.py: UNPROVISIONED).
+_q = os.environ.get("AI_QDRANT_URL", "").strip()
+if not _q:                                                  # ausente OU vazio
+    os.environ["AI_QDRANT_URL"] = "http://127.0.0.1:9"
+else:                       # valor herdado da shell que aponta ao persistente / fora do loopback
+    from urllib.parse import urlsplit
+    try:
+        _u = urlsplit(_q)
+        _mau = _u.hostname not in ("127.0.0.1", "::1") or _u.port in (None, 6333, 6334)
+        # porto alto também é recusado se não vier declarado efémero (p.ex. túnel para outra máquina)
+        _decl = (os.environ.get("LUNA_QDRANT_EPHEMERAL", "").strip().lower() in ("1", "true", "yes", "on")
+                 or bool(os.environ.get("LUNA_QDRANT_GATE_CONTAINER", "").strip()))
+        _mau = _mau or not _decl
+    except ValueError:
+        _mau = True
+    if _mau:
+        os.environ["LUNA_QDRANT_REJECTED_URL"] = _q
+        os.environ["AI_QDRANT_URL"] = "http://127.0.0.1:9"
+
 # A allowlist de workspaces é obrigatória. Os testes usam temporários e o
 # próprio worktree; o ambiente de produção não herda esta configuração.
 if "AI_WORKSPACE_ROOTS" not in os.environ:

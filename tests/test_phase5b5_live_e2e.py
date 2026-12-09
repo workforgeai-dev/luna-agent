@@ -22,7 +22,9 @@ from agent.qdrant_admin import DocumentCollectionAdmin
 from agent.qdrant_documents import QdrantDocuments
 
 OLLAMA = "http://127.0.0.1:11434"
-QDRANT = "http://127.0.0.1:6333"
+import _env  # noqa: E402
+
+QDRANT = _env.QDRANT   # nunca o 6333 por omissão: ver _env.qdrant_unsafe_reason
 
 
 def _up(url):
@@ -34,7 +36,8 @@ def _up(url):
 
 
 pytestmark = pytest.mark.skipif(
-    not (_up(f"{OLLAMA}/api/tags") and _up(f"{QDRANT}/collections")),
+    not (_up(f"{OLLAMA}/api/tags")
+         and (not _env.qdrant_unsafe_reason() and _up(f"{QDRANT}/collections"))),
     reason="live Ollama/Qdrant indisponível")
 
 

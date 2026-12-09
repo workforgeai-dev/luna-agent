@@ -284,8 +284,7 @@ def test_legacy_ingest_verifies_real_qdrant_count_and_ids(tmp_path, monkeypatch)
 
     # Integração real (sem mocks do Qdrant): honra AI_QDRANT_URL. Sem serviço,
     # SKIP explícito localmente e FAIL na qualificação (LUNA_REQUIRE_SERVICES=1).
-    _env.service_gate(_env.reachable(f"{_env.QDRANT}/collections"),
-                      _env.missing(f"Qdrant ({_env.QDRANT})"))
+    _env.qdrant_gate()
     coll = f"luna_5br_verify_{uuid.uuid4().hex[:8]}"
     c = cfg(tmp_path, enabled=False)
     s = DocumentStore(
