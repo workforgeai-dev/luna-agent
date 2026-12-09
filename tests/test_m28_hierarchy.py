@@ -1051,10 +1051,24 @@ class TestCriteriosDeFicheiroDoPlanner(_Base):
                            "report_a.md, report_b.md e report_z.md"])
         self.assertEqual(sg["status"], "BLOCKED", sg)
 
-    def test_texto_igual_entre_pai_e_filhos_nao_chega_sem_prova(self):
-        """Regressão contra falso COMPLETED: os filhos declaram os mesmos dois
-        critérios do pai e estão verificados, mas "as fontes foram comparadas"
-        não é decidível por conteúdo; o pai não pode fechar."""
+    def test_mencao_de_ficheiro_nao_satisfaz_conteudo(self):
+        """Um token `.json` dentro do texto do critério não é uma lista de nomes:
+        o requisito é o conteúdo literal, não a mera menção."""
+        from agent import validation as V
+        self._ws({"relatorio.md": "ver data.json para detalhes"})
+        crit = "relatorio.md existe e contém os dados de data.json"
+        self.assertIs(V.deterministic_criterion_value(self.t, crit), False)
+
+    def test_exactamente_com_texto_a_mais_nao_desce_para_inclusao(self):
+        from agent import validation as V
+        self._ws({"relatorio.md": 'ver data.json; nota: "x"'})
+        crit = 'relatorio.md existe e contém exatamente "ver data.json", ver também nota'
+        self.assertIs(V.deterministic_criterion_value(self.t, crit), False)
+
+    def test_dois_criterios_indecidiveis_com_texto_copiado_nao_fecham(self):
+        """Regressão: os filhos declaram os mesmos critérios do pai e estão
+        verificados, mas "as fontes foram comparadas" não é decidível por
+        conteúdo. (O fallback legado de UM critério mantém-se, documentado.)"""
         criterios = ["as fontes foram comparadas", "o relatório foi revisto"]
         sg = self._montar(criterios, filhos=("ta", "tb"), crit_filho=tuple(criterios))
         self.assertNotEqual(sg["status"], "DONE")

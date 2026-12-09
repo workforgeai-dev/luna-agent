@@ -3149,12 +3149,15 @@ def deterministic_criterion_value(task, criterion: str, *, artifact_store=None):
         if content is None:
             return False
         resto = m.group(2).strip()
-        exato = _EXACT_QUOTED.search(resto)
-        if exato:
-            return content.strip() == exato.group(1).strip()
-        nomes = _FILE_TOKEN.findall(resto)
+        # "exactamente"/"literalmente" NUNCA desce para inclusão: se a parte
+        # citada não fecha no fim, o critério não é decidível como exato.
+        if re.search(r"\b(?:exatamente|exactamente|literalmente)\b", resto, re.I):
+            exato = _EXACT_QUOTED.search(resto)
+            return bool(exato) and content.strip() == exato.group(1).strip()
+        nomes = re.match(r"(?:os\s+)?nomes\s+literais\s+(.+)", resto, re.I | re.S)
         if nomes:
-            return all(nome in content for nome in nomes)
+            ficheiros = _FILE_TOKEN.findall(nomes.group(1))
+            return bool(ficheiros) and all(nome in content for nome in ficheiros)
         literal = resto.strip("`'\"")
         return bool(literal) and literal in content
     m = _FILE_CONTAINS_NAMES.search(text)
