@@ -3,7 +3,8 @@
 Worktree: `/home/elromeu/ai-worktrees/luna2-master-completion-20261114`
 Branch: `evolution/luna2-master-completion-20261114`
 HEAD de partida: `6db724c` (+ trabalho local não commitado na árvore)
-HEAD final: `524db9c` (ver PROVENANCE.md para os commits desta missão)
+HEAD de código: `524db9c` (commits `8ce5f5d`, `81a8e1c`, `524db9c`)
+Commit de evidência: `82232b2` (+ correção documental seguinte)
 
 ## Veredicto
 
