@@ -3088,6 +3088,14 @@ _EXACT_CONTENT = re.compile(
     re.I | re.S)
 _CONTENT_INCLUDES = re.compile(
     r"conte[úu]do\s+de\s+([^\s'\"]+)\s+(?:inclui|contém|menciona)\s+(.+)", re.I | re.S)
+# Formas que o planner emite para critérios por folha: "X existe e contém ...",
+# "X existe e contém exatamente '...'" e "X contém os nomes literais a, b e c".
+_FILE_EXISTS_AND_CONTAINS = re.compile(
+    r"([^\s'\"]+)\s+existe\s+e\s+cont[ée]m\s+(.+)", re.I | re.S)
+_FILE_CONTAINS_NAMES = re.compile(
+    r"([^\s'\"]+)\s+cont[ée]m\s+os\s+nomes\s+literais\s+(.+)", re.I | re.S)
+_EXACT_QUOTED = re.compile(r"(?:exatamente|exactamente|literalmente)\s+['\"](.*?)['\"]\s*$",
+                           re.I | re.S)
 _FILE_EXISTS = re.compile(r"ficheiros?\s+([^\n]+?)\s+existem?\b", re.I)
 _FILE_TOKEN = re.compile(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}")
 
@@ -3135,6 +3143,27 @@ def deterministic_criterion_value(task, criterion: str, *, artifact_store=None):
     if m:
         content = _workspace_text(task, m.group(1))
         return content is not None and content.strip() == m.group(2).strip()
+    m = _FILE_EXISTS_AND_CONTAINS.search(text)
+    if m:
+        content = _workspace_text(task, m.group(1))
+        if content is None:
+            return False
+        resto = m.group(2).strip()
+        exato = _EXACT_QUOTED.search(resto)
+        if exato:
+            return content.strip() == exato.group(1).strip()
+        nomes = _FILE_TOKEN.findall(resto)
+        if nomes:
+            return all(nome in content for nome in nomes)
+        literal = resto.strip("`'\"")
+        return bool(literal) and literal in content
+    m = _FILE_CONTAINS_NAMES.search(text)
+    if m:
+        content = _workspace_text(task, m.group(1))
+        if content is None:
+            return False
+        nomes = _FILE_TOKEN.findall(m.group(2))
+        return bool(nomes) and all(nome in content for nome in nomes)
     m = _CONTENT_INCLUDES.search(text)
     if m:
         content = _workspace_text(task, m.group(1))

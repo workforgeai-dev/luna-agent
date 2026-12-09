@@ -983,5 +983,83 @@ class TestFechoDeSubgoalComConteudo(_Base):
         self.assertEqual(H.get(self.t, "sg")["status"], "BLOCKED")
 
 
+class TestCriteriosDeFicheiroDoPlanner(_Base):
+    """Critérios que o planner emite por folha são decididos por leitura real do
+    workspace: "X existe e contém ...", "X existe e contém exatamente '...'" e
+    "X contém os nomes literais ...". Sem isto, um SUBGOAL com um critério por
+    folha ficava BLOCKED e o agregador dependente nunca corria (live-1 de
+    2026-12-09). Não há fecho por semelhança de texto entre pai e filhos."""
+
+    def _ws(self, ficheiros):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t.working_directory = tmp.name
+        for name, value in ficheiros.items():
+            (Path(tmp.name) / name).write_text(value, encoding="utf-8")
+
+    def _montar(self, criterios_pai, filhos=("ta", "tb", "tc"), crit_filho=()):
+        self._ws({"report_a.md": "alpha=11", "report_b.md": "beta=22",
+                  "report_c.md": "gamma=33", "summary.md":
+                  "total=66 proof=independent refs: report_a.md, report_b.md, report_c.md"})
+        p = [prop("sg", "agregar os três relatórios finais", type="SUBGOAL", crit=criterios_pai)]
+        for i, nid in enumerate(filhos):
+            if crit_filho:
+                crit = list(crit_filho)
+            elif len(criterios_pai) == len(filhos):
+                crit = [criterios_pai[i]]
+            else:
+                crit = list(criterios_pai)
+            p.append(prop(nid, f"escrever o ficheiro {nid}", parent="sg", crit=crit))
+        self.build(p)
+        for i, nid in enumerate(filhos):
+            self.verificar(nid, f"art-{i}")
+        H.close_parents(self.t)
+        return H.get(self.t, "sg")
+
+    def test_um_criterio_por_folha_com_conteudo_real_fecha(self):
+        sg = self._montar(['report_a.md existe e contém exatamente "alpha=11"',
+                           'report_b.md existe e contém exatamente "beta=22"',
+                           'report_c.md existe e contém exatamente "gamma=33"'])
+        self.assertEqual(sg["status"], "DONE", sg)
+
+    def test_conteudo_errado_nao_fecha(self):
+        sg = self._montar(['report_a.md existe e contém exatamente "alpha=99"',
+                           'report_b.md existe e contém exatamente "beta=22"',
+                           'report_c.md existe e contém exatamente "gamma=33"'])
+        self.assertEqual(sg["status"], "BLOCKED", sg)
+        self.assertFalse(sg["verified"])
+
+    def test_ficheiro_em_falta_nao_fecha(self):
+        sg = self._montar(['nao_existe.md existe e contém exatamente "x"',
+                           'report_b.md existe e contém exatamente "beta=22"',
+                           'report_c.md existe e contém exatamente "gamma=33"'])
+        self.assertEqual(sg["status"], "BLOCKED", sg)
+
+    def test_contem_literal_sem_aspas_de_exatidao(self):
+        sg = self._montar(['report_a.md existe e contém "alpha=11"',
+                           'report_b.md existe e contém "beta=22"',
+                           'report_c.md existe e contém "gamma=33"'])
+        self.assertEqual(sg["status"], "DONE", sg)
+
+    def test_nomes_literais_todos_presentes_fecha(self):
+        sg = self._montar(["summary.md contém os nomes literais "
+                           "report_a.md, report_b.md e report_c.md"])
+        self.assertEqual(sg["status"], "DONE", sg)
+
+    def test_nomes_literais_em_falta_nao_fecha(self):
+        sg = self._montar(["summary.md contém os nomes literais "
+                           "report_a.md, report_b.md e report_z.md"])
+        self.assertEqual(sg["status"], "BLOCKED", sg)
+
+    def test_texto_igual_entre_pai_e_filhos_nao_chega_sem_prova(self):
+        """Regressão contra falso COMPLETED: os filhos declaram os mesmos dois
+        critérios do pai e estão verificados, mas "as fontes foram comparadas"
+        não é decidível por conteúdo; o pai não pode fechar."""
+        criterios = ["as fontes foram comparadas", "o relatório foi revisto"]
+        sg = self._montar(criterios, filhos=("ta", "tb"), crit_filho=tuple(criterios))
+        self.assertNotEqual(sg["status"], "DONE")
+        self.assertFalse(sg["verified"])
+
+
 if __name__ == "__main__":
     unittest.main()
