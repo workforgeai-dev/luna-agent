@@ -73,6 +73,34 @@ class ConfirmationDeferred(Exception):
     a task fica WAITING_CONFIRMATION e sobrevive ao encerramento da CLI."""
 
 
+class ConfirmationDeferred(Exception):
+    """A confirmação não pode ser dada agora (sem TTY / execução em background):
+    a task fica WAITING_CONFIRMATION e sobrevive ao encerramento da CLI."""
+
+
+def _worker_workspace_base(original: Path) -> Path:
+    """Ponto único de tradução de workspace no worker de job (P1-A2).
+
+    Dentro do bwrap do worker, o workspace é uma CÓPIA privada montada em
+    `/workspace` (o sandbox recusa bind directo do cwd); o caminho original do
+    host não existe dentro da root mínima e TODAS as tools falhariam com
+    FileNotFoundError (medido 2026-12-11: job com wd sob ~/ai perdeu os 7
+    primeiros passos). O supervisor declara o mapeamento em
+    LUNA_WORKER_HOST_CWD e a resolução de caminhos da task passa a usar a
+    cópia — o write-back do P1-A2 depois sincroniza as alterações para o
+    caminho real do host. FORA do worker (daemon/sync/TTY) ou sem mapeamento,
+    devolve o caminho original: comportamento anterior, intacto. A task
+    persistida mantém SEMPRE o caminho original — a tradução é de EXECUÇÃO,
+    nunca de estado (um resume no host não pode herdar /workspace)."""
+    if os.environ.get("LUNA_JOB_SUPERVISOR", "") != "1":
+        return original
+    host = os.environ.get("LUNA_WORKER_HOST_CWD", "").strip()
+    if not host or str(original) != host:
+        return original
+    copia = Path("/workspace")
+    return copia if copia.is_dir() else original
+
+
 def _depende_do_mundo(task) -> bool:
     """O plano desta task declara, por escrito, que depende do estado de
     alguma entidade? (M34.1, ver `AgentRuntime._world_observed`.)
@@ -208,7 +236,7 @@ class AgentRuntime:
         self.llm.reset_telemetry()   # §21.5: telemetria por task (instância partilhada)
         if hasattr(self.llm, "set_task_id"):
             self.llm.set_task_id(task.id)  # Fase 4: orçamento/observabilidade do gateway
-        wd = Path(task.working_directory).resolve()
+        wd = _worker_workspace_base(Path(task.working_directory).resolve())
         # L3 pré-flight: carrega e VALIDA o AuthorizationScope da task (assinatura
         # HMAC + ligação à task + expiry) UMA vez, antes de qualquer execução.
         # Cobre também o resume (que reentra aqui). Scope corrompido/adulterado ou
@@ -1516,7 +1544,8 @@ class AgentRuntime:
         from . import execution_controller as execctl
         from . import hierarchy as hier
         from .verification import request_asserts
-        tctx = ToolContext(Path(task.working_directory).resolve(), self.config.tool_timeout,
+        tctx = ToolContext(_worker_workspace_base(Path(task.working_directory).resolve()),
+                           self.config.tool_timeout,
                            state_roots=(self.config.state_root,),
                            run_mark=task.id, afirmacao=request_asserts(task.request),
                            task_id=task.id)
@@ -2130,7 +2159,7 @@ class AgentRuntime:
         perdida, não trabalho perdido."""
         from . import modality as mod
         try:
-            base = Path(task.working_directory).resolve()
+            base = _worker_workspace_base(Path(task.working_directory).resolve())
             store = self._artifact_lookup(task)
 
             def _abs(rel: str):
@@ -3139,7 +3168,7 @@ class AgentRuntime:
                                   network="none", privileged=False, ttl=300, max_uses=64)
         try:
             with _rex.lease_context(_lease, task_id=task.id, tool="validation"):
-                v = validate(task, Path(task.working_directory).resolve())
+                v = validate(task, _worker_workspace_base(Path(task.working_directory).resolve()))
         finally:
             _rex.revoke_lease(_lease)
         task.validation = v.to_dict()
@@ -3351,7 +3380,7 @@ class AgentRuntime:
                                       network="none", privileged=False, ttl=300, max_uses=64)
             try:
                 with _rex.lease_context(_lease, task_id=task.id, tool="validation"):
-                    v2 = validate(task, Path(task.working_directory).resolve())
+                    v2 = validate(task, _worker_workspace_base(Path(task.working_directory).resolve()))
             finally:
                 _rex.revoke_lease(_lease)
             checks2 = v2.to_dict()["checks"]

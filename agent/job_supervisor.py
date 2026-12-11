@@ -100,6 +100,10 @@ def main(argv: list[str] | None = None) -> int:
            "LUNA_JOB_SUPERVISOR": "1",
            "AI_STATE": str(state),
            "AI_GOV_PRIORITY": "background"}
+    # P1-A2: dentro do sandbox o workspace é a cópia em /workspace; o worker
+    # precisa do mapeamento para resolver os caminhos da task (ver
+    # runtime._worker_workspace_base). A task persistida mantém o original.
+    env["LUNA_WORKER_HOST_CWD"] = str(cwd)
     env["PYTHONPATH"] = str(state.parent) + os.pathsep + env.get("PYTHONPATH", "")
     # Egress P1-B: o worker só recebe o endpoint do LLM. Endpoint local exige
     # allow_loopback explícito; endpoint externo exige allow_external. Sem isso,

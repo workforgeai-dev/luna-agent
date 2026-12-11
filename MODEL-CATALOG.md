@@ -6,12 +6,15 @@ alterar modelos, edita o JSON (o markdown segue-o).
 
 Data: 2026-09-21 (M23.2 — geração de media retirada do core activo:
 CONTENT-IMAGE/CONTENT-VIDEO/IMAGE-EDIT passam a RETIRED. VISION e CONTENT-STT
-intactos) · versão do catálogo: 4
+intactos) · atualizado 2026-12-11: `qwen4:35b-a3b` PRIMARY (live strict 2026-12-09
++ bench host 2026-12-11); `qwen3.6:35b-a3b` não instalado neste host (o filtro de
+instalados salta-o) · versão do catálogo: 4
 
 ## Matriz factual (§21)
 
 | CAPABILITY | MODEL | NODE | QUANT | LATENCY (medida) | MEM | QUALITY / USE | STATUS | FONTE |
 |---|---|---|---|---|---|---|---|---|
+| GENERAL/CODING/DATA/DOCS/OPS/RESEARCH/PLANNING | `qwen4:35b-a3b` | LAPTOP | Q4_K_M | cold TTFT 17.12s (load, ctx 8192) · warm 0.19-0.27s · 36-60 tok/s | 24GB | LIVE 2026-12-11: JSON 3/3 verdade conhecida; LIVE strict 2026-12-09: delegação com oráculo ok=true (evidence/final-completion-20261209); gateway live 1/1 — modelo geral da plataforma neste host | **PRIMARY** | LIVE 2026-12-09 + BENCH 2026-12-11 (host real) |
 | GENERAL/CODING/DATA/DOCS/OPS/RESEARCH/PLANNING | `qwen3.6:35b-a3b` | LAPTOP | Q4_K | cold 14.6s/256 tok · warm 3.5s · 78.9 tok/s gen frio, 75.5 quente · prompt 469 tok/s | 22GB | bateria next-gen: facto verificável PASS, JSON estruturado PASS; planner/executor de jobs reais PASS — modelo geral da plataforma: reasoning, coding, data, docs, ops | **PRIMARY** | BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) |
 | SECURITY | `cy4k:latest` | LAPTOP | Q4_K | cold TTFT 15.4s (load 30GB) · warm TTFT 0.67s · 57.3 tok/s gen | 29GB | triagem de log com SQLi identificada correctamente (bateria next-gen, REAL) — segurança: triagem, análise de log/payload. Arranque a frio caro (15s) — manter quente em sessões de segurança | **PRIMARY** | BENCH 2026-09-18 (host real, laptop Strix Halo 58GB, Ollama 127.0.0.1:11434) |
 | SECURITY | `hf.co/fdtn-ai/Foundation-Sec-8B-Instruct-Q8_0-GGUF` | LAPTOP/UM790 | Q8_0 | cold 7.8s (load 6.88s) · warm 3.5-7.9s · 22-23 tok/s gen | 9GB | BENCH 2026-09-19: correcto e conciso em SQLi E em falso-positivo (query e-commerce benigna); paridade de acerto com cy4k mas 3.5x mais pequeno e ~4x mais rápido a carregar frio; Cisco, Apache-2.0, benchmarks CTI-MCQA/CTI-RCM publicados | **SECONDARY** | BENCH 2026-09-19 (Model Refresh 2026) |

@@ -763,7 +763,8 @@ def _run_proxy(req: ExecutionRequest, started: float,
             # plane; não vêm do modelo e são necessárias ao arranque do CLI.
             for key in ("AI_STATE", "AI_LLM_ENDPOINT", "AI_RAG", "AI_MEMORY",
                         "AI_DOCUMENTS", "AI_MCP", "AI_GOV_PRIORITY",
-                        "LUNA_JOB_SUPERVISOR", "LUNA_JOB_UNIT", "LUNA_JOB_LOCK"):
+                        "LUNA_JOB_SUPERVISOR", "LUNA_JOB_UNIT", "LUNA_JOB_LOCK",
+                        "LUNA_WORKER_HOST_CWD"):
                 if key in base:
                     env[key] = base[key]
         env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
