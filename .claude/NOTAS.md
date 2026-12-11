@@ -43,6 +43,37 @@
 - Evidência: `evidence/final-qualification-20261211/` (REPORT.md, logs,
   provenance). Relatório anterior: `evidence/final-qualification-20261209/`.
 
+## 2026-12-11 · LUNA 3.0 incremento 1 — MissionLoop implementado (agent/continuum.py)
+
+- **Fechado: LUNA 2.0 QUALIFICATION PASS** (run4: 8972 passed, 99 skipped,
+  gate Qdrant VFS 59/59, manifest verificado, commit `0a707d3`). Chaves para
+  o verde: repor caches whisper tiny+small (Systran, HF) e fastembed bm25
+  (51/51 conferidos contra `~/backups/um790-rag-server-2026-10-03/models/`,
+  ZERO download), e etapa 1 com Ollama PARADO (com Ollama activo, testes de
+  timing de wall-clock ficam instáveis: L42 e Ronda4Revisao6 falharam por
+  ruído de CPU em corridas separadas — NÃO editar código nem correr pytest
+  em paralelo durante a qualificação).
+- **Continuum (L3.0 inc.1)**: `agent/continuum.py` + CLI `ai continuum
+  submit|run|status|list|cancel` + `tests/test_continuum.py` (19).
+  Supervisor contínuo sobre o JobManager EXISTENTE: fila persistente
+  (`state/continuum/queue.json` sob flock), ledger append-only, sequencial,
+  sync de desfechos via `_resolve_if_worker_lost`, WAITING_CONFIRMATION →
+  BLOCKED (nunca aprova), kill-switch `AI_CONTINUUM=0`, lock de daemon com
+  PID:starttime, `--max-missions` sincroniza o ciclo corrente antes de sair
+  (bug apanhado no E2E real: com max atingido saía sem sincronizar).
+- **E2E real**: missão submetida → job desanexado real lançado → sync herda
+  desfecho. Falhas live são do HOST, não do continuum: (a) o modelo por
+  omissão `qwen3.6:35b-a3b` NÃO está no Ollama (o host tem `qwen4:35b-a3b`)
+  — TODOS os jobs falham por NO_FALLBACK até se instalar o qwen3.6 ou se
+  persistir `AI_MODEL_GENERAL/PLANNER/CODING=qwen4:35b-a3b` (decisão do
+  utilizador; não feita por mim); (b) a allowlist bwrap recusa state root
+  fora das raízes de workspace — state isolado de testes tem de ficar sob
+  `/home/elromeu/ai` mas FORA do wd (e sem componente `state` no caminho);
+  (c) PYTHONPATH do worker põe o repo de produção (/home/elromeu/ai) à
+  frente do worktree — jobs de um worktree correm código de produção.
+- **Resíduos limpos**: `/home/elromeu/ai/state/continuum` (criado por mim,
+  removido), smoke states removidos.
+
 ## 2026-12-11 · LUNA 3.0 — desenho do incremento «trabalho contínuo» (a implementar)
 
 Objetivo do utilizador: plataforma multi-agentica avançada/autónoma, interface

@@ -816,6 +816,9 @@ def main(argv=None) -> int:
     if argv and argv[0] == "job":
         from . import jobs
         return jobs.main(argv[1:])
+    if argv and argv[0] == "continuum":
+        from . import continuum
+        return continuum.main(argv[1:])
     if argv and argv[0] == "watch":
         from . import watch_cli
         return watch_cli.main(argv[1:])
