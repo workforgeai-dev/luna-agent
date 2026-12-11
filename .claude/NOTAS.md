@@ -43,6 +43,31 @@
 - Evidência: `evidence/final-qualification-20261211/` (REPORT.md, logs,
   provenance). Relatório anterior: `evidence/final-qualification-20261209/`.
 
+## 2026-12-11 (tarde) · L3.0 inc.1 INTEGRADO — worker de jobs corrigido + qwen4 PRIMARY
+
+- **Bug real do worker fechado (`680604c`)**: dentro do worker bwrap (P1-A2),
+  TODAS as tools falhavam (o cwd original não existe na root mínima — 7 passos
+  perdidos por missão, medido). Fix: supervisor declara `LUNA_WORKER_HOST_CWD`,
+  `runtime._worker_workspace_base` traduz para /workspace no ponto único
+  (run/_execute/_validate/modality); a task persistida mantém SEMPRE o
+  caminho original; write-back P1-A2 leva ao host. `runtime_exec._run_proxy`
+  reinectava só uma lista fixa de vars — mapeamento acrescentado.
+- **qwen4:35b-a3b PRIMARY no catálogo** (GENERAL/CODING/PLANNING, antes do
+  qwen3.6): live strict 2026-12-09 (oráculo ok) + bench host 2026-12-11 (TTFT
+  frio 17,1s / warm 0,2s / 36-60 tok/s / JSON 3/3). Slots resolvem SEM env
+  (filtro de instalados salta o qwen3.6 ausente). 6 testes de catálogo
+  actualizados; invariante coding==general via catálogo mantido.
+- **E2E contínuo 2/2 DONE com verificação DETERMINISTIC 2/2 VERIFIED por
+  missão**, artefactos no host via write-back, ledger completo.
+- **QUALIFICATION: PASS final** (`final-qualification-20261211-final4/`):
+  8992 passed, 98 skipped, 0 failed, gate Qdrant 59/59. HEAD `b30fcec`.
+- Achados por decidir (produto, não código): state root tem de estar sob uma
+  raiz de workspace (sandbox recusa fora); PYTHONPATH do worker põe produção
+  à frente do worktree (by-design em produção); slot SECURITY sem modelo.
+- Nota de smoke: NUNCA apagar o state root com o daemon a correr nem correr
+  pytest em paralelo com a qualificação (ruído de CPU derruba testes de
+  wall-clock: L42, Ronda4Revisao6).
+
 ## 2026-12-11 · LUNA 3.0 incremento 1 — MissionLoop implementado (agent/continuum.py)
 
 - **Fechado: LUNA 2.0 QUALIFICATION PASS** (run4: 8972 passed, 99 skipped,
