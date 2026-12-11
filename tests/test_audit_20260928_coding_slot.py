@@ -40,7 +40,11 @@ class SlotCoding(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in ("AI_MODEL_CODING", "AI_MODEL_GENERAL")}
         with mock.patch.dict(os.environ, env, clear=True):
             cfg = AgentConfig()
-            self.assertEqual(resolve_coding(cfg, []), cfg.model_general)
+            # 2026-12-11: o catálogo tem um PRIMARY GENERAL instalável à frente do
+            # default (qwen4) — sem env, coding e general passam pelos MESMOS
+            # overrides do catálogo: o invariante é seguirem o MESMO modelo.
+            self.assertEqual(resolve_coding(cfg, []),
+                             resolve_models(cfg, [])[0])
 
     def test_model_for_sem_coding_mantem_o_geral(self):
         self.assertEqual(model_for("CODING", general="g", security="s"), "g")

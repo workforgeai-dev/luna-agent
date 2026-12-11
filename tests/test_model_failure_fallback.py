@@ -189,8 +189,9 @@ class CadeiaContraCatalogo(unittest.TestCase):
     def test_general_tem_secondary_como_fallback(self):
         gate = self._llm()._placement_gate()
         nxt = gate("planning", "qwen3.6:35b-a3b", LLMError("t", kind="server"))
-        # alternativa real do catálogo GENERAL (ordem: residente > cold_ttft > catálogo)
-        self.assertIn(nxt, ("gpt-oss:20b", "qwen3:4b"))
+        # alternativa real do catálogo GENERAL (ordem: residente > cold_ttft > catálogo).
+        # 2026-12-11: qwen4 entrou como PRIMARY GENERAL antes do qwen3.6 no catálogo.
+        self.assertIn(nxt, ("qwen4:35b-a3b", "gpt-oss:20b", "qwen3:4b"))
 
     def test_falhado_nunca_volta(self):
         gate = self._llm()._placement_gate()

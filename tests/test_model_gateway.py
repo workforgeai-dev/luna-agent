@@ -517,7 +517,7 @@ def test_selecao_real_por_capability_texto_e_visao():
         messages=[{"role": "user", "content": "x"}],
         required_capabilities=(Capability.TEXT,), max_input_tokens=1000,
         max_output_tokens=100))
-    assert text.selected in {"qwen3.6:35b-a3b", "qwen3:4b", "gpt-oss:20b",
+    assert text.selected in {"qwen4:35b-a3b", "qwen3.6:35b-a3b", "qwen3:4b", "gpt-oss:20b",
                              "qwen3-coder:30b", "cy4k:latest"}
     vis = g.select(InferenceRequest(
         messages=[{"role": "user", "content": "x"}],

@@ -414,7 +414,7 @@ class TestCatalog(unittest.TestCase):
         from agent.catalog import ModelCatalog
         cat = ModelCatalog()                      # MODEL-CATALOG.json do repo
         self.assertTrue(cat.models)
-        self.assertEqual(cat.model_name_for("GENERAL"), "qwen3.6:35b-a3b")
+        self.assertEqual(cat.model_name_for("GENERAL"), "qwen4:35b-a3b")
         self.assertEqual(cat.model_name_for("SECURITY"), "cy4k:latest")
 
     def test_experimental_gate(self):
@@ -502,7 +502,9 @@ class TestCatalog(unittest.TestCase):
                 mock.patch.dict(os.environ, self._env_sem_overrides_de_modelo(), clear=True):
             cfg = AgentConfig(state_root=Path(td) / "state")
             overrides = model_overrides_from_catalog(cfg)
-        self.assertEqual(overrides.get("general"), "qwen3.6:35b-a3b")
+        # 2026-12-11: qwen4:35b-a3b é o PRIMARY GENERAL deste host (live strict
+        # 2026-12-09 + bench host 2026-12-11); qwen3.6 não está instalado.
+        self.assertEqual(overrides.get("general"), "qwen4:35b-a3b")
         self.assertEqual(overrides.get("security"), "cy4k:latest")
         self.assertNotIn("media", overrides)  # CONTENT não é um slot único (Finding 2)
 
@@ -513,7 +515,7 @@ class TestCatalog(unittest.TestCase):
                 mock.patch.dict(os.environ, self._env_sem_overrides_de_modelo(), clear=True):
             cfg = AgentConfig(state_root=Path(td) / "state")
             general_m, security_m = resolve_models(cfg)
-        self.assertEqual(general_m, "qwen3.6:35b-a3b")
+        self.assertEqual(general_m, "qwen4:35b-a3b")
         self.assertEqual(security_m, "cy4k:latest")
 
 
