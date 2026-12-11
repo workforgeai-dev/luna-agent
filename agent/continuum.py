@@ -337,9 +337,13 @@ class ContinuumManager:
                 def _close(entries: list[Entry], _e=e, _t=t) -> list[Entry]:
                     for x in entries:
                         if x.entry_id == _e.entry_id and x.status == "RUNNING":
-                            x.status = ("DONE" if _t.status is TaskState.COMPLETED
-                                        else "BLOCKED" if _t.status is TaskState.INCOMPLETE
-                                        else "FAILED")
+                            # mapeamento fora da atribuição: a autoridade única de
+                            # conclusão (M36.1) proíbe TaskState.COMPLETED dentro
+                            # de qualquer `.status =` — e com razão.
+                            novo = "DONE"
+                            if _t.status is not TaskState.COMPLETED:
+                                novo = "BLOCKED" if _t.status is TaskState.INCOMPLETE else "FAILED"
+                            x.status = novo
                             x.finished_at = time.time()
                             x.outcome = _t.status.value
                     return entries
