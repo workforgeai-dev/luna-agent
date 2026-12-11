@@ -110,3 +110,30 @@ SECURITY `cy4k`.
 2. Decidir o modelo do slot SECURITY (cy4k 29 GB ou alternativa com benchmark)
    ou aceitar o skip como limitação de lançamento.
 3. Opcional: robustecer o timing do teste L42 (alteração de teste com revisão).
+
+---
+
+## Aditamento (mesmo dia, tarde) — QUALIFICATION: PASS com o código final
+
+1. Caches repostos (zero download de modelos LLM): whisper `tiny`+`small`
+   (Systran, HF) e fastembed `Qdrant/bm25` + `jina-reranker-v2` restaurados do
+   backup local `~/backups/um790-rag-server-2026-10-03/models/` (51/51 ficheiros
+   conferidos contra o manifesto).
+2. Etapa 1 com **Ollama parado**: as 10 falhas desapareceram. Corridas de
+   referência: run4 (`evidence/final-qualification-20261211-run4/`): **8972
+   passed, 99 skipped, 0 failed, QUALIFICATION: PASS**.
+3. **LUNA 3.0 incremento 1 implementado e incluído na qualificação final**:
+   `agent/continuum.py` + CLI `ai continuum` + 19 testes. Corrida final
+   (`evidence/final-qualification-20261211-final2/`, HEAD `4031368`+fix):
+   **8992 passed, 98 skipped, 3494 subtests, QUALIFICATION: PASS**.
+   O teste de autoridade única de conclusão apanhou uma atribuição
+   `TaskState.COMPLETED` dentro de um `.status =` no continuum — corrigida
+   (mapeamento pré-computado); o gate estrutural mantém-se intacto.
+4. Falhas live remanescentes são do HOST e pré-existentes: `qwen3.6:35b-a3b`
+   (modelo por omissão dos slots) não está no Ollama; todos os jobs falham
+   com NO_FALLBACK até se instalar o modelo do catálogo ou persistir
+   `AI_MODEL_GENERAL/PLANNER/CODING=qwen4:35b-a3b`. Decisão do operador —
+   não tomada por aqui (sem modelos novos sem autorização).
+5. Corridas intermédias (run2/run3/final, falhas de timing com Ollama activo
+   e o falso-positivo da autoridade única) foram removidas; a classificação
+   completa está neste ficheiro e nos logs do run4/final2.

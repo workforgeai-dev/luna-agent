@@ -1,0 +1,10 @@
+qualificacao inicio=2026-12-11T17:54:07+00:00 HEAD=f46937f968049e52cdec4877705f08486063c1f9 branch=evolution/luna2-master-completion-20261114
+wt=/home/elromeu/ai-worktrees/luna2-master-completion-20261114 evidencia=/home/elromeu/ai-worktrees/luna2-master-completion-20261114/evidence/final-qualification-20261211-final2
+podman_storage=vfs root=/home/elromeu/.local/share/luna-podman-vfs-20261209
+python=Python 3.14.10 pytest=pytest 9.2.0
+ETAPA 1 suite canonica: .venv/bin/python -m pytest -q -rs -p no:cacheprovider (sem AI_QDRANT_URL/LUNA_REQUIRE_SERVICES)
+etapa1 exit=0 duracao_s=854 resumo: 8992 passed, 98 skipped, 5 warnings, 3494 subtests passed in 849.05s (0:14:09)
+ETAPA 2 gate Qdrant efemero: /home/elromeu/ai-worktrees/luna2-master-completion-20261114/qualification/run_qdrant_gate.sh (LUNA_REQUIRE_SERVICES=1, AI_QDRANT_URL efemero)
+etapa2 exit=0 duracao_s=7 resultado: status=QUALIFICADO exit=0 head=f46937f968049e52cdec4877705f08486063c1f9 script_sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344 collected=59 passed=59 container=luna-qdrant-gate-1116847-1797012501 image_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b port=26333 storage_driver=vfs podman_root=/home/elromeu/.local/share/luna-podman-vfs-20261209 duration_s=7 
+duracao_total_s=861
+QUALIFICATION: PASS (exit=0; so vale com exit 0 e manifest verificavel)
