@@ -43,6 +43,33 @@
 - Evidência: `evidence/final-qualification-20261211/` (REPORT.md, logs,
   provenance). Relatório anterior: `evidence/final-qualification-20261209/`.
 
+## 2026-12-11 · LUNA 3.0 — desenho do incremento «trabalho contínuo» (a implementar)
+
+Objetivo do utilizador: plataforma multi-agentica avançada/autónoma, interface
+operacional avançada, trabalho contínuo. Enquadramento honesto: «ASI» não é
+entregável; o caminho é L3.0 por incrementos com gate, sempre sob PolicyEngine.
+
+- **Incremento 1 — MissionLoop (trabalho contínuo supervisionado).** Um
+  supervisor contínuo que consome uma fila de missões (MissionSpec) e executa
+  cada uma pelo caminho EXISTENTE (TaskManager/AgentRuntime/TeamCoordinator +
+  Jobs em background), com: orçamento global diário (Budget), recuperação
+  (resume/reconcile de Jobs, M36.3a), paragem limpa (SIGTERM → terminar missão
+  corrente, persistir fila), e ZERO atalhos à política: cada operação passa
+  pela PolicyEngine como hoje. Estado próprio em `state/continuum/` (fila +
+  ledger append-only). CLI: `ai continuum start|stop|status|submit`.
+  Diferença para Jobs: Jobs são unidades unitárias; o continuum é o ciclo
+  contínuo que as alimenta e supervisiona entre missões (24/7 com systemd
+  --user ou `nohup`).
+- **Incremento 2 — consola operacional.** Estender `ai control` (hoje
+  read-only) com ações de operador explícitas: aprovar `human_only`, cancelar
+  missão, pausar continuum — sempre com fingerprint exacto e auditoria. UI web
+  local (read-only + botões de aprovação) só depois do incremento 1 fechado.
+- **Incremento 3 — melhorar inteligência/routing/memória (2.1)**: só com
+  benchmarks (regra do catálogo).
+- **Não fazer**: segundo scheduler, segundo policy engine, frameworks externos
+  que dupliquem o core, geração de imagem/vídeo (M23.2), bypass de autorização
+  para «autonomia».
+
 ## 2026-11-07 · LUNA 2.0 Operational qualification
 
 - Veredicto: **READY_WITH_LIMITATIONS** para operação local single-host; **NOT_READY** para produção/multi-host.

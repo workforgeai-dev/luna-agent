@@ -1,0 +1,23 @@
+gate_qdrant inicio=2026-12-11T16:23:26+00:00 run=luna-qdrant-gate-961226-1797006206
+HEAD=404a9d0f0bb29c15ee3dc5fcf8f6ba1ee9bd855c branch=evolution/luna2-master-completion-20261114
+script=/home/elromeu/ai-worktrees/luna2-master-completion-20261114/qualification/run_qdrant_gate.sh sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344
+sha256 tests/_env.py=3ff841d9ec7deedb1e3e464f7246558a92d85f29408cf2169a7aa442680a79d9
+sha256 tests/conftest.py=854b62c60486f06d8f23112acb10b2547915ab855eb285670a64367fe3b6e4cc
+sha256 tests/test_document_publication_5b5.py=bb64e8a18cf4dd7aac05fdf0a3e00c81d1d96735e8cca1a8c51007214039c3d8
+sha256 tests/test_publication_5b5_task2_qdrant.py=b49a9c46b48d77a21e7bb2e3cf952fb8e91546cc2a65e515e8b79f357d47bb9b
+sha256 tests/test_publication_5b5_task3.py=43d0c11b0043a1da1827bc6b42b328f02821f9f11d8ed4f7ce031031fd518fbf
+sha256 tests/test_knowledge_plane_5b_reliability.py=e8e647cf78afacc584a9f3c15e6d92c9eed947909598830d39589e34a3d844bb
+python=Python 3.14.10 pytest=pytest 9.2.0
+podman=podman version 6.2.1 imagem=docker.io/qdrant/qdrant:latest storage_driver=vfs root=/home/elromeu/.local/share/luna-podman-vfs-20261209
+wt=/home/elromeu/ai-worktrees/luna2-master-completion-20261114 porto=26333 AI_QDRANT_URL=http://127.0.0.1:26333 LUNA_REQUIRE_SERVICES=1
+imagem_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b
+colecoes antes: {"result":{"collections":[]},"status":"ok","time":9.418e-6}
+coletados=59 (rc=0)
+...........................................................              [100%]
+59 passed in 4.02s
+pytest_rc=0
+resumo: 59 passed in 4.02s
+colecoes depois: {"result":{"collections":[]},"status":"ok","time":0.000014928}
+contentor removido: luna-qdrant-gate-961226-1797006206; porto 26333 livre
+duracao_s=6
+exit=0
