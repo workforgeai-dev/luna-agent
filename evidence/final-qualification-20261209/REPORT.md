@@ -11,12 +11,12 @@ commits de consolidação (ver Git no relatório da conversa).
 
 - **Software completeness:** as alterações de código/testes desta evolução estão
   implementadas, revistas e cobertas por testes focados.
-- **Functional qualification:** Jobs e collector VERIFIED (host, evidência
-  fornecida: 2 passed, 4 artefactos); Qdrant BLOCKED.
+- **Functional qualification:** suite host **8970 passed, 101 skipped, 3494
+  subtests, 899,15 s, exit 0**; Jobs e collector VERIFIED; Qdrant BLOCKED.
 - **Security assurance:** 170 testes de segurança + 81 subtests; Semgrep 0
   findings; sem alterações globais.
-- **Operational readiness:** não declarada; suite completa no host não foi
-  executada nesta sessão.
+- **Operational readiness:** suite host verde; faltam dependências live
+  (Qdrant, `bge-m3`, Docling, `cy4k`).
 - **Environmental limitations:** Podman rootless overlay/Btrfs sem
   `fuse-overlayfs`; suite/jobs não correm no sandbox bwrap do harness.
 
@@ -40,6 +40,12 @@ Não se declara `PROJECT_COMPLETE_VERIFIED`.
    (commit `81a8e1c`), com live estrita 4/4 subtarefas.
 5. **Evidência**: `evidence/repair-20261209/` e
    `evidence/final-qualification-20261209/`, com manifest e hashes.
+
+## Skips
+
+Os 101 skips da suite host estão classificados em `SKIPS.md`: 85 Qdrant, 11
+Qdrant+Ollama, 1 `bge-m3`, 2 Docling PDF, 1 SECURITY e 1 gateway live. Nenhum
+é falha de código; todos têm comando e requisito documentados.
 
 ## Limitações
 

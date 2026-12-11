@@ -1,5 +1,48 @@
 # NOTAS — Luna
 
+## Diretiva estratégica LUNA (persistida 2026-11-14; metas, NÃO autorização para novos subsistemas)
+
+- Corre inteiramente no PC local do utilizador; nada sai da máquina sem decisão explícita.
+- Arquitetura agnóstica de modelo: descoberta local extensível, benchmarking e routing inteligente (base: `LLM` + catálogo/broker + Model Gateway).
+- Orquestração agentic avançada e agentes especialistas (base: `team.py`, `delegation.py`, `hierarchy.py`).
+- Memória persistente e aprendizagem controlada (Knowledge Plane, proveniência/obsolescência).
+- Multimodal onde suportado; engenharia autónoma e tarefas complexas.
+- Autorização, isolamento e verificação independente centrais (policy/scope/mission, P1-C, verifier).
+- Regra: cada meta só avança por registo aditivo no core único, com gate de evidência; nada novo sem a fase corrente fechada. Ver invariantes em `NOTAS.md` (raiz) e `docs/architecture/LUNA-2.0-SPEC.md`.
+
+## 2026-12-11 · Desbloqueio Qdrant (VFS) e qualificação das dependências
+
+- **Qdrant BLOCKED → VERIFIED sem instalar nada.** O store global `overlay` do
+  Podman rootless falha sobre Btrfs, mas a via VFS isolada funciona:
+  `podman save` (o store global lê bem) → `--storage-driver=vfs --root
+  ~/.local/share/luna-podman-vfs-20261209 load` → gate com
+  `LUNA_QDRANT_GATE_STORAGE_DRIVER=vfs LUNA_QDRANT_GATE_PODMAN_ROOT=…`.
+  59/59 duas vezes; contentor efémero, coleções vazias antes/depois, porto
+  26333, store global intacto. `fuse-overlayfs` NÃO é preciso.
+- **bge-m3 instalado (1,2 GB)** → 13/13 (freeze_a4, live 5b5/5b6/5c2/5d/5e,
+  task4 metadata). Qdrant-apenas fora do gate: 24/24. Docling PDF: cache
+  populado por uma conversão real (~506 MB HF) → 6/6. Gateway live: 1/1 com
+  `qwen4:35b-a3b`. E2E 5B.6 precisa da coleção `ai_documents` criada com
+  `DocumentCollectionAdmin.ensure` no efémero (baseline 0, volta ao baseline).
+- **Delegação 3×3 confirmada sem re-execução**:
+  `evidence/final-delegation-closure-20261108` (3 folhas, 4 passos, oráculo OK,
+  prova negativa).
+- **SECURITY cy4k**: NÃO descarregado (29 GB, directiva). Alternativa
+  Foundation-Sec-8B-Instruct foi testada e REVERTIDA (directiva «sem modelos
+  novos»; `ollama rm` feito). O E2E revelou que `qwen3.6:35b-a3b` (PRIMARY
+  GENERAL do catálogo) também não está no Ollama — o host tem `qwen4:35b-a3b`.
+- **Suite oficial 2026-12-11**: etapa 2 gate QUALIFICADO; etapa 1 8942 passed,
+  **10 failed TODAS de ambiente, zero regressões**: 7 whisper + 2
+  fastembed-bm25 (caches `~/.cache/huggingface` e `~/.cache/fastembed`
+  APAGADOS da máquina desde a verde de 2026-12-09) + 1 L42 timing (com Ollama
+  ativo o snapshot do mundo consome >4s de um orçamento elapsed=8s; restam
+  3,9s < cold 5,7s do alternativo). Fechar a verde exige: repor os 2 caches
+  (~150 MB, existiam a 12-09) + etapa 1 com Ollama parado; ou robustecer o
+  timing do teste L42 (alteração de teste). Nada disto feito por falta de
+  autorização explícita de download.
+- Evidência: `evidence/final-qualification-20261211/` (REPORT.md, logs,
+  provenance). Relatório anterior: `evidence/final-qualification-20261209/`.
+
 ## 2026-11-07 · LUNA 2.0 Operational qualification
 
 - Veredicto: **READY_WITH_LIMITATIONS** para operação local single-host; **NOT_READY** para produção/multi-host.

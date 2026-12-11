@@ -1,0 +1,12 @@
+status=QUALIFICADO
+exit=0
+head=6ab60065ca3c5be6377c1d57eda61ff80add0f64
+script_sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344
+collected=59
+passed=59
+container=luna-qdrant-gate-658796-1796995568
+image_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b
+port=26333
+storage_driver=vfs
+podman_root=/home/elromeu/.local/share/luna-podman-vfs-20261209
+duration_s=7

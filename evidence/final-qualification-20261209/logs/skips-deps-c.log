@@ -1,0 +1,4 @@
+s.                                                                       [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/_env.py:230: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+1 passed, 1 skipped, 18 deselected in 0.22s

@@ -1,0 +1,4 @@
+s.                                                                       [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/_env.py:230: NOT AVAILABLE: modelos Docling em cache HuggingFace (HF_HUB_OFFLINE=1)
+1 passed, 1 skipped, 18 deselected in 9.82s

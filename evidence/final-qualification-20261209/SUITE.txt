@@ -23,6 +23,15 @@ As 11 falhas são ambientais/dependências: cgroup v2 (3), disco `/` tmpfs (1),
 `bge-m3` ausente (1), cache Docling invisível (2), systemd/jobs (2), `/run`
 ausente (1), `cy4k` ausente (1). Nenhuma no código alterado.
 
+## Suite host (2026-12-09, fornecida)
+
+- Diretório: `/tmp/luna-suite-host-20261209-134755/`
+- Resultado: **8970 passed, 101 skipped, 3494 subtests, 5 warnings, 899,15 s,
+  exit 0**.
+- Log: `pytest.log` (não visível no sandbox).
+- Skips classificados em `SKIPS.md`; 85 Qdrant, 11 Qdrant+Ollama, 1 bge-m3,
+  2 Docling, 1 SECURITY, 1 gateway.
+
 ## Testes focados desta fase
 
 - `tests/test_diagnose_jobs_collect.py`: 9 passed.

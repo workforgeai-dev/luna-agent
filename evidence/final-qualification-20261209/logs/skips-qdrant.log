@@ -1,0 +1,100 @@
+ssssssssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssss.... [ 53%]
+..sssssssssssssssssss.sssss........................ss...ssssss           [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_publication_5b5_task3.py:166: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:177: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:184: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:195: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:218: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:234: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:243: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:253: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:261: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:270: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:298: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:311: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:334: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:394: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:407: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:424: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:461: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:485: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:499: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:510: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:532: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:564: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:588: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:600: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:615: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:700: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:722: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:734: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:754: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:769: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:788: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:805: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:837: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:863: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:884: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task3.py:901: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:156: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:166: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:175: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:219: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:228: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:238: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:250: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:257: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:281: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:307: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:319: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:329: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:336: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:351: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:362: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_publication_5b5_task2_qdrant.py:375: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:122: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:132: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:112: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:171: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:139: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:150: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:163: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:158: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:233: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:220: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:212: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_documents.py:226: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:113: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:140: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:128: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:154: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:133: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:150: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_memory.py:118: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:110: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:117: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:137: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:150: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:156: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_document_publication_5b5.py:168: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:113: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:144: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:133: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:153: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:99: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_freeze_a4_rag_ghosts.py:171: Qdrant/embed indisponíveis
+SKIPPED [1] tests/test_rag_e2e_degradation.py:93: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_rag_e2e_degradation.py:84: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_rag_e2e_degradation.py:117: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_rag_e2e_degradation.py:133: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_rag_e2e_degradation.py:123: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_knowledge.py:275: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_knowledge.py:278: NOT AVAILABLE: AI_QDRANT_URL não definido: os testes não usam o Qdrant por omissão (127.0.0.1:6333 é o persistente); provisione um efémero noutro porto
+SKIPPED [1] tests/test_model_gateway_live.py:23: AI_GATEWAY_LIVE=1 não definido
+SKIPPED [1] tests/test_phase5b5_live_e2e.py:52: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5b6_persistent_e2e.py:52: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5c2_republish_e2e.py:48: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5d_memory_e2e.py:42: live Ollama/Qdrant indisponível
+SKIPPED [1] tests/test_phase5e_eval_live.py:25: live Qdrant/Ollama indisponível
+38 passed, 96 skipped in 3.58s
