@@ -1,9 +1,0 @@
-597fd641497871e70f0d9a702c00c9374c65de8edcde25f72451515a8cb6b3a2  ./provenance/git-index.txt
-ed768876934b80cac49c2ed50a451fe87b2aa03f7cbeec7bff86e5d245f53c1e  ./provenance/head-tree.txt
-5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344  ./provenance/run_qdrant_gate.sh
-6032acaa4a3bf4576056eca8a99ea27f2dfa6cd92b937b27605a22a0480866e7  ./provenance/run_qualification.sh
-0529afe08b0eaaa30991a29d9e0caa9b5365c56002e247693b338232be476185  ./provenance/tests.sha256
-41383ef7b91c01e1dcc1b2e6e3cbed059878feaec765658e522cc44a61e89cff  ./QUALIFICATION.txt
-bd37d6309959ae6a425cb4f77257cc8dfa0fd32bbefc163056636bb06f5410c9  ./stage1-suite.log
-21cbd345da0b3900f11d4a5d77914e859afbdb653a18aa36cee757bc12f7e18d  ./stage2-qdrant-gate.log
-d21dfe502f485e7bf0ab36db3f2448ed2f302a2041686cd6802932f4c1aeef30  ./stage2-qdrant-gate.log.result

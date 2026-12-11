@@ -1,10 +1,10 @@
 status=QUALIFICADO
 exit=0
-head=f46937f968049e52cdec4877705f08486063c1f9
+head=748ff647e247b4a367846b8834e1f68688cb396d
 script_sha256=5f6bafefde24d9be6c3a2963e4f693aa82c71553f1d089a732f045d258503344
 collected=59
 passed=59
-container=luna-qdrant-gate-1116847-1797012501
+container=luna-qdrant-gate-1221620-1797020022
 image_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b
 port=26333
 storage_driver=vfs

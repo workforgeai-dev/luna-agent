@@ -137,3 +137,30 @@ SECURITY `cy4k`.
 5. Corridas intermédias (run2/run3/final, falhas de timing com Ollama activo
    e o falso-positivo da autoridade única) foram removidas; a classificação
    completa está neste ficheiro e nos logs do run4/final2.
+
+## Aditamento 2 — L3.0 inc.1 integrado e QUALIFICATION: PASS final
+
+Commit `680604c`+`748ff64`:
+
+1. **Modelo resolvido com o que já temos**: `qwen4:35b-a3b` registado como
+   PRIMARY GENERAL/CODING/PLANNING no catálogo com evidência do host (live
+   strict 2026-12-09 com oráculo ok + bench 2026-12-11: TTFT frio 17,1 s,
+   warm 0,2 s, 36-60 tok/s, JSON 3/3 verdade conhecida). Os slots resolvem
+   SEM env; o filtro de instalados salta o `qwen3.6` ausente. Testes de
+   catálogo atualizados à nova realidade, invariante coding==general mantido.
+2. **Bug real do worker corrigido** (`680604c`): dentro do worker bwrap, o
+   workspace é cópia em /workspace e o caminho original não existe — todas as
+   tools falhavam (medido: 7 passos perdidos por missão). Corrigido com
+   mapeamento `LUNA_WORKER_HOST_CWD` + `_worker_workspace_base` (ponto único
+   em runtime; task persistida mantém SEMPRE o caminho original; write-back
+   P1-A2 sincroniza para o host).
+3. **Trabalho contínuo provado E2E**: 2 missões em fila → daemon continuum →
+   jobs desanexados reais → **2/2 DONE, verificação DETERMINISTIC 2/2
+   VERIFIED por missão**, artefactos no host, ledger completo.
+4. Qualificação final no HEAD com tudo: **8992 passed, 98 skipped, 0 failed,
+   gate Qdrant 59/59 — QUALIFICATION: PASS**
+   (`evidence/final-qualification-20261211-final4/`).
+5. Achados operacionais documentados (sem correção — decisão de produto):
+   sandbox recusa state root fora das raízes de workspace; PYTHONPATH do
+   worker põe o repo de produção à frente do worktree (by-design em
+   produção); slot SECURITY sem modelo instalado (skip mantido).
