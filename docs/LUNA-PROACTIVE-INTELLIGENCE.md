@@ -356,7 +356,7 @@ WantedBy=timers.target
 Description=LUNA watch tick
 [Service]
 Type=oneshot
-ExecStart=/home/elromeu/ai/.venv/bin/python -m agent.cli watch tick
+ExecStart=<REPO>/.venv/bin/python -m agent.cli watch tick
 ```
 
 ```fish

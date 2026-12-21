@@ -4,7 +4,7 @@ Data: 2026-11-08.
 
 ## Git
 
-- Projeto: `/home/elromeu/ai-worktrees/luna2-final-reliability`
+- Projeto: `<REPO>-worktrees/luna2-final-reliability`
 - Branch: `evolution/luna2-final-reliability`
 - Base: `6cc409e170782364954003411824b9d89eb0849b`
 - HEAD inicial: `32243d7cde456df6215c2262112a710cd8475652`

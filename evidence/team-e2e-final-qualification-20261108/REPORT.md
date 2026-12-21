@@ -105,7 +105,7 @@ executada. Nenhum teste foi convertido em skip para obter verde.
 
 Diretoria:
 
-`/home/elromeu/ai-worktrees/luna2-final-reliability/evidence/team-e2e-final-qualification-20261108/`
+`<REPO>-worktrees/luna2-final-reliability/evidence/team-e2e-final-qualification-20261108/`
 
 - `REPORT.md`
 - `ENVIRONMENT.md`

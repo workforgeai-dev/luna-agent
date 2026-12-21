@@ -15,7 +15,7 @@ estado atual, não uma política diferente.
 
 ```bash
 mkdir -p ~/.config/containers/systemd
-cp /home/elromeu/ai/services/systemd/luna-qdrant.container ~/.config/containers/systemd/
+cp <REPO>/services/systemd/luna-qdrant.container ~/.config/containers/systemd/
 systemctl --user daemon-reload
 systemctl --user start luna-qdrant.service     # teste imediato
 systemctl --user status luna-qdrant.service

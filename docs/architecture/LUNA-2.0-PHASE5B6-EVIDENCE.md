@@ -4,14 +4,14 @@
 Plane global continuam **NOT AUTHORIZED**.
 **Baseline:** `7c16c844cb56c748ae776f4f2a88b2a92cf77e1b`
 **Branch:** `evolution/luna-2.0-phase5b5-task4-embedding-contract`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task4`
 
 ## 1. Decisão de existência e criação
 
 `ai_documents` não existia na inspeção inicial.
 
 - Qdrant: container Podman existente `luna-qdrant`
-- volume persistente: `/home/elromeu/.local/share/containers/storage/volumes/luna-qdrant/_data`
+- volume persistente: `<HOME>/.local/share/containers/storage/volumes/luna-qdrant/_data`
 - endpoint: `127.0.0.1:6333`
 - imagem: `qdrant/qdrant:latest` (`dd57172b0bbe...`)
 - criação feita exclusivamente pelo `DocumentCollectionAdmin.ensure(

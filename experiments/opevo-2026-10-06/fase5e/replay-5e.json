@@ -7,7 +7,7 @@
   "veredicto_novo": true,
   "mudou": false,
   "resposta_truncada_no_artefacto": true,
-  "resposta": "A partição /home tem um total de 954 GB, dos quais 512 GB estão em uso (54%) e 441 GB estão livres.  O diretório principal que consome espaço é /home/elromeu, com aproximadamente 242 GB. Os maiores co"
+  "resposta": "A partição /home tem um total de 954 GB, dos quais 512 GB estão em uso (54%) e 441 GB estão livres.  O diretório principal que consome espaço é <HOME>, com aproximadamente 242 GB. Os maiores co"
  },
  {
   "caso": 2,
@@ -17,7 +17,7 @@
   "veredicto_novo": true,
   "mudou": false,
   "resposta_truncada_no_artefacto": true,
-  "resposta": "A partição /home tem 954G de tamanho total, dos quais 512G estão em uso (54%). O espaço utilizado é de 242G, todo ele concentrado no diretório /home/elromeu."
+  "resposta": "A partição /home tem 954G de tamanho total, dos quais 512G estão em uso (54%). O espaço utilizado é de 242G, todo ele concentrado no diretório <HOME>."
  },
  {
   "caso": 3,
@@ -47,7 +47,7 @@
   "veredicto_novo": false,
   "mudou": false,
   "resposta_truncada_no_artefacto": true,
-  "resposta": "A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é /home/elromeu (242G), sendo que os maiores subdiretórios são: deephat-artifacts"
+  "resposta": "A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é <HOME> (242G), sendo que os maiores subdiretórios são: deephat-artifacts"
  },
  {
   "caso": 6,
@@ -57,7 +57,7 @@
   "veredicto_novo": true,
   "mudou": false,
   "resposta_truncada_no_artefacto": true,
-  "resposta": "A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54% de ocupação). O diretório principal identificado é /home/elromeu, que consome 242G."
+  "resposta": "A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54% de ocupação). O diretório principal identificado é <HOME>, que consome 242G."
  },
  {
   "caso": 7,
@@ -97,7 +97,7 @@
   "veredicto_novo": true,
   "mudou": false,
   "resposta_truncada_no_artefacto": true,
-  "resposta": "A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O diretório principal que consome mais espaço é /home/elromeu com 242G. Os maiores subdiretórios dentro dele sã"
+  "resposta": "A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O diretório principal que consome mais espaço é <HOME> com 242G. Os maiores subdiretórios dentro dele sã"
  },
  {
   "caso": 11,

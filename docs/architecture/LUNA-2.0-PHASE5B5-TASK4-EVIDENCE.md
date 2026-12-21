@@ -3,7 +3,7 @@
 **Estado:** contratos, provider metadata, validação e integração provider→orchestrator **VERIFIED**; inferência live de embeddings **BLOCKED**.
 **Base:** `fdc987692e3b851edff43836bcb65111ae90e945` (Task 3)
 **Branch:** `evolution/luna-2.0-phase5b5-task4-embedding-contract`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task4`
 
 ## 1. Scope
 

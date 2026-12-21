@@ -10,7 +10,7 @@ host não pode ser executada aqui; foram executados apenas os testes focados
 Comando oficial para o host (ver `qualification/README.md`):
 
 ```bash
-cd /home/elromeu/ai-worktrees/luna2-master-completion-20261114
+cd <REPO>-worktrees/luna2-master-completion-20261114
 .venv/bin/python -m pytest -q -rs -p no:cacheprovider
 ```
 

@@ -3,7 +3,7 @@
 **Estado:** implementação concluída; correções de revisão aplicadas; revisão final pendente no momento da escrita.
 **Base:** `2c3cd55212c3e5293b3e7f853a583b5cce33be89`
 **Branch:** `evolution/luna-2.0-phase5b5-task1-sqlite`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task1`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task1`
 
 ## 1. Scope
 

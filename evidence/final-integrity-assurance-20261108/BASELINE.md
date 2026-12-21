@@ -4,7 +4,7 @@ Data da missão: 2026-11-08.
 
 ## Repositório
 
-- Projeto: `/home/elromeu/ai-worktrees/luna2-final-reliability`
+- Projeto: `<REPO>-worktrees/luna2-final-reliability`
 - Branch: `evolution/luna2-final-reliability`
 - Base: `6cc409e170782364954003411824b9d89eb0849b`
 - HEAD inicial confirmado: `8d7b6f5b8a4f0cb9e1afcce66383d9ad2230fef5`

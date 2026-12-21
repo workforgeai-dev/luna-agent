@@ -1,6 +1,6 @@
 [Unit]
 Description=LUNA RAG sparse (socket de escuta em loopback)
-Documentation=file:///home/elromeu/ai/services/rag/README.md
+Documentation=file://<REPO>/services/rag/README.md
 
 [Socket]
 # O socket e aberto AQUI, pelo gestor de systemd do utilizador, e passado ao

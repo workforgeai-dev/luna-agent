@@ -66,7 +66,7 @@ ponto de entrada continua a ser `ai`.
 > HISTÓRICO. As entradas de Codex e OpenCode descrevem ferramentas removidas
 > em 2026-09-28; ficam pelo raciocínio, não como instruções operacionais.
 
-- **Serena**: corrigida a entrada MCP de `~/.claude.json` (projecto `/home/elromeu`):
+- **Serena**: corrigida a entrada MCP de `~/.claude.json` (projecto `<HOME>`):
   `start-mcp-server --context claude-code` (antes: sem context → 53 tools duplicando
   nativas). Dashboard deixa de abrir browser no arranque (`serena_config.yml`).
   Fonte: docs oficiais oraios.github.io/serena (contexto claude-code desactiva

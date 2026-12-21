@@ -4,7 +4,7 @@
 5B.5, 5B.6, 5B.7 e 5C **não implementados**.
 **Base:** `6bb0ff1d3bb04a21555146e99d7937e8655359a2`
 **Branch:** `evolution/luna-2.0-phase5b-reliability-hardening`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b-reliability`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b-reliability`
 
 ## 1. C1 — binding generation and restart
 

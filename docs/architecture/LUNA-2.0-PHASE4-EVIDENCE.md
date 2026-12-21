@@ -2,7 +2,7 @@
 
 **Base:** `19c915c` (Fase A aprovada com excepção ambiental)
 **Branch:** `evolution/luna-2.0-phase4-model-gateway`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase4`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase4`
 **Âmbito:** Model Gateway e capabilities explícitas. Sem providers cloud, streaming
 real, alteração de policy/scope/executor/sandbox ou merge.
 

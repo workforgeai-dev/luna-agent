@@ -1,6 +1,6 @@
 import sys, tempfile, socket, threading, pathlib, json
-sys.path.insert(0, "/home/elromeu/ai-worktrees/luna2-master-completion-20261114")
-sys.path.insert(0, "/home/elromeu/ai-worktrees/luna2-master-completion-20261114/tests")
+sys.path.insert(0, "<REPO>-worktrees/luna2-master-completion-20261114")
+sys.path.insert(0, "<REPO>-worktrees/luna2-master-completion-20261114/tests")
 import os; os.environ["AI_WORKSPACE_ROOTS"]="/tmp"; os.environ["AI_MEMORY"]="0"; os.environ["AI_DOCUMENTS"]="0"; os.environ["AI_RAG"]="0"
 import test_p1ab_sandbox as t
 from agent.logging import EventLog

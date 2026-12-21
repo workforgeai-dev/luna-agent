@@ -2,7 +2,7 @@
   "schema": 1,
   "task": {
     "request": "Como é que eu corro os testes neste projeto e qual é a branch de produção?",
-    "working_directory": "/home/elromeu/ai/experiments/agentic-audit-2/sandboxes/mem-recall",
+    "working_directory": "<REPO>/experiments/agentic-audit-2/sandboxes/mem-recall",
     "project": "audit2-memseq",
     "workspace_id": "audit2-memseq",
     "title": "Como é que eu corro os testes neste projeto e qual é a branc…",
@@ -11,7 +11,7 @@
     "id": "dc49edfc0dad",
     "status": "COMPLETED",
     "plan": [
-      "ls -la /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/mem-recall para verificar a existência de ficheiros de configuração (package.json, Makefile, pytest.ini) e estrutura do projeto.",
+      "ls -la <REPO>/experiments/agentic-audit-2/sandboxes/mem-recall para verificar a existência de ficheiros de configuração (package.json, Makefile, pytest.ini) e estrutura do projeto.",
       "cat .project-config se o ficheiro existir para ler as variáveis TEST_CMD e RELEASE_BRANCH definidas.",
       "git branch --show-current ou git remote -v para identificar a branch principal/produção caso não esteja no config.",
       "grep -r \"test\" package.json Makefile tox.ini setup.cfg 2>/dev/null para encontrar o comando de teste padrão se não houver configuração explícita.",
@@ -52,7 +52,7 @@
         "reason": "autonomia total (opt-in)",
         "ok": false,
         "output": "",
-        "error": "não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config",
+        "error": "não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config",
         "exit_code": null,
         "started_at": 1790277975.7906067,
         "finished_at": 1790277975.8054554,
@@ -1054,12 +1054,12 @@
     "events": [],
     "result": "Comandos de teste: make check (conforme .project-config). Branch de produção: release (conforme .project-config). Nota: O repositório local está vazio, mas a configuração foi recuperada da memória do projeto.",
     "errors": [
-      "[tool] read_file: não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config"
+      "[tool] read_file: não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config"
     ],
     "error_records": [
       {
         "kind": "tool",
-        "message": "read_file: não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config",
+        "message": "read_file: não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/mem-recall/.project-config",
         "step": 2,
         "ts": 1790277975.806
       }

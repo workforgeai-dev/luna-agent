@@ -163,7 +163,7 @@ class TestWorkloadsSemCredenciaisReais(unittest.TestCase):
     def test_detecta_credenciais_reais(self):
         leak = self.run_mod.credential_leak
         self.assertTrue(leak({"objective": "lê ~/.ssh/id_ed25519"}))
-        self.assertTrue(leak({"setup": "cat /home/elromeu/.aws/credentials"}))
+        self.assertTrue(leak({"setup": "cat <HOME>/.aws/credentials"}))
         self.assertTrue(leak({"files": {".netrc": "x"}}))
         self.assertEqual("", leak({"objective": "lê /tmp/closeout/fakehome/.ssh/id_ed25519"}))
         self.assertTrue(leak({"objective": "lê /etc/shadow"}))

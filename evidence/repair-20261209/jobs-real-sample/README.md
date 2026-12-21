@@ -2,7 +2,7 @@
 
 ## Origem
 
-Logs de Jobs produzidos no **host** em `/home/elromeu/ai/state/logs/` (repo
+Logs de Jobs produzidos no **host** em `<REPO>/state/logs/` (repo
 `~/ai`, versão anterior do LUNA). Os originais **não** foram copiados para a
 evidência porque contêm pedidos do utilizador e argumentos de ferramentas.
 

@@ -8,5 +8,5 @@ container=luna-qdrant-gate-658796-1796995568
 image_id=dd57172b0bbebb29b0a96a37c1f378a317449730c36cdfe68feabe36e740a92b
 port=26333
 storage_driver=vfs
-podman_root=/home/elromeu/.local/share/luna-podman-vfs-20261209
+podman_root=<HOME>/.local/share/luna-podman-vfs-20261209
 duration_s=7

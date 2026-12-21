@@ -1,11 +1,11 @@
 [Unit]
 Description=LUNA RAG rerank (fastembed jina-reranker-v2-base-multilingual, ONNX fp32)
-Documentation=file:///home/elromeu/ai/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
+Documentation=file://<REPO>/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
 Requires=luna-rag-rerank.socket
 After=luna-rag-rerank.socket
 
 [Service]
-ExecStart=/home/elromeu/ai/services/rag/.venv/bin/python /home/elromeu/ai/services/rag/rag_server.py rerank
+ExecStart=<REPO>/services/rag/.venv/bin/python <REPO>/services/rag/rag_server.py rerank
 Environment=HF_HUB_OFFLINE=1
 Restart=on-failure
 RestartSec=2

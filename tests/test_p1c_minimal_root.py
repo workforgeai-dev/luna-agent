@@ -63,7 +63,7 @@ def test_nao_le_credenciais_home_nem_ficheiro_fora_do_workspace(tmp_path):
 
 
 def test_nao_le_diretorios_do_host(tmp_path):
-    res = _run(["/bin/ls", "/home/elromeu"], _ws(tmp_path))
+    res = _run(["/bin/ls", "<HOME>"], _ws(tmp_path))
     assert res.state == "EXIT_NONZERO"
     assert "No such file" in (res.stderr or "") or res.exit_code != 0
 
@@ -114,7 +114,7 @@ def test_tmp_e_privado_e_home_root_etc_nao_sao_gravaveis(tmp_path):
     assert res.state == "OK", res.refusal_reason
     assert not Path("/tmp", marca).exists(), "tmpfs privado não pode escrever no /tmp host"
 
-    for destino in (f"/home/elromeu/{marca}", f"/root/{marca}", f"/etc/{marca}"):
+    for destino in (f"<HOME>/{marca}", f"/root/{marca}", f"/etc/{marca}"):
         r = _run(["/bin/sh", "-c", f"echo x > {destino}"], ws)
         assert r.state == "EXIT_NONZERO", destino
         assert not Path(destino).exists(), destino

@@ -8,7 +8,7 @@ complete new lifecycle persistence and production activation **NOT VERIFIED**.
 
 - Base: `d187ce75fc00ce0d237f662225a4a2e0602cc9ac`
 - Branch: `evolution/luna-2.0-phase5c-knowledge-governance`
-- Worktree: `/home/elromeu/ai-worktrees/luna-2.0-phase5c-knowledge-governance`
+- Worktree: `<REPO>-worktrees/luna-2.0-phase5c-knowledge-governance`
 
 ## 2. Implemented
 

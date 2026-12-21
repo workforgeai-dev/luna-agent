@@ -2,7 +2,7 @@
 
 **Base:** `3a070e0` (`3a070e02c1cb38454ce86dc44f8704c2a9773b18`)
 **Branch:** `evolution/luna-2.0-phaseA-hardening`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phaseA-verify`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phaseA-verify`
 **Âmbito:** apenas Fase A. Sem push, merge, rebase, deploy ou alteração de branches protegidas.
 
 Este documento liga cada requisito ao código, ao teste e ao log. Números de suite e
@@ -43,7 +43,7 @@ return code e a mesma causa ambiente:
 
 | Grupo | Testes | Causa demonstrada | Classificação |
 |---|---|---|---|
-| sandbox/venv | 4 `TestCadeiaReal` (`test_m19_exit_code.py`) + `test_cli_guard_survives_unset_inside_the_sandbox` | `sys.executable` é `/home/elromeu/ai/.venv/bin/python`; o sandbox não monta esse path, o comando sai com 127 | pré-existente, ambiente |
+| sandbox/venv | 4 `TestCadeiaReal` (`test_m19_exit_code.py`) + `test_cli_guard_survives_unset_inside_the_sandbox` | `sys.executable` é `<REPO>/.venv/bin/python`; o sandbox não monta esse path, o comando sai com 127 | pré-existente, ambiente |
 | MCP rede | 4 `test_p1ab_sandbox.py` + `test_opt_in_e_por_servidor_e_ledger_regista` (`test_p0b1_mcp_network.py`) | wrapper de rede MCP executa `LUNA_MCP_ARGV` não resolvido (venv python) e o bwrap sai com rc=1 (`McpProcessDied`), idêntico na base | pré-existente, ambiente |
 | Jobs/systemd | `test_job_llm_transport_through_p1b_and_cgroup`, `test_job_scope_is_cleaned_after_llm_failure` | `systemd-run`/scope indisponível no ambiente; task fica `QUEUED` até ao deadline | pré-existente, ambiente |
 

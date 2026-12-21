@@ -1,4 +1,4 @@
-módulo: /home/elromeu/ai/agent/file_qa.py
+módulo: <REPO>/agent/file_qa.py
 live2-run1 em main f20038c -> (True, 'a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s)')
 live2-run2 em main f20038c -> (None, "a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['outras']")
 live1-run1 em main f20038c -> (None, "a.txt e b.txt: diferem; resposta cita as 2 linha(s) alterada(s); mas a resposta afirma o que não foi verificado: ['nesta', 'outras']")

@@ -174,7 +174,7 @@ e listas de IDs por categoria em `compare/cmp-ai_memory.json` e `compare/cmp-ai_
 
 ## BACKUPS
 
-Raiz: `/home/elromeu/backups/um790-preservation-2026-10-03/` (784M).
+Raiz: `<HOME>/backups/um790-preservation-2026-10-03/` (784M).
 Manifest global com SHA256 de todos os ficheiros: `MANIFEST-GLOBAL.sha256`, ele próprio
 `8869e06277756b95789016bfb05bbe9624d678ac71d465361194cb9dbf353736`.
 

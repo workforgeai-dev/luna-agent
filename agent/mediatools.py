@@ -358,7 +358,7 @@ def _media_transcribe(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
     size = src.stat().st_size
     if size > MEDIA_MAX_BYTES:
         return False, "", f"ficheiro demasiado grande ({size} bytes > {MEDIA_MAX_BYTES})"
-    for py in (ctx.working_directory / ".venv/bin/python", Path("/home/elromeu/ai/.venv/bin/python")):
+    for py in (ctx.working_directory / ".venv/bin/python", Path.home() / "ai/.venv/bin/python"):
         if py.is_file():
             break
     else:

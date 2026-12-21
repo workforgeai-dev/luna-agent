@@ -127,7 +127,7 @@ Subagente read-only separado. Findings:
 
 Diretoria:
 
-`/home/elromeu/ai-worktrees/luna2-final-reliability/evidence/final-software-qualification-20261108/`
+`<REPO>-worktrees/luna2-final-reliability/evidence/final-software-qualification-20261108/`
 
 - `REPORT.md`
 - `EXECUTIVE-SUMMARY.md`

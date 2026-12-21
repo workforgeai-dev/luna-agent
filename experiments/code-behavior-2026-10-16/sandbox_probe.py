@@ -2,7 +2,7 @@
 Não altera o runtime. Testa: rede cortada, escrita fora do ws, timeout,
 leitura de credential store, py_compile/pytest continuam a correr."""
 import sys, time
-sys.path.insert(0, "/home/elromeu/ai")
+sys.path.insert(0, "<REPO>")
 from pathlib import Path
 from agent import validation as val, tools
 

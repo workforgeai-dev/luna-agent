@@ -7,7 +7,7 @@ VERIFIED** até à revisão integrada e às suites finais.
 
 - Base: `fbecd5d1c6c4b1e45a65ea798d036b360995488e`.
 - Branch: `p1-b1d/connect-tunnels`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-b1d-connect-tunnels-20261102`.
+- Worktree: `<REPO>-worktrees/p1-b1d-connect-tunnels-20261102`.
 
 ## Arquitetura encontrada
 

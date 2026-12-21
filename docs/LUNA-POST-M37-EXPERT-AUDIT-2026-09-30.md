@@ -1,7 +1,7 @@
 # LUNA — Auditoria Técnica Independente Pós-M37
 
 **Data:** 2026-09-30
-**Âmbito:** `/home/elromeu/ai`, branch `evolution/agentic-master-2026-09-28`
+**Âmbito:** `<REPO>`, branch `evolution/agentic-master-2026-09-28`
 **Mandato:** auditoria adversarial, independente, exclusivamente **read-only**. Nenhum ficheiro de código ou configuração alterado, nenhum commit, nenhuma instalação, nenhuma milestone nova criada. Este documento é o único artefacto produzido.
 **Ordem de verdade aplicada:** código > testes > Git > runtime > documentação > histórico. Onde documentação e código divergiram, venceu o código/runtime actual.
 **Classificação de cada achado:** `[FACTO CONFIRMADO]` (lido no código ou observado no runtime agora), `[ESTADO HISTÓRICO]` (auto-relato do projecto ou milestone fechada, não re-verificado por execução), `[HIPÓTESE]` (inferência fundamentada, não provada).
@@ -12,7 +12,7 @@ Sem score numérico, por decisão de mandato. Sem optimismo: onde uma capacidade
 
 ## 1. Inventário e estado material
 
-- `[FACTO CONFIRMADO]` `/home/elromeu/ai` **é** repositório git, branch `evolution/agentic-master-2026-09-28`. (Um sub-agente afirmou o contrário por o seu `cwd` ter sido reposto em `/home/elromeu`; corrigido por verificação directa. Os hashes de commit citados em `docs/LUNA-FINAL-CLOSEOUT.md` são, portanto, legítimos.)
+- `[FACTO CONFIRMADO]` `<REPO>` **é** repositório git, branch `evolution/agentic-master-2026-09-28`. (Um sub-agente afirmou o contrário por o seu `cwd` ter sido reposto em `<HOME>`; corrigido por verificação directa. Os hashes de commit citados em `docs/LUNA-FINAL-CLOSEOUT.md` são, portanto, legítimos.)
 - `[FACTO CONFIRMADO]` `agent/` ~36k linhas; 185 ficheiros de teste; ~3988 `def test_`.
 - `[FACTO CONFIRMADO]` Suite executada nesta auditoria: **3990 passed, 734 subtests passed em 149.75s**, código de saída 0. É a única afirmação de "verde" verificada por execução; contagens citadas em `NOTAS.md` (ex.: "2797 passed") são `[ESTADO HISTÓRICO]`.
 - `[FACTO CONFIRMADO]` **Exactamente 3 pontos de chamada a LLM** em todo o loop: `planner.py:99` (`make_plan`), `planner.py:145` (`propose_decomposition`), `planner.py:188` (`next_action`). Tudo o resto (routing, verificação, política, gates) é Python determinístico.

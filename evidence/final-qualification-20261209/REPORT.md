@@ -1,6 +1,6 @@
 # LUNA 2.0 — qualificação final (2026-12-09)
 
-Worktree: `/home/elromeu/ai-worktrees/luna2-master-completion-20261114`
+Worktree: `<REPO>-worktrees/luna2-master-completion-20261114`
 Branch: `evolution/luna2-master-completion-20261114`
 HEAD de código: `524db9c`; HEAD de evidência: `6e178d2`; esta fase acrescenta
 commits de consolidação (ver Git no relatório da conversa).

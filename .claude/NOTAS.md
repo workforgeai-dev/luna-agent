@@ -93,10 +93,10 @@
   persistir `AI_MODEL_GENERAL/PLANNER/CODING=qwen4:35b-a3b` (decisão do
   utilizador; não feita por mim); (b) a allowlist bwrap recusa state root
   fora das raízes de workspace — state isolado de testes tem de ficar sob
-  `/home/elromeu/ai` mas FORA do wd (e sem componente `state` no caminho);
-  (c) PYTHONPATH do worker põe o repo de produção (/home/elromeu/ai) à
+  `<REPO>` mas FORA do wd (e sem componente `state` no caminho);
+  (c) PYTHONPATH do worker põe o repo de produção (<REPO>) à
   frente do worktree — jobs de um worktree correm código de produção.
-- **Resíduos limpos**: `/home/elromeu/ai/state/continuum` (criado por mim,
+- **Resíduos limpos**: `<REPO>/state/continuum` (criado por mim,
   removido), smoke states removidos.
 
 ## 2026-12-11 · LUNA 3.0 — desenho do incremento «trabalho contínuo» (a implementar)
@@ -231,7 +231,7 @@ entregável; o caminho é L3.0 por incrementos com gate, sempre sob PolicyEngine
 
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 4 — embedding contract
 
-- Branch `evolution/luna-2.0-phase5b5-task4-embedding-contract`, base `fdc9876` (Task 3), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`.
+- Branch `evolution/luna-2.0-phase5b5-task4-embedding-contract`, base `fdc9876` (Task 3), worktree `<REPO>-worktrees/luna-2.0-phase5b5-task4`.
 - `agent/embeddings.py`: contrato `embedding-v1`, identidade model/digest/dim/provider-reported, batch/timeout/deadline/cancelamento, validação 1024 finita/norma não nula e erros tipados; provider Ollama com transporte injectável e probe `/api/tags`+`/api/show`.
 - Digest não vem do caller; `bge-m3` observado com digest real, dim 1024, contexto 8192. Identity é revalidada antes/depois do batch; mudança de modelo/digest/dim falha.
 - `PublicationOrchestrator` passou a exigir `embedding_provider` (não `embedding_fn`+digest fornecido); embeddings dos chunks em lotes ≤32 validados, com identidade revalidada por lote; payload guarda model/contract/normalization/pooling.
@@ -241,7 +241,7 @@ entregável; o caminho é L3.0 por incrementos com gate, sempre sob PolicyEngine
 
 ## 2026-11-06 · LUNA 2.0 Phase 5B.5 Task 3 — publication orchestrator
 
-- Branch `evolution/luna-2.0-phase5b5-task3-publication`, base `38d7d643` (Task 2), worktree `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task3`.
+- Branch `evolution/luna-2.0-phase5b5-task3-publication`, base `38d7d643` (Task 2), worktree `<REPO>-worktrees/luna-2.0-phase5b5-task3`.
 - Criador administrativo dedicado de `ai_documents` apenas em coleções temporárias; schema 1024/Cosine/unnamed, sem sparse, sete índices; nunca repara/apaga/recria.
 - Orchestrator: chunks persistidos + texto verificado por `text_hash`; pontos UUID5; upsert `wait=true`; verificação independente count/scroll/payload/vector; `READY` só em transação SQLite final com fence/geração/current_version.
 - Binding intransferível: `begin`/`get`/`transition`/finalização exigem o mesmo `binding_id`/geração; expiração impede finalização. O fencing final usa o run mais recente MAC-protegido; `publication_epoch` continua advisory e não autoriza.
@@ -5494,7 +5494,7 @@ Diferenças base→HEAD (uma corrida por commit, n=1): só `compara_txt` ok→ff
 - **`ce994d9` (`m37-3-confirm-lock`): NÃO integrado, redundante.** `git diff ce994d9 3f5721b` vazio (árvore idêntica), mesmo pai `1b8d506`, mesmo patch-id `16ac0f16…`; `3f5721b` está em HEAD com o M37.3 completo (`tests/test_m37_3_confirm_lock.py`, comentários M37.3 em `runtime._execute`, `team._run_role`, `simulation.rollback_transaction`). Cherry-pick seria vazio.
 - **Worktrees removidos** com `git worktree remove` (sem `--force`) depois de: o único não versionado era o documento acima (copiado); `m37-3` só tinha `.pytest_cache`. Os ramos `worktree-final-closeout` (b951e56, em HEAD) e `worktree-m37-3-confirm-lock` (ce994d9) ficam como refs; bundle verificado com os dois em `~/backups/luna-worktrees-2026-10-13/worktree-branches.bundle`.
 - **/tmp:** é tmpfs e a máquina reiniciou a 2026-10-13 16:12; os scripts do verifier (`secrev`, `rv3`, `r4*`…`r9s`, `vf-scripts`, `probe-mut`) e `/tmp/luna-base-24e574c` já não existem (a evidência do bench está em `c736a08`). Removidos por lista explícita, sem processo a usá-los (`lsof`): 132 `m27-*` (prefixo de `tests/test_m27_world_model.py`, `test_m27_adversarial.py`, `benchmark_m27_world_model.py`), `bp_secret_<pid>.txt` e `outside_secret.txt` (alvos de symlink de `tests/test_mcp.py`, conteúdo «fora»). Ficam por não serem inequivocamente do LUNA: `oba-*`, `autob-*`, `qa-out-*`, `mat-debug-*` (nenhum prefixo existe em `tests/`, `agent/`, `bin/`) e 576 `tmp*` genéricos (muitos com `state/` do LUNA, mas o prefixo não prova a origem). **Fuga real dos testes:** `m27-*` e os dois ficheiros de `test_mcp.py` ficam em /tmp depois de cada suite; não corrigido aqui (fora do âmbito administrativo).
-- **Higiene das evidências (risco registado, sem alteração retroactiva).** Os JSONL de bench (`c736a08` e anteriores, ≥10 ficheiros em `experiments/opevo-2026-10-06/evidence/`) contêm o IP Tailscale desta máquina (`100.110.93.48`, caso `en_ports`), caminhos em `/home/elromeu` (inclui o nome `audit-rede-20260914`, caso `ops_disk`) e saídas de `ss`/`df`. O repo não tem remote. Antes de qualquer publicação ou partilha: gerar cópias sanitizadas à parte, sem tocar nos originais auditáveis. A inspecção de segredos de 2026-10-13 cobriu só os 4 ficheiros de `c736a08` e o diff das NOTAS (sem credenciais encontradas); não é garantia sobre o resto de `experiments/`.
+- **Higiene das evidências (risco registado, sem alteração retroactiva).** Os JSONL de bench (`c736a08` e anteriores, ≥10 ficheiros em `experiments/opevo-2026-10-06/evidence/`) contêm o IP Tailscale desta máquina (`100.110.93.48`, caso `en_ports`), caminhos em `<HOME>` (inclui o nome `audit-rede-20260914`, caso `ops_disk`) e saídas de `ss`/`df`. O repo não tem remote. Antes de qualquer publicação ou partilha: gerar cópias sanitizadas à parte, sem tocar nos originais auditáveis. A inspecção de segredos de 2026-10-13 cobriu só os 4 ficheiros de `c736a08` e o diff das NOTAS (sem credenciais encontradas); não é garantia sobre o resto de `experiments/`.
 
 ## 2026-10-13: Próximo bottleneck (por evidência do bench 1ea2b74)
 
@@ -6009,7 +6009,7 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 
 ## Missão 5.16 — P1-C Fase 2: remediação AUD-01 a AUD-07 (2026-11-04)
 
-- **Base:** `51d06f7`; branch `p1-c/phase2-root-remediation`; worktree própria em `/home/elromeu/ai-worktrees/p1-c-phase2-root-remediation`; main `96adc57` e consolidação `9edfde9` intactas.
+- **Base:** `51d06f7`; branch `p1-c/phase2-root-remediation`; worktree própria em `<REPO>-worktrees/p1-c-phase2-root-remediation`; main `96adc57` e consolidação `9edfde9` intactas.
 - **AUD-01:** `agent/workspace_guard.py` com allowlist `AI_WORKSPACE_ROOTS` (default `~/ai`), validação no `TaskManager` e no `RuntimeExecutor`, resolução de symlinks e rejeição de `/`, `/etc`, `$HOME`, `.ssh`, `.azure`, `.local/share/keyrings`, `/proc`, `/sys`, `/dev`, `/run`, `/var`, `/tmp` e traversal. O executor usa o caminho resolvido e cria a cópia a partir dele.
 - **AUD-02:** `WorkspaceSandbox` P1-A2 integrado no RuntimeExecutor; cópia privada, `st_nlink>1` recusado, `protected` excluído e montado RO, baseline SHA-256+inode, write-back selectivo `safefs`/`openat2`, deteção de inode/conteúdo substituído, rollback em falha/timeout, preservação de conflito em `workspace_conflict_root` com `.luna-conflict` respeitado pelo GC; diretórios vazios sincronizados.
 - **AUD-03:** perfil `loopback` directo removido de `_ALLOWED_NETWORK`; `--unshare-net` sempre; `run` local só via P1-B com allowlist e lease; socket raw/Python directo recusado; Jobs/Sectools mantêm P1-B.
@@ -6116,7 +6116,7 @@ Base `fbecd5d`. Doc `docs/consolidation/P1-B1d-connect-tunnels.md`.
 ### Fase A — lacunas residuais (2026-11-05)
 
 - Branch `evolution/luna-2.0-phaseA-hardening` a partir de `3a070e0`, worktree
-  `/home/elromeu/ai-worktrees/luna-2.0-phaseA`; main/consolidação/P1-C intactas.
+  `<REPO>-worktrees/luna-2.0-phaseA`; main/consolidação/P1-C intactas.
 - Suite nova `tests/test_luna2_phase_a.py` (14 passed): fault injection real por
   subprocesso (`os._exit` após marker/temp/exchange/rename-delete), concorrência de
   sandboxes, FDs externos, fallback `openat2` forçado e fuzzing determinístico

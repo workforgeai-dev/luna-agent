@@ -7,8 +7,8 @@
 OPID="$(pgrep -f 'ollama serve' | head -1)"
 if [ -z "$OPID" ]; then echo "ollama serve não encontrado" >&2; exit 1; fi
 exec sudo nsenter -t "$OPID" -n setpriv --reuid=elromeu --regid=elromeu --init-groups \
-  env HOME=/home/elromeu AI_STATE=/home/elromeu/ai/state \
+  env HOME=<HOME> AI_STATE=<REPO>/state \
   AI_LLM_ENDPOINT=http://127.0.0.1:11434/v1/chat/completions \
   AI_EMBED_ENDPOINT=http://127.0.0.1:11434/api/embed \
-  PYTHONPATH=/home/elromeu/ai \
-  PATH=/home/elromeu/ai/.venv/bin:/usr/bin:/bin:/usr/sbin "$@"
+  PYTHONPATH=<REPO> \
+  PATH=<REPO>/.venv/bin:/usr/bin:/bin:/usr/sbin "$@"

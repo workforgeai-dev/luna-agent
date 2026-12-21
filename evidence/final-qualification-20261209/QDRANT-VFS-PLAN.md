@@ -8,7 +8,7 @@ sobre Btrfs. No sandbox, o Podman falha antes do storage por falta de cgroup v2.
 ## A. Sem instalação (tentar no host, primeiro)
 
 ```bash
-cd /home/elromeu/ai-worktrees/luna2-master-completion-20261114
+cd <REPO>-worktrees/luna2-master-completion-20261114
 # 1) exportar a imagem local (pode falhar se o store não inicializar)
 podman save -o /tmp/qdrant-local-20261209.tar docker.io/qdrant/qdrant:latest
 

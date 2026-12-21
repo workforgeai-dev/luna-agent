@@ -19,7 +19,7 @@ if pgrep -f 'aico-integration-final' >/dev/null 2>&1 && [ "${ALLOW_AICO_CPU:-0}"
   exit 3
 fi
 
-export HOME=/home/elromeu
+export HOME=<HOME>
 export AI_STATE="$STATE"
 export AI_WORKSPACE_ROOTS="$BASE"
 export AI_MODEL_GENERAL=qwen3.6:35b-a3b

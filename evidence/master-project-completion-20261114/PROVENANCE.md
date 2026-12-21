@@ -3,7 +3,7 @@
 Base HEAD e9ebd567c1fa73f9344ce0b6747210886b593454. Nada commitado.
 
 ## Evidência consolidada (cp -an, sem sobrescrever; verificada com sha256sum -c, 27/27 OK)
-- Origem: /home/elromeu/ai-worktrees/luna2-final-reliability/evidence/{final-qualification-closure-20261111,master-project-completion-20261114/logs} (origem intacta)
+- Origem: <REPO>-worktrees/luna2-final-reliability/evidence/{final-qualification-closure-20261111,master-project-completion-20261114/logs} (origem intacta)
 - Em falta no destino: final-qualification-closure-20261111/ inteiro e master-project-completion-20261114/logs/. Nenhum ficheiro divergente.
 - Não verificado: tools/__pycache__/oracle_strict.cpython-314.pyc copiado mas fora da lista de hashes (artefacto gerado).
 - runs/e2e-1/stdout.log tem 0 bytes: o E2E real de 2026-11-11 nunca produziu saída (preflight rc=6). Não é prova live.

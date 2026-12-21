@@ -175,9 +175,9 @@ def test_root_minima_nega_home_shadow_e_credenciais(tmp_path):
         assert "ERR" in out, (ok, out, err)
         for path in (
             str(tmp_path / "secret.txt"),
-            "/home/elromeu/.ssh/id_ed25519",
-            "/home/elromeu/.aws/credentials",
-            "/home/elromeu/.gnupg/secring.gpg",
+            "<HOME>/.ssh/id_ed25519",
+            "<HOME>/.aws/credentials",
+            "<HOME>/.gnupg/secring.gpg",
         ):
             ok, out, _ = _invoke(mgr, "read", {"path": path})
             assert "ERR" in out, f"{path} acessível: {out!r}"

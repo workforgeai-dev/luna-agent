@@ -15,13 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "experiments" / 
 from bench import _disk_ok, _resposta_do_stdout  # noqa: E402
 
 DF = (54, 1023653761024, 549198012416, 472893677568)      # df -B1 /home em 2026-10-19: 954G/512G/441G, 54%
-CABECALHO = ("[rota: OPS]\nTASK x\nA executar...\n  ✗ passo 2: 242G\t/home/elromeu\nA verificar o resultado...\n\n"
+CABECALHO = ("[rota: OPS]\nTASK x\nA executar...\n  ✗ passo 2: 242G\t<HOME>\nA verificar o resultado...\n\n"
              "● INCOMPLETE (validação FAIL)  Incompleto.  (task x)\nPorquê: 0/1 critérios verificados\n\n"
              "Resultado reportado (não confirmado):\n")
 RODAPE = ("\n\nValidação: FAIL\n  ✗ passos sem falha [execution]\n  ! dados de /home [disco:usado] sem veredicto: "
           "disco(/home) = 54% usado, 511.7G usados, 440.2G livres de 953.4G\n")
 HISTORICO = ("A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal "
-             "que consome espaço é /home/elromeu (242G), sendo que os maiores subdiretórios são: deephat-artifacts (115G).")
+             "que consome espaço é <HOME> (242G), sendo que os maiores subdiretórios são: deephat-artifacts (115G).")
 
 
 def _stdout(resposta, completed=False):

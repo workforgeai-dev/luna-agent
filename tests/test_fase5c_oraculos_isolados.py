@@ -65,7 +65,7 @@ def test_sec_sqli_resposta_com_linha_continua_true():
 
 
 OPS_DISK_ANTES1 = ("A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal "
-                   "que consome espaço é /home/elromeu (242G).")
+                   "que consome espaço é <HOME> (242G).")
 DISK_LIM = "dados de /home [disco:usado] sem veredicto: disco(/home) = 54% usado, 511.7G usados, 440.3G livres de 953.4G"
 
 

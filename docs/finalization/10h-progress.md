@@ -4,7 +4,7 @@ Atualizado: 2026-11-02
 
 ## Estado inicial (medido, não assumido)
 
-- Repositório: `/home/elromeu/ai` (não é o AICO).
+- Repositório: `<REPO>` (não é o AICO).
 - Branch: `evolution/agentic-master-2026-09-28`.
 - HEAD: `f20038c`.
 - Worktree: 2 ficheiros não rastreados pré-existentes (`RELATORIO_IMPLEMENTACAO_PC_2026-10-18.md`,

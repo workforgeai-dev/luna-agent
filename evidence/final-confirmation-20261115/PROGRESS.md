@@ -1,7 +1,7 @@
 # Progresso e estado (2026-11-15) — para retomar sem repetir trabalho
 
 ## Git (VERIFIED)
-- Worktree /home/elromeu/ai-worktrees/luna2-master-completion-20261114, branch evolution/luna2-master-completion-20261114.
+- Worktree <REPO>-worktrees/luna2-master-completion-20261114, branch evolution/luna2-master-completion-20261114.
 - e9ebd567c1fa73f9344ce0b6747210886b593454 (inicial) -> 2becc61b7c54dc197dbca28df08b736b7f58699e (fix) -> 97d30335905ed998078d85af2faf6ec4d0ff554a (evidencia, HEAD).
 - Commit 1: agent/team.py (5f28c2cb…), tests/test_l5_write_ownership.py (92584e75…), docs §11, .claude/NOTAS.md (so a seccao de 2026-11-15, 7 linhas).
 - Commit 2: evidence/final-qualification-closure-20261111/ + evidence/master-project-completion-20261114/ (92 ficheiros, sem .pyc).

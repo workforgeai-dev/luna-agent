@@ -4,7 +4,7 @@
 **Data:** 2026-11-06
 **Base:** `ba17ce5a9b42d511ab3b9c38f92200f74d255ed1` (Phase 5A aprovada)
 **Branch:** `evolution/luna-2.0-phase5b-secure-ingestion`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b`
 **Feature flag:** `AI_KNOWLEDGE_PLANE=0` por omissão; ligada apenas dentro de testes isolados.
 
 ## 1. Causa raiz e correção
@@ -121,7 +121,7 @@ AuthorizationScope, MissionSpec, RuntimeExecutor ou semântica de sandbox.
 ### 5.1 Finais dirigidos
 
 ```bash
-/home/elromeu/ai/.venv/bin/python -m pytest \
+<REPO>/.venv/bin/python -m pytest \
   tests/test_knowledge_plane_5b.py tests/test_knowledge_plane_5a.py \
   tests/test_documents.py tests/test_documents_cli_prefix.py \
   tests/test_knowledge.py tests/test_memory.py tests/test_memory_governance.py \
@@ -141,7 +141,7 @@ integral seguinte inclui os mesmos testes com o mesmo resultado.
 ### 5.2 Suite integral
 
 ```bash
-/home/elromeu/ai/.venv/bin/python -m pytest -q
+<REPO>/.venv/bin/python -m pytest -q
 ```
 
 Resultado: **8590 passed, 12 failed, 73 skipped, 3473 subtests, exit 1**, 947.19 s.

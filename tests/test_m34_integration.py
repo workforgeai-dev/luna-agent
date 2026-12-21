@@ -10,6 +10,7 @@ Os vectores de ataque cruzados estão em `test_m34_adversarial.py`.
 import json
 import subprocess
 import sys
+import os
 import tempfile
 import time
 import unittest
@@ -519,8 +520,9 @@ class TestDuplicacao(unittest.TestCase):
 # ---------------------------------------------------------------------------
 _FILHO = r'''
 import sys, time
-sys.path.insert(0, "/home/elromeu/ai")
 from pathlib import Path
+import os
+sys.path.insert(0, os.environ.get("PYTHONPATH", "").split(os.pathsep)[0])
 from agent.config import AgentConfig
 from agent import decision_policy as DP, evolution as EV, experiment as X
 raiz, qual = Path(sys.argv[1]), sys.argv[2]
@@ -555,8 +557,10 @@ class TestConcorrencia(unittest.TestCase):
         self.filho.write_text(_FILHO, encoding="utf-8")
 
     def _corre(self, qual):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1]) + os.pathsep + env.get("PYTHONPATH", "")
         r = subprocess.run([sys.executable, str(self.filho), str(self.raiz), qual],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, env=env)
         self.assertEqual(r.returncode, 0, r.stderr[-600:])
 
     def test_f01_policy_store_le_o_que_outro_processo_escreveu(self):

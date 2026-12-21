@@ -3,7 +3,7 @@
 # Preparado, NÃO ativado: ver services/systemd/README.md (ativação requer autorização).
 [Unit]
 Description=LUNA Qdrant (vetorial, 127.0.0.1:6333)
-Documentation=file:/home/elromeu/ai/services/systemd/README.md
+Documentation=file:<REPO>/services/systemd/README.md
 After=network-online.target
 
 [Container]

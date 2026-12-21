@@ -8,7 +8,7 @@ ficam fora desta fase.
 
 - Base: `d384a8ba2cb284b3599a8ab6f7ee3a5e46122e79`.
 - Branch: `p1-b1b/http-framing`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-b1b-http-framing-20261101`.
+- Worktree: `<REPO>-worktrees/p1-b1b-http-framing-20261101`.
 
 ## Causa raiz
 

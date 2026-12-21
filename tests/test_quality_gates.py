@@ -357,7 +357,7 @@ class TestTranscricaoConteudo(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.disponivel = subprocess.run(
-            ["/home/elromeu/ai/.venv/bin/python", "-c", "import faster_whisper"],
+            ["<REPO>/.venv/bin/python", "-c", "import faster_whisper"],
             capture_output=True).returncode == 0
 
     def setUp(self):

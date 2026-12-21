@@ -1,11 +1,11 @@
 {
   "source_commit": "4f0e3d39c1c8c2409105c94858923d3ee5c327e1",
-  "recovery_manifest": "/home/elromeu/Documentos/ChatGPT/LUNA/recovery/p0-a-20261028/SHA256SUMS",
+  "recovery_manifest": "<HOME>/Documentos/ChatGPT/LUNA/recovery/p0-a-20261028/SHA256SUMS",
   "runs": {
     "adversarial-before": {
       "returncode": 1,
       "seconds": 0.6513607389970275,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-before",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-before",
       "junit": [
         {
           "name": "pytest",
@@ -22,7 +22,7 @@
     "adversarial-generic-before": {
       "returncode": 1,
       "seconds": 0.6107958590000635,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-generic-before",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-generic-before",
       "junit": [
         {
           "name": "pytest",
@@ -39,7 +39,7 @@
     "adversarial-polarity-before": {
       "returncode": 1,
       "seconds": 0.507631009000761,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before",
       "junit": [
         {
           "name": "pytest",
@@ -56,7 +56,7 @@
     "adversarial-polarity-before-2": {
       "returncode": 1,
       "seconds": 0.6313766120001674,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/adversarial-polarity-before-2",
       "junit": [
         {
           "name": "pytest",
@@ -73,7 +73,7 @@
     "affected-1": {
       "returncode": 1,
       "seconds": 22.826537485998415,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-1",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-1",
       "junit": [
         {
           "name": "pytest",
@@ -90,7 +90,7 @@
     "affected-2": {
       "returncode": 1,
       "seconds": 24.064783817000716,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-2",
       "junit": [
         {
           "name": "pytest",
@@ -107,7 +107,7 @@
     "affected-3": {
       "returncode": 1,
       "seconds": 23.98093937199883,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-3",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-3",
       "junit": [
         {
           "name": "pytest",
@@ -124,7 +124,7 @@
     "affected-4": {
       "returncode": 0,
       "seconds": 23.996411394997267,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-4",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/affected-4",
       "junit": [
         {
           "name": "pytest",
@@ -141,12 +141,12 @@
     "baseline-ff": {
       "returncode": 1,
       "seconds": 0.009371552001539385,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff"
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff"
     },
     "baseline-ff-2": {
       "returncode": 1,
       "seconds": 0.7687509949973901,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-ff-2",
       "junit": [
         {
           "name": "pytest",
@@ -163,7 +163,7 @@
     "baseline-new": {
       "returncode": 1,
       "seconds": 0.9483762140007457,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-new",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-new",
       "junit": [
         {
           "name": "pytest",
@@ -180,7 +180,7 @@
     "baseline-preservation": {
       "returncode": 0,
       "seconds": 6.424899020999874,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-preservation",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/baseline-preservation",
       "junit": [
         {
           "name": "pytest",
@@ -197,7 +197,7 @@
     "environment-recheck": {
       "returncode": 1,
       "seconds": 13.20815789700282,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/environment-recheck",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/environment-recheck",
       "junit": [
         {
           "name": "pytest",
@@ -214,7 +214,7 @@
     "execution-diagnostic": {
       "returncode": 1,
       "seconds": 0.740438354001526,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic",
       "junit": [
         {
           "name": "pytest",
@@ -231,7 +231,7 @@
     "execution-diagnostic-2": {
       "returncode": 0,
       "seconds": 0.765236229999573,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/execution-diagnostic-2",
       "junit": [
         {
           "name": "pytest",
@@ -248,12 +248,12 @@
     "final-targeted": {
       "returncode": 1,
       "seconds": 0.030830421001155628,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted"
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted"
     },
     "final-targeted-2": {
       "returncode": 0,
       "seconds": 86.51283044100273,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/final-targeted-2",
       "junit": [
         {
           "name": "pytest",
@@ -270,7 +270,7 @@
     "focused-1": {
       "returncode": 0,
       "seconds": 7.478001233001123,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-1",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-1",
       "junit": [
         {
           "name": "pytest",
@@ -287,7 +287,7 @@
     "focused-2": {
       "returncode": 0,
       "seconds": 7.439356363996922,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/focused-2",
       "junit": [
         {
           "name": "pytest",
@@ -304,7 +304,7 @@
     "full-1": {
       "returncode": 1,
       "seconds": 425.8974458440025,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-1",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-1",
       "junit": [
         {
           "name": "pytest",
@@ -321,7 +321,7 @@
     "full-2": {
       "returncode": 0,
       "seconds": 445.84663623600136,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-2",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/full-2",
       "junit": [
         {
           "name": "pytest",
@@ -338,7 +338,7 @@
     "negative-refutation-before": {
       "returncode": 1,
       "seconds": 0.4152057319988671,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-refutation-before",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-refutation-before",
       "junit": [
         {
           "name": "pytest",
@@ -355,7 +355,7 @@
     "negative-reseal-before": {
       "returncode": 1,
       "seconds": 0.5950473310003872,
-      "path": "/home/elromeu/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-reseal-before",
+      "path": "<HOME>/Documentos/ChatGPT/LUNA/evidence/p0-a-20261028/negative-reseal-before",
       "junit": [
         {
           "name": "pytest",

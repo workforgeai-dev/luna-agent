@@ -7,7 +7,7 @@ trata apenas da autoridade HTTP em pedidos absolute-form.
 
 - Base: `d2ef4265396397c7945a5d5d3a56a9402dfe3d8f`.
 - Branch: `p1-b1a/host-authority`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-b1a-host-authority-20261101`.
+- Worktree: `<REPO>-worktrees/p1-b1a-host-authority-20261101`.
 
 ## Vulnerabilidade
 

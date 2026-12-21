@@ -1,11 +1,11 @@
 [Unit]
 Description=LUNA RAG sparse (vectores BM25 de query para pesquisa hibrida)
-Documentation=file:///home/elromeu/ai/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
+Documentation=file://<REPO>/docs/UM790-RAG-SERVER-PRESERVATION-2026-10-03.md
 Requires=luna-rag-sparse.socket
 After=luna-rag-sparse.socket
 
 [Service]
-ExecStart=/home/elromeu/ai/services/rag/.venv/bin/python /home/elromeu/ai/services/rag/rag_server.py sparse
+ExecStart=<REPO>/services/rag/.venv/bin/python <REPO>/services/rag/rag_server.py sparse
 Environment=HF_HUB_OFFLINE=1
 Restart=on-failure
 RestartSec=2

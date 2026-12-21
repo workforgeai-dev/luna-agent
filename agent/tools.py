@@ -1757,7 +1757,7 @@ def _data_query(args: dict, ctx: ToolContext) -> tuple[bool, str, str]:
         except ToolError:
             return False, "", f"ficheiro fora do projeto: {p}"
     duckdb_py = None
-    for cand in (ctx.working_directory / ".venv/bin/python", Path("/home/elromeu/ai/.venv/bin/python")):
+    for cand in (ctx.working_directory / ".venv/bin/python", Path.home() / "ai/.venv/bin/python"):
         if cand.is_file():
             duckdb_py = cand
             break

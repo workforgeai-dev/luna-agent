@@ -1,6 +1,6 @@
 # LUNA 2.0 — conclusão e qualificação (2026-12-09)
 
-Worktree: `/home/elromeu/ai-worktrees/luna2-master-completion-20261114`
+Worktree: `<REPO>-worktrees/luna2-master-completion-20261114`
 Branch: `evolution/luna2-master-completion-20261114`
 HEAD de partida: `6db724c` (+ trabalho local não commitado na árvore)
 HEAD de código: `524db9c` (commits `8ce5f5d`, `81a8e1c`, `524db9c`)
@@ -106,7 +106,7 @@ O shell do harness corre em bwrap com `/` tmpfs, sem `/run`, sem
 Comando único para fechar no host (terminal normal, fora do OpenCode):
 
 ```bash
-cd /home/elromeu/ai-worktrees/luna2-master-completion-20261114
+cd <REPO>-worktrees/luna2-master-completion-20261114
 bash qualification/run_qualification.sh "$PWD" /tmp/luna-qualificacao-final
 ```
 

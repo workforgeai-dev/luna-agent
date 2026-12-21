@@ -6,7 +6,7 @@
 **Base:** `9edfde98f67cbb6e686a639f7646a3e19a53994b`
 **Commit:** `8298561e429c1ecc4d4304e7890f7e7a189065cc`
 **Tree:** `079500b2bd7b904c5d39052b7598ee0cb406f74b`
-**Worktree:** `/home/elromeu/ai-worktrees/p1-c-phase1-executor-failclosed` (limpa)
+**Worktree:** `<REPO>-worktrees/p1-c-phase1-executor-failclosed` (limpa)
 
 ## 1. Causa raiz
 

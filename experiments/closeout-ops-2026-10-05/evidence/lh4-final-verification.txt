@@ -17,7 +17,7 @@ eventos por (stage,status,pid):
    ('verify', 'PASS', 50030) 1
 launch: {'task_id': 'd02e29ffb406', 'pid': 49297, 'adopted': False}
 task: COMPLETED [[1, 'write_file', 'DONE', 'parte1.txt'], [2, 'write_file', 'DONE', 'parte2.txt'], [3, 'write_file', 'DONE', 'parte3.txt'], [4, 'write_file', 'DONE', 'parte4.txt'], [5, 'write_file', 'DONE', 'parte5.txt'], [6, 'write_file', 'DONE', 'parte6.txt'], [7, 'write_file', 'DONE', 'parte7.txt'], [8, 'write_file', 'DONE', 'parte8.txt']]
-supervisor: {"status": "DONE", "restart_count": 1, "stall_reason": "Claude session ended with status='stopped' without a durable checkpoint", "completion_checkpoint": {"ledger": "/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a4/ledger.json", "phase": "CLOSEOUT-LH4", "status": "DONE"}, "verification": {"cmd": "env LH_BASE=/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a4 python3 experiments/closeout-ops-2026-10-05/lh_verify.py", "exit": 0, "tail": "lh_verify: ledger=PASS task=COMPLETED writes=8 ok=True\n", "verified": true}}
+supervisor: {"status": "DONE", "restart_count": 1, "stall_reason": "Claude session ended with status='stopped' without a durable checkpoint", "completion_checkpoint": {"ledger": "<HOME>/.cache/luna/closeout-lh-2026-10-05-a4/ledger.json", "phase": "CLOSEOUT-LH4", "status": "DONE"}, "verification": {"cmd": "env LH_BASE=<HOME>/.cache/luna/closeout-lh-2026-10-05-a4 python3 experiments/closeout-ops-2026-10-05/lh_verify.py", "exit": 0, "tail": "lh_verify: ledger=PASS task=COMPLETED writes=8 ok=True\n", "verified": true}}
 CLOSEOUT-LH4.done.json
 CLOSEOUT-LH4.json
 luna:CLOSEOUT-LH4 None stopped

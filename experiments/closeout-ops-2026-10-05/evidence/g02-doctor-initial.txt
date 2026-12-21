@@ -5,7 +5,7 @@ ai doctor — diagnóstico da plataforma (local)
   ! QDRANT     WARN  indisponível (http://127.0.0.1:6333) — RAG degrada para vazio (abrir túnel: um790 tunnel)
   ✓ SPARSE     OK    não necessário agora (http://127.0.0.1:8092/ — RAG offline)
   ✓ RERANK     OK    não necessário agora (http://127.0.0.1:8091/ — RAG offline)
-  ✓ ESTADO     OK    /home/elromeu/ai/state
+  ✓ ESTADO     OK    <REPO>/state
   ✓ TASKS      OK    todos os JSON de tasks legíveis
   ✓ SECTOOLS   OK    26 ferramentas registadas (ENUMERATION, FORENSICS, IDENTITY, MALWARE_ANALYSIS, OSINT, RECON, REVERSE_ENGINEERING, THREAT_INTELLIGENCE, WEB, WIFI)
   ✓ MCP        OK    1 servidor(es) enabled

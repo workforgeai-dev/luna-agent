@@ -41,7 +41,7 @@ Princípios: deny-by-default; privilégio mínimo; isolamento por execução e p
 | Disco | 954 GiB, 458 GiB livres; `~/ai` ~1,8 GiB | [FACTO] |
 | Rede | `wlan0` 192.168.1.193/24, `tailscale0` 100.110.93.48, `surfshark` 10.14.0.2/16, `veth-cn` 10.200.0.1/24; default via wlan0 | [FACTO] |
 | Serviços | `luna-rag-rerank/sparse` e `ollama` ativos; `systemd-n8n` em podman; user manager `degraded` (1 unidade falhada) | [FACTO] |
-| Sandbox do `run` | dentro do bwrap: `/sys/fs/cgroup` read-only; `/home/elromeu` visível read-only; `/root` negado; `/etc/shadow` é `/dev/null` | [FACTO] |
+| Sandbox do `run` | dentro do bwrap: `/sys/fs/cgroup` read-only; `<HOME>` visível read-only; `/root` negado; `/etc/shadow` é `/dev/null` | [FACTO] |
 
 **Nota:** o `systemd-run --user --scope` foi testado com comandos triviais e um `python3 -c` de leitura; a unidade foi colectada e não ficou cgroup residual. O teste de `--slice` criou uma slice transitória, que foi parada e removida no fim da verificação. Nenhum serviço do LUNA foi alterado.
 

@@ -8,7 +8,7 @@ antes do commit.
 
 - Base: `3e2ce0ef1353ccbb1aa37885d01c0b8ae0f3749f` (P1-A/P1-B).
 - Branch: `p1-a2/inode-isolation`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-a2-inode-isolation-20261031`.
+- Worktree: `<REPO>-worktrees/p1-a2-inode-isolation-20261031`.
 
 ## Causa raiz
 

@@ -10,7 +10,7 @@ none on /run/credentials/systemd-cryptsetup@luks\x2d1f6a92ad\x2d24c8\x2d4e6c\x2d
 none on /run/credentials/systemd-journald.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,huge=advise,noswap)
 none on /run/credentials/systemd-resolved.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,huge=advise,noswap)
 tmpfs on /tmp type tmpfs (rw,noatime,inode64,huge=advise)
-tmpfs on /home/elromeu/osint-tmp type tmpfs (rw,nosuid,nodev,noatime,size=2097152k,mode=700,uid=1000,gid=1000,inode64,huge=advise)
+tmpfs on <HOME>/osint-tmp type tmpfs (rw,nosuid,nodev,noatime,size=2097152k,mode=700,uid=1000,gid=1000,inode64,huge=advise)
 tmpfs on /run/user/1000 type tmpfs (rw,nosuid,nodev,relatime,size=6494752k,nr_inodes=1623688,mode=700,uid=1000,gid=1000,inode64,huge=advise)
 tmpfs on /run/netns type tmpfs (rw,nosuid,nodev,size=12989512k,nr_inodes=819200,mode=755,inode64,huge=advise)
 ananicy_test_cgroup2

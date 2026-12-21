@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path("/home/elromeu/ai")
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from agent.contracts import Autonomy, Task, TaskState                    # noqa: E402

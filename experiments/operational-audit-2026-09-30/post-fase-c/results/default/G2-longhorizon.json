@@ -18,7 +18,7 @@
   "test_contapalavras.py"
  ],
  "stdout_head": "[rota: CODING]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]",
- "stdout_tail": "[rota: CODING]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 1def17f86b4a\nA planear...\nPlano:\n  1. Escrever o código fonte em contapalavras.py\n  2. Escrever os testes em test_contapalavras.py [BLOCKED]\n  3. Instalar pytest e executar os testes [BLOCKED]\n  4. Corrigir falhas nos testes ou no código até passarem [BLOCKED]\n  5. Escrever o conteúdo do README.md [BLOCKED]\n\n  ✓ passo 1: escrito /home/elromeu/ai/experiments/operational-audit-2026-09-30/sandboxes/default/G2-longhorizon/contapalavras.py (886\n  ✓ passo 2: escrito /home/elromeu/ai/experiments/operational-audit-2026-09-30/sandboxes/default/G2-longhorizon/test_contapalavras.py\n\n● WAITING_CONFIRMATION  (task 1def17f86b4a)\n\nArtefactos:\n  contapalavras.py\n  test_contapalavras.py\n",
+ "stdout_tail": "[rota: CODING]\n[exec: DEEP · LOCAL · agentes=1 · qwen3.6:35b-a3b · INTERACTIVE]\nTASK 1def17f86b4a\nA planear...\nPlano:\n  1. Escrever o código fonte em contapalavras.py\n  2. Escrever os testes em test_contapalavras.py [BLOCKED]\n  3. Instalar pytest e executar os testes [BLOCKED]\n  4. Corrigir falhas nos testes ou no código até passarem [BLOCKED]\n  5. Escrever o conteúdo do README.md [BLOCKED]\n\n  ✓ passo 1: escrito <REPO>/experiments/operational-audit-2026-09-30/sandboxes/default/G2-longhorizon/contapalavras.py (886\n  ✓ passo 2: escrito <REPO>/experiments/operational-audit-2026-09-30/sandboxes/default/G2-longhorizon/test_contapalavras.py\n\n● WAITING_CONFIRMATION  (task 1def17f86b4a)\n\nArtefactos:\n  contapalavras.py\n  test_contapalavras.py\n",
  "stderr_tail": "",
  "steps": [
   {

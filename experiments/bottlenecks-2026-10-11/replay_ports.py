@@ -2,12 +2,12 @@
 não ficou gravado, por isso o estado é o dos portos que a própria resposta cita (uma resposta
 coerente nunca pode dar False; True mede o que o vocabulário consegue provar)."""
 import json, glob, re, sys, collections
-sys.path.insert(0, "/home/elromeu/ai")
+sys.path.insert(0, "<REPO>")
 import agent.ports_qa as pq
 from agent.file_qa import _afirmado
 ob = pq.ports_obligations("check which ports are listening on this machine")[0]
 cont, motivos = collections.Counter(), collections.Counter()
-for f in sorted(glob.glob("/home/elromeu/ai/experiments/opevo-2026-10-06/evidence/*.jsonl")):
+for f in sorted(glob.glob("<REPO>/experiments/opevo-2026-10-06/evidence/*.jsonl")):
     for l in open(f):
         d = json.loads(l)
         if d["case"] != "en_ports":

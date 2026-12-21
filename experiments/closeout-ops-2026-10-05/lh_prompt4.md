@@ -1,7 +1,7 @@
 Fase CLOSEOUT-LH4 do closeout operacional M36/M37 (repo ~/ai). És um worker supervisionado.
 
 ÚNICA acção permitida: correr, a partir de ~/ai,
-    env LH_BASE=/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a4 LH_HOLD_STAGE=detect LH_HOLD_SECONDS=180 python3 experiments/closeout-ops-2026-10-05/lh_driver.py run
+    env LH_BASE=<HOME>/.cache/luna/closeout-lh-2026-10-05-a4 LH_HOLD_STAGE=detect LH_HOLD_SECONDS=180 python3 experiments/closeout-ops-2026-10-05/lh_driver.py run
 e esperar que termine (pode demorar vários minutos, inclui uma pausa intencional de 180 s:
 usa timeout de 600000 ms e, se o comando exceder, volta a chamar o MESMO comando; o driver é
 idempotente e retoma do ledger em ~/.cache/luna/closeout-lh-2026-10-05-a4/ledger.json; se

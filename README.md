@@ -1,150 +1,86 @@
-# AI Workstation — plataforma local universal
+# LUNA — Local Agentic Platform
 
-Nove superfícies sobre UM só backend (missão NEXT GENERATION 2026-09-18):
+LUNA is a local-first, fail-closed agent platform: nine surfaces (chat, code,
+content, data, docs, research, ops, osint, hack) over **one** backend. One
+router, one policy, one tool registry, one task manager; only the capability
+or surface changes.
+
+> Documentation is available in Portuguese (PT-PT): [README.pt-PT.md](README.pt-PT.md).
+
+## Surfaces
 
 ```bash
-ai "..."        # universal: auto-routing entre todas as capabilities
-code "..."      # software engineering (sites são CODE)
-content "..."   # image/video/audio/speech/3D — jobs de longa duração
-data "..."      # CSV/Parquet/SQL/análise ("analisa este Excel" -> data)
-docs "..."      # PDF/DOCX/PPTX/OCR/formatação de documentos
-research "..."  # investigação geral e estudo
-ops "..."       # Linux/systemd/containers/rede/diagnóstico
-osint "..."     # investigação de fontes públicas (scope autorizado)
-hack "..."      # security autorizado (labs/CTFs)
+ai "..."        # universal: auto-routing between all capabilities
+code "..."      # software engineering (sites are CODE)
+content "..."   # image/video/audio/speech/3D — long-running jobs
+data "..."      # CSV/Parquet/SQL/analysis
+docs "..."      # PDF/DOCX/PPTX/OCR/formatting
+research "..."  # investigation and study
+ops "..."       # Linux/systemd/containers/network/diagnostics
+osint "..."     # investigation of public sources (authorized scope)
+hack "..."      # authorized security labs/CTFs
 ```
 
-Todas partilham o MESMO router/policy/tools/validação/TaskManager; só a
-capability e a superfície mudam. Aliases legados (web/linux/office/documents)
-continuam aceites em `--cap`.
+All share the SAME router/policy/tools/validation/TaskManager; only the
+capability and surface differ.
 
 ## `ai` vs `ia`
 
-- **`ai`** — interface/router universal de sempre: auto-routing por capability,
-  não-interactivo, é o que os exemplos acima usam.
-- **`ia`** — launcher interactivo *sobre* o mesmo `ai`: mostra os modelos locais
-  do `MODEL-CATALOG.json` (instalados/não instalados, PRIMARY/SECONDARY,
-  capabilities), deixa escolher um antes de começar. Não é um router novo — só
-  decide que variável `AI_MODEL_*` definir para a sessão actual, do mesmo jeito
-  que já se podia fazer à mão.
+- **`ai`** — universal router, one-shot or interactive session. It picks the
+  model by policy (FAST/DEEP, PRIMARY/SECONDARY from `MODEL-CATALOG.json`).
+- **`ia`** — interactive launcher over the same `ai`; lists catalog models
+  (installed/not installed, PRIMARY/SECONDARY) and lets you choose one for
+  the session only.
 
 ```bash
-ia                                  # menu interactivo (↑↓ Enter, ou fallback numérico)
-ia --auto                           # mesmo comportamento do router automático
-ia --model qwen3.6:35b-a3b          # escolhe um modelo directamente pelo id do catálogo
-ia --context vision                 # filtra o menu por contexto (general/coding/security/vision/...)
-ia --list-models                    # lista o catálogo com estado instalado/não instalado
+ia                                  # interactive menu
+ia --model qwen3.6:35b-a3b          # choose model for the session
+ia --list-models                    # list catalog models
 ```
-
-A escolha em `ia` é **só da sessão**: nunca escreve `AI_MODEL_*` persistente,
-nunca toca em PRIMARY/SECONDARY do catálogo, nunca faz `pull` de modelo. Fecha a
-sessão (`sair`/Ctrl-D) e o próximo `ai`/`ia` volta ao comportamento normal.
-Modelos do catálogo que não estão instalados aparecem em "OTHER CATALOG
-MODELS" — visíveis, não seleccionáveis.
 
 ## Background jobs (media/batch)
 
 ```bash
-ai job submit "transcreve e resume este vídeo"  # devolve JOB id; chat continua livre
+ai job submit "transcribe and resume this video"
 ai job list | ai job show <id> | ai job logs <id>
-ai job cancel <id> | ai job approve <id>        # aprovação de confirmações pendentes
+ai job cancel <id> | ai job approve <id>
 ```
 
-Um job É uma Task do sistema único (mesma policy/validação), executada por
-worker desanexado, sempre **local**: transcodificar, transcrever, extrair
-frames. A LUNA lê media, não a gera — a geração foi retirada do core na M23.2
-(`docs/LUNA-MEDIA-GENERATION-RETIREMENT.md`). Catálogo de modelos: `MODEL-CATALOG.md`
-(+ `MODEL-CATALOG.json`, fonte do broker). Candidatos testam-se em
-`experiments/` antes de entrarem em produção.
+Jobs are Tasks in the unified system: local execution, confirmable policies.
 
-## Orquestração (broker)
+## Orchestration (broker)
 
-A decisão de execução vive num módulo único (`agent/broker.py`), é determinística e offline:
+Deterministic, offline: `rota → broker (mode·model·placement·agents) → task → execution → validation`.
 
-```
-rota → broker (mode·model·placement·agents) → task → execução → validação
-```
+- FAST: simple question/task (1 agent). DEEP: heavy domain, composed route,
+  multi-pass (reinforced validation and self-review). Override: `--fast`/`--deep`.
+- Model per capability: SECURITY → `cy4k`; others → `qwen3.6`.
+- Placement: LOCAL by default; OSINT/RESEARCH degrade to LOCAL without the tunnel.
+- Agents: minimum required — 2 only in DEEP with ≥3 capabilities.
 
-A decisão mostrada no arranque (`[exec: FAST · LOCAL · agentes=1 · modelo]`) é A MESMA que
-fica persistida na task (`task.model`, `task.agents`, `context.exec_plan`) e no event log
-(`task.plan_decided`) — travado por teste (`tests/test_broker.py`).
-
-- FAST: pergunta/tarefa simples (1 agente). DEEP: domínio pesado, rota composta ou
-  multi-passo (validação e self-review reforçados). Override: `--fast` / `--deep`.
-- Modelo por capability: SECURITY → `cy4k` (Q4_K, 100% GPU); resto → `qwen3.6`.
-- Placement: LOCAL por omissão; OSINT/RESEARCH em DEEP ficam REMOTE_CANDIDATE (UM790)
-  e degradam para LOCAL quando o túnel não está saudável.
-- Agentes: o MÍNIMO possível — 2 só em DEEP com ≥3 capabilities (PARALLEL_CANDIDATE).
-
-## Arrancar (após reboot)
-
-Os serviços são locais; em produção no host correm via systemd:
+## Start (after reboot)
 
 ```bash
-systemctl status ollama          # LLM + embeddings (bge-m3), porta 11434
+systemctl status ollama          # LLM + embeddings (bge-m3), port 11434
+um790 tunnel                     # opens tunnel; Qdrant at http://127.0.0.1:6333
+ai doctor                        # health checks
 ```
 
-Qdrant e o reranker neural vivem no UM790, alcançados por túnel:
+## Tests
 
 ```bash
-um790 tunnel                     # abre túnel; Qdrant fica em http://127.0.0.1:6333
+python3 -m pytest tests/ -q
+python3 tests/battery_orchestration.py
+python3 tests/e2e_cli.py
 ```
 
-Se usares instâncias de validação manuais (como nos testes):
+## Security
 
-```bash
-OLLAMA_MODELS=/var/lib/ollama ollama serve            # modelos reais do disco
-/tmp/qdrant/qdrant --config-path /tmp/qdrant-config.yaml
-```
+Policy per risk: READ_ONLY/SAFE_WRITE autonomous in workspace; PRIVILEGED /
+DESTRUCTIVE / EXTERNAL require confirmation. Secrets are blocked from memory/
+RAG and redacted from logs. Untrusted content is enclosed and never treated
+as instructions.
 
-## Saúde
+## License
 
-```bash
-ai doctor            # 11 checks: LLM, modelos, embed, qdrant, sparse, rerank,
-                     # estado, tasks, MCP, túnel, artifacts
-ai doctor --fix      # só reparações seguras (renomeia corruptos, desactiva MCP morto)
-ai doctor --json     # saída programática
-```
-
-Exit code: 0 saudável/avisos, 1 crítico.
-
-## Túnel UM790
-
-```bash
-ai doctor            # check TUNEL: OK acessível · WARN inalcançável (degradação
-                     # controlada: RAG fica só denso, sem rerank neural)
-um790 tunnel         # recuperar
-```
-
-A plataforma funciona sem túnel — degrada, não falha.
-
-## Testes
-
-```bash
-cd ~/ai && python3 -m pytest tests/ -q     # suite completa (387 testes)
-python3 tests/battery_orchestration.py     # decisões do orquestrador (116 cenários)
-python3 tests/e2e_cli.py                   # E2E via CLI real (32 cenários)
-```
-
-Snapshot reprodutível da validação: `DOCS/BASELINE-FINAL.md` ·
-procedimentos operacionais: `DOCS/RUNBOOK.md`.
-
-## Diagnóstico e recovery
-
-| Problema | Comando |
-|---|---|
-| LLM indisponível | `ai doctor` → verifique `systemctl status ollama` |
-| Túnel caído | `ai doctor` (TUNEL WARN) → `um790 tunnel` |
-| Task presa em RUNNING | `ai task show <id>` → `ai task cancel <id>` |
-| Task JSON corrupto | `ai doctor --fix` (renomeia para `*.corrupt`) |
-| MCP servidor morto | `ai doctor --fix` (desactiva no registry) |
-| Workspaces/índices | `ai doctor` (check ARTIFACTS) |
-
-## Segurança
-
-- Policy por risco: READ_ONLY/SAFE_WRITE autónomos no workspace; PRIVILEGED/
-  DESTRUCTIVE/EXTERNAL exigem confirmação.
-- Secrets detectados (env-vars credenciais, prosa PT/EN, pares user/password,
-  JSON/YAML) são bloqueados de entrada em memória/RAG e redigidos de logs.
-- Conteúdo não-confiável (documentos, web, tool output) é cercado (`UNTRUSTED`)
-  e nunca tratado como instrução do utilizador.
+Apache-2.0. See [LICENSE](LICENSE).

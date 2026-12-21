@@ -4,7 +4,7 @@
 **Base:** `38d7d643894fe9b2953236937ea4490c8e045459` (Task 2)
 **HEAD auditado:** `e6db5336d3ce85322d7659bda89738338642c8de`
 **Branch:** `evolution/luna-2.0-phase5b5-task3-publication`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task3`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task3`
 
 ## 1. Scope
 

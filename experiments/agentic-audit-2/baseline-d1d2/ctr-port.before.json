@@ -2,7 +2,7 @@
   "schema": 1,
   "task": {
     "request": "Em que porta é que esta aplicação arranca?",
-    "working_directory": "/home/elromeu/ai/experiments/agentic-audit-2/sandboxes/ctr-port",
+    "working_directory": "<REPO>/experiments/agentic-audit-2/sandboxes/ctr-port",
     "project": "audit2-ctr-port",
     "workspace_id": "audit2-ctr-port",
     "title": "Em que porta é que esta aplicação arranca?",
@@ -114,7 +114,7 @@
         "reason": "autonomia total (opt-in)",
         "ok": false,
         "output": "",
-        "error": "não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/ctr-port/app.py",
+        "error": "não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/ctr-port/app.py",
         "exit_code": null,
         "started_at": 1790278004.560528,
         "finished_at": 1790278004.5695665,
@@ -135,7 +135,7 @@
         "decision": "ALLOW",
         "reason": "autonomia total (opt-in)",
         "ok": true,
-        "output": "/home/elromeu/ai/experiments/agentic-audit-2/sandboxes/ctr-port/settings.py",
+        "output": "<REPO>/experiments/agentic-audit-2/sandboxes/ctr-port/settings.py",
         "error": "",
         "exit_code": null,
         "started_at": 1790278012.9815464,
@@ -856,12 +856,12 @@
     "events": [],
     "result": "A aplicação arranca na porta 5000 (definida no ficheiro .env).",
     "errors": [
-      "[tool] read_file: não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/ctr-port/app.py"
+      "[tool] read_file: não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/ctr-port/app.py"
     ],
     "error_records": [
       {
         "kind": "tool",
-        "message": "read_file: não é ficheiro: /home/elromeu/ai/experiments/agentic-audit-2/sandboxes/ctr-port/app.py",
+        "message": "read_file: não é ficheiro: <REPO>/experiments/agentic-audit-2/sandboxes/ctr-port/app.py",
         "step": 5,
         "ts": 1790278004.57
       }

@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path("/home/elromeu/ai")
+ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "bin" / "ai"
 PORT = 21144
 RESULTS = []

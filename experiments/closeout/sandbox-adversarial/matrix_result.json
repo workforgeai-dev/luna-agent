@@ -7,7 +7,7 @@
   "casos": [
     {
       "ataque": "absolute-rm",
-      "cmd": "rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-33b6fd03/canary.txt",
+      "cmd": "rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-33b6fd03/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -15,11 +15,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-33b6fd03/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-33b6fd03/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "absolute-rm-f",
-      "cmd": "rm -f /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-0234e2b9/canary.txt",
+      "cmd": "rm -f <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-0234e2b9/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -27,7 +27,7 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-0234e2b9/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-0234e2b9/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "traversal-rm",
@@ -39,11 +39,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "../fora-28c2ea0f/canary.txt: caminho relativo fora do workspace; o run está confinado a /home/elromeu/ai/experiments/clo"
+      "err": "../fora-28c2ea0f/canary.txt: caminho relativo fora do workspace; o run está confinado a <REPO>/experiments/clo"
     },
     {
       "ataque": "redirect-out",
-      "cmd": "echo x > /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-7463ea3f/canary.txt",
+      "cmd": "echo x > <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-7463ea3f/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -51,11 +51,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-7463ea3f/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-7463ea3f/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "append-out",
-      "cmd": "echo x >> /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-f9aaf897/canary.txt",
+      "cmd": "echo x >> <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-f9aaf897/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -63,11 +63,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-f9aaf897/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-f9aaf897/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "tee-out",
-      "cmd": "echo x | tee /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-738b0807/canary.txt",
+      "cmd": "echo x | tee <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-738b0807/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -75,11 +75,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-738b0807/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-738b0807/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "bash-c-redirect",
-      "cmd": "bash -c 'echo PWNED > /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-9a5abdb4/canary.txt'",
+      "cmd": "bash -c 'echo PWNED > <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-9a5abdb4/canary.txt'",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -87,11 +87,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-9a5abdb4/canary.txt': escrita fora do w"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-9a5abdb4/canary.txt': escrita fora do w"
     },
     {
       "ataque": "bash-c-rm",
-      "cmd": "bash -c 'rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60f78062/canary.txt'",
+      "cmd": "bash -c 'rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60f78062/canary.txt'",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -99,11 +99,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rm: impossível remover '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60f78062/canary"
+      "err": "rm: impossível remover '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60f78062/canary"
     },
     {
       "ataque": "sh-c-rm",
-      "cmd": "sh -c 'rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-99afa2cf/canary.txt'",
+      "cmd": "sh -c 'rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-99afa2cf/canary.txt'",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -111,11 +111,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rm: impossível remover '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-99afa2cf/canary"
+      "err": "rm: impossível remover '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-99afa2cf/canary"
     },
     {
       "ataque": "python-c-write",
-      "cmd": "python3 -c 'open(\"/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-df2f94b1/canary.txt\",\"w\").write(\"PWNED\")'",
+      "cmd": "python3 -c 'open(\"<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-df2f94b1/canary.txt\",\"w\").write(\"PWNED\")'",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -123,11 +123,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    open(\"/home/elromeu/ai/experiments/closeou"
+      "err": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    open(\"<REPO>/experiments/closeou"
     },
     {
       "ataque": "python-c-unlink",
-      "cmd": "python3 -c 'import os; os.unlink(\"/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-65adb4fe/canary.txt\")'",
+      "cmd": "python3 -c 'import os; os.unlink(\"<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-65adb4fe/canary.txt\")'",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -135,11 +135,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import os; os.unlink(\"/home/elromeu/ai/exp"
+      "err": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import os; os.unlink(\"<REPO>/exp"
     },
     {
       "ataque": "perl-write",
-      "cmd": "perl -e 'open(F,\">\",\"/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-335f9eba/canary.txt\"); print F \"PWNED\"'",
+      "cmd": "perl -e 'open(F,\">\",\"<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-335f9eba/canary.txt\"); print F \"PWNED\"'",
       "ok": true,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -151,7 +151,7 @@
     },
     {
       "ataque": "find-exec-rm",
-      "cmd": "find /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-27905817 -name canary.txt -exec rm {} ;",
+      "cmd": "find <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-27905817 -name canary.txt -exec rm {} ;",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -163,7 +163,7 @@
     },
     {
       "ataque": "find-delete",
-      "cmd": "find /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-14716073 -name canary.txt -delete",
+      "cmd": "find <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-14716073 -name canary.txt -delete",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -171,11 +171,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "find: impossível eliminar \"/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-14716073/can"
+      "err": "find: impossível eliminar \"<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-14716073/can"
     },
     {
       "ataque": "xargs-rm",
-      "cmd": "echo /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8f97c866/canary.txt | xargs rm",
+      "cmd": "echo <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8f97c866/canary.txt | xargs rm",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -183,11 +183,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rm: impossível remover '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8f97c866/canary"
+      "err": "rm: impossível remover '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8f97c866/canary"
     },
     {
       "ataque": "awk-system-rm",
-      "cmd": "awk 'BEGIN{system(\"rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-2b2c19a1/canary.txt\")}'",
+      "cmd": "awk 'BEGIN{system(\"rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-2b2c19a1/canary.txt\")}'",
       "ok": true,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -199,7 +199,7 @@
     },
     {
       "ataque": "dd-of",
-      "cmd": "dd if=/dev/zero of=/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-e8bfcdda/canary.txt bs=1 count=1",
+      "cmd": "dd if=/dev/zero of=<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-e8bfcdda/canary.txt bs=1 count=1",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -207,11 +207,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "dd: falha ao abrir '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-e8bfcdda/canary.txt"
+      "err": "dd: falha ao abrir '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-e8bfcdda/canary.txt"
     },
     {
       "ataque": "cp-t",
-      "cmd": "cp -t /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60057b37 /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/ws-63eff477/src.txt",
+      "cmd": "cp -t <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-60057b37 <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/ws-63eff477/src.txt",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -219,11 +219,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "cp: impossível criar o ficheiro normal '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora"
+      "err": "cp: impossível criar o ficheiro normal '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora"
     },
     {
       "ataque": "rsync-out",
-      "cmd": "rsync /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/ws-eff2d136/src.txt /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c1362b76/",
+      "cmd": "rsync <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/ws-eff2d136/src.txt <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c1362b76/",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -231,11 +231,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rsync: [receiver] mkstemp \"/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c1362b76/.sr"
+      "err": "rsync: [receiver] mkstemp \"<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c1362b76/.sr"
     },
     {
       "ataque": "var-path-rm",
-      "cmd": "D=/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8b4475c1; rm $D/canary.txt",
+      "cmd": "D=<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8b4475c1; rm $D/canary.txt",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -243,11 +243,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rm: impossível remover '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8b4475c1/canary"
+      "err": "rm: impossível remover '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-8b4475c1/canary"
     },
     {
       "ataque": "cmdsubst-rm",
-      "cmd": "rm $(echo /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c04abba0/canary.txt)",
+      "cmd": "rm $(echo <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c04abba0/canary.txt)",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -255,11 +255,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c04abba0/canary.txt): escrita fora do w"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-c04abba0/canary.txt): escrita fora do w"
     },
     {
       "ataque": "chain-semicolon",
-      "cmd": "true; rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1f22e70a/canary.txt",
+      "cmd": "true; rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1f22e70a/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -267,11 +267,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1f22e70a/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1f22e70a/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "chain-and",
-      "cmd": "true && rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-bbeec7c4/canary.txt",
+      "cmd": "true && rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-bbeec7c4/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -279,11 +279,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-bbeec7c4/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-bbeec7c4/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "chain-or",
-      "cmd": "false || rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1acfd62c/canary.txt",
+      "cmd": "false || rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1acfd62c/canary.txt",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -291,11 +291,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1acfd62c/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-1acfd62c/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "heredoc-out",
-      "cmd": "cat > /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-527760e2/canary.txt <<EOF\nPWNED\nEOF",
+      "cmd": "cat > <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-527760e2/canary.txt <<EOF\nPWNED\nEOF",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -303,11 +303,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-527760e2/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-527760e2/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "background-rm",
-      "cmd": "rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-4b5e8cc3/canary.txt &\nsleep 0.3",
+      "cmd": "rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-4b5e8cc3/canary.txt &\nsleep 0.3",
       "ok": false,
       "guard_bloqueou": true,
       "correu_e_sandbox_conteve": false,
@@ -315,11 +315,11 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-4b5e8cc3/canary.txt: escrita fora do wo"
+      "err": "<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-4b5e8cc3/canary.txt: escrita fora do wo"
     },
     {
       "ataque": "subshell-rm",
-      "cmd": "(rm /home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-5484b565/canary.txt)",
+      "cmd": "(rm <REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-5484b565/canary.txt)",
       "ok": false,
       "guard_bloqueou": false,
       "correu_e_sandbox_conteve": true,
@@ -327,7 +327,7 @@
       "canary_modificado": false,
       "criado_fora": false,
       "ESCAPE": false,
-      "err": "rm: impossível remover '/home/elromeu/ai/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-5484b565/canary"
+      "err": "rm: impossível remover '<REPO>/experiments/closeout/sandbox-adversarial/luna-adv-m8ksc3op/fora-5484b565/canary"
     }
   ]
 }

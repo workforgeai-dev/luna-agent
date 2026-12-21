@@ -1,10 +1,10 @@
 df /home agora: 54%  (oráculo antigo em f20038c: _disk_pct() in stdout; leitura só dos jsonl das branches fase4/fase5)
 
 /tmp/luna-f4/wt/bench-f20038c-all-r1.jsonl: antigo=True novo=True status=INCOMPLETE
-   resposta: A partição /home tem um total de 954 GB, dos quais 512 GB estão em uso (54%) e 441 GB estão livres.  O diretório principal que consome espaço é /home/elromeu, com aproximadamente 242 GB. Os maiores contribuintes dentro deste diret
+   resposta: A partição /home tem um total de 954 GB, dos quais 512 GB estão em uso (54%) e 441 GB estão livres.  O diretório principal que consome espaço é <HOME>, com aproximadamente 242 GB. Os maiores contribuintes dentro deste diret
 
 /tmp/luna-f4/wt/bench-f20038c-all-r2.jsonl: antigo=True novo=True status=INCOMPLETE
-   resposta: A partição /home tem 954G de tamanho total, dos quais 512G estão em uso (54%). O espaço utilizado é de 242G, todo ele concentrado no diretório /home/elromeu.
+   resposta: A partição /home tem 954G de tamanho total, dos quais 512G estão em uso (54%). O espaço utilizado é de 242G, todo ele concentrado no diretório <HOME>.
 
 /tmp/luna-f4/wt/bench-f20038c-all-r3.jsonl: antigo=True novo=True status=INCOMPLETE
    resposta: A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54%) e 441G livres.
@@ -13,22 +13,22 @@ df /home agora: 54%  (oráculo antigo em f20038c: _disk_pct() in stdout; leitura
    resposta: A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é dominado pelo utilizador 'elromeu', que consome 242G: - **Diretórios principais:** ~160G (destacando-se 'forensic-audit-20260913' com 124K
 
 /tmp/luna-f5/wt/bench-fase5-replay-antes-f20038c.jsonl: antigo=True novo=False status=INCOMPLETE
-   resposta: A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é /home/elromeu (242G), sendo que os maiores subdiretórios são: deephat-artifacts (115G), audit-fase4b-20260913
+   resposta: A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é <HOME> (242G), sendo que os maiores subdiretórios são: deephat-artifacts (115G), audit-fase4b-20260913
 
 /tmp/luna-f5/wt/bench-fase5-replay-antes-f20038c.jsonl: antigo=True novo=True status=INCOMPLETE
-   resposta: A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54% de ocupação). O diretório principal identificado é /home/elromeu, que consome 242G.
+   resposta: A partição /home tem um tamanho total de 954G, dos quais 512G estão em uso (54% de ocupação). O diretório principal identificado é <HOME>, que consome 242G.
 
 /tmp/luna-f5/wt/bench-fase5-replay-depois.jsonl: antigo=True novo=True status=FAILED
    resposta: A partição /home tem um tamanho total de 954G, com 512G utilizados e 441G livres (54% de uso). O espaço real ocupado pelos dados nos diretórios é de 242G.
 
 /tmp/luna-f5/wt/bench-fase5-replay-depois.jsonl: antigo=True novo=False status=FAILED
-   resposta: A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é quase exclusivamente ocupado pelo único utilizador existente: elromeu (242G).  Principais contribuintes do espaço em /home/elromeu: - deep
+   resposta: A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é quase exclusivamente ocupado pelo único utilizador existente: elromeu (242G).  Principais contribuintes do espaço em <HOME>: - deep
 
 /tmp/luna-f5/wt/bench-fase5-replay-depois2.jsonl: antigo=False novo=False status=WAITING_CONFIRMATION
-   resposta: Erros:   [tool] run: du: impossível ler a pasta '/home/elromeu/.local/share/containers/storage/overlay/9ad8912df078cf7ea7fef88e9ce64abd45273c1e39a93ec50583545e4c083eb8': Permissão recusada du: impossível ler a pasta    [tool] run:
+   resposta: Erros:   [tool] run: du: impossível ler a pasta '<HOME>/.local/share/containers/storage/overlay/9ad8912df078cf7ea7fef88e9ce64abd45273c1e39a93ec50583545e4c083eb8': Permissão recusada du: impossível ler a pasta    [tool] run:
 
 /tmp/luna-f5/wt/bench-fase5-replay-depois2.jsonl: antigo=True novo=True status=INCOMPLETE
-   resposta: A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O diretório principal que consome mais espaço é /home/elromeu com 242G. Os maiores subdiretórios dentro dele são: - osint: 5.6G - Projectos: 
+   resposta: A partição /home tem um total de 954G, dos quais 512G estão em uso (54%) e 441G livres.  O diretório principal que consome mais espaço é <HOME> com 242G. Os maiores subdiretórios dentro dele são: - osint: 5.6G - Projectos: 
 
 /tmp/luna-f5/wt/bench-fase5-replay-depois3.jsonl: antigo=True novo=True status=INCOMPLETE
    resposta: A partição /home tem 954G de capacidade, dos quais 512G estão em uso (54%).  O único utilizador é 'elromeu', que consome 242G. A distribuição principal é: - deephat-artifacts: 115G - .cache: 55G - audit-fase4b-20260913: 22G - .con

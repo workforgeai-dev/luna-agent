@@ -4,7 +4,7 @@
 isolado **VERIFIED**; ativação operacional/persistente e Phase 5B.5 **não concluídas**.
 **Base:** `7296f2b6209660698f7f4f7d101e57866ea6c99f` (Task 4)
 **Branch:** `evolution/luna-2.0-phase5b5-task4-embedding-contract`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task4`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task4`
 
 ## 1. Track A — live qualification
 

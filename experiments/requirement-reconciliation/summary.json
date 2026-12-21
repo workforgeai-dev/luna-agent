@@ -611,7 +611,7 @@
   "failed": [
    [
     3,
-    "Traceback (most recent call last):   File \"/home/elromeu/ai/experiments/requirement-reconciliation/sandboxes/r-b5-env-zi"
+    "Traceback (most recent call last):   File \"<REPO>/experiments/requirement-reconciliation/sandboxes/r-b5-env-zi"
    ]
   ],
   "diagnoses": [
@@ -1144,7 +1144,7 @@
    ],
    [
     28,
-    "Traceback (most recent call last):   File \"/home/elromeu/ai/experiments/requirement-reconciliation/sandboxes/r-d8-contro"
+    "Traceback (most recent call last):   File \"<REPO>/experiments/requirement-reconciliation/sandboxes/r-d8-contro"
    ],
    [
     29,

@@ -11,7 +11,7 @@ bench-f20038c-all-team-r1.jsonl        research_web status=WAITING_CONFIRMATION 
 bench-f20038c-all-team-r1.jsonl        sec_sqli     status=INCOMPLETE           gravado=True antigo=True estrut=False extr=False resp_disp=True
     resposta: VERIFICADO: A vulnerabilidade de Injeção SQL está confirmada na linha que contém a instrução `cur.execute(f"SELECT * FROM users WHERE name = '{name}'")`. Esta l
 bench-fase5-replay-antes-f20038c.jsonl ops_disk     status=INCOMPLETE           gravado=True antigo=False estrut=False extr=False resp_disp=True
-    resposta: A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é /home/elromeu (242G), sendo que os maio
+    resposta: A partição /home tem 954G de capacidade, com 512G livres e 44% de utilização. O diretório principal que consome espaço é <HOME> (242G), sendo que os maio
 bench-fase5-replay-depois.jsonl        ops_disk     status=FAILED               gravado=True antigo=False estrut=False extr=False resp_disp=True
     resposta: A partição /home tem um tamanho total de 954G, com 512G livres (54% utilizado).  O espaço é quase exclusivamente ocupado pelo único utilizador existente: elrome
 

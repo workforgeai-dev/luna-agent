@@ -2,14 +2,14 @@
 
 ## A. Baseline: VERIFICADA
 
-Checkout original: `/home/elromeu/ai`, branch `evolution/agentic-master-2026-09-28`, HEAD `f20038c9ec569c67346ba45127b21578bdcf886a`.
+Checkout original: `<REPO>`, branch `evolution/agentic-master-2026-09-28`, HEAD `f20038c9ec569c67346ba45127b21578bdcf886a`.
 Estado inicial e final: sem alterações rastreadas; dois não rastreados já presentes: `RELATORIO_IMPLEMENTACAO_PC_2026-10-18.md` e `mcp/registry.json.tmp`. Não foram abertos nem editados.
 
 Base pedida: `81af60fb6e757093527c53f928d298673575343e`, ponta de `wip/fase5-leak-state-growth`. O commit acrescenta `experiments/opevo-2026-10-06/FASE5-FECHO-DEFINITIVO-2026-10-20.md`, que identifica expressamente esse branch como fecho da Fase 5. A identidade da ponta fica confirmada pelo ref e pelo relatório, sem depender apenas da mensagem de commit.
 
 `395785db7b4a45e984ef2f72fa451913e35b36d6` existe, é a ponta de `wip/fase4-bottleneck1` e não é antepassado de `81af60f`. Foi inspecionado com `git show`; não foi aplicado. `git log --all` dirigido aos ficheiros e mensagens de preservação não revelou outra correção posterior nos refs locais. Refs remotos não foram atualizados nem consultados pela rede.
 
-Instruções consultadas: instruções AGENTS fornecidas pelo utilizador, `/home/elromeu/AGENTS.md`, `.claude/NOTAS.md`; não existe AGENTS adicional rastreado no worktree nem no seu diretório pai. O pedido explícito de worktree irmão prevalece sobre a regra global de escrita apenas na pasta inicial.
+Instruções consultadas: instruções AGENTS fornecidas pelo utilizador, `<HOME>/AGENTS.md`, `.claude/NOTAS.md`; não existe AGENTS adicional rastreado no worktree nem no seu diretório pai. O pedido explícito de worktree irmão prevalece sobre a regra global de escrita apenas na pasta inicial.
 
 Foram preservados os 13 registos anteriores. Além do checkout original, os seguintes caminhos continuam desaparecidos e marcados `prunable`; não houve prune:
 
@@ -92,7 +92,7 @@ bwrap --unshare-net --unshare-ipc --unshare-pid \
   --setenv XDG_CACHE_HOME /tmp/luna-preservacao-20261027/cache \
   --setenv PYTHONDONTWRITEBYTECODE 1 --setenv PYTEST_DISABLE_PLUGIN_AUTOLOAD 1 \
   --setenv AI_MEMORY 0 --setenv AI_DOCUMENTS 0 --setenv AI_RAG 0 --setenv AI_MCP 0 \
-  -- /home/elromeu/ai/.venv/bin/python -m pytest SELECAO \
+  -- <REPO>/.venv/bin/python -m pytest SELECAO \
   -q -p no:cacheprovider --basetemp=TEMPORARIOS --junitxml=XML
 ```
 
@@ -144,7 +144,7 @@ Estimativa prévia para seleção: menos de 1 GiB de RAM, execuções limitadas 
 
 Inventário de escrita efetiva antes dos testes: `AgentConfig.ensure()` cria estado/tasks/logs/checkpoints/authorization/governor sob AI_STATE; runtime/testes criam outros subdiretórios sob o estado da fixture; pytest, cópias de prova, harnesses, py_compile, probes, segredos efémeros de HMAC e ficheiros de media escrevem sob a área temporária. O segredo efémero do probe é gerado pelo próprio teste, não uma credencial do utilizador. Os caminhos foram inspecionados em config, validation, tools e fixtures; a fronteira de montagem cobre ainda eventuais caminhos não antecipados.
 
-Raiz, venv, checkout original e novo worktree só de leitura durante pytest. Único bind gravável de ficheiros persistentes: `/tmp/luna-preservacao-20261027`; `/dev` e `/proc` são montagens privadas para execução. AI_STATE e TMPDIR são caminhos exclusivos, cache pytest desativada, bytecode do processo pytest desativado, plugins externos desativados; configurações partilhadas não são graváveis. Cópias e harnesses usam TMPDIR ou o workspace temporário da fixture, sem escrever no código entregue. A auditoria verifica `ST_RDONLY` também em `/home/elromeu/ai/state`, além da raiz dos dois checkouts, e ausência de rotas em `/proc/net/route`.
+Raiz, venv, checkout original e novo worktree só de leitura durante pytest. Único bind gravável de ficheiros persistentes: `/tmp/luna-preservacao-20261027`; `/dev` e `/proc` são montagens privadas para execução. AI_STATE e TMPDIR são caminhos exclusivos, cache pytest desativada, bytecode do processo pytest desativado, plugins externos desativados; configurações partilhadas não são graváveis. Cópias e harnesses usam TMPDIR ou o workspace temporário da fixture, sem escrever no código entregue. A auditoria verifica `ST_RDONLY` também em `<REPO>/state`, além da raiz dos dois checkouts, e ausência de rotas em `/proc/net/route`.
 
 Rede cortada por namespace antes de iniciar Python; IPC/PID isolados. Não foram estabelecidas ligações a Ollama, Qdrant, MCP, UM790, Internet ou outros serviços externos. Houve tentativas bloqueadas do carregador de modelos de áudio: ausência de tentativas é uma afirmação REFUTADA, enquanto ausência de ligação externa bem-sucedida é VERIFICADA pela fronteira de rede e pelos erros observados. Não houve fallback para executar probes sem sandbox. O teste local inicial do bwrap falhou por NETLINK_ROUTE; foi repetido com autorização específica, sem mudar a proteção global.
 
@@ -162,7 +162,7 @@ Não se prova estado do workspace depois da validação se houver alterações p
 
 ## I. Git: VERIFICADO
 
-Worktree novo: `/home/elromeu/ai-worktrees/fase5-preservacao-funcoes`.
+Worktree novo: `<REPO>-worktrees/fase5-preservacao-funcoes`.
 Branch nova: `fix/fase5-preservacao-funcoes-ast`.
 HEAD final: `81af60fb6e757093527c53f928d298673575343e`, igual à base pedida, sem novo commit.
 
@@ -244,7 +244,7 @@ Os XML contêm os traces completos. Saídas representativas das falhas interméd
 A seleção final, após o prefixo da secção F, foi:
 
 ```bash
-/home/elromeu/ai/.venv/bin/python -m pytest \
+<REPO>/.venv/bin/python -m pytest \
  tests/test_function_preservation_p0p1.py tests/test_function_preservation.py \
  tests/test_code_behavior_qa.py tests/test_fase5j_leak_state.py \
  tests/test_fase5l_assertion_proof.py tests/test_m29_verification.py \
@@ -269,7 +269,7 @@ HEAD inicial/final: `81af60fb6e757093527c53f928d298673575343e`. Branch: `fix/fas
 
 `git worktree list --porcelain` e todos os refs locais de branches foram guardados antes/depois em `worktrees.before`, `worktrees.final`, `refs.before`, `refs.final`. Ambos os cmp terminaram rc 0, byte a byte. Mantêm-se 14 registos, incluindo o worktree atual; os 13 anteriores e os branches principais permanecem iguais. Não foram alterados outros worktrees, HUD ou AICO pelos comandos desta sessão, nem contactado o UM790.
 
-`test_isolation.py` confirma montagens só de leitura para /, este worktree e `/home/elromeu/ai/state`; só existe interface lo, sem rota externa; estado/cache/tmp apontam à área isolada; AI_MCP/AI_MEMORY/AI_RAG/AI_DOCUMENTS=0. Assim os processos dos testes não podiam escrever no estado protegido nem estabelecer ligação de rede externa bem-sucedida. As edições fora do bwrap limitaram-se ao worktree e à área /tmp indicada. Não se executaram ferramentas de rede, comandos de ativação de serviços, instalações ou modelos de áudio. Não foi necessário ler `.env`, credenciais ou sessões. Nenhum dado do projeto foi enviado para serviços externos por estas ferramentas.
+`test_isolation.py` confirma montagens só de leitura para /, este worktree e `<REPO>/state`; só existe interface lo, sem rota externa; estado/cache/tmp apontam à área isolada; AI_MCP/AI_MEMORY/AI_RAG/AI_DOCUMENTS=0. Assim os processos dos testes não podiam escrever no estado protegido nem estabelecer ligação de rede externa bem-sucedida. As edições fora do bwrap limitaram-se ao worktree e à área /tmp indicada. Não se executaram ferramentas de rede, comandos de ativação de serviços, instalações ou modelos de áudio. Não foi necessário ler `.env`, credenciais ou sessões. Nenhum dado do projeto foi enviado para serviços externos por estas ferramentas.
 
 Limite da evidência: não se fez tracing global de syscalls nem auditoria byte a byte de ficheiros de HUD/AICO ou de processos alheios. A conclusão é sobre a execução desta tarefa, as montagens verificadas e os registos Git comparados, não sobre toda a atividade concorrente do host.
 

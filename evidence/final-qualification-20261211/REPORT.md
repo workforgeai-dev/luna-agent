@@ -1,6 +1,6 @@
 # LUNA 2.0 — desbloqueio e qualificação (2026-12-11)
 
-Worktree: `/home/elromeu/ai-worktrees/luna2-master-completion-20261114`
+Worktree: `<REPO>-worktrees/luna2-master-completion-20261114`
 Branch: `evolution/luna2-master-completion-20261114`; HEAD de código base:
 `6ab6006`. Sem alterações de código nesta ronda: só qualificação e evidência.
 

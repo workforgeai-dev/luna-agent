@@ -8,7 +8,7 @@ adicionais ficam para P1-B.1d.
 
 - Base: `a30a36bf017106288fdaaed1d47de726abe3ef3f`.
 - Branch: `p1-b1c/response-framing`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-b1c-response-framing-20261101`.
+- Worktree: `<REPO>-worktrees/p1-b1c-response-framing-20261101`.
 
 ## Auditoria de `_relay_response`
 

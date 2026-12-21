@@ -111,7 +111,7 @@ Resultado do harness: exit 2, recusa por modelo residente. A suite fica
 
 Diretoria:
 
-`/home/elromeu/ai-worktrees/luna2-final-reliability/evidence/final-live-delegation-qualification-20261108/`
+`<REPO>-worktrees/luna2-final-reliability/evidence/final-live-delegation-qualification-20261108/`
 
 - `REPORT.md`
 - `ENVIRONMENT.md`

@@ -2,7 +2,7 @@
 
 ## Git
 
-- Worktree: `/home/elromeu/ai-worktrees/luna2-master-completion-20261114`
+- Worktree: `<REPO>-worktrees/luna2-master-completion-20261114`
 - Branch: `evolution/luna2-master-completion-20261114`
 - Base: `6db724c` (último commit histórico), com trabalho local não commitado
   preservado (`.claude/NOTAS.md` mantém-se fora dos commits, como antes).

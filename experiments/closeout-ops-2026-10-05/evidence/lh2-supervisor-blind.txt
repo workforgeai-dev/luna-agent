@@ -18,7 +18,7 @@
   "status": "RUNNING",
   "updated_at": 1791220822.8105638
 }== registo do agente em 'claude agents --json --all':
-{'id': 'ac031b56', 'cwd': '/home/elromeu/ai', 'kind': 'background', 'startedAt': 1791220627837, 'sessionId': 'ac031b56-7265-4336-a2fd-f2ddb388c94a', 'name': 'luna:CLOSEOUT-LH2', 'state': 'stopped'}
+{'id': 'ac031b56', 'cwd': '<REPO>', 'kind': 'background', 'startedAt': 1791220627837, 'sessionId': 'ac031b56-7265-4336-a2fd-f2ddb388c94a', 'name': 'luna:CLOSEOUT-LH2', 'state': 'stopped'}
 == processo supervisor:
-  43407       03:17 python3 bin/luna-supervisor run CLOSEOUT-LH2 experiments/closeout-ops-2026-10-05/lh_prompt2.md --idle-seconds 600 --stall-seconds 900 --max-restarts 2 --verify env LH_BASE=/home/elromeu/.cache/luna/closeout-lh-2026-10-05-a2 python3 experiments/closeout-ops-2026-10-05/lh_verify.py
+  43407       03:17 python3 bin/luna-supervisor run CLOSEOUT-LH2 experiments/closeout-ops-2026-10-05/lh_prompt2.md --idle-seconds 600 --stall-seconds 900 --max-restarts 2 --verify env LH_BASE=<HOME>/.cache/luna/closeout-lh-2026-10-05-a2 python3 experiments/closeout-ops-2026-10-05/lh_verify.py
 == 2026-10-05T18:20:32+01:00 supervisor parado por SIGTERM após prova do loop cego

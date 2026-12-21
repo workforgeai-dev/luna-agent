@@ -91,7 +91,7 @@ def test_obrigacao_ronda1(pedido, esperado):
     (A, "A partição /home tem 954G de capacidade, dos quais 432G estão em uso (45%) e 520G livres.", False),
     # o que não foi verificado (pastas, utilizadores, dispositivo) impede a prova
     (A, "A partição /home tem um tamanho total de 954G, com 520G em uso (55%) e 432G livres.\n\n"
-        "O diretório principal que consome mais espaço é /home/elromeu, com 312G.", None),
+        "O diretório principal que consome mais espaço é <HOME>, com 312G.", None),
     (A, "A partição montada em /home tem um tamanho total de 954G, com 520G usados e 432G livres (55% de "
         "utilização). O maior consumidor é o utilizador 'elromeu', que ocupa cerca de 312G.", None),
     (A, "A partição montada em /home (/dev/mapper/luks-x) tem um total de 954G, dos quais 522G estão em uso "
@@ -132,7 +132,7 @@ def test_respostas_reais(estado, resposta, veredicto):
     ("Estão livres 432G.", None),
     ("Não estão usados 425G.", None),
     ("Não é 425G, são 520G usados.", None),
-    ("O /home/elromeu ocupa 312G.", None),                # outro sujeito: não refuta
+    ("O <HOME> ocupa 312G.", None),                # outro sujeito: não refuta
     ("O utilizador elromeu ocupa 312G.", None),
     ("Estão usados 520G em 3 discos.", None),
     ("A partição / tem 520G usados.", None),              # outro caminho
@@ -231,7 +231,7 @@ S = {"total": 8 * G, "used": int(3.2 * G), "avail": int(4.8 * G)}
 
 @pytest.mark.parametrize("pedido,esperado", [
     # «quanto ocupa a pasta» é du: statvfs não responde; /dev não é uma partição montada
-    ("quanto espaço está a ser usado em /home/elromeu/Downloads?", []),
+    ("quanto espaço está a ser usado em <HOME>/Downloads?", []),
     ("quanto espaço ocupam os logs em /var/log?", []),
     ("qual o espaço em disco de /dev/sda1?", []),
     ("qual o espaço em disco da partição /dev/sda1?", []),
@@ -296,7 +296,7 @@ TOTAL = "qual o tamanho total da partição /home?"
     (A, "Estão usados 520G sobretudo.", None, USADO),
     (A, "Usados e livres: 520G e 432G.", None, USADO),
     (A, "Usados e livres: 432G e 520G.", None, USADO),
-    (A, "A partição /home tem 520G usados (55%). O maior diretório é /home/elromeu. Ocupa 312G.", None, USADO),
+    (A, "A partição /home tem 520G usados (55%). O maior diretório é <HOME>. Ocupa 312G.", None, USADO),
     (A, "A partição /home tem 520G usados (55%). Usado pelo sistema: 20G.", None, USADO),
     (A, "Usados: >500G.", None, USADO),
     (A, "Usados: &gt;500G.", None, USADO),
@@ -391,7 +391,7 @@ def test_ronda2(resposta, veredicto, pedido):
 
 @pytest.mark.parametrize("pedido,esperado", [
     # pergunta de du com «partição» noutro sítio: sem obrigação
-    ("Qual o espaço em disco ocupado por /home/elromeu na partição /home?", []),
+    ("Qual o espaço em disco ocupado por <HOME> na partição /home?", []),
     # vocabulário fechado: qualquer frase ou palavra a mais deixa o pedido sem obrigação
     ("quanto espaço livre há na partição /home para guardar o backup?", []),
     ("quanto espaço livre há na partição /home para copiar 50G?", []),

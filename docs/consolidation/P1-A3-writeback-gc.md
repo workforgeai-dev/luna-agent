@@ -7,7 +7,7 @@ Implementação e testes direcionados concluídos; suite completa em
 
 - Base: `7980da352eb5481b2fcb48d06299c46c32cfd3e9` (P1-A.2).
 - Branch: `p1-a3/writeback-gc`.
-- Worktree: `/home/elromeu/ai-worktrees/p1-a3-writeback-gc-20261031`.
+- Worktree: `<REPO>-worktrees/p1-a3-writeback-gc-20261031`.
 
 ## Causa raiz demonstrada
 

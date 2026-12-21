@@ -1,7 +1,7 @@
 """Sonda determinística de routing (sem LLM). Esperado = julgamento humano do
 domínio primário; '*' aceita qualquer rota. chat=True -> deve responder sem loop."""
 import sys
-sys.path.insert(0, "/home/elromeu/ai")
+sys.path.insert(0, "<REPO>")
 from agent.routing import route, wants_chat, is_informational
 
 CASES = [

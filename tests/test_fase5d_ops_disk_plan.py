@@ -75,8 +75,8 @@ def test_resposta_so_df_satisfaz_o_contrato():
 
 def test_diretorios_nao_cria_obrigacao_df():
     # é uma pergunta de `du` (ocupação por pasta), sem verificador: df não a satisfaz
-    assert disk_obligations("que diretórios ocupam mais espaço em /home/elromeu?") == []
-    assert disk_obligations("quais as pastas que mais ocupam espaço em /home/elromeu?") == []
+    assert disk_obligations("que diretórios ocupam mais espaço em <HOME>?") == []
+    assert disk_obligations("quais as pastas que mais ocupam espaço em <HOME>?") == []
 
 
 # --- 5: um comando obrigatório que falha continua a bloquear a conclusão (C4b) ---

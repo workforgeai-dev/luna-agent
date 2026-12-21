@@ -1,0 +1,16 @@
+[project]
+name = "ai-workstation"
+version = "3.0.0"
+description = "Local agentic platform: one backend, nine surfaces, fail-closed policy, verifiable missions"
+requires-python = ">=3.12"
+dependencies = [
+  "docx",
+  "openpyxl",
+  "sqlparse",
+]
+[project.optional-dependencies]
+docs = []
+dev = ["pytest"]
+[project.scripts]
+ai = "agent.cli:main"
+ia = "agent.cli:main"

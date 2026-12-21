@@ -102,7 +102,7 @@ class TestBrokerExecClass(unittest.TestCase):
 # Media tools (missão §3/§16/§17)
 # ---------------------------------------------------------------------------
 def _has_faster_whisper() -> bool:
-    venv = Path("/home/elromeu/ai/.venv/bin/python")
+    venv = Path("<REPO>/.venv/bin/python")
     if not venv.is_file():
         return False
     r = subprocess.run([str(venv), "-c", "import faster_whisper"],

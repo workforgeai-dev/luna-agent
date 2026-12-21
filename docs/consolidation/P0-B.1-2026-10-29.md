@@ -9,7 +9,7 @@ foi fechado com mount namespace. Evidência em `P0-B.1-evidence.json`.
 
 - Base: `8b7ed240cae1642566919c4ee2cce35e34b1a0f6` (fecho P0-B).
 - Branch: `p0-b1/mcp-network-isolation`.
-- Worktree: `/home/elromeu/ai-worktrees/p0-b1-mcp-network-20261029`.
+- Worktree: `<REPO>-worktrees/p0-b1-mcp-network-20261029`.
 - Não integra `main`, não faz push/merge/rebase/cherry-pick.
 
 ## Causa-raiz / lacuna P0-B

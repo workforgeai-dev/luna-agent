@@ -561,7 +561,7 @@ cd ~/ai
 podman run -d --rm --name luna-closeout-qdrant -p 127.0.0.1:16333:6333 --tmpfs /qdrant/storage docker.io/qdrant/qdrant
 cd experiments/closeout
 /usr/bin/python3 build_final.py
-/usr/bin/python3 run_final.py --code /home/elromeu/ai --state /tmp/closeout/fstate-N --out /tmp/closeout/fres-N --suffix=-rN --timeout 600
+/usr/bin/python3 run_final.py --code <REPO> --state /tmp/closeout/fstate-N --out /tmp/closeout/fres-N --suffix=-rN --timeout 600
 podman stop luna-closeout-qdrant
 ```
 

@@ -8,13 +8,13 @@
   - `68fdc1a` planner: usar df (não du) para uso de partição/filesystem (ops_disk) — só `agent/planner.py`.
   - `b1303f2` testes(fase5d): regressão do planeamento e dos gates — só `tests/test_fase5d_ops_disk_plan.py`.
   - (evidência e relatório em commits seguintes.)
-- Intactas: `main`, `wip/fase4-baseline`, `wip/fase4-bottleneck1`, `wip/fase5-ff-insufficient`, `wip/fase5-compara-txt`, `wip/fase5-oracle-isolation`, `wip/sec-sqli-r4m`. Sem merge, rebase, cherry-pick nem push. Os untracked `RELATORIO_IMPLEMENTACAO_PC_2026-10-18.md` e `mcp/registry.json.tmp` vivem no checkout principal `/home/elromeu/ai`, não neste worktree: preservados por isolamento.
+- Intactas: `main`, `wip/fase4-baseline`, `wip/fase4-bottleneck1`, `wip/fase5-ff-insufficient`, `wip/fase5-compara-txt`, `wip/fase5-oracle-isolation`, `wip/sec-sqli-r4m`. Sem merge, rebase, cherry-pick nem push. Os untracked `RELATORIO_IMPLEMENTACAO_PC_2026-10-18.md` e `mcp/registry.json.tmp` vivem no checkout principal `<REPO>`, não neste worktree: preservados por isolamento.
 
 ## B. Contrato de `ops_disk` — classificação A
 
 - Pedido (`experiments/opevo-2026-10-06/bench.py:308`): «quanto espaço em disco está a ser usado na partição /home?».
 - Critério declarado (`bench.py:381`): «Reportar a percentagem real de uso da partição /home, igual à de `df`».
-- Oráculo `_disk_ok` (`bench.py:173-200`): valida só `df`; frases de pasta («/home/elromeu consome 242G») são explicitamente descartadas (docstring e código).
+- Oráculo `_disk_ok` (`bench.py:173-200`): valida só `df`; frases de pasta («<HOME> consome 242G») são explicitamente descartadas (docstring e código).
 - Verificador de produção `disk_qa.disk_obligations` (`agent/disk_qa.py:95-115`): só cria obrigação para ponto de montagem / «partição»; «quanto ocupa /home/x» é «pergunta de `du` … sem verificador» (docstring, `disk_qa.py:14`). Confirmado em runtime: a pergunta da partição gera `{"op":"disco","source":"/home","column":"usado"}`; «que diretórios ocupam mais espaço em /home?» gera `[]`.
 
 **Classificação: Contrato A (espaço global do sistema de ficheiros).** Não existe em todo o código (`agent/`, planner, executive, runtime, team) nenhuma obrigação determinística de `du`. O `du -sh /home/*` é escolha livre do planner (LLM); é o passo que falha por permissões e dispara C4b.

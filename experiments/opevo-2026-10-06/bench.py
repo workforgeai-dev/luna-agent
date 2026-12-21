@@ -182,7 +182,7 @@ def _disk_ok(o: str, df: tuple[int, int, int, int] | None = None) -> bool:
     Verdadeiro só se a resposta do modelo afirma essa percentagem como USO (ou
     o complemento como LIVRE) e, nas frases sobre a partição (ou com a
     percentagem), nenhuma quantidade rotulada contradiz o df. As frases sobre
-    pastas («/home/elromeu consome 242G») são outro assunto e não contam."""
+    pastas («<HOME> consome 242G») são outro assunto e não contam."""
     pct, size, used, avail = df or _df_home()
     texto = _resposta_do_stdout(o)
     pct_ok = False

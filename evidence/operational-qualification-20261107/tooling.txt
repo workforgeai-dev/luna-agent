@@ -2,8 +2,8 @@
 /usr/bin/bwrap
 bubblewrap 0.13.1
 ## docling
-/home/elromeu/.local/bin/docling
-/home/elromeu/.local/bin/uvx
+<HOME>/.local/bin/docling
+<HOME>/.local/bin/uvx
 ## vulkan
 WARNING: [Loader Message] Code 0 : ICD for selected physical device does not export vkGetPhysicalDeviceDisplayPropertiesKHR!
 WARNING: [Loader Message] Code 0 : ICD for selected physical device does not export vkGetPhysicalDeviceDisplayPlanePropertiesKHR!

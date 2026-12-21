@@ -1,7 +1,7 @@
 # LUNA — Auditoria Final de Capacidade
 
 Data: 2026-10-06
-Âmbito: `/home/elromeu/ai`
+Âmbito: `<REPO>`
 Pergunta central: a LUNA está operacionalmente próxima de ser a IA pessoal primária
 (substituir ChatGPT / Claude Code / ferramentas avulsas), e quais são as lacunas concretas?
 

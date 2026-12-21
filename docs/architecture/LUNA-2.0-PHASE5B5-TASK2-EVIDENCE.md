@@ -3,7 +3,7 @@
 **Estado:** implementação concluída; revisão independente final pendente.
 **Base:** `63e2b19fde4009297abd64d2f6e50c4f534bc61f`
 **Branch:** `evolution/luna-2.0-phase5b5-task2-qdrant-client`
-**Worktree:** `/home/elromeu/ai-worktrees/luna-2.0-phase5b5-task2`
+**Worktree:** `<REPO>-worktrees/luna-2.0-phase5b5-task2`
 
 ## 1. Scope
 

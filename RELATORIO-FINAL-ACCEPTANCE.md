@@ -324,7 +324,7 @@ ai doctor:
   ! QDRANT   WARN  http://127.0.0.1:6333 — RAG degrada para vazio (um790 tunnel)
   ✓ SPARSE   OK    não necessário agora (RAG offline)
   ✓ RERANK   OK    não necessário agora (RAG offline)
-  ✓ ESTADO   OK    /home/elromeu/ai/state
+  ✓ ESTADO   OK    <REPO>/state
   ✓ TASKS    OK    todos os JSON legíveis
   ✓ MCP      OK    1 servidor enabled
   ! TUNEL    WARN  UM790 inalcançável — degradação controlada (denso puro). Recuperar: um790 tunnel

@@ -13,7 +13,7 @@ from pathlib import Path
 SSH_HOST = "erico@192.168.1.199"
 SSH_PORT = "2222"
 REMOTE_DIR = "~/media/sd.cpp/jobs"
-LOCAL_ARTIFACTS = Path("/home/elromeu/ai/experiments/media-worker-um790/artifacts")
+LOCAL_ARTIFACTS = Path("<REPO>/experiments/media-worker-um790/artifacts")
 
 MAX_PROMPT_LEN = 500
 

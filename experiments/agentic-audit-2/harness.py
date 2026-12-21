@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-AI = ROOT.parent.parent                     # /home/elromeu/ai
+AI = ROOT.parent.parent                     # <REPO>
 STATE = AI / "state"
 SANDBOXES = ROOT / "sandboxes"
 RESULTS = ROOT / "results"
